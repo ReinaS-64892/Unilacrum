@@ -49,6 +49,15 @@ namespace Unilacrum.Yaml
                 return bytes;
             }
 
+            foreach (var input in file.Documents)
+                message.Documents.Add(ToDocument(input, Position));
+            return message;
+        }
+
+        public static Document ToDocument(UnityDocument input) => ToDocument(input, _ => 0);
+
+        private static Document ToDocument(UnityDocument input, Func<int, uint> Position)
+        {
             void Visit(Document doc, YamlNode node)
             {
                 var wire = new Node { Tag = node.Tag ?? "", ByteOffset = Position(node.Offset) };
@@ -85,15 +94,11 @@ namespace Unilacrum.Yaml
                 wire.ByteLength = Position(node.Offset + node.Length) - wire.ByteOffset;
             }
 
-            foreach (var input in file.Documents)
-            {
-                var doc = new Document { Stripped = input.Stripped };
-                if (input.ClassId.HasValue) doc.ClassId = input.ClassId.Value;
-                if (input.FileId.HasValue) doc.FileId = input.FileId.Value;
-                Visit(doc, input.Root);
-                message.Documents.Add(doc);
-            }
-            return message;
+            var result = new Document { Stripped = input.Stripped };
+            if (input.ClassId.HasValue) result.ClassId = input.ClassId.Value;
+            if (input.FileId.HasValue) result.FileId = input.FileId.Value;
+            Visit(result, input.Root);
+            return result;
         }
 
         public static UnityYamlFile FromMessage(YamlFile message)
@@ -126,17 +131,19 @@ namespace Unilacrum.Yaml
         {
             if (a.Documents.Count != b.Documents.Count) return false;
             for (int i = 0; i < a.Documents.Count; i++)
+                if (!SameStructure(a.Documents[i], b.Documents[i], comparePresentation)) return false;
+            return true;
+        }
+
+        public static bool SameStructure(Document x, Document y, bool comparePresentation = false)
+        {
+            if (!SameHeader(x, y) || x.Nodes.Count != y.Nodes.Count) return false;
+            for (int j = 0; j < x.Nodes.Count; j++)
             {
-                var x = a.Documents[i];
-                var y = b.Documents[i];
-                if (!SameHeader(x, y) || x.Nodes.Count != y.Nodes.Count) return false;
-                for (int j = 0; j < x.Nodes.Count; j++)
-                {
-                    var first = x.Nodes[j];
-                    var second = y.Nodes[j];
-                    if (!SameNode(first, second, comparePresentation) || first.Scalar != second.Scalar)
-                        return false;
-                }
+                var first = x.Nodes[j];
+                var second = y.Nodes[j];
+                if (!SameNode(first, second, comparePresentation) || first.Scalar != second.Scalar)
+                    return false;
             }
             return true;
         }

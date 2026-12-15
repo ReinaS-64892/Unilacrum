@@ -101,10 +101,18 @@ public class SceneYamlTests
         Assert.Equal(2, partial.Diagnostics.Count);
         Assert.Empty(partial.Document.Meshes);
         Assert.All(partial.Document.Nodes, n => Assert.Empty(n.MeshId));
+        var output = SceneYaml.Export(partial.Document, "Root.prefab")[0].Content!;
+        var retained = file.Documents.Where(d => d.ClassId is 33 or 23).ToArray();
+        Assert.Equal(4, retained.Length);
+        foreach (var doc in retained)
+        {
+            var restored = output.Documents.Single(d => d.FileId == doc.FileId);
+            Assert.True(YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(doc), YamlProtobuf.ToDocument(restored)));
+        }
     }
 
     [Fact]
-    public void UnknownComponentsAreDiagnosed()
+    public void UnknownComponentsAreRetainedInBothModes()
     {
         var scene = new SceneDocument();
         scene.AddNode("unity:10:11", "Root");
@@ -112,7 +120,14 @@ public class SceneYamlTests
         var yaml = file.Source.Replace("  m_Layer:", "  - component: {fileID: 12}\n  m_Layer:") +
             "--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n";
         var input = UnityYamlFile.Parse(yaml);
-        Assert.Throws<NotSupportedException>(() => SceneYaml.Import(input));
-        Assert.Contains("114", SceneYaml.Import(input, allowLoss: true).Diagnostics.Single());
+        foreach (var allow in new[] { false, true })
+        {
+            var result = SceneYaml.Import(input, allowLoss: allow);
+            Assert.Empty(result.Omissions);
+            var component = Assert.Single(result.Document.Nodes[0].Components);
+            Assert.Equal(114, component.ClassId);
+            Assert.Equal(12, component.FileId);
+            Assert.Equal("MonoBehaviour", component.TypeName);
+        }
     }
 }

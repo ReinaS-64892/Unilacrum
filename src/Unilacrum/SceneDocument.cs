@@ -6,10 +6,15 @@ using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
-    public sealed class SceneNode
+    public sealed partial class SceneNode
     {
         internal readonly Wire.Node Data;
-        internal SceneNode(Wire.Node data) => Data = data;
+        internal SceneNode(Wire.Node data)
+        {
+            Data = data;
+            Components = components.AsReadOnly();
+            foreach (var doc in data.Components) components.Add(new SceneComponent(doc));
+        }
         public string Id => Data.Id;
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
         public string MaterialId { get => Data.MaterialId; set => Data.MaterialId = value; }
@@ -94,6 +99,7 @@ namespace Unilacrum
         public IReadOnlyList<SceneNode> Validate()
         {
             ValidateResources();
+            ValidateComponents();
             var ids = new HashSet<string>();
             var children = new Dictionary<string, List<SceneNode>>();
             var ordered = new List<SceneNode>();

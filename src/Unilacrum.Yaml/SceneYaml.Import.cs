@@ -199,6 +199,8 @@ namespace Unilacrum.Yaml
                         Loss(kind, objects[goId], $"{goId}: {key} omitted.");
 
                 bool hasTransform = false;
+                var attached = new List<UnityDocument>();
+                var order = new List<long>();
                 YamlMapping? filter = null, renderer = null;
                 foreach (var item in Items(go, "m_Component"))
                 {
@@ -208,44 +210,57 @@ namespace Unilacrum.Yaml
                         (key.Value != "component" && !int.TryParse(key.Value, out _)))
                         throw new InvalidDataException($"Invalid component entry at line {entry.Line}.");
                     long componentId = Local(entry.Entries[0].Value);
+                    order.Add(componentId);
                     if (componentId == trId && !hasTransform) { hasTransform = true; continue; }
                     if (!components.Remove(componentId, out var doc))
                         throw new InvalidDataException($"{goId}: invalid component {componentId}.");
-                    if (doc.ClassId is not (33 or 23))
-                    {
-                        Loss(OmissionKind.Component, doc, $"{goId}: component {componentId} class {doc.ClassId} omitted.");
-                        continue;
-                    }
-                    var body = Body(doc, doc.ClassId == 33 ? "MeshFilter" : "MeshRenderer");
+                    attached.Add(doc);
+                    var root = Map(doc.Root);
+                    if (root.Entries.Count != 1) throw new InvalidDataException("Expected one component type.");
+                    var body = Map(root.Entries[0].Value);
                     if (Local(Field(body, "m_GameObject")) != goId)
                         throw new InvalidDataException($"Component {componentId} has a different owner.");
+                    if (doc.ClassId is not (33 or 23)) continue;
+                    body = Body(doc, doc.ClassId == 33 ? "MeshFilter" : "MeshRenderer");
                     if (doc.ClassId == 33 && filter == null) filter = body;
                     else if (doc.ClassId == 23 && renderer == null) renderer = body;
                     else throw new InvalidDataException($"Duplicate component class {doc.ClassId}.");
                 }
                 if (!hasTransform) throw new InvalidDataException($"Missing Transform link on {goId}.");
-                if (filter == null && renderer == null) continue;
-                try
+                if (filter != null || renderer != null)
                 {
-                    if (filter == null || renderer == null || Items(renderer, "m_Materials").Count != 1 ||
-                        (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1))
-                        throw new NotSupportedException("Expected one enabled renderer, material and mesh filter.");
-                    var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
-                    var mat = Resolve(Items(renderer, "m_Materials")[0], resources, 21, "Material");
-                    var color = ReadColor(mat.Body);
-                    if (!meshes.ContainsKey(mesh.Id))
+                    try
                     {
-                        var (vertices, indices) = ReadMesh(mesh.Body);
-                        scene.AddMesh(mesh.Id, vertices, indices);
+                        if (filter == null || renderer == null || Items(renderer, "m_Materials").Count != 1 ||
+                            (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1))
+                            throw new NotSupportedException("Expected one enabled renderer, material and mesh filter.");
+                        var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
+                        var mat = Resolve(Items(renderer, "m_Materials")[0], resources, 21, "Material");
+                        var color = ReadColor(mat.Body);
+                        if (!meshes.ContainsKey(mesh.Id))
+                        {
+                            var (vertices, indices) = ReadMesh(mesh.Body);
+                            scene.AddMesh(mesh.Id, vertices, indices);
+                        }
+                        if (!materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
+                        node.MeshId = mesh.Id;
+                        node.MaterialId = mat.Id;
                     }
-                    if (!materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
-                    node.MeshId = mesh.Id;
-                    node.MaterialId = mat.Id;
+                    catch (NotSupportedException ex)
+                    {
+                        Loss(OmissionKind.Rendering, objects[goId], $"{goId}: rendering omitted. {ex.Message}");
+                    }
                 }
-                catch (NotSupportedException ex)
+
+                // Keep all extra documents, including the original render pair when
+                // it could not be projected onto the typed resource model.
+                foreach (var doc in attached)
                 {
-                    Loss(OmissionKind.Rendering, objects[goId], $"{goId}: rendering omitted. {ex.Message}");
+                    if (node.MeshId.Length > 0 && doc.ClassId == 33) node.Data.MeshFilterFileId = doc.FileId!.Value;
+                    else if (node.MeshId.Length > 0 && doc.ClassId == 23) node.Data.MeshRendererFileId = doc.FileId!.Value;
+                    else node.Attach(YamlProtobuf.ToDocument(doc));
                 }
+                if (attached.Count > 0) node.Data.ComponentOrder.AddRange(order);
             }
             if (seen.Count != transforms.Count) throw new InvalidDataException("Cyclic or disconnected hierarchy.");
             foreach (var pair in components)

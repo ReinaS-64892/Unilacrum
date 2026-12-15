@@ -53,8 +53,35 @@ SceneDocument restored = imported.Document;
 - Export は先頭に主ファイル、以降にリソースを持つ UnityAsset 一覧を返す。Content と Metadata が各ファイルの構文モデル。既存プロジェクトを読む場合は UnityProject.Scan の結果を Import に渡せる。CLI では MeshFilter があれば Assets 以下を検索し、プロジェクト外では入力と同じディレクトリだけを検索する。
 - 名前、親子関係、兄弟順、ローカル位置・回転・スケールを変換する。SceneRoots がない旧形式は m_RootOrder と文書順を使う。親子リンクの矛盾や循環は拒否する。ノード ID は `unity:<GameObject fileID>:<Transform fileID>` とし、再出力時に可能な限り両 ID を再利用する。任意の外部 ID は再採番する。
 - リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置のみの float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
-- 共通モデルが表す値だけを交換する。環境設定は診断付きで除外し、個別のレンダラー設定、未使用リソースの再取り込み、独自フィールドの保存は対象外。未対応コンポーネントや解決できない描画リソースは既定で拒否する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。PrefabInstance や stripped オブジェクトの展開は未対応。
-- 未知のフィールドや原文を保持する用途には、下記の .pb 変換を使う。共通シーンと YAML 構文の Protobuf は別のスキーマで、既存形式に変更はない。
+- 環境設定は診断付きで除外する。既定では非標準の GameObject 属性や解決できない描画リソースなどがあると変換を中断する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。描画リソースを解決できない場合も、このモードでは MeshFilter と MeshRenderer の文書を汎用形式で残す。型付きリソースに変換した場合の個別レンダラー設定、PrefabInstance や stripped オブジェクトの展開は未対応。
+
+### 未知のコンポーネントを扱う
+
+`SceneYaml.Import` は GameObject の m_Component に接続された未知の型を既定で `SceneNode.Components` に格納する。スクリプトや DLL のロードは不要。型名、ClassID、符号付き fileID、プロパティの順序、重複キー、配列、タグ、スカラー値、参照を保持する。Transform と型付きの描画要素は従来のプロパティに格納し、元の並びを `SourceComponentOrder` に残す。新規コンポーネントは末尾に追加する。
+
+```csharp
+using Unilacrum;
+using Unilacrum.Yaml;
+using static Unilacrum.ComponentValue;
+
+var scene = new SceneDocument();
+var node = scene.AddNode("root", "Probe");
+var script = node.AddComponent(114, -5, "MonoBehaviour",
+    ("m_Script", Reference(11500000, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")),
+    ("m_Enabled", Text("1")),
+    ("label", Text("光")),
+    ("samples", Sequence(Text("1"), Text("2"))));
+
+script.Properties["samples"][1].Scalar = "42";
+var files = SceneYaml.Export(scene, "Probe.prefab");
+var restored = SceneYaml.Import(files[0].Content!).Document;
+var guid = restored.Nodes[0].Components[0].ScriptReference!["guid"].Scalar;
+```
+
+- 例の GUID は出力先プロジェクトのスクリプトに合わせる。汎用プロパティの外部参照は元の GUID と fileID を維持する。参照先アセットの複製や、別 GUID への自動付け替えは行わない。実際に Unity で読み込むには対応するスクリプトと依存アセットが必要。
+- `ComponentValue.Mapping` で入れ子のフィールド、`Reference(fileId)` でローカル参照を作れる。重複キーは `Values(name)` で列挙する。`ToDocument()` は独立した protobuf 文書を返す。追加時に m_GameObject は自動で設定され、外部 ID のノードでは出力時に実際の所有者 ID が入る。重複 ID や矛盾する所有者は検証時に拒否する。
+- 交換用 .ulac はフィールドの構造を保持する。コメントや表記を含む原文の保存には下記の .pb 変換を使う。Unity Runtime の `UnityScene.Export` は汎用コンポーネントを含むシーンを生成前に拒否する。ファイル経由では `SceneYaml.Export` を使う。
+- `bash checks/test-scene-yaml.sh` で、Unity が作成した Prefab の自作スクリプト2件を .ulac 経由で .unity に変換し、Unity で相互参照や配列の値を検証できる。
 
 ## Unity YAML ⇄ Protobuf
 
@@ -202,7 +229,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) の形式はリソース付きで 1.1。階層のみの 1.0 も読み書きできる。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は汎用コンポーネントまたは元のコンポーネント配置を含む場合に 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

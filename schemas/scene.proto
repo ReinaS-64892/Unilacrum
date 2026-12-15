@@ -1,5 +1,6 @@
 syntax = "proto3";
 package unilacrum.v1;
+import "yaml.proto";
 option csharp_namespace = "Unilacrum.Wire";
 
 // Never reuse field numbers. Breaking changes require a new major.
@@ -23,6 +24,13 @@ message Node {
   repeated float scale = 6;    // xyz, default one
   string mesh_id = 7;
   string material_id = 8;
+
+  // 1.2. One structured document per additional component. No source bytes.
+  repeated unilacrum.yaml.v1.Document components = 9;
+  // Original m_Component order includes the typed Transform and render pair.
+  repeated sint64 component_order = 10;
+  sint64 mesh_filter_file_id = 11;
+  sint64 mesh_renderer_file_id = 12;
 }
 
 // Added in 1.1. An empty pair of references means a transform-only node.

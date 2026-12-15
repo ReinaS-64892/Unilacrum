@@ -93,6 +93,9 @@ namespace Unilacrum.Unity
         public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null)
         {
             var ordered = scene.Validate();
+            foreach (var node in ordered)
+                if (node.Components.Count != 0)
+                    throw new NotSupportedException("Use SceneYaml.Export to preserve serialized components.");
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
             var result = new ExportResult(roots, map);

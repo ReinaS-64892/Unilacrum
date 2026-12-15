@@ -7,6 +7,7 @@
   <ItemGroup>
     <PackageReference Include="Google.Protobuf" Version="3.33.5" />
     <PackageReference Include="Grpc.Tools" Version="2.78.0" PrivateAssets="all" />
+    <Protobuf Include="../../schemas/yaml.proto" ProtoRoot="../../schemas" GrpcServices="None" />
     <Protobuf Include="../../schemas/scene.proto" ProtoRoot="../../schemas" GrpcServices="None" Access="Internal" />
   </ItemGroup>
 </Project>

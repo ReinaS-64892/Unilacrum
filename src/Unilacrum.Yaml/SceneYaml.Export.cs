@@ -31,19 +31,19 @@ namespace Unilacrum.Yaml
                 throw new InvalidDataException("A prefab must have exactly one root.");
 
             var ids = new Dictionary<string, (long GameObject, long Transform)>();
-            var used = new HashSet<long> { 0, long.MaxValue };
+            var used = new HashSet<long> { 0 };
             foreach (var node in ordered)
             {
-                var parts = node.Id.Split(':');
-                if (parts.Length == 3 && parts[0] == "unity" &&
-                    long.TryParse(parts[1], NumberStyles.AllowLeadingSign, Invariant, out long go) &&
-                    long.TryParse(parts[2], NumberStyles.AllowLeadingSign, Invariant, out long tr) &&
-                    go != tr && !used.Contains(go) && !used.Contains(tr))
+                if (node.UnityIds() is { } pair && pair.GameObject != pair.Transform &&
+                    !used.Contains(pair.GameObject) && !used.Contains(pair.Transform))
                 {
-                    used.Add(go);
-                    used.Add(tr);
-                    ids.Add(node.Id, (go, tr));
+                    used.Add(pair.GameObject);
+                    used.Add(pair.Transform);
+                    ids.Add(node.Id, pair);
                 }
+                foreach (var component in node.Components) used.Add(component.FileId);
+                used.Add(node.Data.MeshFilterFileId);
+                used.Add(node.Data.MeshRendererFileId);
             }
             long next = 100000;
             long Allocate()
@@ -51,6 +51,7 @@ namespace Unilacrum.Yaml
                 while (!used.Add(next)) next++;
                 return next++;
             }
+            long rootsId = used.Add(long.MaxValue) ? long.MaxValue : Allocate();
             foreach (var node in ordered)
                 if (!ids.ContainsKey(node.Id)) ids.Add(node.Id, (Allocate(), Allocate()));
 
@@ -74,17 +75,22 @@ namespace Unilacrum.Yaml
             {
                 var (go, tr) = ids[node.Id];
                 bool render = node.MeshId.Length > 0;
-                long filter = render ? Allocate() : 0;
-                long renderer = render ? Allocate() : 0;
+                long filter = node.Data.MeshFilterFileId;
+                long renderer = node.Data.MeshRendererFileId;
+                if (render && filter == 0) (filter, renderer) = (Allocate(), Allocate());
                 Begin(1, go, "GameObject");
                 Line("  serializedVersion: 6");
                 Line("  m_Component:");
-                Line("  - component: " + Ref(tr));
-                if (render)
+                var emitted = new HashSet<long>();
+                void Link(long id)
                 {
-                    Line("  - component: " + Ref(filter));
-                    Line("  - component: " + Ref(renderer));
+                    if (emitted.Add(id)) Line("  - component: " + Ref(id));
                 }
+                foreach (long id in node.Data.ComponentOrder)
+                    if (render || (id != filter && id != renderer)) Link(id);
+                Link(tr);
+                if (render) { Link(filter); Link(renderer); }
+                foreach (var component in node.Components) Link(component.FileId);
                 Line("  m_Layer: 0");
                 Line("  m_Name: " + YamlWriter.Quote(node.Name));
                 Line("  m_TagString: Untagged");
@@ -110,11 +116,25 @@ namespace Unilacrum.Yaml
             }
             if (ext == ".unity")
             {
-                Begin(RootsClass, long.MaxValue, "SceneRoots");
+                Begin(RootsClass, rootsId, "SceneRoots");
                 References("m_Roots", children[null]);
             }
 
-            var main = new UnityAsset(fileName, UnityYamlFile.Parse(text.ToString()),
+            var content = UnityYamlFile.Parse(text.ToString());
+            if (ordered.Any(n => n.Components.Count != 0))
+            {
+                var message = YamlProtobuf.ToMessage(content, includeSource: false);
+                foreach (var node in ordered)
+                    foreach (var component in node.Components)
+                    {
+                        var doc = component.ToDocument();
+                        if (!node.UnityIds().HasValue)
+                            new SceneComponent(doc).Owner().Scalar = ids[node.Id].GameObject.ToString(Invariant);
+                        message.Documents.Add(doc);
+                    }
+                content = YamlProtobuf.FromMessage(message);
+            }
+            var main = new UnityAsset(fileName, content,
                 Meta(Guid.NewGuid().ToString("N"), ext == ".unity" ? "DefaultImporter" : "PrefabImporter"));
             var assets = new List<UnityAsset> { main };
             assets.AddRange(meshes.Values);
