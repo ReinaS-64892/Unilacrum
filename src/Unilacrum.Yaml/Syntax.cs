@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
+
+namespace Unilacrum.Yaml
+{
+    public sealed class UnityDocument
+    {
+        public int? ClassId { get; }
+        public long? FileId { get; }
+        public bool Stripped { get; }
+        public YamlNode Root { get; }
+
+        internal UnityDocument(int? classId, long? fileId, bool stripped, YamlNode root)
+        {
+            ClassId = classId;
+            FileId = fileId;
+            Stripped = stripped;
+            Root = root;
+        }
+    }
+
+    public abstract class YamlNode
+    {
+        public int Line { get; }
+        public int Column { get; }
+        public int Offset { get; }
+        public int Length { get; }
+        public string? Tag { get; }
+
+        internal YamlNode(NodeEvent start, ParsingEvent end, int sourceOffset)
+        {
+            Line = checked((int)start.Start.Line);
+            Column = checked((int)start.Start.Column);
+            Offset = checked((int)start.Start.Index + sourceOffset);
+            Length = checked((int)(end.End.Index - start.Start.Index));
+            Tag = start.Tag.IsEmpty ? null : start.Tag.Value;
+        }
+    }
+
+    public sealed class YamlScalar : YamlNode
+    {
+        public string Value { get; }
+        public ScalarStyle Style { get; }
+
+        internal YamlScalar(Scalar scalar, int offset) : base(scalar, scalar, offset)
+        {
+            Value = scalar.Value;
+            Style = scalar.Style;
+        }
+    }
+
+    public sealed class YamlSequence : YamlNode
+    {
+        public IReadOnlyList<YamlNode> Items { get; }
+        internal YamlSequence(SequenceStart start, SequenceEnd end, int offset, List<YamlNode> items)
+            : base(start, end, offset) => Items = items.AsReadOnly();
+    }
+
+    public sealed class YamlMapping : YamlNode
+    {
+        // A list preserves order and duplicate keys in legacy serialized fields.
+        public IReadOnlyList<(YamlNode Key, YamlNode Value)> Entries { get; }
+        internal YamlMapping(MappingStart start, MappingEnd end, int offset, List<(YamlNode, YamlNode)> entries)
+            : base(start, end, offset) => Entries = entries.AsReadOnly();
+
+        public IEnumerable<YamlNode> Values(string key)
+        {
+            foreach (var entry in Entries)
+                if (entry.Key is YamlScalar scalar && scalar.Value == key)
+                    yield return entry.Value;
+        }
+    }
+}

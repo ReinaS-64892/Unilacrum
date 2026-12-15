@@ -5,6 +5,7 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/src/">
+    <Project Path="src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <Project Path="src/Unilacrum/Unilacrum.csproj" />
   </Folder>
   <Folder Name="/tests/">
