@@ -103,19 +103,35 @@ Transform:
         scene += (f"--- !u!114 &{i}\nMonoBehaviour:\n  m_GameObject: {{fileID: 1}}\n"
                   f"  m_Script: {{fileID: {file_id}, guid: {'c' * 32}, type: 3}}\n")
     write(prefab, scene)
-    write(large / "Assets/Nested.prefab", "--- !u!1001 &6\nPrefabInstance: {}\n")
+    write(large / "Assets/Broken.prefab", "--- !u!1001 &6\nPrefabInstance: {}\n")
+    write(large / "Assets/Nested.prefab", """--- !u!1001 &6
+PrefabInstance:
+  m_Modification:
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 1, guid: cccccccccccccccccccccccccccccccc, type: 3}
+      propertyPath: SECRET
+      value: SECRET
+      objectReference: {fileID: 0}
+  m_SourcePrefab: {fileID: 100100000, guid: cccccccccccccccccccccccccccccccc, type: 3}
+--- !u!4 &9 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2, guid: cccccccccccccccccccccccccccccccc, type: 3}
+  m_PrefabInstance: {fileID: 6}
+""")
     result = run(2, "run", large, work / "many", "--scenes")
     assert result["FormatVersion"] == 2
     assert result["Counts"]["Excluded"] == result["SuppressedDuplicates"] == 505
     assert len(result["Examples"]) == 500
-    assert "PrefabInstance" in {x["Code"] for x in result["Examples"]}
-    assert result["Counts"] == {"Excluded": 505, "PrefabInstance": 1}
+    assert "InvalidWithPrefab" in {x["Code"] for x in result["Examples"]}
+    assert result["Counts"] == {"Excluded": 505, "InvalidWithPrefab": 1}
     assert result["Classes"]["114"] == dict(Seen=3, Files=1, Omitted=0, ImportFailed=0, VerifiedGeneric=3)
     assert result["SceneChanges"] == 0 and "Component" not in result["Counts"]
     assert [s["Counts"]["VerifiedGeneric"] for s in result["Scripts"]] == [2, 1]
     assert result["VerifiedNonDefaultAttributes"] == dict(Active=1, Layer=1, Tag=1, StaticFlags=1)
     assert result["Classes"]["1001"]["ImportFailed"] == 1
-    assert result["ImportOutcomes"] == dict(Imported=1, PrefabInstance=1)
+    assert result["ImportOutcomes"] == dict(Imported=2, InvalidWithPrefab=1)
+    assert result["VerifiedPrefabInstances"] == result["VerifiedStripped"] == result["VerifiedOverrides"] == 1
     assert [s["Counts"]["Seen"] for s in result["Scripts"]] == [2, 1]
     assert all(s["Kind"] == "PackageSource" for s in result["Scripts"])
     mapping = json.loads((work / "many/private/scripts.json").read_text())

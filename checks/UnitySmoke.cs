@@ -78,6 +78,17 @@ public static class UnitySmoke
         {
             Check(parent.transform.childCount == 0, "missing static writer created objects");
         }
+        var linked = new SceneDocument();
+        linked.AddPrefabInstance(42, new string('a', 32));
+        try
+        {
+            using var unsupported = UnityScene.Export(linked, parent.transform);
+            throw new InvalidOperationException("Silently dropped prefab instance");
+        }
+        catch (NotSupportedException)
+        {
+            Check(parent.transform.childCount == 0, "unsupported prefab created objects");
+        }
         scene.Nodes[0].AddComponent(114, -50, "MonoBehaviour");
         try
         {

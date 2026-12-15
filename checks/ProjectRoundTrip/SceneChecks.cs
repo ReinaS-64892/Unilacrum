@@ -39,13 +39,12 @@ internal static class SceneChecks
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (sourceModel == null && asset.Content != null &&
-                    asset.Content.Documents.FirstOrDefault(d => d.Stripped || d.ClassId == 1001) is { } blocker &&
-                    error is NotSupportedException)
+                if (sourceModel == null && error is InvalidDataException &&
+                    asset.Content?.Documents.FirstOrDefault(d => d.Stripped || d.ClassId == 1001) is { } prefab)
                 {
-                    outcome = blocker.Stripped ? "Stripped" : "PrefabInstance";
-                    report.Issue(stage, outcome, path, "Prefab 展開が必要なため変換を中断", true,
-                        before: blocker.Root.Line, classId: blocker.ClassId);
+                    outcome = "InvalidWithPrefab";
+                    report.Issue(stage, outcome, path, "PrefabInstance を含むファイルの構造検査に失敗", true,
+                        before: prefab.Root.Line, classId: prefab.ClassId);
                 }
                 else if (sourceModel == null && asset.Content?.Documents.Any(d => d.ClassId == 224) == true &&
                          error is InvalidDataException)
@@ -73,6 +72,40 @@ internal static class SceneChecks
             return;
         }
         var documents = input.Documents.ToDictionary(d => d.FileId!.Value);
+        var instances = copy.PrefabInstances.ToDictionary(p => p.FileId);
+        foreach (var source in original.PrefabInstances)
+        {
+            if (!instances.Remove(source.FileId, out var restored) ||
+                source.HierarchyLink != restored.HierarchyLink || source.SiblingIndex != restored.SiblingIndex)
+            {
+                report.Issue("scene-compare", "PrefabLink", path, "Prefab の参照または兄弟順が異なる");
+                continue;
+            }
+            var expected = source.Stripped.Select(d => d.FileId)
+                .Concat(source.ComponentDocuments.Select(c => c.FileId)).Append(source.FileId).ToHashSet();
+            bool match = true;
+            foreach (var doc in restored.Stripped.Concat(restored.ComponentDocuments.Select(c => c.ToDocument()))
+                         .Append(restored.ToDocument()))
+            {
+                if (!expected.Remove(doc.FileId) ||
+                    !YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(documents[doc.FileId]), doc))
+                {
+                    match = false;
+                    continue;
+                }
+                if (doc.Stripped) report.VerifiedStripped++;
+                else if (doc.ClassId != 1001) verified.Add(doc.FileId);
+            }
+            if (!match || expected.Count != 0)
+                report.Issue("scene-compare", "PrefabData", path, "Prefab の変更・追加文書・stripped 文書が異なる");
+            else
+            {
+                report.VerifiedPrefabInstances++;
+                report.VerifiedOverrides += source.Overrides.Count();
+            }
+        }
+        if (instances.Count != 0)
+            report.Issue("scene-compare", "PrefabCount", path, "復元側で Prefab が増加");
         var before = new Dictionary<string, int>();
         var after = new Dictionary<string, int>();
         var meshA = new Dictionary<string, int>();
@@ -91,7 +124,7 @@ internal static class SceneChecks
             after.Add(y.Id, i);
             void Diff(string code, string reason) =>
                 report.Issue("scene-compare", code, path, reason, position: $"node[{i}]");
-            if (x.Name != y.Name || (x.ParentId == null ? -1 : before[x.ParentId]) !=
+            if (x.Name != y.Name || x.PrefabParentFileId != y.PrefabParentFileId || (x.ParentId == null ? -1 : before[x.ParentId]) !=
                 (y.ParentId == null ? -1 : after[y.ParentId]))
                 Diff("Hierarchy", "名前・親子関係・兄弟順の違い");
             void Attribute(string key, bool matches, bool nonDefault, string reason)

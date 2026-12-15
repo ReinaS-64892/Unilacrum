@@ -42,7 +42,8 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 - run では格納時の目録と比較し、元側の追加・消失は SourceAdded・SourceRemoved として再検査対象にする。バイト比較で復元側だけが格納時のハッシュと一致すれば SourceChanged。YAML 構文木の比較では元側の変更を特定できない。
 - --scenes の ImportOutcomes はファイル単位の取込結果。Classes は ClassID ごとの文書数（Seen）、該当ファイル数（Files）、文書単位の省略数（Omitted）、取込失敗ファイルに含まれる文書数（ImportFailed）。属性の差分や描画リソースの未解決は別途 Counts に記録する。省略ゼロでも全フィールドの対応を保証しない。
 - VerifiedNonDefaultAttributes は --scenes で取込後と再出力・再取込後のノード ID と属性値が一致した件数。既定値以外（無効、Untagged 以外、レイヤー 0 以外、静的フラグ非ゼロ）を属性別に数える。値自体は出力しない。取込が中断したファイルは含めない。
-- Classes と Scripts の VerifiedGeneric は、汎用コンポーネントの往復一致を確認した文書数。所有ノードとコンポーネント順、ClassID、fileID、タグ、キーと値、配列順、参照を照合する。表記や空白は比較しない。ComponentOrder は所有者・個数・順序の差分、ComponentData は文書内容の差分。型付きの Transform や、PrefabInstance で取込が中断した文書は VerifiedGeneric に含めない。
+- Classes と Scripts の VerifiedGeneric は、汎用コンポーネントの往復一致を確認した文書数。所有ノードとコンポーネント順、ClassID、fileID、タグ、キーと値、配列順、参照を照合する。表記や空白は比較しない。ComponentOrder は所有者・個数・順序の差分、ComponentData は文書内容の差分。型付きの Transform や、取込が中断したファイルの文書は VerifiedGeneric に含めない。
+- VerifiedPrefabInstances は参照・変更・追加コンポーネント・stripped 文書と兄弟位置が往復一致したインスタンス数。VerifiedOverrides はその中の m_Modifications 要素数、VerifiedStripped は一致した stripped 文書数。追加ノードの親は PrefabParentFileId を別途照合する。外部アセットの中身や実行時の反映結果までは検証しない。InvalidWithPrefab はインスタンスを含むファイルの構造検査失敗、PrefabLink・PrefabData・PrefabCount は復元後のリンク・文書・個数の差分を示す。
 - Scripts は ClassID 114 の m_Script を GUID と fileID の組でまとめる。番号は実行ごとに割り当て、参照情報の欠落・形式不正は Unknown に合算する。Kind は .meta の場所と対応する拡張子から推定する。PackageSource は Packages 以下の .cs に対応するメタ情報を示す。ソースや IL の解析、ライセンス判定は行わない。
 - 復元先を変更した後などは、出力先を変えて次のコマンドで再比較できる。
 
