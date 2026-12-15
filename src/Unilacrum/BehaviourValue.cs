@@ -1,8 +1,10 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using Unilacrum.Behaviours;
 using Kind = Unilacrum.Yaml.Wire.Node.KindOneofCase;
 
@@ -72,6 +74,53 @@ namespace Unilacrum
             }
         }
 
+        private string? Channels => Type switch
+        {
+            "UnityEngine.Vector2" => "xy",
+            "UnityEngine.Vector3" => "xyz",
+            "UnityEngine.Quaternion" or "UnityEngine.Vector4" => "xyzw",
+            "UnityEngine.Color" => "rgba",
+            _ => null
+        };
+
+        // UnityEngine is not a runtime dependency. Color uses Vector4 in RGBA order.
+        public object? NumericValue
+        {
+            get
+            {
+                if (Shape != BehaviourShape.Value || ValueKind != BehaviourKind.EngineValue ||
+                    Channels is not string keys) return null;
+                Span<float> values = stackalloc float[4];
+                for (int i = 0; i < keys.Length; i++)
+                    if (Single(Raw, keys[i].ToString()) is not { Kind: Kind.Scalar } channel ||
+                        !float.TryParse(channel.Scalar, NumberStyles.Float, Invariant, out values[i]))
+                        return null;
+                return keys.Length switch
+                {
+                    2 => new Vector2(values[0], values[1]),
+                    3 => new Vector3(values[0], values[1], values[2]),
+                    _ when Type == "UnityEngine.Quaternion" => new Quaternion(values[0], values[1], values[2], values[3]),
+                    _ => new Vector4(values[0], values[1], values[2], values[3])
+                };
+            }
+            set
+            {
+                if (NumericValue is not object original || value == null || value.GetType() != original.GetType())
+                    throw new ArgumentException("Expected a matching vector or quaternion.", nameof(value));
+                float[] values = value switch
+                {
+                    Vector2 v => new[] { v.X, v.Y },
+                    Vector3 v => new[] { v.X, v.Y, v.Z },
+                    Quaternion q => new[] { q.X, q.Y, q.Z, q.W },
+                    Vector4 v => new[] { v.X, v.Y, v.Z, v.W },
+                    _ => throw new InvalidOperationException()
+                };
+                string keys = Channels!;
+                for (int i = 0; i < keys.Length; i++)
+                    Raw[keys[i].ToString()].Scalar = values[i].ToString("R", Invariant);
+            }
+        }
+
         public string? EnumName => ValueKind == BehaviourKind.Enum && Scalar is long number
             ? owner.DataType(member)?.EnumValues.FirstOrDefault(p => p.Value == number.ToString(Invariant)).Key : null;
 
@@ -122,6 +171,52 @@ namespace Unilacrum
             }
         }
 
+        // Unity text serialization can represent integer collections as one hex
+        // scalar. Preserve the original spelling until the caller replaces the array.
+        public Array? PackedValues
+        {
+            get
+            {
+                if (Shape is not (BehaviourShape.Array or BehaviourShape.List) || Raw.Kind != Kind.Scalar ||
+                    ValueKind != BehaviourKind.Primitive || Type is not ("byte" or "int")) return null;
+                int width = Type == "byte" ? 2 : 8;
+                string text = Raw.Scalar;
+                if (text.Length % width != 0) return null;
+                byte[] bytes = new byte[text.Length / 2];
+                for (int i = 0; i < bytes.Length; i++)
+                    if (!byte.TryParse(text.AsSpan(2 * i, 2), NumberStyles.AllowHexSpecifier, Invariant, out bytes[i]))
+                        return null;
+                if (width == 2) return bytes;
+                int[] values = new int[bytes.Length / 4];
+                for (int i = 0; i < values.Length; i++)
+                    values[i] = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4 * i));
+                return values;
+            }
+            set
+            {
+                if (Shape is not (BehaviourShape.Array or BehaviourShape.List) || Raw.Kind != Kind.Scalar ||
+                    ValueKind != BehaviourKind.Primitive) throw new InvalidOperationException("Expected a packed collection.");
+                byte[] bytes;
+                if (Type == "byte" && value is byte[] octets) bytes = octets;
+                else if (Type == "int" && value is int[] values)
+                {
+                    bytes = new byte[checked(values.Length * 4)];
+                    for (int i = 0; i < values.Length; i++)
+                        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4 * i), values[i]);
+                }
+                else throw new ArgumentException("Expected a matching integer array.", nameof(value));
+                const string digits = "0123456789abcdef";
+                Raw.Scalar = string.Create(checked(bytes.Length * 2), bytes, (chars, data) =>
+                {
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        chars[2 * i] = digits[data[i] >> 4];
+                        chars[2 * i + 1] = digits[data[i] & 15];
+                    }
+                });
+            }
+        }
+
         public BehaviourFieldStatus Status
         {
             get
@@ -129,6 +224,8 @@ namespace Unilacrum
                 if (ValueKind == BehaviourKind.Unknown) return BehaviourFieldStatus.UnknownType;
                 if (Shape is BehaviourShape.Array or BehaviourShape.List)
                 {
+                    if (Raw.Kind == Kind.Scalar && ValueKind == BehaviourKind.Primitive && Type is "int" or "byte")
+                        return PackedValues == null ? BehaviourFieldStatus.TypeMismatch : BehaviourFieldStatus.Matched;
                     if (Raw.Kind == Kind.Scalar && ValueKind is BehaviourKind.Primitive or BehaviourKind.Enum &&
                         Type != "string" && Raw.Scalar.Length % 2 == 0 && Raw.Scalar.All(Uri.IsHexDigit))
                         return BehaviourFieldStatus.Packed;
@@ -147,6 +244,7 @@ namespace Unilacrum
                     BehaviourKind.Struct or BehaviourKind.Class => Raw.Kind == Kind.Mapping,
                     BehaviourKind.ObjectReference => ObjectReference != null,
                     BehaviourKind.ManagedReference => ManagedReferenceId.HasValue,
+                    BehaviourKind.EngineValue when Channels != null => NumericValue != null,
                     BehaviourKind.EngineValue => Raw.Kind == Kind.Mapping || (Type == "UnityEngine.Hash128" && Raw.Kind == Kind.Scalar),
                     _ => null
                 };

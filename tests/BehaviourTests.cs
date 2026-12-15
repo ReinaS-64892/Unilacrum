@@ -88,7 +88,9 @@ public sealed class BehaviourTests : IDisposable
         Assert.Equal("00123", script["label"].Value.Scalar);
         Assert.Equal(BehaviourFieldStatus.Missing, script["missing"].Status);
         Assert.Equal(BehaviourFieldStatus.UnknownField, script["m_Future"].Status);
-        Assert.Equal(BehaviourFieldStatus.Packed, script["bytes"].Status);
+        Assert.Equal(BehaviourFieldStatus.Matched, script["bytes"].Status);
+        Assert.Equal(new byte[] { 0, 10, 255 }, Assert.IsType<byte[]>(script["bytes"].Value.PackedValues));
+        script["bytes"].Value.PackedValues = new byte[] { 255, 1 };
         Assert.Equal(2, script["target"].Value.ObjectReference.FileId);
         Assert.Equal(10, script["payload"].Value.ManagedReferenceId);
         Assert.Equal("kept", script["payload"].Value.ManagedEntry["data"]["custom"].Scalar);
@@ -100,6 +102,7 @@ public sealed class BehaviourTests : IDisposable
         script["active"].Value.Scalar = false;
         var final = SceneYaml.Import(SceneYaml.Export(Copy(restored), path)[0].Content).Document;
         var fields = final.Nodes[0].Components[0].Properties;
+        Assert.Equal("ff01", fields["bytes"].Scalar);
         Assert.Equal("12", fields["oldCount"].Scalar);
         Assert.Empty(fields.Values("count"));
         Assert.Equal("0", fields["active"].Scalar);
@@ -126,5 +129,32 @@ public sealed class BehaviourTests : IDisposable
         Assert.Throws<InvalidDataException>(() => scene.RegisterBehaviourSchema(schema));
         script.Component.ScriptReference["fileID"].Scalar = "555";
         Assert.False(Assert.Single(Copy(scene).MonoBehaviours).Resolved);
+    }
+
+    [Fact]
+    public void ExternalSchemaSupportsVectorsAndLeavesBrokenValuesIntact()
+    {
+        var scene = new SceneDocument();
+        scene.RegisterBehaviourSchema(new BehaviourSchema
+        {
+            Guid = Guid, FileId = -123,
+            Component = new BehaviourType
+            {
+                Assembly = "Plugin", Name = "Plugin.Marker",
+                Fields =
+                {
+                    new BehaviourMember { Name = "position", Type = "UnityEngine.Vector2", Kind = BehaviourKind.EngineValue },
+                    new BehaviourMember { Name = "color", Type = "UnityEngine.Color", Kind = BehaviourKind.EngineValue }
+                }
+            }
+        });
+        scene.AddNode("root", "Root").AddComponent(114, 3, "MonoBehaviour", ("m_Script", Reference(-123, Guid)),
+            ("position", Mapping(("x", Text("0")), ("y", Text("2.5")))),
+            ("color", Mapping(("r", Text("zero")))));
+        var view = Copy(scene).MonoBehaviours.Single();
+        Assert.Equal(new System.Numerics.Vector2(0, 2.5f), view["position"].Value.NumericValue);
+        Assert.Throws<ArgumentException>(() => view["position"].Value.NumericValue = System.Numerics.Vector3.One);
+        Assert.Equal(BehaviourFieldStatus.TypeMismatch, view["color"].Status);
+        Assert.Equal("zero", view["color"].Raw["r"].Scalar);
     }
 }
