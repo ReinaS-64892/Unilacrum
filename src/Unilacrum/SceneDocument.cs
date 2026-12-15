@@ -11,6 +11,8 @@ namespace Unilacrum
         internal readonly Wire.Node Data;
         internal SceneNode(Wire.Node data) => Data = data;
         public string Id => Data.Id;
+        public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
+        public string MaterialId { get => Data.MaterialId; set => Data.MaterialId = value; }
         public string Name { get => Data.Name; set => Data.Name = value; }
         public string? ParentId => Data.ParentId.Length == 0 ? null : Data.ParentId;
 
@@ -55,7 +57,7 @@ namespace Unilacrum
         }
     }
 
-    public sealed class SceneDocument
+    public sealed partial class SceneDocument
     {
         // Keep the parsed messages so unknown fields survive edits and re-encoding.
         internal readonly Wire.Manifest Manifest;
@@ -74,6 +76,7 @@ namespace Unilacrum
         {
             Manifest = manifest;
             Data = data;
+            LoadResources();
             foreach (var node in data.Nodes) nodes.Add(new SceneNode(node));
             Nodes = nodes.AsReadOnly();
         }
@@ -90,6 +93,7 @@ namespace Unilacrum
         // Breadth-first traversal also validates forward references without recursion.
         public IReadOnlyList<SceneNode> Validate()
         {
+            ValidateResources();
             var ids = new HashSet<string>();
             var children = new Dictionary<string, List<SceneNode>>();
             var ordered = new List<SceneNode>();
