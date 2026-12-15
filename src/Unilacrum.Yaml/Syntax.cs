@@ -53,17 +53,27 @@ namespace Unilacrum.Yaml
 
     public sealed class YamlSequence : YamlNode
     {
+        public bool Flow { get; }
         public IReadOnlyList<YamlNode> Items { get; }
         internal YamlSequence(SequenceStart start, SequenceEnd end, int offset, List<YamlNode> items)
-            : base(start, end, offset) => Items = items.AsReadOnly();
+            : base(start, end, offset)
+        {
+            Flow = start.Style == SequenceStyle.Flow;
+            Items = items.AsReadOnly();
+        }
     }
 
     public sealed class YamlMapping : YamlNode
     {
+        public bool Flow { get; }
         // A list preserves order and duplicate keys in legacy serialized fields.
         public IReadOnlyList<(YamlNode Key, YamlNode Value)> Entries { get; }
         internal YamlMapping(MappingStart start, MappingEnd end, int offset, List<(YamlNode, YamlNode)> entries)
-            : base(start, end, offset) => Entries = entries.AsReadOnly();
+            : base(start, end, offset)
+        {
+            Flow = start.Style == MappingStyle.Flow;
+            Entries = entries.AsReadOnly();
+        }
 
         public IEnumerable<YamlNode> Values(string key)
         {

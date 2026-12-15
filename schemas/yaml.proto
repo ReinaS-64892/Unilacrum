@@ -1,0 +1,39 @@
+syntax = "proto3";
+package unilacrum.yaml.v1;
+option csharp_namespace = "Unilacrum.Yaml.Wire";
+
+// One UTF-8 file, independent of the scene exchange format. Never reuse field numbers.
+message YamlFile {
+  uint32 major = 1;
+  uint32 minor = 2;
+  repeated Document documents = 3;
+  optional bytes source = 4; // Includes original BOM, comments and line endings.
+  bytes source_sha256 = 5;
+}
+message Document {
+  optional int32 class_id = 1;
+  optional sint64 file_id = 2;
+  bool stripped = 3;
+  // One tree in preorder. Flat storage avoids protobuf's recursive message limit.
+  repeated Node nodes = 4;
+}
+message Node {
+  oneof kind {
+    string scalar = 1; // Decoded text; never coerced to a number.
+    uint32 sequence = 2; // Number of child nodes.
+    uint32 mapping = 3; // Number of key/value pairs. Repeated keys are significant.
+  }
+  string tag = 4;
+  bool flow = 5;
+  enum Style {
+    PLAIN = 0;
+    SINGLE_QUOTED = 1;
+    DOUBLE_QUOTED = 2;
+    LITERAL = 3;
+    FOLDED = 4;
+  }
+  Style style = 6;
+  // Optional spans into source, never trusted as edit instructions.
+  uint32 byte_offset = 7;
+  uint32 byte_length = 8;
+}
