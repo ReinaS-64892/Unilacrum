@@ -46,6 +46,16 @@ public static class UnitySmoke
             Check(mat.GetColor("_Color") == new Color(1, .25f, .125f, 1), "color");
         }
         Check(parent && parent.transform.childCount == 0, "cleanup");
+        scene.Nodes[0].AddComponent(114, -50, "MonoBehaviour");
+        try
+        {
+            using var unsupported = UnityScene.Export(scene, parent.transform);
+            throw new InvalidOperationException("Silently dropped component");
+        }
+        catch (NotSupportedException)
+        {
+            Check(parent.transform.childCount == 0, "unsupported component created objects");
+        }
         UnityEngine.Object.DestroyImmediate(parent);
         Debug.Log("UNILACRUM_SMOKE_OK " + Application.unityVersion);
     }

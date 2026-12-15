@@ -7,14 +7,16 @@ internal sealed class ComponentStatistics
     internal sealed class Counter
     {
         public int Seen { get; private set; }
+        public int VerifiedGeneric { get; private set; }
         public int Omitted { get; private set; }
         public int ImportFailed { get; private set; }
         public int Files { get; private set; }
         private string? lastFile;
 
-        public void Add(string path, bool omitted, bool failed)
+        public void Add(string path, bool omitted, bool failed, bool verified)
         {
             Seen++;
+            if (verified) VerifiedGeneric++;
             if (omitted) Omitted++;
             if (failed) ImportFailed++;
             if (path != lastFile) Files++;
@@ -68,7 +70,8 @@ internal sealed class ComponentStatistics
         return alias;
     }
 
-    public void Record(UnityAsset asset, SceneImport? imported, string outcome, Report report)
+    public void Record(UnityAsset asset, SceneImport? imported, string outcome, Report report,
+        HashSet<long> verified)
     {
         ImportOutcomes[outcome] = ImportOutcomes.GetValueOrDefault(outcome) + 1;
         if (asset.Content == null) return;
@@ -81,13 +84,14 @@ internal sealed class ComponentStatistics
             bool omitted = entries.Any(e => e.Kind is OmissionKind.Component or OmissionKind.Unattached or OmissionKind.Settings);
             if (doc.ClassId is not int cls) continue;
             if (!classes.TryGetValue(cls, out var counts)) classes.Add(cls, counts = new());
-            counts.Add(asset.Path, omitted, imported == null);
+            bool matched = doc.FileId is long id && verified.Contains(id);
+            counts.Add(asset.Path, omitted, imported == null, matched);
             string? script = null;
             if (cls == 114)
             {
                 script = Script(doc);
                 if (!scripts.TryGetValue(script, out var stats)) scripts.Add(script, stats = new());
-                stats.Add(asset.Path, omitted, imported == null);
+                stats.Add(asset.Path, omitted, imported == null, matched);
             }
             foreach (var loss in entries)
             {

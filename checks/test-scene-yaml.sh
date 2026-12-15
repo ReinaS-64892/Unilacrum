@@ -10,6 +10,7 @@ cli=src/Unilacrum.Cli/bin/Release/net10.0/unilacrum-cli.dll
 for project in source restored; do
     p="$work/$project"
     mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
+    cp checks/UnilacrumProbe.cs "$p/Assets/"
     cp checks/{ReportFixture,YamlFixture,SceneYamlSmoke}.cs "$p/Assets/Editor/"
     printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
     echo '{"dependencies":{}}' > "$p/Packages/manifest.json"
@@ -22,6 +23,7 @@ run_unity() {
 run_unity source Create
 src="$work/source/Assets"
 dest="$work/restored/Assets"
+cp "$src/UnilacrumProbe.cs.meta" "$dest/"
 dotnet "$cli" yaml-to-scene "$src/Hierarchy.unity" "$work/hierarchy.ulac"
 dotnet "$cli" scene-to-yaml "$work/hierarchy.ulac" "$dest/Root.prefab"
 dotnet "$cli" yaml-to-scene "$src/Bridge.prefab" "$work/bridge.ulac"

@@ -147,9 +147,9 @@ internal sealed class Report
         md.AppendLine($"\n重複排除 {SuppressedDuplicates} 件。ディレクトリ別上位と全分類は JSON を参照。");
         if (CheckScenes)
         {
-            md.AppendLine("\n|ClassID|文書数|ファイル数|省略|取込失敗ファイル内|\n|---|---|---|---|---|");
+            md.AppendLine("\n|ClassID|文書数|ファイル数|汎用往復一致|省略|取込失敗ファイル内|\n|---|---|---|---|---|---|");
             foreach (var (cls, stats) in Components.Classes.OrderByDescending(c => c.Value.Seen))
-                md.AppendLine($"|{cls}|{stats.Seen}|{stats.Files}|{stats.Omitted}|{stats.ImportFailed}|");
+                md.AppendLine($"|{cls}|{stats.Seen}|{stats.Files}|{stats.VerifiedGeneric}|{stats.Omitted}|{stats.ImportFailed}|");
         }
         md.AppendLine("\n各分類から順に合計最大 500 件を掲載。文書と行は 1 始まり、0 は該当なし。\n");
         md.AppendLine("|工程|番号|種別|文書|位置|元行|復元行|分類|ClassID|スクリプト|理由|\n|---|---|---|---|---|---|---|---|---|---|---|");

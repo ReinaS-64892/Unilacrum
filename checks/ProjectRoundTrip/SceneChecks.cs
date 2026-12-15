@@ -2,8 +2,7 @@ using Unilacrum.Yaml;
 
 namespace Unilacrum.ProjectTest;
 
-// Additional semantic test. Keep the complete project independent of the smaller
-// SceneDocument model, whose export cannot carry arbitrary custom components.
+// Additional semantic test, independent of the complete project archive.
 internal static class SceneChecks
 {
     public static void Run(string source, string local, Report report)
@@ -16,6 +15,7 @@ internal static class SceneChecks
             if (ext is not (".unity" or ".prefab")) continue;
             string path = asset.Path;
             var stage = "scene-import";
+            var verified = new HashSet<long>();
             SceneImport? sourceModel = null;
             string outcome = "ImportError";
             try
@@ -32,9 +32,9 @@ internal static class SceneChecks
                 var decoded = ScenePackage.Read(stream);
                 stage = "scene-export";
                 var exported = SceneYaml.Export(decoded, "Test" + ext);
-                var restored = SceneYaml.Import(exported[0].Content!, new ReferenceIndex(exported));
+                var restored = SceneYaml.Import(exported[0].Content!, new ReferenceIndex(exported), allowLoss: true);
                 stage = "scene-compare";
-                Compare(path, sourceModel.Document, restored.Document, report);
+                Compare(path, asset.Content, sourceModel.Document, restored.Document, report, verified);
                 report.Scenes++;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
@@ -57,12 +57,13 @@ internal static class SceneChecks
             }
             finally
             {
-                report.Components.Record(asset, sourceModel, outcome, report);
+                report.Components.Record(asset, sourceModel, outcome, report, verified);
             }
         }
     }
 
-    static void Compare(string path, SceneDocument original, SceneDocument copy, Report report)
+    static void Compare(string path, UnityYamlFile input, SceneDocument original, SceneDocument copy,
+        Report report, HashSet<long> verified)
     {
         var a = original.Validate();
         var b = copy.Validate();
@@ -71,6 +72,7 @@ internal static class SceneChecks
             report.Issue("scene-compare", "ObjectCount", path, "GameObject 数の違い");
             return;
         }
+        var documents = input.Documents.ToDictionary(d => d.FileId!.Value);
         var before = new Dictionary<string, int>();
         var after = new Dictionary<string, int>();
         var meshA = new Dictionary<string, int>();
@@ -95,6 +97,22 @@ internal static class SceneChecks
             if (x.LocalPosition != y.LocalPosition || x.LocalScale != y.LocalScale ||
                 (x.LocalRotation != y.LocalRotation && x.LocalRotation != -y.LocalRotation))
                 Diff("Transform", "ローカル位置・回転・スケールの違い");
+            if (x.Id != y.Id || !x.SourceComponentOrder.SequenceEqual(y.SourceComponentOrder) ||
+                x.Components.Count != y.Components.Count)
+                Diff("ComponentOrder", "所有者・コンポーネントの数または順序が異なる");
+            else
+            {
+                for (int j = 0; j < x.Components.Count; j++)
+                {
+                    var component = x.Components[j];
+                    var raw = YamlProtobuf.ToDocument(documents[component.FileId]);
+                    if (YamlProtobuf.SameStructure(raw, y.Components[j].ToDocument()))
+                        verified.Add(component.FileId);
+                    else report.Issue("scene-compare", "ComponentData", path,
+                        "コンポーネントの識別子・フィールドまたは参照が異なる",
+                        position: $"node[{i}].component[{j}]", classId: component.ClassId);
+                }
+            }
             if (x.MeshId.Length == 0 || y.MeshId.Length == 0)
             {
                 if (x.MeshId != y.MeshId) Diff("Renderer", "描画要素の有無が異なる");

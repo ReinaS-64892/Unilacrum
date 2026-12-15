@@ -32,7 +32,15 @@ public static class SceneYamlSmoke
         YamlFixture.Create();
         var root = new GameObject("Bridge");
         root.AddComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Triangle.asset");
+        var a = root.AddComponent<UnilacrumProbe>();
         root.AddComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Color.mat");
+        var b = root.AddComponent<UnilacrumProbe>();
+        a.label = "001: 光";
+        a.samples = new[] { 42, -7, 0 };
+        a.target = root.GetComponent<MeshRenderer>();
+        a.anchor = root.transform;
+        a.other = b;
+        b.other = a;
         PrefabUtility.SaveAsPrefabAsset(root, "Assets/Bridge.prefab");
     }
 
@@ -47,6 +55,12 @@ public static class SceneYamlSmoke
             Quaternion.Angle(child.localRotation, Quaternion.Euler(35, 60, 15)) > .05f)
             throw new InvalidDataException("Unity-authored hierarchy changed.");
         var bridge = EditorSceneManager.OpenScene("Assets/Bridge.unity").GetRootGameObjects()[0];
+        var probes = bridge.GetComponents<UnilacrumProbe>();
+        if (probes.Length != 2 || probes[0].label != "001: 光" ||
+            probes[0].samples.Length != 3 || probes[0].samples[1] != -7 ||
+            probes[0].target != bridge.GetComponent<MeshRenderer>() || probes[0].anchor != bridge.transform ||
+            probes[0].other != probes[1] || probes[1].other != probes[0])
+            throw new InvalidDataException("Script data or component reference changed.");
         var mesh = bridge.GetComponent<MeshFilter>().sharedMesh;
         var material = bridge.GetComponent<MeshRenderer>().sharedMaterial;
         if (bridge.name != "Bridge" || !mesh || mesh.vertices[1] != Vector3.up ||

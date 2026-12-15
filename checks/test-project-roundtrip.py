@@ -108,8 +108,10 @@ Transform:
     assert result["FormatVersion"] == 2
     assert result["Counts"]["Excluded"] == result["SuppressedDuplicates"] == 505
     assert len(result["Examples"]) == 500
-    assert {"Layer", "Component", "PrefabInstance"} <= {x["Code"] for x in result["Examples"]}
-    assert result["Classes"]["114"] == dict(Seen=3, Files=1, Omitted=3, ImportFailed=0)
+    assert {"Layer", "PrefabInstance"} <= {x["Code"] for x in result["Examples"]}
+    assert result["Classes"]["114"] == dict(Seen=3, Files=1, Omitted=0, ImportFailed=0, VerifiedGeneric=3)
+    assert result["SceneChanges"] == 0 and "Component" not in result["Counts"]
+    assert [s["Counts"]["VerifiedGeneric"] for s in result["Scripts"]] == [2, 1]
     assert result["Classes"]["1001"]["ImportFailed"] == 1
     assert result["ImportOutcomes"] == dict(WithOmissions=1, PrefabInstance=1)
     assert [s["Counts"]["Seen"] for s in result["Scripts"]] == [2, 1]
