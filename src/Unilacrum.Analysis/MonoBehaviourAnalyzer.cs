@@ -107,7 +107,8 @@ public static class MonoBehaviourAnalyzer
                     references.Add(Compile(target).ToMetadataReference());
                 else project.Issues.Add(new("MissingAssemblyReference", group.Name));
             }
-            var trees = group.Files.Select(f => CSharpSyntaxTree.ParseText(project.Read(f), parse, path: f));
+            var localParse = parse.WithPreprocessorSymbols(project.Defines.Concat(group.VersionDefines).Distinct());
+            var trees = group.Files.Select(f => CSharpSyntaxTree.ParseText(project.Read(f), localParse, path: f));
             var compilation = CSharpCompilation.Create(group.Name, trees, references, Options);
             built.Add(group.Name, compilation);
             building.Remove(group.Name);
@@ -131,6 +132,6 @@ public static class MonoBehaviourAnalyzer
             if (reader.GetAssemblyOrModuleSymbol(plugin.Reference) is IAssemblySymbol symbol) extractor.Visit(symbol);
             else project.Issues.Add(new("UnreadableAssembly", plugin.Path));
         }
-        return extractor.Finish();
+        return extractor.Finish() with { Environment = project.Environment };
     }
 }

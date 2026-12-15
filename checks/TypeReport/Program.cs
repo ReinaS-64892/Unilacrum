@@ -11,7 +11,7 @@ try
     var plugins = new List<string>();
     var defines = new List<string>();
     string? scripts = null, bindings = null;
-    string platform = "Editor";
+    string platform = "Editor", editorTarget = "Standalone";
     for (int i = 2; i < args.Length; i += 2)
     {
         var value = args[i + 1];
@@ -19,6 +19,7 @@ try
         {
             case "--define": defines.Add(value); break;
             case "--dll": plugins.Add(value); break;
+            case "--editor-target": editorTarget = value; break;
             case "--platform": platform = value; break;
             case "--scripts": scripts = value; break;
             case "--bindings": bindings = value; break;
@@ -33,7 +34,7 @@ try
         return Usage();
     var analysis = MonoBehaviourAnalyzer.AnalyzeProject(root, new()
     {
-        Defines = defines, ExternalDlls = plugins, Platform = platform
+        Defines = defines, ExternalDlls = plugins, Platform = platform, EditorTarget = editorTarget
     });
     var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     var mapping = bindings == null ? [] :
@@ -61,6 +62,10 @@ try
     var summary = new
     {
         FormatVersion = 1,
+        PackageCount = analysis.Environment.Packages.Length,
+        DependencyCount = analysis.Environment.Dependencies.Length,
+        VersionDefineCount = analysis.Environment.Assemblies.Sum(a => a.VersionDefines.Length),
+        DisabledAssemblies = analysis.Environment.Assemblies.Count(a => !a.Enabled),
         SourceComponents = analysis.Components.Count(c => c.Origin == Origin.Source),
         MetadataComponents = analysis.Components.Count(c => c.Origin == Origin.Metadata),
         DataTypes = analysis.DataTypes.Length,
@@ -94,7 +99,7 @@ catch (Exception ex) when (ex is not OutOfMemoryException)
 
 static int Usage()
 {
-    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--dll RELATIVE_PATH] [--define SYMBOL] [--platform Editor] [--scripts private/scripts.json] [--bindings bindings.json]");
+    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--dll RELATIVE_PATH] [--define SYMBOL] [--platform Editor] [--editor-target Standalone] [--scripts private/scripts.json] [--bindings bindings.json]");
     return 2;
 }
 

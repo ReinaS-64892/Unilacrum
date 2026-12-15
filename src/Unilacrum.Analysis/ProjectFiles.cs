@@ -8,6 +8,7 @@ internal sealed class SourceGroup(string name)
 {
     public string Name { get; } = name;
     public List<string> Files { get; } = [];
+    public string[] VersionDefines = [];
     public string[] References = [];
     public string[] Plugins = [];
     public bool AutoReferenced = true, OverrideReferences, NoEngineReferences;
@@ -24,6 +25,12 @@ internal sealed class ProjectFiles
     private readonly Dictionary<string, string> assemblyGuids = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> folders = new(StringComparer.Ordinal);
     private readonly string platform;
+    public readonly Semver.SemVersion? EditorVersion;
+    private readonly PackageCatalog catalog;
+
+    public CompilationEnvironment Environment => new(catalog.Packages, catalog.Dependencies,
+        Defines.Order(StringComparer.Ordinal).ToArray(),
+        Groups.Values.Select(g => new AssemblyConditions(g.Name, g.Enabled, g.VersionDefines)).ToArray());
 
     public ProjectFiles(string root, AnalysisOptions options)
     {
@@ -31,7 +38,8 @@ internal sealed class ProjectFiles
         platform = options.Platform;
         if (!Directory.Exists(Path.Combine(Root, "Assets"))) throw new DirectoryNotFoundException("Expected Assets.");
         Defines.UnionWith(options.Defines);
-        if (platform == "Editor") Defines.Add("UNITY_EDITOR");
+        EditorVersion = ProjectSymbols.Load(this, options);
+        var embedded = new List<string>();
         if (Defines.Any(d => !SyntaxFacts.IsValidIdentifier(d))) throw new ArgumentException("Invalid define.");
         foreach (var folder in new[] { "Assets", "Packages" })
         {
@@ -42,13 +50,17 @@ internal sealed class ProjectFiles
             foreach (var file in Directory.EnumerateFiles(dir, "*", enumeration))
             {
                 var path = Path.GetRelativePath(Root, file).Replace('\\', '/');
-                if (path.StartsWith("Packages/com.unity.", StringComparison.OrdinalIgnoreCase) ||
-                    path.Split('/').Any(p => p.EndsWith('~') || p.StartsWith('.'))) continue;
+                var parts = path.Split('/');
+                if (parts.Any(p => p.EndsWith('~') || p.StartsWith('.'))) continue;
+                if (folder == "Packages" && parts.Length == 3 && parts[2] == "package.json") embedded.Add(path);
+                if (path.StartsWith("Packages/com.unity.", StringComparison.OrdinalIgnoreCase)) continue;
                 if (Path.GetExtension(file).ToLowerInvariant() is ".cs" or ".meta" or ".asmdef" or ".asmref" or ".dll")
                     files.Add(path);
             }
         }
 
+        catalog = new(this);
+        catalog.Load(embedded);
         Groups["Assembly-CSharp"] = new("Assembly-CSharp");
         Groups["Assembly-CSharp-Editor"] = new("Assembly-CSharp-Editor") { Enabled = platform == "Editor" };
         foreach (var file in files.Where(f => f.EndsWith(".asmdef")).Order())
@@ -61,16 +73,16 @@ internal sealed class ProjectFiles
                 ? a.EnumerateArray().Select(v => v.GetString()!).ToArray() : [];
             bool Flag(string key, bool fallback = false) => def.TryGetProperty(key, out var f) ? f.GetBoolean() : fallback;
             var include = Array("includePlatforms");
+            var symbols = catalog.Symbols(def, file);
             var group = new SourceGroup(name)
             {
+                VersionDefines = symbols,
                 References = Array("references"), Plugins = Array("precompiledReferences"),
                 AutoReferenced = Flag("autoReferenced", true), OverrideReferences = Flag("overrideReferences"),
                 NoEngineReferences = Flag("noEngineReferences"),
                 Enabled = !ExternalAssembly.Reserved(name) && (include.Length == 0 || include.Contains(platform)) &&
-                    !Array("excludePlatforms").Contains(platform) && Array("defineConstraints").All(Condition)
+                    !Array("excludePlatforms").Contains(platform) && Array("defineConstraints").All(c => Condition(c, symbols))
             };
-            if (def.TryGetProperty("versionDefines", out var versions) && versions.ValueKind == JsonValueKind.Array &&
-                versions.GetArrayLength() > 0) Issues.Add(new("VersionDefinesRequireExplicitSymbols", file));
             if (!Groups.TryAdd(name, group)) throw new InvalidDataException("Duplicate assembly definition.");
             folders.Add(Path.GetDirectoryName(file)!, name);
             if (Guid(file) is string guid) assemblyGuids.Add(guid, name);
@@ -91,8 +103,25 @@ internal sealed class ProjectFiles
         }
     }
 
-    private bool Condition(string expression) => expression.Split("||", StringSplitOptions.TrimEntries)
-        .Any(term => term.StartsWith('!') ? !Defines.Contains(term[1..]) : Defines.Contains(term));
+    private bool Condition(string expression, string[] local)
+    {
+        bool Defined(string symbol) => Defines.Contains(symbol) || local.Contains(symbol);
+        return expression.Split("||", StringSplitOptions.TrimEntries)
+            .Any(term => term.StartsWith('!') ? !Defined(term[1..].Trim()) : Defined(term));
+    }
+
+    // Only fixed project paths or previously enumerated entries. Never follow a file:
+    // URI from a manifest or a linked settings directory.
+    public string? OptionalFile(string relative)
+    {
+        var path = Root;
+        foreach (var segment in relative.Split('/'))
+        {
+            path = Path.Combine(path, segment);
+            if (!Path.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return null;
+        }
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
 
     public string Resolve(string reference) => reference.StartsWith("GUID:", StringComparison.OrdinalIgnoreCase)
         ? assemblyGuids.GetValueOrDefault(reference[5..], reference) : reference;
