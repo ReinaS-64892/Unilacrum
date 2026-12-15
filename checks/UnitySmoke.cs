@@ -3,6 +3,7 @@ using System.IO;
 using UnityEngine;
 using Unilacrum;
 using Unilacrum.Unity;
+using static Unilacrum.ComponentValue;
 
 public static class UnitySmoke
 {
@@ -44,6 +45,34 @@ public static class UnitySmoke
             var mat = left.GetComponent<MeshRenderer>().sharedMaterial;
             Check(mat == right.GetComponent<MeshRenderer>().sharedMaterial, "material sharing");
             Check(mat.GetColor("_Color") == new Color(1, .25f, .125f, 1), "color");
+            var references = new SceneDocument();
+            var node = references.AddNode("linked", "Linked");
+            node.AddComponent(33, 30, "MeshFilter", ("m_Mesh", Reference(43)));
+            node.AddComponent(23, 31, "MeshRenderer", ("m_Enabled", Text("0")),
+                ("m_Materials", Sequence(Reference(21), Reference(0), Reference(21))));
+            UnityEngine.Object Resolve(ResourceReference link) => link.FileId switch
+            {
+                43 => mesh, 21 => mat, _ => throw new InvalidOperationException("Unexpected resource")
+            };
+            using (var restored = UnityScene.Export(references, parent.transform, null, null, Resolve))
+            {
+                var renderer = restored.Roots[0].GetComponent<MeshRenderer>();
+                var slots = renderer.sharedMaterials;
+                Check(!renderer.enabled && slots.Length == 3 && slots[0] == mat && !slots[1] && slots[2] == mat,
+                    "linked material slots");
+                Check(renderer.GetComponent<MeshFilter>().sharedMesh == mesh, "linked mesh");
+            }
+            Check(mesh && mat, "borrowed resources destroyed");
+            var count = parent.transform.childCount;
+            try
+            {
+                using var invalid = UnityScene.Export(references, parent.transform, null, null, _ => null);
+                throw new Exception("Missing resource not detected");
+            }
+            catch (InvalidOperationException)
+            {
+                Check(parent.transform.childCount == count, "unresolved linked resource cleanup");
+            }
         }
         Check(parent && parent.transform.childCount == 0, "cleanup");
         var attributes = new SceneDocument();
@@ -77,6 +106,17 @@ public static class UnitySmoke
         catch (NotSupportedException)
         {
             Check(parent.transform.childCount == 0, "missing static writer created objects");
+        }
+        var global = new SceneDocument();
+        global.AddSetting(SceneSettingKind.RenderSettings, 2, Mapping(("m_Fog", Text("1"))));
+        try
+        {
+            using var unsupported = UnityScene.Export(global, parent.transform);
+            throw new InvalidOperationException("Silently dropped scene settings");
+        }
+        catch (NotSupportedException)
+        {
+            Check(parent.transform.childCount == 0, "scene settings changed placement");
         }
         var linked = new SceneDocument();
         linked.AddPrefabInstance(42, new string('a', 32));

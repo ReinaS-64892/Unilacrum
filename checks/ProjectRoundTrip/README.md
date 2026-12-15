@@ -29,7 +29,7 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 2. [project.proto](../../schemas/project.proto) の目録と各ペイロードを ZIP に格納する。Unity YAML と .meta は原文なしの [yaml.proto](../../schemas/yaml.proto) から再生成する。FBX、画像、C#、JSON などはストリームで保管し、復元後に SHA-256 でバイト比較する。YAML の解析・再生成に失敗した場合、バイナリ版 .asset、128 MiB 超の YAML は原本を保管し、構造は未検証とする。プロジェクト用 .ulac は ScenePackage.Read の入力には使えない。
 3. アーカイブを閉じて開き直し、サイズとハッシュを確認しながら別のディレクトリに展開する。原本と再生成物のファイル構成、文書クラス、stripped、マッピングのキー・値・順序、配列順、タグ、スカラー値を比較する。コメント、引用形式、空白、改行などの表記差は比較しない。浮動小数点などの文字列表記の違いは検出する。
 4. GUID は .meta の対応パス、fileID は該当ファイルの文書位置に置き換えて参照先を比較する。ID だけの一貫した再採番は許容し、別の対象への付け替えは検出する。重複 GUID は未検証扱い。組み込み・外部パッケージ・FBX 内のサブアセットなど、対応先を証明できない ID は元の値で比較する。独自の ID 文字列や YAML 以外に埋め込まれた ID の置換には対応しない。文書順の変更は差分になり得る。元からある参照切れの修復は行わない。
-5. 任意の --scenes は追加のモデル検査。Assets 内の .unity と .prefab について、SceneDocument → .ulac → Unity YAML → SceneDocument を検査する。階層、兄弟順、Active・Tag・Layer・StaticFlags、ローカル変換、頂点、三角形、単色マテリアル、共有関係を比較する。汎用コンポーネントは元の YAML 文書から再取込後までフィールドと参照を比較する。設定・描画要素などの省略は未検証に数える。プロジェクト復元には全フィールドを保持する YAML の構文木を使う。追加検査は Assets の解析結果をメモリに保持するため、大規模プロジェクトではまず --scenes を省いた実行も可能。
+5. 任意の --scenes は追加のモデル検査。Assets 内の .unity と .prefab について、SceneDocument → .ulac → Unity YAML → SceneDocument を検査する。階層、兄弟順、Active・Tag・Layer・StaticFlags、ローカル変換、頂点、三角形、単色マテリアル、共有関係を比較する。汎用コンポーネントは元の YAML 文書から再取込後までフィールドと参照を比較する。シーン設定4種は元文書と再取込後の順序・識別子・全フィールドを照合する。プロジェクト復元には全フィールドを保持する YAML の構文木を使う。追加検査は Assets の解析結果をメモリに保持するため、大規模プロジェクトではまず --scenes を省いた実行も可能。
 
 判定はソース構造の維持を対象とする。Unity でのコンパイル、見た目、実行時の完全な一致は保証しない。復元先で Unity を開く場合、信頼できるプロジェクトだけを使用する。
 
@@ -40,7 +40,9 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 - ReferenceTarget は参照先不一致、Value はスカラー差分、Content は同じ長さでのバイト差分、Length は長さの違い。parse、render、restore などの工程がある場合は最初にその失敗を確認する。構文の検証失敗と復元失敗は区別する。
 - FormatVersion 2 の Breakdown は工程・分類・ファイル種別・ClassID・エラー番号（.NET の HResult）別の全件集計。DirectoryHotspots は親ディレクトリ番号と分類別の上位 100 組。SuppressedDuplicates は同じ対象の除外や解析失敗を重複計上せずに済んだ件数。
 - run では格納時の目録と比較し、元側の追加・消失は SourceAdded・SourceRemoved として再検査対象にする。バイト比較で復元側だけが格納時のハッシュと一致すれば SourceChanged。YAML 構文木の比較では元側の変更を特定できない。
-- --scenes の ImportOutcomes はファイル単位の取込結果。Classes は ClassID ごとの文書数（Seen）、該当ファイル数（Files）、文書単位の省略数（Omitted）、取込失敗ファイルに含まれる文書数（ImportFailed）。属性の差分や描画リソースの未解決は別途 Counts に記録する。省略ゼロでも全フィールドの対応を保証しない。
+- --scenes の ImportOutcomes はファイル単位の取込結果。Classes は ClassID ごとの文書数（Seen）、該当ファイル数（Files）、文書単位の省略数（Omitted）、取込失敗ファイルに含まれる文書数（ImportFailed）。属性の差分は Counts に記録する。省略ゼロでも全フィールドの対応を保証しない。
+- VerifiedSettings はシーン設定の種類ごとの往復一致数。SettingCount と SettingData は件数や文書内容の差分。VerifiedLinkedRenderers は参照形式で保持した MeshFilter・MeshRenderer の文書と接続順が一致したノード数。単独のコンポーネントも含む。VerifiedGeneric と重複するため合算しない。
+- RenderingLinkReasons は参照形式を使用した理由。RenderingReferenceStatus は一致したノードのメッシュと各マテリアルの参照先を元プロジェクトの Assets 内で調べた結果。Null は空、BuiltIn は組み込み、Resolved は文書まで特定、AssetOnly はアセットまで特定、MissingGuid・AmbiguousGuid・MissingFileId は特定できない参照を示す。Packages のみにある参照は MissingGuid になり得る。元からの参照切れもそのまま保持した場合は構造比較で一致するため、参照先の有無はこの集計で別に確認する。
 - VerifiedNonDefaultAttributes は --scenes で取込後と再出力・再取込後のノード ID と属性値が一致した件数。既定値以外（無効、Untagged 以外、レイヤー 0 以外、静的フラグ非ゼロ）を属性別に数える。値自体は出力しない。取込が中断したファイルは含めない。
 - Classes と Scripts の VerifiedGeneric は、汎用コンポーネントの往復一致を確認した文書数。所有ノードとコンポーネント順、ClassID、fileID、タグ、キーと値、配列順、参照を照合する。表記や空白は比較しない。ComponentOrder は所有者・個数・順序の差分、ComponentData は文書内容の差分。型付きの Transform や、取込が中断したファイルの文書は VerifiedGeneric に含めない。
 - VerifiedPrefabInstances は参照・変更・追加コンポーネント・stripped 文書と兄弟位置が往復一致したインスタンス数。VerifiedOverrides はその中の m_Modifications 要素数、VerifiedStripped は一致した stripped 文書数。追加ノードの親は PrefabParentFileId を別途照合する。外部アセットの中身や実行時の反映結果までは検証しない。InvalidWithPrefab はインスタンスを含むファイルの構造検査失敗、PrefabLink・PrefabData・PrefabCount は復元後のリンク・文書・個数の差分を示す。

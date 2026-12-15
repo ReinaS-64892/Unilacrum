@@ -42,6 +42,21 @@ public static class SceneYamlSmoke
         a.other = b;
         b.other = a;
         PrefabUtility.SaveAsPrefabAsset(root, "Assets/Bridge.prefab");
+
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var light = new GameObject("Sun").AddComponent<Light>();
+        light.type = LightType.Directional;
+        RenderSettings.sun = light;
+        RenderSettings.fog = true;
+        RenderSettings.fogDensity = .03125f;
+        var linked = new GameObject("Linked");
+        linked.AddComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Triangle.asset");
+        var renderer = linked.AddComponent<MeshRenderer>();
+        var color = AssetDatabase.LoadAssetAtPath<Material>("Assets/Color.mat");
+        renderer.sharedMaterials = new[] { color, null, color };
+        renderer.enabled = false;
+        renderer.receiveShadows = false;
+        EditorSceneManager.SaveScene(scene, "Assets/Settings.unity");
     }
 
     public static void Run()
@@ -70,6 +85,16 @@ public static class SceneYamlSmoke
         if (bridge.name != "Bridge" || !mesh || mesh.vertices[1] != Vector3.up ||
             mesh.triangles.Length != 3 || !material || material.color != Color.white)
             throw new InvalidDataException("Unity-authored rendering data changed.");
+        var roots = EditorSceneManager.OpenScene("Assets/Settings.unity").GetRootGameObjects();
+        if (!RenderSettings.fog || RenderSettings.fogDensity != .03125f ||
+            !RenderSettings.sun || RenderSettings.sun != roots[0].GetComponent<Light>())
+            throw new InvalidDataException("Render settings or Sun reference changed.");
+        var renderer = roots[1].GetComponent<MeshRenderer>();
+        var slots = renderer.sharedMaterials;
+        if (renderer.enabled || renderer.receiveShadows || slots.Length != 3 || slots[1] ||
+            !slots[0] || slots[0] != slots[2] || slots[0] != AssetDatabase.LoadAssetAtPath<Material>("Assets/Color.mat") ||
+            roots[1].GetComponent<MeshFilter>().sharedMesh != AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Triangle.asset"))
+            throw new InvalidDataException("Linked rendering changed.");
         Debug.Log("UNILACRUM_SCENE_YAML_OK " + Application.unityVersion);
     }
 }

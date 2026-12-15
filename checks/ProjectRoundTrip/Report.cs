@@ -31,6 +31,10 @@ internal sealed class Report
     {
         ["Active"] = 0, ["Tag"] = 0, ["Layer"] = 0, ["StaticFlags"] = 0
     };
+    public Dictionary<string, int> VerifiedSettings { get; } = [];
+    public Dictionary<string, int> RenderingLinkReasons { get; } = [];
+    public Dictionary<string, int> RenderingReferenceStatus { get; } = [];
+    public int VerifiedLinkedRenderers;
     public int VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides;
     public bool CheckScenes;
     public int Scenes, SceneChanges, SceneIncomplete;
@@ -138,6 +142,7 @@ internal sealed class Report
         var summary = new { FormatVersion = 2, Status, SuppressedDuplicates,
             Breakdown = breakdown, DirectoryHotspots = hotspots, Components.ImportOutcomes,
             VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides,
+            VerifiedSettings, VerifiedLinkedRenderers, RenderingLinkReasons, RenderingReferenceStatus,
             VerifiedNonDefaultAttributes, Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
             ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
             References, RemappedIds, Counts = reasons, Examples = examples };
@@ -154,6 +159,9 @@ internal sealed class Report
         if (CheckScenes)
         {
             md.AppendLine($"\n往復一致した PrefabInstance {VerifiedPrefabInstances} 件、プロパティ変更 {VerifiedOverrides} 件、stripped 文書 {VerifiedStripped} 件");
+            md.AppendLine($"\n往復一致したシーン設定 {VerifiedSettings.Values.Sum()} 件、参照形式の描画ノード {VerifiedLinkedRenderers} 件");
+            md.AppendLine("描画参照の照合状況（元プロジェクトの Assets 内）");
+            foreach (var pair in RenderingReferenceStatus) md.AppendLine($"- {pair.Key} × {pair.Value}");
             md.AppendLine("\n既定値以外の GameObject 属性の往復一致件数");
             foreach (var pair in VerifiedNonDefaultAttributes) md.AppendLine($"- {pair.Key} × {pair.Value}");
             md.AppendLine("\n|ClassID|文書数|ファイル数|汎用往復一致|省略|取込失敗ファイル内|\n|---|---|---|---|---|---|");

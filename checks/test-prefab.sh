@@ -26,7 +26,6 @@ dotnet build src/Unilacrum.Cli -c Release
 cli=src/Unilacrum.Cli/bin/Release/net10.0/unilacrum-cli.dll
 for asset in Base.prefab Variant.prefab Nested.prefab Layout.unity; do
     options=(--preserve-guid)
-    if [[ $asset == Base.prefab ]]; then options+=(--allow-loss); fi
     dotnet "$cli" yaml-to-scene "$src/$asset" "$work/$asset.ulac" "${options[@]}"
     dotnet "$cli" scene-to-yaml "$work/$asset.ulac" "$dest/$asset"
     diff <(grep '^guid:' "$src/$asset.meta") <(grep '^guid:' "$dest/$asset.meta")

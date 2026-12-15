@@ -18,7 +18,7 @@ def run(expected, *args):
     share = (args[-2] if args[-1] == "--scenes" else args[-1]) / "share"
     for data in [result.stdout, result.stderr, *(p.read_bytes() for p in share.iterdir())]:
         for secret in [b"SECRET", str(work).encode(), guid.encode(), b"12345678912345678",
-                       b"TopSecret", b"U0VDUkVU", b"536563726574", b"c" * 32, b"11500000"]:
+                       b"TopSecret", b"U0VDUkVU", b"536563726574", b"c" * 32, b"d" * 32, b"11500000"]:
             assert secret not in data, secret
     return json.loads((share / "report.json").read_text())
 
@@ -91,6 +91,56 @@ Transform:
     result = run(0, "run", src, scene_run, "--scenes")
     assert result["Scenes"] == 1 and result["SceneChanges"] == 0
     assert len(list((scene_run / "private/scenes").glob("*.ulac"))) == 1
+    # Same distribution as the large report: 8 x 5 + 1 prefab links, 1 scene link.
+    render = shutil.copytree(src, work / "render")
+    folder = render / "Assets"
+    write(folder / "SECRET.fbx.meta", "fileFormatVersion: 2\nguid: " + "c" * 32 + "\n")
+    (folder / "SECRET.prefab").unlink()
+    for i in range(10):
+        count = 5 if i < 8 else 1
+        text = ""
+        for j in range(count):
+            go, tr, mesh, renderer = range(j * 10 + 1, j * 10 + 5)
+            children = "[]" if j else "[" + ", ".join("{fileID: %d}" % (10 * k + 2) for k in range(1, count)) + "]"
+            text += f"""--- !u!1 &{go}
+GameObject:
+  m_Name: SECRET
+  m_Component:
+  - component: {{fileID: {tr}}}
+  - component: {{fileID: {mesh}}}
+  - component: {{fileID: {renderer}}}
+--- !u!4 &{tr}
+Transform:
+  m_GameObject: {{fileID: {go}}}
+  m_LocalPosition: {{x: 0, y: 0, z: 0}}
+  m_LocalRotation: {{x: 0, y: 0, z: 0, w: 1}}
+  m_LocalScale: {{x: 1, y: 1, z: 1}}
+  m_Father: {{fileID: {2 if j else 0}}}
+  m_Children: {children}
+--- !u!33 &{mesh}
+MeshFilter:
+  m_GameObject: {{fileID: {go}}}
+  m_Mesh: {{fileID: 12345678912345678, guid: {'c' * 32}, type: 3}}
+--- !u!23 &{renderer}
+MeshRenderer:
+  m_GameObject: {{fileID: {go}}}
+  m_Enabled: 1
+  m_Materials: [{{fileID: 2100000, guid: {'d' * 32}, type: 2}}]
+  SECRET: TopSecret
+"""
+        if i == 9:
+            for cls, name in [(29, "OcclusionCullingSettings"), (104, "RenderSettings"),
+                              (157, "LightmapSettings"), (196, "NavMeshSettings")]:
+                text += f"--- !u!{cls} &{cls}\n{name}:\n  SECRET: [TopSecret, {{fileID: 4}}]\n"
+        write(folder / (f"SECRET{i}.prefab" if i < 9 else "SECRET.unity"), text)
+    result = run(0, "run", render, work / "links", "--scenes")
+    assert result["Changes"] == result["SceneIncomplete"] == 0
+    assert result["ImportOutcomes"] == {"Imported": 10}
+    assert result["VerifiedLinkedRenderers"] == 42
+    assert result["RenderingLinkReasons"] == {"MeshReference": 42}
+    assert result["RenderingReferenceStatus"] == {"MeshAssetOnly": 42, "MaterialMissingGuid": 42}
+    assert result["VerifiedSettings"] == dict(OcclusionCullingSettings=1, RenderSettings=1,
+                                               LightmapSettings=1, NavMeshSettings=1)
     large = shutil.copytree(src, work / "large")
     for i in range(505):
         write(large / "Assets" / f"SECRET{i}.assetbundle", "SECRET")

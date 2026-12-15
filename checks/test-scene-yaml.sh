@@ -23,9 +23,12 @@ run_unity() {
 run_unity source Create
 src="$work/source/Assets"
 dest="$work/restored/Assets"
-cp "$src/UnilacrumProbe.cs.meta" "$dest/"
+cp "$src/UnilacrumProbe.cs.meta" "$src"/{Color.mat,Triangle.asset}{,.meta} "$dest/"
+dotnet "$cli" yaml-to-scene "$src/Settings.unity" "$work/settings.ulac"
+dotnet "$cli" scene-to-yaml "$work/settings.ulac" "$dest/Settings.unity"
 dotnet "$cli" yaml-to-scene "$src/Hierarchy.unity" "$work/hierarchy.ulac"
-dotnet "$cli" scene-to-yaml "$work/hierarchy.ulac" "$dest/Root.prefab"
+dotnet "$cli" scene-to-yaml "$work/hierarchy.ulac" "$dest/Root.prefab" --omit-settings
+dotnet "$cli" scene-to-yaml "$work/hierarchy.ulac" "$dest/Hierarchy.unity"
 dotnet "$cli" yaml-to-scene "$src/Bridge.prefab" "$work/bridge.ulac"
 dotnet "$cli" scene-to-yaml "$work/bridge.ulac" "$dest/Bridge.unity"
 

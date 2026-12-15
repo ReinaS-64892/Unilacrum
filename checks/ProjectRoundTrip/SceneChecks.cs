@@ -34,7 +34,7 @@ internal static class SceneChecks
                 var exported = SceneYaml.Export(decoded, "Test" + ext);
                 var restored = SceneYaml.Import(exported[0].Content!, new ReferenceIndex(exported), allowLoss: true);
                 stage = "scene-compare";
-                Compare(path, asset.Content, sourceModel.Document, restored.Document, report, verified);
+                Compare(asset, index, sourceModel, restored.Document, report, verified);
                 report.Scenes++;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
@@ -61,15 +61,29 @@ internal static class SceneChecks
         }
     }
 
-    static void Compare(string path, UnityYamlFile input, SceneDocument original, SceneDocument copy,
+    static void Compare(UnityAsset asset, ReferenceIndex index, SceneImport imported, SceneDocument copy,
         Report report, HashSet<long> verified)
     {
+        var path = asset.Path;
+        var input = asset.Content!;
+        var original = imported.Document;
         var a = original.Validate();
         var b = copy.Validate();
         if (a.Count != b.Count)
         {
             report.Issue("scene-compare", "ObjectCount", path, "GameObject 数の違い");
             return;
+        }
+        var settings = input.Documents.Where(d => !d.Stripped && d.ClassId is 29 or 104 or 157 or 196).ToList();
+        if (settings.Count != copy.Settings.Count)
+            report.Issue("scene-compare", "SettingCount", path, "シーン設定の文書数が異なる");
+        for (int i = 0; i < Math.Min(settings.Count, copy.Settings.Count); i++)
+        {
+            var setting = copy.Settings[i];
+            if (!YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(settings[i]), setting.ToDocument()))
+                report.Issue("scene-compare", "SettingData", path, "シーン設定の順序・値または参照が異なる",
+                    classId: settings[i].ClassId);
+            else Increment(report.VerifiedSettings, setting.Kind.ToString());
         }
         var documents = input.Documents.ToDictionary(d => d.FileId!.Value);
         var instances = copy.PrefabInstances.ToDictionary(p => p.FileId);
@@ -155,6 +169,20 @@ internal static class SceneChecks
                         position: $"node[{i}].component[{j}]", classId: component.ClassId);
                 }
             }
+            if (imported.LinkedRenderers.TryGetValue(x.Id, out var reason))
+            {
+                var link = x.LinkedRendering!;
+                if (y.LinkedRendering == null ||
+                    (link.Filter != null && !verified.Contains(link.Filter.FileId)) ||
+                    (link.Renderer != null && !verified.Contains(link.Renderer.FileId)))
+                    continue; // Already counted by ComponentOrder or ComponentData.
+                report.VerifiedLinkedRenderers++;
+                Increment(report.RenderingLinkReasons, reason.ToString());
+                if (link.Mesh is { } mesh)
+                    Increment(report.RenderingReferenceStatus, "Mesh" + index.Resolve(asset, mesh).Status);
+                foreach (var material in link.Materials)
+                    Increment(report.RenderingReferenceStatus, "Material" + index.Resolve(asset, material).Status);
+            }
             if (x.MeshId.Length == 0 || y.MeshId.Length == 0)
             {
                 if (x.MeshId != y.MeshId) Diff("Renderer", "描画要素の有無が異なる");
@@ -174,4 +202,6 @@ internal static class SceneChecks
                 Diff("Geometry", "頂点またはインデックスの違い");
         }
     }
+
+    static void Increment(Dictionary<string, int> counts, string key) => counts[key] = counts.GetValueOrDefault(key) + 1;
 }
