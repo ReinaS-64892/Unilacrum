@@ -1,0 +1,30 @@
+# VPM 公開ソースでの条件コンパイル調査
+
+TypeReport（65bfd47）で、同じソースに対するシンボルの有無が型抽出に与える影響を比較した。Unity 実機との一致率や特定の利用者のプロジェクトの構成を示す数値ではない。
+
+| 公開パッケージ | 版 | 既定の型数 | 追加定義ありの型数 |
+| --- | --- | ---: | ---: |
+| [Modular Avatar](https://github.com/bdunderscore/modular-avatar) | 1.19.5 | 37 | 42 |
+| [NDMF](https://github.com/bdunderscore/ndmf) | 1.15.3 | 16 | 16 |
+| [Avatar Optimizer](https://github.com/anatawa12/AvatarOptimizer) | 1.9.25 | 27 | 30 |
+| [TexTransTool](https://github.com/ReinaS-64892/TexTransTool) | 1.0.2 | 49 | 49 |
+| [TexTransCore](https://github.com/ReinaS-64892/TexTransCore) | 0.2.0 | 0 | 0 |
+| [VRCQuestTools](https://github.com/kurotu/VRCQuestTools) | 3.0.5 | 13 | 13 |
+
+## 比較方法
+
+各パッケージのライセンスを確認し、MIT の対象となる C# を使用した。空の Assets と Packages を持つ一時ディレクトリを作り、各 VPM 配布物の .cs、.asmdef、.asmref と対応する .meta を Packages/パッケージ名/ 以下に配置した。末尾が ~ のディレクトリと Unity ソースへの参照を含む Avatar Optimizer の MaxTextureSizeProcessor.cs は除外した。合計 1,438 個の .cs と 40 個の .asmdef を使用した。外部 DLL、VRChat SDK、Unity のバイナリは解析に使わず、パッケージのコードも実行していない。
+
+```sh
+dotnet run -c Release --project checks/TypeReport -- "$sample" "$out/default"
+dotnet run -c Release --project checks/TypeReport -- "$sample" "$out/with-defines" \
+  --define MA_VRCSDK3_AVATARS --define AAO_VRCSDK3_AVATARS
+```
+
+## 観測結果
+
+- 具象 MonoBehaviour は 142 → 150 型、関連データ型は 99 → 116 型、保存候補は 483 → 534 フィールド。新たに抽出できた 8 型のうち MergePhysBone だけで 30 フィールドを占めた。
+- 既存の型にも変化があった。ModularAvatarSyncParameterSequence.Parameters の型は UnityEngine.Object から VRCExpressionParameters に変わり、ModularAvatarMenuItem.Control は抽出結果から消えた。SDK がない条件での静的解析結果なので、実際に Unity が保存する内容は別途検証が必要。
+- 型不明のフィールドは 5 → 9 件。定義を有効にして解析対象が広がると、依存先の不足も新たに現れる。
+- 既定の UnknownBase 263 件について、一時的に型の宣言元を集計すると 247 件が Editor/ 配下だった。ディレクトリだけで一律に除外せず、実際にシーンから参照されたスクリプトへの影響を別集計したい。
+- CLI の --define は全アセンブリに適用される。実プロジェクトで同等の条件を再現するには、導入済みのパッケージ名と版を調べ、asmdef ごとに versionDefines を評価してから defineConstraints と C# の条件分岐に反映する必要がある。
