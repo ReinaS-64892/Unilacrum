@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+
+namespace Unilacrum.Yaml
+{
+    public static partial class SceneYaml
+    {
+        private const int RootsClass = 1660057539;
+        private const string Directives = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+        private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+        private static string F(float value) => value.ToString("R", Invariant);
+        private static string Vec(Vector3 v) => $"{{x: {F(v.X)}, y: {F(v.Y)}, z: {F(v.Z)}}}";
+        private static string Ref(long id) => "{fileID: " + id.ToString(Invariant) + "}";
+        private static string External(UnityAsset asset) =>
+            $"{{fileID: {asset.Content!.Documents[0].FileId}, guid: {asset.Guid}, type: 2}}";
+
+        // The first asset is the main file. All paths are relative to its destination directory.
+        public static IReadOnlyList<UnityAsset> Export(SceneDocument scene, string fileName)
+        {
+            var ext = Path.GetExtension(fileName).ToLowerInvariant();
+            if (ext is not (".unity" or ".prefab") || fileName.Contains('/') || fileName.Contains('\\'))
+                throw new ArgumentException("Expected a .unity or .prefab file name.", nameof(fileName));
+            var ordered = scene.Validate();
+            var children = ordered.ToLookup(n => n.ParentId);
+            if (ext == ".prefab" && children[null].Count() != 1)
+                throw new InvalidDataException("A prefab must have exactly one root.");
+
+            var ids = new Dictionary<string, (long GameObject, long Transform)>();
+            var used = new HashSet<long> { 0, long.MaxValue };
+            foreach (var node in ordered)
+            {
+                var parts = node.Id.Split(':');
+                if (parts.Length == 3 && parts[0] == "unity" &&
+                    long.TryParse(parts[1], NumberStyles.AllowLeadingSign, Invariant, out long go) &&
+                    long.TryParse(parts[2], NumberStyles.AllowLeadingSign, Invariant, out long tr) &&
+                    go != tr && !used.Contains(go) && !used.Contains(tr))
+                {
+                    used.Add(go);
+                    used.Add(tr);
+                    ids.Add(node.Id, (go, tr));
+                }
+            }
+            long next = 100000;
+            long Allocate()
+            {
+                while (!used.Add(next)) next++;
+                return next++;
+            }
+            foreach (var node in ordered)
+                if (!ids.ContainsKey(node.Id)) ids.Add(node.Id, (Allocate(), Allocate()));
+
+            var meshes = scene.Meshes.ToDictionary(p => p.Key, p => WriteMesh(p.Value));
+            var materials = scene.Materials.ToDictionary(p => p.Key, p => WriteMaterial(p.Value));
+            var text = new StringBuilder(Directives);
+            void Line(string line) => text.Append(line).Append('\n');
+            void Begin(int cls, long id, string name)
+            {
+                Line(FormattableString.Invariant($"--- !u!{cls} &{id}"));
+                Line(name + ":");
+                Line("  m_ObjectHideFlags: 0");
+            }
+            void References(string field, IEnumerable<SceneNode> nodes)
+            {
+                var list = nodes.ToList();
+                Line($"  {field}:" + (list.Count == 0 ? " []" : ""));
+                foreach (var child in list) Line("  - " + Ref(ids[child.Id].Transform));
+            }
+            foreach (var node in ordered)
+            {
+                var (go, tr) = ids[node.Id];
+                bool render = node.MeshId.Length > 0;
+                long filter = render ? Allocate() : 0;
+                long renderer = render ? Allocate() : 0;
+                Begin(1, go, "GameObject");
+                Line("  serializedVersion: 6");
+                Line("  m_Component:");
+                Line("  - component: " + Ref(tr));
+                if (render)
+                {
+                    Line("  - component: " + Ref(filter));
+                    Line("  - component: " + Ref(renderer));
+                }
+                Line("  m_Layer: 0");
+                Line("  m_Name: " + YamlWriter.Quote(node.Name));
+                Line("  m_TagString: Untagged");
+                Line("  m_IsActive: 1");
+                Begin(4, tr, "Transform");
+                Line("  m_GameObject: " + Ref(go));
+                Line("  serializedVersion: 2");
+                var q = node.LocalRotation;
+                Line($"  m_LocalRotation: {{x: {F(q.X)}, y: {F(q.Y)}, z: {F(q.Z)}, w: {F(q.W)}}}");
+                Line("  m_LocalPosition: " + Vec(node.LocalPosition));
+                Line("  m_LocalScale: " + Vec(node.LocalScale));
+                References("m_Children", children[node.Id]);
+                Line("  m_Father: " + Ref(node.ParentId == null ? 0 : ids[node.ParentId].Transform));
+                if (!render) continue;
+                Begin(33, filter, "MeshFilter");
+                Line("  m_GameObject: " + Ref(go));
+                Line("  m_Mesh: " + External(meshes[node.MeshId]));
+                Begin(23, renderer, "MeshRenderer");
+                Line("  m_GameObject: " + Ref(go));
+                Line("  m_Enabled: 1");
+                Line("  m_Materials:");
+                Line("  - " + External(materials[node.MaterialId]));
+            }
+            if (ext == ".unity")
+            {
+                Begin(RootsClass, long.MaxValue, "SceneRoots");
+                References("m_Roots", children[null]);
+            }
+
+            var main = new UnityAsset(fileName, UnityYamlFile.Parse(text.ToString()),
+                Meta(Guid.NewGuid().ToString("N"), ext == ".unity" ? "DefaultImporter" : "PrefabImporter"));
+            var assets = new List<UnityAsset> { main };
+            assets.AddRange(meshes.Values);
+            assets.AddRange(materials.Values);
+            return assets.AsReadOnly();
+        }
+
+        private static UnityYamlFile Meta(string guid, string importer, int? main = null) =>
+            UnityYamlFile.Parse($"fileFormatVersion: 2\nguid: {guid}\n{importer}:\n  externalObjects: {{}}\n" +
+                (main.HasValue ? $"  mainObjectFileID: {main.Value}\n" : "") + "  userData: \n");
+
+        private static UnityAsset Resource(string extension, int id, string header, string fields)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var name = (extension == ".mat" ? "Material-" : "Mesh-") + guid;
+            var body = header + "  m_Name: " + name + "\n" + fields;
+            return new UnityAsset(name + extension, UnityYamlFile.Parse(Directives + body),
+                Meta(guid, "NativeFormatImporter", id));
+        }
+
+        private static UnityAsset WriteMaterial(SceneMaterial material)
+        {
+            var c = material.BaseColor;
+            return Resource(".mat", 2100000,
+                "--- !u!21 &2100000\nMaterial:\n  serializedVersion: 8\n",
+                "  m_Shader: {fileID: 10755, guid: 0000000000000000f000000000000000, type: 0}\n" +
+                "  m_CustomRenderQueue: -1\n  m_SavedProperties:\n    serializedVersion: 3\n    m_Colors:\n" +
+                $"    - _Color: {{r: {F(c.X)}, g: {F(c.Y)}, b: {F(c.Z)}, a: 1}}\n");
+        }
+    }
+}

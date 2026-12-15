@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+
+namespace Unilacrum.Yaml
+{
+    public sealed class SceneImport
+    {
+        public SceneDocument Document { get; }
+        public IReadOnlyList<string> Diagnostics { get; }
+
+        internal SceneImport(SceneDocument document, List<string> diagnostics)
+        {
+            Document = document;
+            Diagnostics = diagnostics.AsReadOnly();
+        }
+    }
+
+    public static partial class SceneYaml
+    {
+        private static YamlMapping Map(YamlNode node) => node as YamlMapping ??
+            throw new InvalidDataException($"Expected a mapping at line {node.Line}.");
+
+        private static YamlNode? Optional(YamlMapping map, string key)
+        {
+            var values = map.Values(key).Take(2).ToList();
+            if (values.Count > 1) throw new InvalidDataException($"Duplicate {key} at line {map.Line}.");
+            return values.FirstOrDefault();
+        }
+
+        private static YamlNode Field(YamlMapping map, string key) => Optional(map, key) ??
+            throw new InvalidDataException($"Missing {key} at line {map.Line}.");
+
+        private static string Text(YamlMapping map, string key) => (Field(map, key) as YamlScalar)?.Value ??
+            throw new InvalidDataException($"Expected a scalar {key} at line {map.Line}.");
+
+        private static IReadOnlyList<YamlNode> Items(YamlMapping map, string key) =>
+            (Field(map, key) as YamlSequence)?.Items ??
+            throw new InvalidDataException($"Expected a sequence {key} at line {map.Line}.");
+
+        private static int Int(YamlMapping map, string key) =>
+            int.TryParse(Text(map, key), NumberStyles.Integer, Invariant, out int result)
+                ? result : throw new InvalidDataException($"Invalid {key} at line {map.Line}.");
+
+        private static float Number(YamlMapping map, string key) =>
+            float.TryParse(Text(map, key), NumberStyles.Float, Invariant, out float result) && float.IsFinite(result)
+                ? result : throw new InvalidDataException($"Invalid {key} at line {map.Line}.");
+
+        private static Vector3 Vector(YamlMapping map) => new(Number(map, "x"), Number(map, "y"), Number(map, "z"));
+
+        private static long Local(YamlNode node)
+        {
+            var map = Map(node);
+            if ((Optional(map, "guid") != null && Text(map, "guid") != UnityAsset.ZeroGuid) ||
+                !long.TryParse(Text(map, "fileID"), NumberStyles.Integer, Invariant, out long id))
+                throw new InvalidDataException($"Invalid local reference at line {map.Line}.");
+            return id;
+        }
+
+        private static YamlMapping Body(UnityDocument doc, string type) => Map(Field(Map(doc.Root), type));
+
+        private static (string Id, YamlMapping Body) Resolve(YamlNode node, ReferenceIndex? resources,
+            int classId, string type)
+        {
+            var map = Map(node);
+            if (Optional(map, "guid") == null || resources == null)
+                throw new NotSupportedException($"Expected an indexed external {type} at line {map.Line}.");
+            var guid = Text(map, "guid").ToLowerInvariant();
+            var matches = resources.FindAssets(guid);
+            if (matches.Count != 1 || !long.TryParse(Text(map, "fileID"), NumberStyles.Integer, Invariant, out var id)
+                || matches[0].Find(id) is not UnityDocument doc || doc.ClassId != classId)
+                throw new NotSupportedException($"Unresolved {type} {guid} at line {map.Line}.");
+            return (guid + ":" + id.ToString(Invariant), Body(doc, type));
+        }
+
+        private static Vector3 ReadColor(YamlMapping mat)
+        {
+            var shader = Map(Field(mat, "m_Shader"));
+            if (Text(shader, "fileID") != "10755" || Text(shader, "guid") != "0000000000000000f000000000000000")
+                throw new NotSupportedException("Expected the built-in Unlit/Color shader.");
+            var colors = Items(Map(Field(mat, "m_SavedProperties")), "m_Colors");
+            foreach (var item in colors)
+            {
+                if (Optional(Map(item), "_Color") is not YamlMapping color) continue;
+                if (Number(color, "a") != 1) throw new NotSupportedException("Expected opaque color.");
+                return new Vector3(Number(color, "r"), Number(color, "g"), Number(color, "b"));
+            }
+            throw new InvalidDataException("Missing _Color.");
+        }
+
+        public static SceneImport Import(UnityYamlFile file, ReferenceIndex? resources = null, bool allowLoss = false)
+        {
+            var scene = new SceneDocument();
+            var messages = new List<string>();
+            void Loss(string message)
+            {
+                if (!allowLoss) throw new NotSupportedException(message);
+                messages.Add(message);
+            }
+
+            var objects = new Dictionary<long, YamlMapping>();
+            var transforms = new Dictionary<long, YamlMapping>();
+            var owners = new Dictionary<long, long>();
+            var components = new Dictionary<long, UnityDocument>();
+            var parents = new Dictionary<long, long>();
+            var childLists = new Dictionary<long, long[]>();
+            long[]? roots = null;
+            foreach (var doc in file.Documents)
+            {
+                if (doc.FileId is not long id) throw new InvalidDataException("Expected Unity document headers.");
+                if (doc.Stripped || doc.ClassId == 1001)
+                    throw new NotSupportedException($"Nested prefab or stripped object {id} requires prefab expansion.");
+                switch (doc.ClassId)
+                {
+                    case 1:
+                        objects.Add(id, Body(doc, "GameObject"));
+                        break;
+                    case 4:
+                        var tr = Body(doc, "Transform");
+                        transforms.Add(id, tr);
+                        owners.Add(id, Local(Field(tr, "m_GameObject")));
+                        parents.Add(id, Local(Field(tr, "m_Father")));
+                        childLists.Add(id, Items(tr, "m_Children").Select(Local).ToArray());
+                        break;
+                    case RootsClass:
+                        if (roots != null) throw new InvalidDataException("Duplicate SceneRoots.");
+                        roots = Items(Body(doc, "SceneRoots"), "m_Roots").Select(Local).ToArray();
+                        break;
+                    case 29: case 104: case 157: case 196:
+                        messages.Add($"Scene settings class {doc.ClassId} ({id}) outside hierarchy scope.");
+                        break;
+                    default:
+                        components.Add(id, doc);
+                        break;
+                }
+            }
+            if (objects.Count == 0 && roots == null)
+                throw new InvalidDataException("No GameObjects or SceneRoots.");
+            if (objects.Count != transforms.Count || owners.Values.Distinct().Count() != objects.Count ||
+                owners.Values.Any(o => !objects.ContainsKey(o)))
+                throw new InvalidDataException("GameObjects and Transforms must be paired one to one.");
+
+            var queue = new Queue<long>();
+            var seen = new HashSet<long>();
+            void Enqueue(long id, long parent)
+            {
+                if (!parents.TryGetValue(id, out long actual) || actual != parent || !seen.Add(id))
+                    throw new InvalidDataException($"Invalid, repeated or inconsistent Transform link {parent} -> {id}.");
+                queue.Enqueue(id);
+            }
+            var legacyRoots = transforms.Where(p => parents[p.Key] == 0)
+                .OrderBy(p => Optional(p.Value, "m_RootOrder") == null ? 0 : Int(p.Value, "m_RootOrder"))
+                .Select(p => p.Key);
+            foreach (long id in roots ?? legacyRoots.ToArray()) Enqueue(id, 0);
+
+            string NodeId(long tr) => FormattableString.Invariant($"unity:{owners[tr]}:{tr}");
+            var meshes = scene.Meshes;
+            var materials = scene.Materials;
+            while (queue.Count > 0)
+            {
+                long trId = queue.Dequeue();
+                long goId = owners[trId];
+                var tr = transforms[trId];
+                var go = objects[goId];
+                var node = scene.AddNode(NodeId(trId), Text(go, "m_Name"),
+                    parents[trId] == 0 ? null : NodeId(parents[trId]));
+                node.LocalPosition = Vector(Map(Field(tr, "m_LocalPosition")));
+                node.LocalScale = Vector(Map(Field(tr, "m_LocalScale")));
+                var q = Map(Field(tr, "m_LocalRotation"));
+                node.LocalRotation = new Quaternion(Vector(q), Number(q, "w"));
+                foreach (long child in childLists[trId]) Enqueue(child, trId);
+                foreach (var (key, expected) in new[] { ("m_IsActive", "1"), ("m_Layer", "0"),
+                    ("m_TagString", "Untagged"), ("m_StaticEditorFlags", "0") })
+                    if (Optional(go, key) != null && Text(go, key) != expected) Loss($"{goId}: {key} omitted.");
+
+                bool hasTransform = false;
+                YamlMapping? filter = null, renderer = null;
+                foreach (var item in Items(go, "m_Component"))
+                {
+                    var entry = Map(item);
+                    // Earlier Unity versions used class numbers as component keys.
+                    if (entry.Entries.Count != 1 || entry.Entries[0].Key is not YamlScalar key ||
+                        (key.Value != "component" && !int.TryParse(key.Value, out _)))
+                        throw new InvalidDataException($"Invalid component entry at line {entry.Line}.");
+                    long componentId = Local(entry.Entries[0].Value);
+                    if (componentId == trId && !hasTransform) { hasTransform = true; continue; }
+                    if (!components.Remove(componentId, out var doc))
+                        throw new InvalidDataException($"{goId}: invalid component {componentId}.");
+                    if (doc.ClassId is not (33 or 23))
+                    {
+                        Loss($"{goId}: component {componentId} class {doc.ClassId} omitted.");
+                        continue;
+                    }
+                    var body = Body(doc, doc.ClassId == 33 ? "MeshFilter" : "MeshRenderer");
+                    if (Local(Field(body, "m_GameObject")) != goId)
+                        throw new InvalidDataException($"Component {componentId} has a different owner.");
+                    if (doc.ClassId == 33 && filter == null) filter = body;
+                    else if (doc.ClassId == 23 && renderer == null) renderer = body;
+                    else throw new InvalidDataException($"Duplicate component class {doc.ClassId}.");
+                }
+                if (!hasTransform) throw new InvalidDataException($"Missing Transform link on {goId}.");
+                if (filter == null && renderer == null) continue;
+                try
+                {
+                    if (filter == null || renderer == null || Items(renderer, "m_Materials").Count != 1 ||
+                        (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1))
+                        throw new NotSupportedException("Expected one enabled renderer, material and mesh filter.");
+                    var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
+                    var mat = Resolve(Items(renderer, "m_Materials")[0], resources, 21, "Material");
+                    var color = ReadColor(mat.Body);
+                    if (!meshes.ContainsKey(mesh.Id))
+                    {
+                        var (vertices, indices) = ReadMesh(mesh.Body);
+                        scene.AddMesh(mesh.Id, vertices, indices);
+                    }
+                    if (!materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
+                    node.MeshId = mesh.Id;
+                    node.MaterialId = mat.Id;
+                }
+                catch (NotSupportedException ex) { Loss($"{goId}: rendering omitted. {ex.Message}"); }
+            }
+            if (seen.Count != transforms.Count) throw new InvalidDataException("Cyclic or disconnected hierarchy.");
+            foreach (var pair in components) Loss($"Unattached document {pair.Key} class {pair.Value.ClassId} omitted.");
+            scene.Validate();
+            return new SceneImport(scene, messages);
+        }
+    }
+}

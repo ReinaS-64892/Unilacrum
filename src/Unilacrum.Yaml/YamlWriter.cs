@@ -56,7 +56,7 @@ namespace Unilacrum.Yaml
             return true;
         }
 
-        private static string Quote(string text)
+        internal static string Quote(string text)
         {
             var result = new StringBuilder("\"");
             foreach (char c in text)

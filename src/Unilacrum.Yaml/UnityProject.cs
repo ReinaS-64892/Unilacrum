@@ -21,12 +21,19 @@ namespace Unilacrum.Yaml
         public static ReferenceIndex Scan(string projectRoot)
         {
             var root = Path.GetFullPath(projectRoot);
-            var directory = Path.Combine(root, "Assets");
+            return ScanDirectory(Path.Combine(root, "Assets"), root, true);
+        }
+
+        public static ReferenceIndex ScanDirectory(string directory) =>
+            ScanDirectory(Path.GetFullPath(directory), Path.GetFullPath(directory), false);
+
+        private static ReferenceIndex ScanDirectory(string directory, string root, bool recursive)
+        {
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Assets must not be a symbolic link.");
             var options = new EnumerationOptions
             {
-                RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
+                RecurseSubdirectories = recursive, AttributesToSkip = FileAttributes.ReparsePoint,
                 IgnoreInaccessible = false
             };
             var files = new HashSet<string>(Directory.EnumerateFiles(directory, "*", options));
