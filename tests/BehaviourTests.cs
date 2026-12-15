@@ -157,4 +157,37 @@ public sealed class BehaviourTests : IDisposable
         Assert.Equal(BehaviourFieldStatus.TypeMismatch, view["color"].Status);
         Assert.Equal("zero", view["color"].Raw["r"].Scalar);
     }
+
+    [Fact]
+    public void NullableAnnotationsKeepStringsAndUnresolvedNestedTypes()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "Assets")).FullName;
+        File.WriteAllText(Path.Combine(folder, "Widget.cs.meta"), "guid: " + Guid);
+        File.WriteAllText(Path.Combine(folder, "Widget.cs"), """
+            #nullable enable
+            [System.Serializable] public struct Info { public string? title; public string? note; }
+            public class Widget : UnityEngine.MonoBehaviour {
+                public Info info;
+                public MissingSdk.Menu? menu;
+                public int? unsupported;
+            }
+            """);
+        var analysis = MonoBehaviourAnalyzer.AnalyzeProject(root);
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root").AddComponent(114, 5, "MonoBehaviour",
+            ("m_Script", Reference(11500000, Guid)),
+            ("info", Mapping(("title", Text("1.2.3")), ("note", Text("")))),
+            ("menu", Mapping(("name", Text("Test")))));
+        Assert.Equal(1, new ScriptIndex(analysis).Bind(scene));
+        var script = Copy(scene).MonoBehaviours.Single();
+        var fields = script["info"].Value.Fields.ToArray();
+        Assert.Equal(2, fields.Length);
+        Assert.All(fields, f => Assert.Equal(BehaviourFieldStatus.Matched, f.Status));
+        Assert.Equal("", fields[1].Value.Scalar);
+        fields[0].Value.Scalar = "new";
+        Assert.Equal("new", fields[0].Raw.Scalar);
+        Assert.Equal(BehaviourFieldStatus.UnknownType, script["menu"].Status);
+        Assert.Equal("Test", script["menu"].Raw["name"].Scalar);
+        Assert.DoesNotContain(script.Fields, f => f.Name == "unsupported");
+    }
 }

@@ -135,7 +135,11 @@ internal sealed class SchemaExtractor(ProjectFiles project, IReadOnlyDictionary<
             if (MonoBehaviourAnalyzer.Values.Contains(type.Name)) return managed ? null : FieldKind.EngineValue;
             if (MonoBehaviourAnalyzer.ObjectTypes.Contains(type.Name)) return managed ? null : FieldKind.ObjectReference;
         }
-        if (type.TypeKind == TypeKind.Error) return FieldKind.Unknown;
+        // With an absent dependency Roslyn can bind External.Nested? as
+        // Nullable<error>. Do not silently discard a potentially serializable field.
+        if (type.TypeKind == TypeKind.Error ||
+            (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+             type.TypeArguments[0].TypeKind == TypeKind.Error)) return FieldKind.Unknown;
         if (Hierarchy(type).Any(t => Name(t) == "UnityEngine.Object"))
             return managed ? null : FieldKind.ObjectReference;
         if (managed)

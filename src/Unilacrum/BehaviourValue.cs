@@ -133,7 +133,7 @@ namespace Unilacrum
             const NumberStyles integer = NumberStyles.Integer;
             return Type switch
             {
-                "string" => text,
+                "string" or "string?" => text,
                 "bool" when text is "0" or "1" => text == "1",
                 "bool" when bool.TryParse(text, out var b) => b,
                 "byte" when byte.TryParse(text, integer, Invariant, out var n) => n,
@@ -227,7 +227,7 @@ namespace Unilacrum
                     if (Raw.Kind == Kind.Scalar && ValueKind == BehaviourKind.Primitive && Type is "int" or "byte")
                         return PackedValues == null ? BehaviourFieldStatus.TypeMismatch : BehaviourFieldStatus.Matched;
                     if (Raw.Kind == Kind.Scalar && ValueKind is BehaviourKind.Primitive or BehaviourKind.Enum &&
-                        Type != "string" && Raw.Scalar.Length % 2 == 0 && Raw.Scalar.All(Uri.IsHexDigit))
+                        Type is not ("string" or "string?") && Raw.Scalar.Length % 2 == 0 && Raw.Scalar.All(Uri.IsHexDigit))
                         return BehaviourFieldStatus.Packed;
                     if (Raw.Kind != Kind.Sequence) return BehaviourFieldStatus.TypeMismatch;
                     foreach (var item in Items)
