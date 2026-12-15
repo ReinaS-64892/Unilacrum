@@ -98,6 +98,8 @@ namespace Unilacrum.Unity
             Action<GameObject, uint> writeStaticFlags)
         {
             var ordered = scene.Validate();
+            if (scene.PrefabInstances.Count != 0)
+                throw new NotSupportedException("Use SceneYaml.Export to preserve prefab links and overrides.");
             foreach (var node in ordered)
             {
                 if (node.Components.Count != 0)

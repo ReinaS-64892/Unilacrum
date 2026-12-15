@@ -26,12 +26,15 @@ namespace Unilacrum.Yaml
             if (ext is not (".unity" or ".prefab") || fileName.Contains('/') || fileName.Contains('\\'))
                 throw new ArgumentException("Expected a .unity or .prefab file name.", nameof(fileName));
             var ordered = scene.Validate();
-            var children = ordered.ToLookup(n => n.ParentId);
-            if (ext == ".prefab" && children[null].Count() != 1)
+            var children = ordered.Where(n => n.PrefabParentFileId == 0).ToLookup(n => n.ParentId);
+            var instances = scene.PrefabInstances.ToLookup(p => p.ParentFileId);
+            if (ext == ".prefab" && children[null].Count() + instances[0].Count() != 1)
                 throw new InvalidDataException("A prefab must have exactly one root.");
 
             var ids = new Dictionary<string, (long GameObject, long Transform)>();
             var used = new HashSet<long> { 0 };
+            foreach (var prefab in scene.PrefabInstances)
+                foreach (var doc in prefab.Documents) used.Add(doc.FileId);
             foreach (var node in ordered)
             {
                 if (node.UnityIds() is { } pair && pair.GameObject != pair.Transform &&
@@ -65,11 +68,17 @@ namespace Unilacrum.Yaml
                 Line(name + ":");
                 Line("  m_ObjectHideFlags: 0");
             }
-            void References(string field, IEnumerable<SceneNode> nodes)
+            void References(string field, long parent, IEnumerable<SceneNode> nodes)
             {
-                var list = nodes.ToList();
+                var list = nodes.Select(n => ids[n.Id].Transform).ToList();
+                foreach (var prefab in instances[parent].OrderBy(p => p.SiblingIndex ?? uint.MaxValue))
+                {
+                    uint index = prefab.SiblingIndex ?? (uint)list.Count;
+                    if (index > list.Count) throw new InvalidDataException("Invalid prefab sibling index.");
+                    list.Insert((int)index, prefab.HierarchyLink == 0 ? prefab.FileId : prefab.HierarchyLink);
+                }
                 Line($"  {field}:" + (list.Count == 0 ? " []" : ""));
-                foreach (var child in list) Line("  - " + Ref(ids[child.Id].Transform));
+                foreach (var child in list) Line("  - " + Ref(child));
             }
             foreach (var node in ordered)
             {
@@ -103,8 +112,8 @@ namespace Unilacrum.Yaml
                 Line($"  m_LocalRotation: {{x: {F(q.X)}, y: {F(q.Y)}, z: {F(q.Z)}, w: {F(q.W)}}}");
                 Line("  m_LocalPosition: " + Vec(node.LocalPosition));
                 Line("  m_LocalScale: " + Vec(node.LocalScale));
-                References("m_Children", children[node.Id]);
-                Line("  m_Father: " + Ref(node.ParentId == null ? 0 : ids[node.ParentId].Transform));
+                References("m_Children", tr, children[node.Id]);
+                Line("  m_Father: " + Ref(node.ParentId == null ? node.PrefabParentFileId : ids[node.ParentId].Transform));
                 if (!render) continue;
                 Begin(33, filter, "MeshFilter");
                 Line("  m_GameObject: " + Ref(go));
@@ -118,13 +127,14 @@ namespace Unilacrum.Yaml
             if (ext == ".unity")
             {
                 Begin(RootsClass, rootsId, "SceneRoots");
-                References("m_Roots", children[null]);
+                References("m_Roots", 0, children[null]);
             }
 
-            var content = UnityYamlFile.Parse(text.ToString());
-            if (ordered.Any(n => n.Components.Count != 0))
+            var content = text.Length == Directives.Length ? null : UnityYamlFile.Parse(text.ToString());
+            if (scene.PrefabInstances.Count != 0 || ordered.Any(n => n.Components.Count != 0))
             {
-                var message = YamlProtobuf.ToMessage(content, includeSource: false);
+                var message = content == null ? new Wire.YamlFile { Major = 1 } :
+                    YamlProtobuf.ToMessage(content, includeSource: false);
                 foreach (var node in ordered)
                     foreach (var component in node.Components)
                     {
@@ -133,10 +143,12 @@ namespace Unilacrum.Yaml
                             new SceneComponent(doc).Owner().Scalar = ids[node.Id].GameObject.ToString(Invariant);
                         message.Documents.Add(doc);
                     }
+                foreach (var prefab in scene.PrefabInstances)
+                    message.Documents.AddRange(prefab.Documents);
                 content = YamlProtobuf.FromMessage(message);
             }
             var main = new UnityAsset(fileName, content,
-                Meta(Guid.NewGuid().ToString("N"), ext == ".unity" ? "DefaultImporter" : "PrefabImporter"));
+                Meta(scene.AssetGuid.Length == 0 ? Guid.NewGuid().ToString("N") : scene.AssetGuid, ext == ".unity" ? "DefaultImporter" : "PrefabImporter"));
             var assets = new List<UnityAsset> { main };
             assets.AddRange(meshes.Values);
             assets.AddRange(materials.Values);

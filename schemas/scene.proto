@@ -14,6 +14,18 @@ message Scene {
   repeated Node nodes = 1; // Relative order among siblings is significant.
   repeated Mesh meshes = 2;
   repeated Material materials = 3;
+  repeated PrefabInstance prefab_instances = 4;
+  string asset_guid = 5; // Optional, for transferring linked assets together.
+}
+
+// 1.4. Preserve the source relationship without loading or flattening the asset.
+message PrefabInstance {
+  unilacrum.yaml.v1.Document instance = 1;
+  repeated unilacrum.yaml.v1.Document stripped = 2;
+  repeated unilacrum.yaml.v1.Document added_components = 3;
+  // Entry in SceneRoots or the local parent's child list, if present.
+  sint64 hierarchy_link = 4;
+  optional uint32 sibling_index = 5;
 }
 message Node {
   string id = 1;
@@ -37,6 +49,7 @@ message Node {
   optional string tag = 14; // default Untagged
   int32 layer = 15; // layer index, 0..31
   uint32 static_flags = 16; // preserve unknown bits
+  sint64 prefab_parent_file_id = 17; // 1.4. Added under a stripped Transform
 }
 
 // Added in 1.1. An empty pair of references means a transform-only node.

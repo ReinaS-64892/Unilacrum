@@ -37,7 +37,7 @@ static class SceneCommands
         }
     }
 
-    internal static void Import(string input, string output, bool allowLoss)
+    internal static void Import(string input, string output, bool allowLoss, bool preserveGuid)
     {
         if (Path.GetExtension(input).ToLowerInvariant() is not (".prefab" or ".unity") ||
             !output.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
@@ -55,6 +55,11 @@ static class SceneCommands
             else index = UnityProject.ScanDirectory(parent.FullName);
         }
         var result = SceneYaml.Import(file, index, allowLoss);
+        if (preserveGuid)
+        {
+            using var meta = File.OpenRead(path + ".meta");
+            result.Document.AssetGuid = new UnityAsset(input, null, UnityYamlFile.Read(meta)).Guid!;
+        }
         foreach (string warning in result.Diagnostics) Console.Error.WriteLine(warning);
         using var data = new MemoryStream();
         ScenePackage.Write(data, result.Document);

@@ -1,19 +1,27 @@
 using Unilacrum.Yaml;
 
-if (args is not (["scene-to-yaml", _, _] or ["yaml-to-scene", _, _] or ["yaml-to-scene", _, _, "--allow-loss"] or
+var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
+    args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
+    args.Skip(3).Distinct().Count() == args.Length - 3;
+if (!sceneImport && args is not (["scene-to-yaml", _, _] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity");
-    Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss]");
+    Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
     return 2;
 }
 
 try
 {
     if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2]); return 0; }
-    if (args[0] == "yaml-to-scene") { SceneCommands.Import(args[1], args[2], args.Length == 4); return 0; }
+    if (sceneImport)
+    {
+        var options = args.Skip(3);
+        SceneCommands.Import(args[1], args[2], options.Contains("--allow-loss"), options.Contains("--preserve-guid"));
+        return 0;
+    }
     bool encode = args[0] == "yaml-to-pb";
     var yamlPath = encode ? args[1] : args[2];
     var protobufPath = encode ? args[2] : args[1];

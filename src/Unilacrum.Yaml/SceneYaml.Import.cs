@@ -141,8 +141,7 @@ namespace Unilacrum.Yaml
             foreach (var doc in file.Documents)
             {
                 if (doc.FileId is not long id) throw new InvalidDataException("Expected Unity document headers.");
-                if (doc.Stripped || doc.ClassId == 1001)
-                    throw new NotSupportedException($"Nested prefab or stripped object {id} requires prefab expansion.");
+                if (doc.Stripped || doc.ClassId == 1001) continue;
                 switch (doc.ClassId)
                 {
                     case 1:
@@ -168,7 +167,8 @@ namespace Unilacrum.Yaml
                         break;
                 }
             }
-            if (objects.Count == 0 && roots == null)
+            var prefabs = new PrefabLinks(scene, file, components);
+            if (objects.Count == 0 && roots == null && scene.PrefabInstances.Count == 0)
                 throw new InvalidDataException("No GameObjects or SceneRoots.");
             if (objects.Count != transforms.Count || owners.Values.Distinct().Count() != objects.Count ||
                 owners.Values.Any(o => !objects.ContainsKey(o)))
@@ -185,7 +185,11 @@ namespace Unilacrum.Yaml
             var legacyRoots = transforms.Where(p => parents[p.Key] == 0)
                 .OrderBy(p => Optional(p.Value, "m_RootOrder") == null ? 0 : Int(p.Value, "m_RootOrder"))
                 .Select(p => p.Key);
-            foreach (long id in roots ?? legacyRoots.ToArray()) Enqueue(id, 0);
+            var rootIds = roots ?? legacyRoots.ToArray();
+            for (int i = 0; i < rootIds.Length; i++)
+                if (!prefabs.Link(rootIds[i], 0, i)) Enqueue(rootIds[i], 0);
+            foreach (var pair in parents)
+                if (prefabs.IsStrippedTransform(pair.Value)) Enqueue(pair.Key, pair.Value);
 
             string NodeId(long tr) => FormattableString.Invariant($"unity:{owners[tr]}:{tr}");
             var meshes = scene.Meshes;
@@ -196,13 +200,18 @@ namespace Unilacrum.Yaml
                 long goId = owners[trId];
                 var tr = transforms[trId];
                 var go = Body(objects[goId], "GameObject");
+                long parent = parents[trId];
+                bool added = prefabs.IsStrippedTransform(parent);
                 var node = scene.AddNode(NodeId(trId), Text(go, "m_Name"),
-                    parents[trId] == 0 ? null : NodeId(parents[trId]));
+                    parent == 0 || added ? null : NodeId(parent));
+                if (added) node.Data.PrefabParentFileId = parent;
                 node.LocalPosition = Vector(Map(Field(tr, "m_LocalPosition")));
                 node.LocalScale = Vector(Map(Field(tr, "m_LocalScale")));
                 var q = Map(Field(tr, "m_LocalRotation"));
                 node.LocalRotation = new Quaternion(Vector(q), Number(q, "w"));
-                foreach (long child in childLists[trId]) Enqueue(child, trId);
+                var children = childLists[trId];
+                for (int i = 0; i < children.Length; i++)
+                    if (!prefabs.Link(children[i], trId, i)) Enqueue(children[i], trId);
                 if (Optional(go, "m_IsActive") != null)
                     node.Active = Int(go, "m_IsActive") switch
                     {
@@ -278,6 +287,7 @@ namespace Unilacrum.Yaml
                 }
                 if (attached.Count > 0) node.Data.ComponentOrder.AddRange(order);
             }
+            prefabs.CheckParents(roots != null);
             if (seen.Count != transforms.Count) throw new InvalidDataException("Cyclic or disconnected hierarchy.");
             foreach (var pair in components)
                 Loss(OmissionKind.Unattached, pair.Value, $"Unattached document {pair.Key} class {pair.Value.ClassId} omitted.");

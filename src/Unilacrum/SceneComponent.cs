@@ -217,13 +217,15 @@ namespace Unilacrum
         {
             // Older scenes allowed arbitrary node IDs, even names that look like
             // conflicting Unity IDs. Only serialized links require stable identities.
-            if (!nodes.Any(n => n.Components.Count != 0 || n.Data.ComponentOrder.Count != 0 ||
+            if (prefabs.Count == 0 && !nodes.Any(n => n.Components.Count != 0 || n.Data.ComponentOrder.Count != 0 ||
                 n.Data.MeshFilterFileId != 0 || n.Data.MeshRendererFileId != 0)) return;
             var used = new HashSet<long> { 0 };
             void Reserve(long id)
             {
                 if (!used.Add(id)) throw new InvalidDataException("Duplicate or zero local identity.");
             }
+            foreach (var prefab in prefabs)
+                foreach (var doc in prefab.Documents) Reserve(doc.FileId);
             foreach (var node in nodes)
             {
                 var ids = node.UnityIds();
