@@ -13,6 +13,10 @@ namespace Unilacrum.Yaml
             ".playable", ".mask", ".physicMaterial", ".physicsMaterial2D", ".yaml", ".yml"
         };
 
+        public static bool IsYamlPath(string path) =>
+            path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) ||
+            TextExtensions.Contains(Path.GetExtension(path));
+
         // Never open the payload of an imported asset (FBX, texture, script, etc.).
         public static ReferenceIndex Scan(string projectRoot)
         {

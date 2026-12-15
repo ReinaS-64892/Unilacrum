@@ -10,9 +10,48 @@
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
 
+## Unity YAML ⇄ Protobuf
+
+Unity を起動せずに .NET 10 SDK で 1 ファイルずつ変換できる。入力は UTF-8 のテキスト形式、出力は新規ファイルに限定する。元の GUID を移行する場合は対応する .meta も同じ手順で変換する。
+
+```sh
+dotnet run --project src/Unilacrum.Cli -- yaml-to-pb Color.mat Color.pb
+dotnet run --project src/Unilacrum.Cli -- pb-to-yaml Color.pb Restored.mat
+```
+
+- 通常は構文木、UTF-8 原文、原文の SHA-256 を収録する。未編集の復元では改行、BOM、コメント、未知フィールド、末尾の空白も維持する。ハッシュは原文の破損検出用で、構文木の編集は許容する。
+- `yaml-to-pb Color.mat Color.tree.pb --structured` は構文木だけを収録する。復元コマンドは共通。原文がない場合や構造を変更した場合は再生成するため、コメントや空白、引用形式の一致は保証しない。
+- [.proto 定義](schemas/yaml.proto) の YamlFile v1.0 は汎用の YAML 文書を表す。既存のシーン交換用 .ulac とは独立しており、GameObject などの型解釈は不要。複数文書、Unity の classID・fileID・stripped、重複キー、フロー形式、スカラーの値とスタイルを保持する。Nodes は先行順で、Mapping はキーと値の組数、Sequence は要素数を示す。原文を含めるときは各ノードに UTF-8 バイト範囲が付く。
+
+### C# からの利用
+
+```csharp
+using Unilacrum.Yaml;
+
+// Stream は呼び出し側で管理する。
+YamlProtobuf.Encode(yamlInput, protobufOutput, includeSource: true);
+YamlProtobuf.Decode(protobufInput, yamlOutput);
+```
+
+生成されたメッセージを編集する場合は、次のように構文木から YAML を取り出せる。
+
+```csharp
+using System.Linq;
+using Unilacrum.Yaml;
+
+var file = UnityYamlFile.Parse("--- !u!21 &2100000\nMaterial:\n  m_Name: Red # name\n");
+var message = YamlProtobuf.ToMessage(file);
+var nodes = message.Documents[0].Nodes;
+nodes.Single(n => n.Scalar == "Red").Scalar = "Blue";
+var edited = YamlProtobuf.FromMessage(message);
+Console.WriteLine(edited.Source);
+```
+
+原文付きの単純なスカラー編集では、原文を再解析して対象の字句だけを置換する。ブロックスカラー、タグ付きの値、空欄などは文書全体の再生成に切り替える。生成した YAML は再解析し、文書ヘッダー、ノード構造と値を検証する。編集後の原文とバイト範囲を更新したメッセージは `YamlProtobuf.ToMessage(edited)` で作成できる。処理はファイル全体をメモリに保持する。
+
 ## Unity YAML と GUID・fileID の参照管理
 
-[Unilacrum.Yaml](src/Unilacrum.Yaml) は .NET Standard 2.1 の読み取り専用ライブラリ。Unity の起動やスクリプト実行を伴わず、プロジェクトの Assets 以下を検査できる。
+[Unilacrum.Yaml](src/Unilacrum.Yaml) は .NET Standard 2.1 の解析・変換ライブラリ。Unity の起動やスクリプト実行を伴わず、プロジェクトの Assets 以下を検査できる。
 
 ```sh
 dotnet run -c Release --project checks/YamlReport -- /path/to/MyGame /tmp/refs.json
@@ -47,7 +86,7 @@ var uses = index.Incoming("Assets/Color.mat", 2100000L);
 
 ## 実装状況と動かし方
 
-最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML の読取・参照管理は独立ライブラリで提供する。原本保管、YAML の生成、FBX 内部の変換、AssetBundle 生成は今後の設計案。
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML と Protobuf の相互変換・参照管理は独立ライブラリで提供する。プロジェクト単位の原本保管、FBX 内部の変換、AssetBundle 生成は今後の設計案。
 
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
@@ -204,7 +243,7 @@ documents/<sha256>.pb       対応する YAML の構文木
 | Mapping | キーと値の組の順序付きリスト。重複キーも維持 |
 | Scalar | 元の字句、引用形式。数値や真偽値への変換は呼び出し側が明示する |
 
-保管用では原本を正とし、構文木は原本から再生成可能にする。初期版は読み取り専用。将来の編集 API は対象の字句だけを置換し、再解析に成功した時点で原本・構文木・ハッシュをまとめて更新する。最初の編集対象は単一行のスカラーに絞り、安全に表現できない変更はエラーにする。構文木だけからの全面再出力は後続課題とする。
+保管用 .ulac への統合は今後の計画。単体の .pb では構文木からの再生成と原文の復元を実装済み。
 
 形式のメジャーバージョンが未知なら拒否する。Protobuf のフィールド番号は再利用しない。展開前にパスの逸脱、重複、大小文字の衝突、リンク、サイズ上限を検査し、ハッシュを検証した一時出力だけを確定する。既存ファイルは上書きしない。
 
