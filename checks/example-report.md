@@ -2,7 +2,7 @@
 
 **partial**　Unity 6000.0.67f1 → 6000.0.67f1
 
-比較対象は名前、階層、兄弟順、ローカル位置・回転・スケール。partial は省略あり、unityOnly は Unity 読込のみ、skipped は対象外。
+比較対象は名前、階層、兄弟順、Active・Tag・Layer・StaticFlags、ローカル位置・回転・スケール。partial は省略あり、unityOnly は Unity 読込のみ、skipped は対象外。
 
 unityOnly 1 / skipped 1 / matched 1 / partial 2
 

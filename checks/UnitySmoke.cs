@@ -46,6 +46,38 @@ public static class UnitySmoke
             Check(mat.GetColor("_Color") == new Color(1, .25f, .125f, 1), "color");
         }
         Check(parent && parent.transform.childCount == 0, "cleanup");
+        var attributes = new SceneDocument();
+        attributes.AddNode("root", "Parent").Active = false;
+        var child = attributes.AddNode("child", "Child", "root");
+        child.Tag = "Player";
+        child.Layer = 5;
+        using (var placement = UnityScene.Export(attributes, parent.transform))
+        {
+            var copy = UnityScene.Import(placement.Roots).Document.Nodes;
+            Check(!copy[0].Active && copy[1].Active && copy[1].Layer == 5 && copy[1].Tag == "Player",
+                "activeSelf, tag or layer");
+            placement.IdMap["child"].isStatic = true;
+            try
+            {
+                UnityScene.Import(placement.Roots);
+                throw new InvalidOperationException("Static mask silently lost");
+            }
+            catch (NotSupportedException)
+            {
+                Check(UnityScene.Import(placement.Roots, LossPolicy.AllowLoss).Diagnostics.Count == 1,
+                    "missing static mask diagnostic");
+            }
+        }
+        child.StaticFlags = 2;
+        try
+        {
+            using var unsupported = UnityScene.Export(attributes, parent.transform);
+            throw new InvalidOperationException("Static mask silently approximated");
+        }
+        catch (NotSupportedException)
+        {
+            Check(parent.transform.childCount == 0, "missing static writer created objects");
+        }
         scene.Nodes[0].AddComponent(114, -50, "MonoBehaviour");
         try
         {

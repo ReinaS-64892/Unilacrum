@@ -13,6 +13,10 @@ public static class ReportFixture
         child.transform.SetParent(root.transform);
         child.transform.localPosition = new Vector3(1, 2, 3);
         child.transform.localRotation = Quaternion.Euler(35, 60, 15);
+        root.SetActive(false);
+        child.tag = "Player";
+        child.layer = 5;
+        GameObjectUtility.SetStaticEditorFlags(child, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic);
         EditorSceneManager.SaveScene(scene, "Assets/Hierarchy.unity");
         root.AddComponent<MeshFilter>();
         PrefabUtility.SaveAsPrefabAsset(root, "Assets/Partial.prefab");

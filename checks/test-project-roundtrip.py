@@ -98,7 +98,7 @@ Transform:
     write(large / "Packages/SECRET.cs.meta", "fileFormatVersion: 2\nguid: " + "c" * 32 + "\n")
     prefab = large / "Assets/SECRET.prefab"
     components = "".join(f"  - component: {{fileID: {i}}}\n" for i in range(3, 6))
-    scene = prefab.read_text().replace("--- !u!4", components + "  m_Layer: 3\n--- !u!4")
+    scene = prefab.read_text().replace("--- !u!4", components + "  m_Layer: 3\n  m_TagString: SECRET\n  m_IsActive: 0\n  m_StaticEditorFlags: 2147483650\n--- !u!4")
     for i, file_id in enumerate([11500000, 11500000, 11500001], 3):
         scene += (f"--- !u!114 &{i}\nMonoBehaviour:\n  m_GameObject: {{fileID: 1}}\n"
                   f"  m_Script: {{fileID: {file_id}, guid: {'c' * 32}, type: 3}}\n")
@@ -108,12 +108,14 @@ Transform:
     assert result["FormatVersion"] == 2
     assert result["Counts"]["Excluded"] == result["SuppressedDuplicates"] == 505
     assert len(result["Examples"]) == 500
-    assert {"Layer", "PrefabInstance"} <= {x["Code"] for x in result["Examples"]}
+    assert "PrefabInstance" in {x["Code"] for x in result["Examples"]}
+    assert result["Counts"] == {"Excluded": 505, "PrefabInstance": 1}
     assert result["Classes"]["114"] == dict(Seen=3, Files=1, Omitted=0, ImportFailed=0, VerifiedGeneric=3)
     assert result["SceneChanges"] == 0 and "Component" not in result["Counts"]
     assert [s["Counts"]["VerifiedGeneric"] for s in result["Scripts"]] == [2, 1]
+    assert result["VerifiedNonDefaultAttributes"] == dict(Active=1, Layer=1, Tag=1, StaticFlags=1)
     assert result["Classes"]["1001"]["ImportFailed"] == 1
-    assert result["ImportOutcomes"] == dict(WithOmissions=1, PrefabInstance=1)
+    assert result["ImportOutcomes"] == dict(Imported=1, PrefabInstance=1)
     assert [s["Counts"]["Seen"] for s in result["Scripts"]] == [2, 1]
     assert all(s["Kind"] == "PackageSource" for s in result["Scripts"])
     mapping = json.loads((work / "many/private/scripts.json").read_text())

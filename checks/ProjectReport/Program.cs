@@ -21,7 +21,7 @@ if (!Directory.Exists(source) || Path.Exists(output) || Inside(output, source) |
 Directory.CreateDirectory(output);
 var project = Directory.CreateTempSubdirectory("unilacrum-report-").FullName;
 var editorLog = Path.Combine(output, "editor.log");
-var report = new JsonObject { ["project"] = Path.GetFileName(source), ["scope"] = "hierarchy and local TRS" };
+var report = new JsonObject { ["project"] = Path.GetFileName(source), ["scope"] = "hierarchy, GameObject attributes and local TRS" };
 var entries = new JsonArray();
 var counts = new Dictionary<string, int>();
 var targets = new List<string>();
@@ -94,7 +94,7 @@ report["entries"] = entries.DeepClone();
 File.WriteAllText(Path.Combine(output, "report.json"), report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 var md = new StringBuilder("# Unilacrum 互換性検証\n\n");
 md.AppendLine($"**{status}**　Unity {report["sourceEditor"]?.ToString() ?? "?"} → {report["actualEditor"] ?? report["targetEditor"]}");
-md.AppendLine("\n比較対象は名前、階層、兄弟順、ローカル位置・回転・スケール。partial は省略あり、unityOnly は Unity 読込のみ、skipped は対象外。");
+md.AppendLine("\n比較対象は名前、階層、兄弟順、Active・Tag・Layer・StaticFlags、ローカル位置・回転・スケール。partial は省略あり、unityOnly は Unity 読込のみ、skipped は対象外。");
 md.AppendLine("\n" + string.Join(" / ", counts.Select(c => $"{c.Key} {c.Value}")));
 if (report["error"] != null) md.AppendLine("\n" + Cell(report["error"]));
 md.AppendLine("\n|ファイル|結果|ノード|省略数|詳細・最初の省略|\n|---|---|---:|---:|---|");

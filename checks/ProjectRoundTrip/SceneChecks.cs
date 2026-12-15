@@ -94,6 +94,15 @@ internal static class SceneChecks
             if (x.Name != y.Name || (x.ParentId == null ? -1 : before[x.ParentId]) !=
                 (y.ParentId == null ? -1 : after[y.ParentId]))
                 Diff("Hierarchy", "名前・親子関係・兄弟順の違い");
+            void Attribute(string key, bool matches, bool nonDefault, string reason)
+            {
+                if (!matches) Diff(key, reason);
+                else if (nonDefault && x.Id == y.Id) report.VerifiedNonDefaultAttributes[key]++;
+            }
+            Attribute("Active", x.Active == y.Active, !x.Active, "有効状態の違い");
+            Attribute("Tag", x.Tag == y.Tag, x.Tag != "Untagged", "タグの違い");
+            Attribute("Layer", x.Layer == y.Layer, x.Layer != 0, "レイヤーの違い");
+            Attribute("StaticFlags", x.StaticFlags == y.StaticFlags, x.StaticFlags != 0, "静的フラグの違い");
             if (x.LocalPosition != y.LocalPosition || x.LocalScale != y.LocalScale ||
                 (x.LocalRotation != y.LocalRotation && x.LocalRotation != -y.LocalRotation))
                 Diff("Transform", "ローカル位置・回転・スケールの違い");

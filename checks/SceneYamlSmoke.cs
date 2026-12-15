@@ -51,6 +51,10 @@ public static class SceneYamlSmoke
         Check(scene.GetRootGameObjects()[0]);
         var hierarchy = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Root.prefab");
         var child = hierarchy.transform.GetChild(0);
+        if (hierarchy.activeSelf || !child.gameObject.activeSelf || child.tag != "Player" ||
+            child.gameObject.layer != 5 || GameObjectUtility.GetStaticEditorFlags(child.gameObject) !=
+            (StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic))
+            throw new InvalidDataException("GameObject attributes changed.");
         if (child.name != "Child" || child.localPosition != new Vector3(1, 2, 3) ||
             Quaternion.Angle(child.localRotation, Quaternion.Euler(35, 60, 15)) > .05f)
             throw new InvalidDataException("Unity-authored hierarchy changed.");

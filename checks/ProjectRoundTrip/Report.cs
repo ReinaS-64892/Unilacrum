@@ -27,6 +27,10 @@ internal sealed class Report
     }
     readonly Dictionary<string, int> reasons = [];
     readonly List<Difference> localIssues = [];
+    public Dictionary<string, int> VerifiedNonDefaultAttributes { get; } = new()
+    {
+        ["Active"] = 0, ["Tag"] = 0, ["Layer"] = 0, ["StaticFlags"] = 0
+    };
     public bool CheckScenes;
     public int Scenes, SceneChanges, SceneIncomplete;
     public int Changes, Incomplete, YamlFiles, ByteFiles, Directories, References, RemappedIds;
@@ -132,7 +136,7 @@ internal sealed class Report
         var projectIncomplete = Incomplete - SceneIncomplete;
         var summary = new { FormatVersion = 2, Status, SuppressedDuplicates,
             Breakdown = breakdown, DirectoryHotspots = hotspots, Components.ImportOutcomes,
-            Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
+            VerifiedNonDefaultAttributes, Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
             ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
             References, RemappedIds, Counts = reasons, Examples = examples };
         File.WriteAllText(Path.Combine(share, "report.json"), JsonSerializer.Serialize(summary, options));
@@ -147,6 +151,8 @@ internal sealed class Report
         md.AppendLine($"\n重複排除 {SuppressedDuplicates} 件。ディレクトリ別上位と全分類は JSON を参照。");
         if (CheckScenes)
         {
+            md.AppendLine("\n既定値以外の GameObject 属性の往復一致件数");
+            foreach (var pair in VerifiedNonDefaultAttributes) md.AppendLine($"- {pair.Key} × {pair.Value}");
             md.AppendLine("\n|ClassID|文書数|ファイル数|汎用往復一致|省略|取込失敗ファイル内|\n|---|---|---|---|---|---|");
             foreach (var (cls, stats) in Components.Classes.OrderByDescending(c => c.Value.Seen))
                 md.AppendLine($"|{cls}|{stats.Seen}|{stats.Files}|{stats.VerifiedGeneric}|{stats.Omitted}|{stats.ImportFailed}|");
