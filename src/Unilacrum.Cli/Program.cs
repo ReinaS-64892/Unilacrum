@@ -1,14 +1,19 @@
 using Unilacrum.Yaml;
 
-if (args is not (["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
+if (args is not (["scene-to-yaml", _, _] or ["yaml-to-scene", _, _] or ["yaml-to-scene", _, _, "--allow-loss"] or
+    ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity");
+    Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss]");
     return 2;
 }
 
 try
 {
+    if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2]); return 0; }
+    if (args[0] == "yaml-to-scene") { SceneCommands.Import(args[1], args[2], args.Length == 4); return 0; }
     bool encode = args[0] == "yaml-to-pb";
     var yamlPath = encode ? args[1] : args[2];
     var protobufPath = encode ? args[2] : args[1];

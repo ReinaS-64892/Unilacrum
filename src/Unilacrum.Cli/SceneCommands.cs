@@ -1,0 +1,64 @@
+using System.Text;
+using Unilacrum;
+using Unilacrum.Yaml;
+
+static class SceneCommands
+{
+    internal static void Export(string input, string output)
+    {
+        if (!input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .ulac input.");
+        using var stream = File.OpenRead(input);
+        var assets = SceneYaml.Export(ScenePackage.Read(stream), Path.GetFileName(output));
+        string directory = Path.GetDirectoryName(Path.GetFullPath(output))!;
+        var files = new Dictionary<string, string>();
+        foreach (var asset in assets.Reverse())
+        {
+            var path = Path.Combine(directory, asset.Path);
+            files.Add(path + ".meta", asset.Metadata!.Source);
+            files.Add(path, asset.Content!.Source);
+        }
+        foreach (var path in files.Keys)
+            if (Path.Exists(path)) throw new IOException($"Refusing to overwrite {path}.");
+        var created = new List<string>();
+        try
+        {
+            foreach (var (path, text) in files)
+            {
+                using var file = File.Open(path, FileMode.CreateNew, FileAccess.Write);
+                created.Add(path);
+                file.Write(Encoding.UTF8.GetBytes(text));
+            }
+        }
+        catch
+        {
+            foreach (var path in created) File.Delete(path);
+            throw;
+        }
+    }
+
+    internal static void Import(string input, string output, bool allowLoss)
+    {
+        if (Path.GetExtension(input).ToLowerInvariant() is not (".prefab" or ".unity") ||
+            !output.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .prefab or .unity input and a .ulac output.");
+        var path = Path.GetFullPath(input);
+        using var stream = File.OpenRead(path);
+        var file = UnityYamlFile.Read(stream);
+        var parent = new FileInfo(path).Directory!;
+        ReferenceIndex? index = null;
+        if (file.Documents.Any(d => d.ClassId == 33))
+        {
+            var assets = parent;
+            while (assets != null && assets.Name != "Assets") assets = assets.Parent;
+            if (assets?.Parent != null) index = UnityProject.Scan(assets.Parent.FullName);
+            else index = UnityProject.ScanDirectory(parent.FullName);
+        }
+        var result = SceneYaml.Import(file, index, allowLoss);
+        foreach (string warning in result.Diagnostics) Console.Error.WriteLine(warning);
+        using var data = new MemoryStream();
+        ScenePackage.Write(data, result.Document);
+        using var dest = File.Open(output, FileMode.CreateNew, FileAccess.Write);
+        data.WriteTo(dest);
+    }
+}

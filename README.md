@@ -10,6 +10,44 @@
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
 
+## Unity YAML ⇄ SceneDocument
+
+テキスト形式の .prefab と .unity を、共通シーンモデルの .ulac と相互変換する。変換には .NET 10 SDK を使う。Unity Editor の起動や Unity 側へのパッケージ導入は不要。
+
+```sh
+# 外部 C# サンプルから四面体を含む Prefab を生成
+dotnet run --project samples -- room.ulac
+dotnet run --project src/Unilacrum.Cli -- scene-to-yaml room.ulac Room.prefab
+
+# Prefab を取り込み、別のシーンとして出力
+dotnet run --project src/Unilacrum.Cli -- yaml-to-scene Room.prefab copy.ulac
+dotnet run --project src/Unilacrum.Cli -- scene-to-yaml copy.ulac Room.unity
+```
+
+出力先には既存のディレクトリにある新規ファイル名を指定する。主ファイル、共有メッシュの .asset、マテリアルの .mat、各 .meta を同じディレクトリに作成する。Unity プロジェクトへ移すときは一式をまとめて Assets 以下に置く。Prefab のルートは 1 つに限定される。Unity は Prefab のルート名にファイル名を使うため、ルート名と同名のファイルを推奨する。
+
+### C# API
+
+```csharp
+using Unilacrum;
+using Unilacrum.Yaml;
+
+var scene = new SceneDocument();
+scene.AddNode("root", "Room");
+scene.AddNode("lamp", "Lamp", "root");
+
+var files = SceneYaml.Export(scene, "Room.prefab");
+var syntax = files[0].Content!;
+var imported = SceneYaml.Import(syntax, new ReferenceIndex(files));
+SceneDocument restored = imported.Document;
+```
+
+- Export は先頭に主ファイル、以降にリソースを持つ UnityAsset 一覧を返す。Content と Metadata が各ファイルの構文モデル。既存プロジェクトを読む場合は UnityProject.Scan の結果を Import に渡せる。CLI では MeshFilter があれば Assets 以下を検索し、プロジェクト外では入力と同じディレクトリだけを検索する。
+- 名前、親子関係、兄弟順、ローカル位置・回転・スケールを変換する。SceneRoots がない旧形式は m_RootOrder と文書順を使う。親子リンクの矛盾や循環は拒否する。ノード ID は `unity:<GameObject fileID>:<Transform fileID>` とし、再出力時に可能な限り両 ID を再利用する。任意の外部 ID は再採番する。
+- リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置のみの float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
+- 共通モデルが表す値だけを交換する。環境設定は診断付きで除外し、個別のレンダラー設定、未使用リソースの再取り込み、独自フィールドの保存は対象外。未対応コンポーネントや解決できない描画リソースは既定で拒否する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。PrefabInstance や stripped オブジェクトの展開は未対応。
+- 未知のフィールドや原文を保持する用途には、下記の .pb 変換を使う。共通シーンと YAML 構文の Protobuf は別のスキーマで、既存形式に変更はない。
+
 ## Unity YAML ⇄ Protobuf
 
 Unity を起動せずに .NET 10 SDK で 1 ファイルずつ変換できる。入力は UTF-8 のテキスト形式、出力は新規ファイルに限定する。元の GUID を移行する場合は対応する .meta も同じ手順で変換する。
@@ -82,7 +120,7 @@ var uses = index.Incoming("Assets/Color.mat", 2100000L);
 | MissingFileId | 対象の文書表に該当 ID がない |
 | Invalid | ID の形式やキーの重複などが不正 |
 
-対象は .unity、.prefab、.mat、テキスト版 .asset などと .meta。fileID を持ち、他のキーが guid と type に限られるマッピングを参照候補として扱う。独自型との完全な識別、インポート時に生成される ID の検証、YAML から SceneDocument への変換は含まない。スキャンは構文木と原文をメモリに保持する。
+対象は .unity、.prefab、.mat、テキスト版 .asset などと .meta。fileID を持ち、他のキーが guid と type に限られるマッピングを参照候補として扱う。参照スキャンの範囲には独自型との完全な識別やインポート時に生成される ID の検証は含まない。スキャンは構文木と原文をメモリに保持する。
 
 ## 実装状況と動かし方
 

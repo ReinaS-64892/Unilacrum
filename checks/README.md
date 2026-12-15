@@ -46,3 +46,7 @@ UnityVersion=6000.0.67f1 UnityData="$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Da
 ## YAML ⇄ Protobuf の再インポート検証
 
 `bash checks/test-yaml.sh` は一時プロジェクトに Unity の公開 API でシーン、Prefab、Material、三角形の Mesh アセットを作成する。対応する .meta を含めて CLI で通常の往復を行い、cmp で原本との一致を確認する。別途、原文なしの .pb から復元したファイルだけを新規プロジェクトに入れ、シーンの親子関係、頂点、Prefab の MeshRenderer と Material の GUID・fileID および参照の一致を検証する。成功時は UNILACRUM_YAML_OK と実行版を表示する。
+
+## Unity YAML と SceneDocument の相互変換
+
+`bash checks/test-scene-yaml.sh` で Unity が作成したシーンとメッシュ付き Prefab を .ulac に取り込み、順に Prefab とシーンとして新規プロジェクトに出力する。外部 C# サンプルの .ulac → Prefab → .ulac → シーンも検証する。Unity 側のパッケージは不要。公開 API で階層・ローカル変換・三角形・マテリアル・リソース共有を確認し、成功時に UNILACRUM_SCENE_YAML_OK と実行版を表示する。
