@@ -1,0 +1,21 @@
+syntax = "proto3";
+package unilacrum.project.v1;
+option csharp_namespace = "Unilacrum.ProjectTest.Wire";
+
+// Private project archive. Payload entry names are derived from the zero-based index.
+message ProjectManifest {
+  uint32 major = 1;
+  repeated FileEntry entries = 2;
+}
+message FileEntry {
+  enum Encoding {
+    DIRECTORY = 0;
+    YAML_TREE = 1;
+    OPAQUE = 2;
+    FALLBACK = 3;
+  }
+  string path = 1;
+  Encoding encoding = 2;
+  bytes sha256 = 3;
+  int64 size = 4;
+}

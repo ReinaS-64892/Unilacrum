@@ -4,6 +4,9 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Folder Name="/checks/">
+    <Project Path="checks/ProjectRoundTrip/ProjectRoundTrip.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Unilacrum.Cli/Unilacrum.Cli.csproj" />
     <Project Path="src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />

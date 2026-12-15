@@ -1,0 +1,131 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Google.Protobuf;
+using Unilacrum.ProjectTest.Wire;
+using Unilacrum.Yaml;
+using Mode = Unilacrum.ProjectTest.Wire.FileEntry.Types.Encoding;
+
+namespace Unilacrum.ProjectTest;
+
+internal static class ProjectPackage
+{
+    private static string Payload(int index) => $"files/{index:D8}";
+
+    public static void Pack(string source, string package, Report report)
+    {
+        var manifest = new ProjectManifest { Major = 1 };
+        using var zip = new ZipArchive(File.Open(package, FileMode.CreateNew, FileAccess.Write), ZipArchiveMode.Create);
+        foreach (var (path, directory) in Tree.Inventory(source, report))
+        {
+            report.Id(path);
+            var entry = new FileEntry { Path = path };
+            int index = manifest.Entries.Count;
+            manifest.Entries.Add(entry);
+            if (directory) continue;
+            using var file = File.OpenRead(Path.Combine(source, path));
+            using var buffer = new MemoryStream();
+            Stream payload = file;
+            entry.Encoding = Mode.Opaque;
+            if (Tree.IsYaml(path, file))
+            {
+                var stage = "parse";
+                try
+                {
+                    if (file.Length > 128 * 1024 * 1024) throw new NotSupportedException();
+                    var yaml = UnityYamlFile.Read(file);
+                    stage = "encode";
+                    var message = YamlProtobuf.ToMessage(yaml, includeSource: false);
+                    stage = "render";
+                    // Test renderability while a private fallback is still available.
+                    YamlProtobuf.FromMessage(message);
+                    message.WriteTo(buffer);
+                    buffer.Position = 0;
+                    payload = buffer;
+                    entry.Encoding = Mode.YamlTree;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    report.Error(stage, path, ex);
+                    entry.Encoding = Mode.Fallback;
+                    file.Position = 0;
+                }
+            }
+            using var destination = zip.CreateEntry(Payload(index)).Open();
+            entry.Size = payload.Length;
+            entry.Sha256 = Copy(payload, destination, entry.Size);
+        }
+        using var output = zip.CreateEntry("project.pb").Open();
+        manifest.WriteTo(output);
+    }
+
+    private static ByteString Copy(Stream input, Stream output, long size)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[65536];
+        int count;
+        while ((count = input.Read(buffer)) > 0)
+        {
+            size -= count;
+            if (size < 0) throw new InvalidDataException();
+            hash.AppendData(buffer, 0, count);
+            output.Write(buffer, 0, count);
+        }
+        if (size != 0) throw new InvalidDataException();
+        return ByteString.CopyFrom(hash.GetHashAndReset());
+    }
+
+    // This stage has no access to the source directory.
+    public static void Restore(string package, string destination, Report report)
+    {
+        using var zip = ZipFile.OpenRead(package);
+        var manifestEntry = zip.GetEntry("project.pb") ?? throw new InvalidDataException();
+        if (manifestEntry.Length > 64 * 1024 * 1024) throw new InvalidDataException();
+        using var input = manifestEntry.Open();
+        var manifest = ProjectManifest.Parser.ParseFrom(input);
+        if (manifest.Major != 1) throw new NotSupportedException();
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in manifest.Entries)
+        {
+            var parts = entry.Path.Split('/');
+            if (!Tree.Roots.Contains(parts[0]) || parts.Any(p => p is "" or "." or ".." ||
+                p.Contains('\\') || p.Contains(':') || p.Contains('\0')) || !paths.Add(entry.Path) ||
+                (entry.Encoding != Mode.Directory && (Tree.Excluded(entry.Path) || parts.Length == 1)))
+                throw new InvalidDataException();
+        }
+        if (Path.Exists(destination)) throw new IOException();
+        Directory.CreateDirectory(destination);
+        for (int i = 0; i < manifest.Entries.Count; i++)
+        {
+            var entry = manifest.Entries[i];
+            var target = Path.Combine(destination, entry.Path);
+            if (entry.Encoding == Mode.Directory) { Directory.CreateDirectory(target); continue; }
+            try
+            {
+                var item = zip.GetEntry(Payload(i)) ?? throw new InvalidDataException();
+                if (item.Length != entry.Size) throw new InvalidDataException();
+                using var stream = item.Open();
+                using var file = File.Open(target, FileMode.CreateNew, FileAccess.Write);
+                switch (entry.Encoding)
+                {
+                    case Mode.YamlTree:
+                        using (var buffer = new MemoryStream())
+                        {
+                            if (Copy(stream, buffer, entry.Size) != entry.Sha256) throw new InvalidDataException();
+                            buffer.Position = 0;
+                            YamlProtobuf.Decode(buffer, file);
+                        }
+                        break;
+                    case Mode.Opaque:
+                    case Mode.Fallback:
+                        if (Copy(stream, file, entry.Size) != entry.Sha256) throw new InvalidDataException();
+                        break;
+                    default: throw new InvalidDataException();
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                report.Error("restore", entry.Path, ex);
+            }
+        }
+    }
+}
