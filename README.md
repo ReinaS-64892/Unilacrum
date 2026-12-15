@@ -8,7 +8,7 @@
 
 ## 実装状況と動かし方
 
-最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。以下の保管、YAML、FBX、Mesh、Material、CLI、AssetBundle 関連の記述は今後の設計案。
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。以下の保管、YAML、FBX、CLI、AssetBundle 関連の記述は今後の設計案。
 
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
@@ -26,9 +26,32 @@ bash samples/check-mono.sh
 
 別の版では UnityVersion 環境変数を指定する。配置が異なる場合はビルド時に `-p:UnityManaged=.../Data/Managed/UnityEngine`、検証スクリプトには UnityData 環境変数で Editor/Data を指定する。スクリプトはビルド先の依存 DLL と Unity 付属 Mono を使用し、シーンデータの往復を検査する。GameObject 操作は Play Mode での検証が別途必要。
 
+### Unity に四面体を表示する
+
+1. 上のコマンドで [外部 C# サンプル](samples/Exchange.cs) を実行し、Unity ラッパーを Release ビルドする。
+2. Unity プロジェクトの Assets に `unity/bin/Release/netstandard2.1/` から `Unilacrum.dll`、`Unilacrum.Unity.Runtime.dll`、`Google.Protobuf.dll`、`System.Runtime.CompilerServices.Unsafe.dll` を入れる。既にある依存 DLL は重複させない。
+3. [UnilacrumLoader.cs](checks/UnilacrumLoader.cs) を Assets に入れ、生成したファイルを `room.ulac.bytes` という名前で Assets に置く。原点の空の GameObject にローダーを追加し、Package 欄にその TextAsset を割り当てる。
+4. カメラを (0, 0, -8)、回転を (0, 0, 0) にして再生する。原点の左右に同じメッシュと色を使う四面体が 1 個ずつ配置される。
+
+Built-in では Unlit/Color、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。
+
+```csharp
+var scene = new SceneDocument();
+var node = scene.AddNode("face", "Triangle");
+node.MeshId = scene.AddMesh("tri",
+    new[] { Vector3.Zero, Vector3.UnitY, Vector3.UnitX },
+    new[] { 0, 1, 2 }).Id;
+node.MaterialId = scene.AddMaterial("red", new Vector3(1, 0, 0)).Id;
+ScenePackage.Write(outputStream, scene);
+```
+
+頂点は System.Numerics.Vector3、三角形のインデックスは表から見て時計回り、色は各成分 0〜1 の不透明 RGB。法線は Unity 側で再計算する。1 ノードに 1 組のメッシュとマテリアルを指定する。テクスチャ、複数サブメッシュ、Unity からのメッシュ・マテリアルの逆変換は未対応。UnityScene.Import の Strict はこれらのコンポーネントを拒否し、AllowLoss は診断付きで省略する。
+
+`bash checks/check-unity.sh` で一時プロジェクトを作り、外部アプリから Unity までをバッチ検証できる。Linux では Unity の起動に必要な共有ライブラリ（libxml2.so.2 等）が必要。テストはシーン上の形状、面の向き、色、配置、共有参照、破棄を確認する。画面描画は行わない。
+
 ### 互換性の契約
 
-- [scene.proto](src/Unilacrum/scene.proto) の形式は 1.0。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](src/Unilacrum/scene.proto) の形式はリソース付きで 1.1。階層のみの 1.0 も読み書きできる。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。
@@ -74,7 +97,7 @@ ScenePackage.Write(returnStream, captured.Document);
 - 座標は左手系、Y 上、Z 前、距離はメートル。回転は単位クォータニオンの xyzw 順。異なる座標系からの変換は各アダプターが担当する。親を設定してからローカル値を適用する。
 - ID 重複、親の欠落、循環、非有限値は生成前に拒否する。Strict では未対応の要素もエラーにし、AllowLoss では省略した項目と対象 ID を診断結果に残す。途中で失敗した場合は今回生成したオブジェクトだけを破棄する。
 - Unity への出力結果は ID と生成オブジェクトの対応表を返す。再取り込み時に対応表を渡せば ID を再利用できる。対応表がない場合は新規採番し、階層と値の一致を保証範囲とする。
-- 次の拡張は Mesh と Material。ノードから共有リソースを ID で参照し、まず三角形メッシュと単色マテリアルで可視化を検証する。FBX の原本保存と FBX からのメッシュ抽出は別々に対応する。
+- Mesh と Material は文書内の ID で共有する。FBX の原本保存と FBX からのメッシュ抽出は別々に対応する。
 
 ## 将来のモジュール構成
 

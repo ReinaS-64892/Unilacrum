@@ -1,0 +1,51 @@
+using System;
+using System.IO;
+using UnityEngine;
+using Unilacrum;
+using Unilacrum.Unity;
+
+public static class UnitySmoke
+{
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException(message);
+    }
+
+    public static void Run()
+    {
+        using var stream = File.OpenRead(Path.Combine(Application.dataPath, "..", "room.ulac"));
+        var scene = ScenePackage.Read(stream);
+        var parent = new GameObject("Placement");
+        parent.transform.localScale = Vector3.one * 2;
+        parent.transform.rotation = Quaternion.Euler(0, 90, 0);
+        var result = UnityScene.Export(scene, parent.transform);
+        using (result)
+        {
+            var left = result.IdMap["left"];
+            var right = result.IdMap["right"];
+            Check(left.transform.parent == result.IdMap["room"].transform, "hierarchy");
+            Check(left.transform.position == parent.transform.TransformPoint(Vector3.left * 1.5f), "placement");
+            Check(right.transform.localPosition == Vector3.right * 1.5f, "right position");
+            var mesh = left.GetComponent<MeshFilter>().sharedMesh;
+            Check(mesh == right.GetComponent<MeshFilter>().sharedMesh, "mesh sharing");
+            var vertices = mesh.vertices;
+            var faces = mesh.triangles;
+            Check(vertices.Length == 4 && faces.Length == 12 && mesh.normals.Length == 4, "geometry");
+            Check(mesh.bounds.size == Vector3.one * 2, "bounds");
+            var center = (vertices[0] + vertices[1] + vertices[2] + vertices[3]) / 4;
+            for (int i = 0; i < faces.Length; i += 3)
+            {
+                var a = vertices[faces[i]];
+                var b = vertices[faces[i + 1]];
+                var c = vertices[faces[i + 2]];
+                Check(Vector3.Dot(Vector3.Cross(b - a, c - a), a - center) > 0, "inward face");
+            }
+            var mat = left.GetComponent<MeshRenderer>().sharedMaterial;
+            Check(mat == right.GetComponent<MeshRenderer>().sharedMaterial, "material sharing");
+            Check(mat.GetColor("_Color") == new Color(1, .25f, .125f, 1), "color");
+        }
+        Check(parent && parent.transform.childCount == 0, "cleanup");
+        UnityEngine.Object.DestroyImmediate(parent);
+        Debug.Log("UNILACRUM_SMOKE_OK " + Application.unityVersion);
+    }
+}
