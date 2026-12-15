@@ -1,0 +1,106 @@
+using Unilacrum.Yaml;
+
+namespace Unilacrum.ProjectTest;
+
+// Additional semantic test. Keep the complete project independent of the smaller
+// SceneDocument model, whose export cannot carry arbitrary custom components.
+internal static class SceneChecks
+{
+    public static void Run(string source, string local, Report report)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(local, "scenes")).FullName;
+        var index = UnityProject.Scan(source);
+        foreach (var asset in index.Assets)
+        {
+            string ext = Path.GetExtension(asset.Path).ToLowerInvariant();
+            if (ext is not (".unity" or ".prefab")) continue;
+            string path = asset.Path;
+            var stage = "scene-import";
+            try
+            {
+                if (asset.Content == null) throw new InvalidDataException();
+                var sourceModel = SceneYaml.Import(asset.Content, index, allowLoss: true);
+                foreach (var message in sourceModel.Diagnostics)
+                {
+                    // The original message contains private IDs. Map it to a fixed category.
+                    if (message.StartsWith("Scene settings ", StringComparison.Ordinal))
+                        report.Issue(stage, "Settings", path, "共通シーンモデルの範囲外のシーン設定", true);
+                    else if (message.Contains("rendering omitted", StringComparison.Ordinal))
+                        report.Issue(stage, "Rendering", path, "描画リソースが未解決または形式が未対応", true);
+                    else
+                        report.Issue(stage, "Component", path, "未対応コンポーネントまたは属性が省略された", true);
+                }
+
+                stage = "scene-package";
+                string package = Path.Combine(directory, report.Id(path) + ".ulac");
+                using (var dest = File.Open(package, FileMode.CreateNew, FileAccess.Write))
+                    ScenePackage.Write(dest, sourceModel.Document);
+                using var stream = File.OpenRead(package);
+                var decoded = ScenePackage.Read(stream);
+                stage = "scene-export";
+                var exported = SceneYaml.Export(decoded, "Test" + ext);
+                var restored = SceneYaml.Import(exported[0].Content!, new ReferenceIndex(exported));
+                stage = "scene-compare";
+                Compare(path, sourceModel.Document, restored.Document, report);
+                report.Scenes++;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                report.Error(stage, path, error);
+            }
+        }
+    }
+
+    static void Compare(string path, SceneDocument original, SceneDocument copy, Report report)
+    {
+        var a = original.Validate();
+        var b = copy.Validate();
+        if (a.Count != b.Count)
+        {
+            report.Issue("scene-compare", "ObjectCount", path, "GameObject 数の違い");
+            return;
+        }
+        var before = new Dictionary<string, int>();
+        var after = new Dictionary<string, int>();
+        var meshA = new Dictionary<string, int>();
+        var meshB = new Dictionary<string, int>();
+        var matA = new Dictionary<string, int>();
+        var matB = new Dictionary<string, int>();
+        var leftMeshes = original.Meshes;
+        var rightMeshes = copy.Meshes;
+        var leftColors = original.Materials;
+        var rightColors = copy.Materials;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            before.Add(x.Id, i);
+            after.Add(y.Id, i);
+            void Diff(string code, string reason) =>
+                report.Issue("scene-compare", code, path, reason, position: $"node[{i}]");
+            if (x.Name != y.Name || (x.ParentId == null ? -1 : before[x.ParentId]) !=
+                (y.ParentId == null ? -1 : after[y.ParentId]))
+                Diff("Hierarchy", "名前・親子関係・兄弟順の違い");
+            if (x.LocalPosition != y.LocalPosition || x.LocalScale != y.LocalScale ||
+                (x.LocalRotation != y.LocalRotation && x.LocalRotation != -y.LocalRotation))
+                Diff("Transform", "ローカル位置・回転・スケールの違い");
+            if (x.MeshId.Length == 0 || y.MeshId.Length == 0)
+            {
+                if (x.MeshId != y.MeshId) Diff("Renderer", "描画要素の有無が異なる");
+                continue;
+            }
+            meshA.TryAdd(x.MeshId, i);
+            meshB.TryAdd(y.MeshId, i);
+            matA.TryAdd(x.MaterialId, i);
+            matB.TryAdd(y.MaterialId, i);
+            if (meshA[x.MeshId] != meshB[y.MeshId] || matA[x.MaterialId] != matB[y.MaterialId])
+                Diff("Sharing", "リソースの共有関係が異なる");
+            if (matA[x.MaterialId] == i && leftColors[x.MaterialId].BaseColor != rightColors[y.MaterialId].BaseColor)
+                Diff("Color", "マテリアルの色が異なる");
+            if (meshA[x.MeshId] == i &&
+                (!leftMeshes[x.MeshId].Vertices.SequenceEqual(rightMeshes[y.MeshId].Vertices) ||
+                 !leftMeshes[x.MeshId].Triangles.SequenceEqual(rightMeshes[y.MeshId].Triangles)))
+                Diff("Geometry", "頂点またはインデックスの違い");
+        }
+    }
+}

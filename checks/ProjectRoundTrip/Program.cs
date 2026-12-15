@@ -1,8 +1,10 @@
 using Unilacrum.ProjectTest;
 
+bool scenes = args is ["run", _, _, "--scenes"];
+if (scenes) args = args[..^1];
 if (args is not (["run", _, _] or ["compare", _, _, _]))
 {
-    Console.Error.WriteLine("Usage: ProjectRoundTrip run PROJECT NEW_OUTPUT | compare ORIGINAL RESTORED NEW_OUTPUT");
+    Console.Error.WriteLine("Usage: ProjectRoundTrip run PROJECT NEW_OUTPUT [--scenes] | compare ORIGINAL RESTORED NEW_OUTPUT");
     return 2;
 }
 var source = Path.GetFullPath(args[1]);
@@ -16,7 +18,7 @@ if (Path.Exists(output) || Tree.HasLink(output) || inputs.Any(p =>
     Console.Error.WriteLine("Use existing project directories and a new output directory outside them. Links are unsupported.");
     return 2;
 }
-var report = new Report();
+var report = new Report { CheckScenes = scenes };
 var stage = "setup";
 try
 {
@@ -33,6 +35,11 @@ try
     }
     stage = "compare";
     new ProjectComparison(report).Compare(source, restored);
+    if (scenes)
+    {
+        stage = "scene-index";
+        SceneChecks.Run(source, local, report);
+    }
 }
 catch (Exception error) when (error is not OutOfMemoryException)
 {

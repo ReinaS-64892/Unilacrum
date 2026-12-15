@@ -1,0 +1,46 @@
+# 非公開 Unity プロジェクトの往復テスト
+
+.NET 10 SDK でリポジトリ直下から実行する。Unity Editor は起動せず、対象プロジェクトのスクリプトも実行しない。検査中に元ファイルを書き換えると差分に含まれるため、変更を保存してから実行する。
+
+```sh
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame" "/path/to/new-results" --scenes
+```
+
+入力は Assets、Packages、ProjectSettings のあるプロジェクトのルート。出力には入力の外側にある未使用のディレクトリを指定する。非公開の作業領域にアーカイブと復元プロジェクトの両方が入る空きを確保する。自動アップロードやサーバー起動は行わない。
+
+## 共有するもの
+
+**解析を依頼するときは share/report.json だけでよい。** 読みやすい一覧は share/report.md にも出力する。共有先には件数、工程、ファイル種別、実行内の匿名番号、文書番号、行、構造上の位置、固定の分類と説明だけを記録する。実際のパス、オブジェクト名、独自キー、値、GUID、fileID、ファイルハッシュ、バイナリ、ソース、例外原文、スタックトレース、Unity ログは載せない。件数や位置などのメタデータは残る。
+
+**private/ は暗号化されていない。元のプロジェクトと同等に扱い、共有・コミットしない。** コンソールログや従来の check-project.sh の出力も共有対象外。
+
+| 出力 | 用途 |
+| --- | --- |
+| private/project.ulac | 復元に使ったプロジェクト用アーカイブ。スクリプト、バイナリ、設定などを含む |
+| private/Restored/ | アーカイブだけから作成した Unity プロジェクト |
+| private/files.json | 匿名番号と実際の相対パスの対応表 |
+| private/issues.json | ローカル調査用の詳細一覧（最大 10,000 件） |
+| private/scenes/ | --scenes 指定時、対象ごとの SceneDocument 用 .ulac |
+
+## 仕組みと判定範囲
+
+1. Assets、Packages、ProjectSettings のファイルと空フォルダーを列挙する。Library、Temp、Logs、ユーザー設定、ルート直下の独自ファイル、プロジェクト外の依存パッケージは収録しない。リンク、UnityEngine/UnityEditor で始まる DLL、.assetbundle、.bundle、.unity3d は除外して未検証扱いにする。
+2. [project.proto](../../schemas/project.proto) の目録と各ペイロードを ZIP に格納する。Unity YAML と .meta は原文なしの [yaml.proto](../../schemas/yaml.proto) から再生成する。FBX、画像、C#、JSON などはストリームで保管し、復元後に SHA-256 でバイト比較する。YAML の解析・再生成に失敗した場合、バイナリ版 .asset、128 MiB 超の YAML は原本を保管し、構造は未検証とする。プロジェクト用 .ulac は ScenePackage.Read の入力には使えない。
+3. アーカイブを閉じて開き直し、サイズとハッシュを確認しながら別のディレクトリに展開する。原本と再生成物のファイル構成、文書クラス、stripped、マッピングのキー・値・順序、配列順、タグ、スカラー値を比較する。コメント、引用形式、空白、改行などの表記差は比較しない。浮動小数点などの文字列表記の違いは検出する。
+4. GUID は .meta の対応パス、fileID は該当ファイルの文書位置に置き換えて参照先を比較する。ID だけの一貫した再採番は許容し、別の対象への付け替えは検出する。重複 GUID は未検証扱い。組み込み・外部パッケージ・FBX 内のサブアセットなど、対応先を証明できない ID は元の値で比較する。独自の ID 文字列や YAML 以外に埋め込まれた ID の置換には対応しない。文書順の変更は差分になり得る。元からある参照切れの修復は行わない。
+5. 任意の --scenes は追加のモデル検査。Assets 内の .unity と .prefab について、SceneDocument → .ulac → Unity YAML → SceneDocument を検査する。階層、兄弟順、ローカル変換、頂点、三角形、単色マテリアル、共有関係を比較する。未対応コンポーネント・設定・描画要素の省略は未検証に数える。プロジェクト復元には全フィールドを保持する YAML の構文木を使う。追加検査は Assets の解析結果をメモリに保持するため、大規模プロジェクトではまず --scenes を省いた実行も可能。
+
+判定はソース構造の維持を対象とする。Unity でのコンパイル、見た目、実行時の完全な一致は保証しない。復元先で Unity を開く場合、信頼できるプロジェクトだけを使用する。
+
+## 調査方法
+
+- 終了コード 0 は matched、1 は差分あり、2 は未検証・失敗あり。差分と未検証が同時にある場合は終了コード 2 で、Status は different。ProjectChanges と ProjectIncomplete がプロジェクト全体の結果。SceneChanges と SceneIncomplete は追加検査の結果。
+- Counts は全件の分類別集計。Examples は先頭 500 件。1 ファイルに複数の問題があれば工程ごとに記録する。File は private/files.json の番号。Document と LineBefore / LineAfter は 1 始まり、0 は該当なし。Position の .kN は N 番目のキー、.vN は値、[N] は配列要素（すべて 0 始まり）。一部の標準 Unity フィールドだけ固定名を表示する。
+- ReferenceTarget は参照先不一致、Value はスカラー差分、Content はバイト差分。parse、render、restore などの工程がある場合は最初にその失敗を確認する。構文の検証失敗と復元失敗は区別する。
+- 復元先を変更した後などは、出力先を変えて次のコマンドで再比較できる。
+
+```sh
+dotnet run -c Release --project checks/ProjectRoundTrip -- compare "/path/to/MyGame" "/path/to/new-results/private/Restored" "/path/to/another-result"
+```
+
+合成データでの回帰テストは `python3 checks/test-project-roundtrip.py`。実際の Unity での復元確認は `bash checks/test-yaml.sh`。いずれもテスト専用データを使用する。

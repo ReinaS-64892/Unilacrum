@@ -13,6 +13,8 @@ internal sealed class Report
     readonly List<Difference> examples = [];
     readonly Dictionary<string, int> reasons = [];
     readonly List<Difference> localIssues = [];
+    public bool CheckScenes;
+    public int Scenes, SceneChanges, SceneIncomplete;
     public int Changes, Incomplete, YamlFiles, ByteFiles, Directories, References, RemappedIds;
     public string Status => Changes > 0 ? "different" : Incomplete > 0 ? "incomplete" : "matched";
 
@@ -34,6 +36,10 @@ internal sealed class Report
         int document = 0, string position = "", int before = 0, int after = 0)
     {
         if (incomplete) Incomplete++; else Changes++;
+        if (stage.StartsWith("scene-", StringComparison.Ordinal))
+        {
+            if (incomplete) SceneIncomplete++; else SceneChanges++;
+        }
         var id = Id(file);
         reasons[code] = reasons.GetValueOrDefault(code) + 1;
         var item = new Difference(stage, code, id, Kind(file), document, position, before, after, reason);
@@ -70,13 +76,19 @@ internal sealed class Report
             JsonSerializer.Serialize(paths.ToDictionary(p => p.Value, p => p.Key), options));
         File.WriteAllText(Path.Combine(local, "issues.json"), JsonSerializer.Serialize(localIssues, options));
         var share = Directory.CreateDirectory(Path.Combine(output, "share")).FullName;
-        var summary = new { Status, Changes, Incomplete, YamlFiles, ByteFiles, Directories,
+        var projectChanges = Changes - SceneChanges;
+        var projectIncomplete = Incomplete - SceneIncomplete;
+        var summary = new { Status, Changes, Incomplete, ProjectChanges = projectChanges,
+            ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
             References, RemappedIds, Counts = reasons, Examples = examples };
         File.WriteAllText(Path.Combine(share, "report.json"), JsonSerializer.Serialize(summary, options));
         var md = new StringBuilder("# Unity プロジェクト構造比較\n\n");
         md.AppendLine($"**{Status}**　差分 {Changes} 件、未検証・エラー {Incomplete} 件");
         md.AppendLine($"\nYAML {YamlFiles} 件、バイト比較 {ByteFiles} 件、フォルダー {Directories} 件、参照 {References} 件、対応付けた ID 変更 {RemappedIds} 件");
         md.AppendLine("\n対象は Assets、Packages、ProjectSettings。Unity の実行時動作は判定に含めない。");
+        md.AppendLine($"\nプロジェクト構造の差分 {projectChanges} 件、未検証 {projectIncomplete} 件");
+        if (CheckScenes)
+            md.AppendLine($"\nSceneDocument の比較完了 {Scenes} 件、差分 {SceneChanges} 件、範囲外・未検証 {SceneIncomplete} 件");
         foreach (var pair in reasons) md.AppendLine($"\n- {pair.Key} × {pair.Value}");
         md.AppendLine("\n最初の 500 件まで掲載。文書と行は 1 始まり、0 は該当なし。\n");
         md.AppendLine("|工程|番号|種別|文書|位置|元行|復元行|分類|理由|\n|---|---|---|---|---|---|---|---|---|");

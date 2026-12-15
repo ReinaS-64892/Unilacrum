@@ -41,10 +41,8 @@ internal sealed class ProjectComparison(Report report)
                     {
                         try
                         {
-                            if (first.Length > 128 * 1024 * 1024 || second.Length > 128 * 1024 * 1024)
-                                throw new NotSupportedException();
-                            Register(left, path, UnityYamlFile.Read(first));
-                            Register(right, path, UnityYamlFile.Read(second));
+                            Register(left, path, Tree.ReadYaml(path, first));
+                            Register(right, path, Tree.ReadYaml(path, second));
                             trees.Add(path);
                             continue;
                         }
@@ -68,7 +66,7 @@ internal sealed class ProjectComparison(Report report)
             {
                 using var first = File.OpenRead(Path.Combine(original, path));
                 using var second = File.OpenRead(Path.Combine(restored, path));
-                CompareFile(path, UnityYamlFile.Read(first), UnityYamlFile.Read(second));
+                CompareFile(path, Tree.ReadYaml(path, first), Tree.ReadYaml(path, second));
                 report.YamlFiles++;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error("compare", path, ex); }

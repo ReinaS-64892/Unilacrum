@@ -15,7 +15,7 @@ tool = ["dotnet", str(project / "bin/Release/net10.0/ProjectRoundTrip.dll")]
 def run(expected, *args):
     result = subprocess.run([*tool, *args], capture_output=True)
     assert result.returncode == expected, (result.stdout, result.stderr)
-    share = args[-1] / "share"
+    share = (args[-2] if args[-1] == "--scenes" else args[-1]) / "share"
     for data in [result.stdout, result.stderr, *(p.read_bytes() for p in share.iterdir())]:
         for secret in [b"SECRET", str(work).encode(), guid.encode(), b"12345678912345678",
                        b"TopSecret", b"U0VDUkVU", b"536563726574"]:
@@ -73,6 +73,24 @@ MonoBehaviour:
     result = run(1, "compare", src, dest, work / "differences")
     assert result["Counts"] == {"ReferenceTarget": 1, "Value": 2, "Content": 1, "Missing": 1, "Extra": 1}, result
     assert any("m_Name" in x["Position"] for x in result["Examples"])
+    write(original / "SECRET.prefab", """--- !u!1 &1
+GameObject:
+  m_Name: SECRET
+  m_Component:
+  - component: {fileID: 2}
+--- !u!4 &2
+Transform:
+  m_GameObject: {fileID: 1}
+  m_LocalPosition: {x: 1, y: 2, z: 3}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_Father: {fileID: 0}
+  m_Children: []
+""")
+    scene_run = work / "scene-run"
+    result = run(0, "run", src, scene_run, "--scenes")
+    assert result["Scenes"] == 1 and result["SceneChanges"] == 0
+    assert len(list((scene_run / "private/scenes").glob("*.ulac"))) == 1
     write(original / "bad.asset", "SECRET: [bad")
     write(original / "SECRET.assetbundle", "SECRET")
     result = run(2, "run", src, work / "bad")

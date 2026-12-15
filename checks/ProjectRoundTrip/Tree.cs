@@ -51,6 +51,20 @@ internal static class Tree
         return result;
     }
 
+    public static UnityYamlFile ReadYaml(string path, Stream stream)
+    {
+        if (stream.Length > 128 * 1024 * 1024) throw new NotSupportedException();
+        Span<byte> prefix = stackalloc byte[4096];
+        int count = stream.Read(prefix);
+        stream.Position = 0;
+        if (prefix[..count].Contains((byte)0)) throw new NotSupportedException();
+        var file = UnityYamlFile.Read(stream);
+        if (Path.GetExtension(path).ToLowerInvariant() is not (".meta" or ".yaml" or ".yml") &&
+            (file.Documents.Count == 0 || file.Documents[0].FileId == null))
+            throw new InvalidDataException();
+        return file;
+    }
+
     public static bool IsYaml(string path, Stream stream)
     {
         if (UnityProject.IsYamlPath(path)) return true;

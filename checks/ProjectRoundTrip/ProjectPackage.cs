@@ -31,8 +31,7 @@ internal static class ProjectPackage
                 var stage = "parse";
                 try
                 {
-                    if (file.Length > 128 * 1024 * 1024) throw new NotSupportedException();
-                    var yaml = UnityYamlFile.Read(file);
+                    var yaml = Tree.ReadYaml(path, file);
                     stage = "encode";
                     var message = YamlProtobuf.ToMessage(yaml, includeSource: false);
                     stage = "render";

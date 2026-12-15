@@ -6,6 +6,14 @@
 
 標準 I/O と公開仕様・公開 API の範囲で独自に実装する。Unity のソースコードやバイナリの複製・転用、Unity バイナリの直接的なリバースエンジニアリングは禁止する。詳細は [開発ルール](AGENTS.md) を参照。
 
+## 非公開プロジェクトの往復テスト
+
+```sh
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame" "/path/to/new-results" --scenes
+```
+
+[プロジェクト往復テストの手順と判定範囲](checks/ProjectRoundTrip/README.md) に従い、共通形式から新しいプロジェクトを生成し、ID の再採番を考慮して構造と参照先を比較する。解析用に共有するファイルは **share/report.json**。private/ には非公開アセット本体が含まれるため共有しない。
+
 ## 既存 Unity プロジェクトの互換性テスト
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
@@ -124,7 +132,7 @@ var uses = index.Incoming("Assets/Color.mat", 2100000L);
 
 ## 実装状況と動かし方
 
-最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML と Protobuf の相互変換・参照管理は独立ライブラリで提供する。プロジェクト単位の原本保管、FBX 内部の変換、AssetBundle 生成は今後の設計案。
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML と Protobuf の相互変換・参照管理は独立ライブラリで提供する。テスト用のプロジェクト復元は構造比較を目的とする。プロジェクト単位の完全な原本保管、FBX 内部の変換、AssetBundle 生成は今後の設計案。
 
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
