@@ -19,6 +19,7 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 | private/project.ulac | 復元に使ったプロジェクト用アーカイブ。スクリプト、バイナリ、設定などを含む |
 | private/Restored/ | アーカイブだけから作成した Unity プロジェクト |
 | private/files.json | 匿名番号と実際の相対パスの対応表 |
+| private/scripts.json | --scenes 指定時、スクリプトの匿名番号と GUID・fileID・解決できたパスの対応表 |
 | private/issues.json | ローカル調査用の詳細一覧（最大 10,000 件） |
 | private/scenes/ | --scenes 指定時、対象ごとの SceneDocument 用 .ulac |
 
@@ -35,8 +36,12 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 ## 調査方法
 
 - 終了コード 0 は matched、1 は差分あり、2 は未検証・失敗あり。差分と未検証が同時にある場合は終了コード 2 で、Status は different。ProjectChanges と ProjectIncomplete がプロジェクト全体の結果。SceneChanges と SceneIncomplete は追加検査の結果。
-- Counts は全件の分類別集計。Examples は先頭 500 件。1 ファイルに複数の問題があれば工程ごとに記録する。File は private/files.json の番号。Document と LineBefore / LineAfter は 1 始まり、0 は該当なし。Position の .kN は N 番目のキー、.vN は値、[N] は配列要素（すべて 0 始まり）。一部の標準 Unity フィールドだけ固定名を表示する。
-- ReferenceTarget は参照先不一致、Value はスカラー差分、Content はバイト差分。parse、render、restore などの工程がある場合は最初にその失敗を確認する。構文の検証失敗と復元失敗は区別する。
+- Counts は全件の分類別集計。Examples は Breakdown の分類ごとに順に選んだ合計最大 500 件。1 ファイルに複数の問題があれば工程ごとに記録する。File は private/files.json の番号。Document と LineBefore / LineAfter は 1 始まり、0 は該当なし。Position の .kN は N 番目のキー、.vN は値、[N] は配列要素（すべて 0 始まり）。一部の標準 Unity フィールドだけ固定名を表示する。
+- ReferenceTarget は参照先不一致、Value はスカラー差分、Content は同じ長さでのバイト差分、Length は長さの違い。parse、render、restore などの工程がある場合は最初にその失敗を確認する。構文の検証失敗と復元失敗は区別する。
+- FormatVersion 2 の Breakdown は工程・分類・ファイル種別・ClassID・エラー番号（.NET の HResult）別の全件集計。DirectoryHotspots は親ディレクトリ番号と分類別の上位 100 組。SuppressedDuplicates は同じ対象の除外や解析失敗を重複計上せずに済んだ件数。
+- run では格納時の目録と比較し、元側の追加・消失は SourceAdded・SourceRemoved として再検査対象にする。バイト比較で復元側だけが格納時のハッシュと一致すれば SourceChanged。YAML 構文木の比較では元側の変更を特定できない。
+- --scenes の ImportOutcomes はファイル単位の取込結果。Classes は ClassID ごとの文書数（Seen）、該当ファイル数（Files）、文書単位の省略数（Omitted）、取込失敗ファイルに含まれる文書数（ImportFailed）。属性の省略や描画リソースの未解決は別途 Counts に記録する。省略ゼロでも全フィールドの対応を保証しない。
+- Scripts は ClassID 114 の m_Script を GUID と fileID の組でまとめる。番号は実行ごとに割り当て、参照情報の欠落・形式不正は Unknown に合算する。Kind は .meta の場所と対応する拡張子から推定する。PackageSource は Packages 以下の .cs に対応するメタ情報を示す。ソースや IL の解析、ライセンス判定は行わない。
 - 復元先を変更した後などは、出力先を変えて次のコマンドで再比較できる。
 
 ```sh

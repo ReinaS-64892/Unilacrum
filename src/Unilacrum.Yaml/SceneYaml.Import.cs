@@ -7,15 +7,34 @@ using System.Numerics;
 
 namespace Unilacrum.Yaml
 {
+    public enum OmissionKind { Settings, Component, Unattached, Active, Layer, Tag, StaticFlags, Rendering }
+
+    public sealed class SceneOmission
+    {
+        public OmissionKind Kind { get; }
+        public UnityDocument Document { get; }
+        public string Description { get; }
+
+        internal SceneOmission(OmissionKind kind, UnityDocument document, string description)
+        {
+            Kind = kind;
+            Document = document;
+            Description = description;
+        }
+    }
+
     public sealed class SceneImport
     {
         public SceneDocument Document { get; }
         public IReadOnlyList<string> Diagnostics { get; }
 
-        internal SceneImport(SceneDocument document, List<string> diagnostics)
+        public IReadOnlyList<SceneOmission> Omissions { get; }
+
+        internal SceneImport(SceneDocument document, List<SceneOmission> omissions)
         {
             Document = document;
-            Diagnostics = diagnostics.AsReadOnly();
+            Omissions = omissions.AsReadOnly();
+            Diagnostics = omissions.ConvertAll(item => item.Description).AsReadOnly();
         }
     }
 
@@ -94,14 +113,14 @@ namespace Unilacrum.Yaml
         public static SceneImport Import(UnityYamlFile file, ReferenceIndex? resources = null, bool allowLoss = false)
         {
             var scene = new SceneDocument();
-            var messages = new List<string>();
-            void Loss(string message)
+            var omissions = new List<SceneOmission>();
+            void Loss(OmissionKind kind, UnityDocument document, string message)
             {
                 if (!allowLoss) throw new NotSupportedException(message);
-                messages.Add(message);
+                omissions.Add(new SceneOmission(kind, document, message));
             }
 
-            var objects = new Dictionary<long, YamlMapping>();
+            var objects = new Dictionary<long, UnityDocument>();
             var transforms = new Dictionary<long, YamlMapping>();
             var owners = new Dictionary<long, long>();
             var components = new Dictionary<long, UnityDocument>();
@@ -116,7 +135,7 @@ namespace Unilacrum.Yaml
                 switch (doc.ClassId)
                 {
                     case 1:
-                        objects.Add(id, Body(doc, "GameObject"));
+                        objects.Add(id, doc);
                         break;
                     case 4:
                         var tr = Body(doc, "Transform");
@@ -130,7 +149,8 @@ namespace Unilacrum.Yaml
                         roots = Items(Body(doc, "SceneRoots"), "m_Roots").Select(Local).ToArray();
                         break;
                     case 29: case 104: case 157: case 196:
-                        messages.Add($"Scene settings class {doc.ClassId} ({id}) outside hierarchy scope.");
+                        omissions.Add(new SceneOmission(OmissionKind.Settings, doc,
+                            $"Scene settings class {doc.ClassId} ({id}) outside hierarchy scope."));
                         break;
                     default:
                         components.Add(id, doc);
@@ -164,7 +184,7 @@ namespace Unilacrum.Yaml
                 long trId = queue.Dequeue();
                 long goId = owners[trId];
                 var tr = transforms[trId];
-                var go = objects[goId];
+                var go = Body(objects[goId], "GameObject");
                 var node = scene.AddNode(NodeId(trId), Text(go, "m_Name"),
                     parents[trId] == 0 ? null : NodeId(parents[trId]));
                 node.LocalPosition = Vector(Map(Field(tr, "m_LocalPosition")));
@@ -172,9 +192,11 @@ namespace Unilacrum.Yaml
                 var q = Map(Field(tr, "m_LocalRotation"));
                 node.LocalRotation = new Quaternion(Vector(q), Number(q, "w"));
                 foreach (long child in childLists[trId]) Enqueue(child, trId);
-                foreach (var (key, expected) in new[] { ("m_IsActive", "1"), ("m_Layer", "0"),
-                    ("m_TagString", "Untagged"), ("m_StaticEditorFlags", "0") })
-                    if (Optional(go, key) != null && Text(go, key) != expected) Loss($"{goId}: {key} omitted.");
+                foreach (var (key, expected, kind) in new[] {
+                    ("m_IsActive", "1", OmissionKind.Active), ("m_Layer", "0", OmissionKind.Layer),
+                    ("m_TagString", "Untagged", OmissionKind.Tag), ("m_StaticEditorFlags", "0", OmissionKind.StaticFlags) })
+                    if (Optional(go, key) != null && Text(go, key) != expected)
+                        Loss(kind, objects[goId], $"{goId}: {key} omitted.");
 
                 bool hasTransform = false;
                 YamlMapping? filter = null, renderer = null;
@@ -191,7 +213,7 @@ namespace Unilacrum.Yaml
                         throw new InvalidDataException($"{goId}: invalid component {componentId}.");
                     if (doc.ClassId is not (33 or 23))
                     {
-                        Loss($"{goId}: component {componentId} class {doc.ClassId} omitted.");
+                        Loss(OmissionKind.Component, doc, $"{goId}: component {componentId} class {doc.ClassId} omitted.");
                         continue;
                     }
                     var body = Body(doc, doc.ClassId == 33 ? "MeshFilter" : "MeshRenderer");
@@ -220,12 +242,16 @@ namespace Unilacrum.Yaml
                     node.MeshId = mesh.Id;
                     node.MaterialId = mat.Id;
                 }
-                catch (NotSupportedException ex) { Loss($"{goId}: rendering omitted. {ex.Message}"); }
+                catch (NotSupportedException ex)
+                {
+                    Loss(OmissionKind.Rendering, objects[goId], $"{goId}: rendering omitted. {ex.Message}");
+                }
             }
             if (seen.Count != transforms.Count) throw new InvalidDataException("Cyclic or disconnected hierarchy.");
-            foreach (var pair in components) Loss($"Unattached document {pair.Key} class {pair.Value.ClassId} omitted.");
+            foreach (var pair in components)
+                Loss(OmissionKind.Unattached, pair.Value, $"Unattached document {pair.Key} class {pair.Value.ClassId} omitted.");
             scene.Validate();
-            return new SceneImport(scene, messages);
+            return new SceneImport(scene, omissions);
         }
     }
 }

@@ -2,6 +2,13 @@ using Unilacrum.Yaml;
 
 namespace Unilacrum.ProjectTest;
 
+internal enum CoverageLimit { YamlTooLarge, NulInPrefix, MissingHeader }
+
+internal sealed class CoverageException(CoverageLimit limit) : NotSupportedException
+{
+    public CoverageLimit Limit { get; } = limit;
+}
+
 internal static class Tree
 {
     public static readonly string[] Roots = ["Assets", "Packages", "ProjectSettings"];
@@ -53,15 +60,15 @@ internal static class Tree
 
     public static UnityYamlFile ReadYaml(string path, Stream stream)
     {
-        if (stream.Length > 128 * 1024 * 1024) throw new NotSupportedException();
+        if (stream.Length > 128 * 1024 * 1024) throw new CoverageException(CoverageLimit.YamlTooLarge);
         Span<byte> prefix = stackalloc byte[4096];
         int count = stream.Read(prefix);
         stream.Position = 0;
-        if (prefix[..count].Contains((byte)0)) throw new NotSupportedException();
+        if (prefix[..count].Contains((byte)0)) throw new CoverageException(CoverageLimit.NulInPrefix);
         var file = UnityYamlFile.Read(stream);
         if (Path.GetExtension(path).ToLowerInvariant() is not (".meta" or ".yaml" or ".yml") &&
             (file.Documents.Count == 0 || file.Documents[0].FileId == null))
-            throw new InvalidDataException();
+            throw new CoverageException(CoverageLimit.MissingHeader);
         return file;
     }
 

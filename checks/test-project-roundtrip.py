@@ -18,7 +18,7 @@ def run(expected, *args):
     share = (args[-2] if args[-1] == "--scenes" else args[-1]) / "share"
     for data in [result.stdout, result.stderr, *(p.read_bytes() for p in share.iterdir())]:
         for secret in [b"SECRET", str(work).encode(), guid.encode(), b"12345678912345678",
-                       b"TopSecret", b"U0VDUkVU", b"536563726574"]:
+                       b"TopSecret", b"U0VDUkVU", b"536563726574", b"c" * 32, b"11500000"]:
             assert secret not in data, secret
     return json.loads((share / "report.json").read_text())
 
@@ -91,9 +91,39 @@ Transform:
     result = run(0, "run", src, scene_run, "--scenes")
     assert result["Scenes"] == 1 and result["SceneChanges"] == 0
     assert len(list((scene_run / "private/scenes").glob("*.ulac"))) == 1
+    large = shutil.copytree(src, work / "large")
+    for i in range(505):
+        write(large / "Assets" / f"SECRET{i}.assetbundle", "SECRET")
+    write(large / "Packages/SECRET.cs", "// SECRET")
+    write(large / "Packages/SECRET.cs.meta", "fileFormatVersion: 2\nguid: " + "c" * 32 + "\n")
+    prefab = large / "Assets/SECRET.prefab"
+    components = "".join(f"  - component: {{fileID: {i}}}\n" for i in range(3, 6))
+    scene = prefab.read_text().replace("--- !u!4", components + "  m_Layer: 3\n--- !u!4")
+    for i, file_id in enumerate([11500000, 11500000, 11500001], 3):
+        scene += (f"--- !u!114 &{i}\nMonoBehaviour:\n  m_GameObject: {{fileID: 1}}\n"
+                  f"  m_Script: {{fileID: {file_id}, guid: {'c' * 32}, type: 3}}\n")
+    write(prefab, scene)
+    write(large / "Assets/Nested.prefab", "--- !u!1001 &6\nPrefabInstance: {}\n")
+    result = run(2, "run", large, work / "many", "--scenes")
+    assert result["FormatVersion"] == 2
+    assert result["Counts"]["Excluded"] == result["SuppressedDuplicates"] == 505
+    assert len(result["Examples"]) == 500
+    assert {"Layer", "Component", "PrefabInstance"} <= {x["Code"] for x in result["Examples"]}
+    assert result["Classes"]["114"] == dict(Seen=3, Files=1, Omitted=3, ImportFailed=0)
+    assert result["Classes"]["1001"]["ImportFailed"] == 1
+    assert result["ImportOutcomes"] == dict(WithOmissions=1, PrefabInstance=1)
+    assert [s["Counts"]["Seen"] for s in result["Scripts"]] == [2, 1]
+    assert all(s["Kind"] == "PackageSource" for s in result["Scripts"])
+    mapping = json.loads((work / "many/private/scripts.json").read_text())
+    assert {m["FileId"] for m in mapping.values()} == {11500000, 11500001}
+    assert result["DirectoryHotspots"][0]["Count"] == 505
+    assert sum(g["Count"] for g in result["Breakdown"]) == result["Incomplete"]
+    write(original / "no-header.asset", "SECRET: value")
+    (original / "binary.asset").write_bytes(b"SECRET\0")
     write(original / "bad.asset", "SECRET: [bad")
     write(original / "SECRET.assetbundle", "SECRET")
     result = run(2, "run", src, work / "bad")
+    assert result["Counts"]["MissingHeader"] == result["Counts"]["NulInPrefix"] == 1
     assert result["Status"] == "incomplete" and "Excluded" in result["Counts"]
     assert (work / "bad/private/Restored/Assets/bad.asset").read_text() == "SECRET: [bad"
     assert not (work / "bad/private/Restored/Assets/SECRET.assetbundle").exists()

@@ -11,7 +11,7 @@ internal static class ProjectPackage
 {
     private static string Payload(int index) => $"files/{index:D8}";
 
-    public static void Pack(string source, string package, Report report)
+    public static ProjectManifest Pack(string source, string package, Report report)
     {
         var manifest = new ProjectManifest { Major = 1 };
         using var zip = new ZipArchive(File.Open(package, FileMode.CreateNew, FileAccess.Write), ZipArchiveMode.Create);
@@ -55,6 +55,7 @@ internal static class ProjectPackage
         }
         using var output = zip.CreateEntry("project.pb").Open();
         manifest.WriteTo(output);
+        return manifest;
     }
 
     private static ByteString Copy(Stream input, Stream output, long size)

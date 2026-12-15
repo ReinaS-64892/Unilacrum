@@ -25,16 +25,17 @@ try
     Directory.CreateDirectory(output);
     if (OperatingSystem.IsWindows()) Directory.CreateDirectory(local);
     else Directory.CreateDirectory(local, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    Unilacrum.ProjectTest.Wire.ProjectManifest? packed = null;
     if (args[0] == "run")
     {
         var package = Path.Combine(local, "project.ulac");
         stage = "pack";
-        ProjectPackage.Pack(source, package, report);
+        packed = ProjectPackage.Pack(source, package, report);
         stage = "restore";
         ProjectPackage.Restore(package, restored, report);
     }
     stage = "compare";
-    new ProjectComparison(report).Compare(source, restored);
+    new ProjectComparison(report).Compare(source, restored, packed);
     if (scenes)
     {
         stage = "scene-index";

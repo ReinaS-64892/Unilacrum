@@ -16,20 +16,13 @@ internal static class SceneChecks
             if (ext is not (".unity" or ".prefab")) continue;
             string path = asset.Path;
             var stage = "scene-import";
+            SceneImport? sourceModel = null;
+            string outcome = "ImportError";
             try
             {
                 if (asset.Content == null) throw new InvalidDataException();
-                var sourceModel = SceneYaml.Import(asset.Content, index, allowLoss: true);
-                foreach (var message in sourceModel.Diagnostics)
-                {
-                    // The original message contains private IDs. Map it to a fixed category.
-                    if (message.StartsWith("Scene settings ", StringComparison.Ordinal))
-                        report.Issue(stage, "Settings", path, "共通シーンモデルの範囲外のシーン設定", true);
-                    else if (message.Contains("rendering omitted", StringComparison.Ordinal))
-                        report.Issue(stage, "Rendering", path, "描画リソースが未解決または形式が未対応", true);
-                    else
-                        report.Issue(stage, "Component", path, "未対応コンポーネントまたは属性が省略された", true);
-                }
+                sourceModel = SceneYaml.Import(asset.Content, index, allowLoss: true);
+                outcome = sourceModel.Omissions.Count == 0 ? "Imported" : "WithOmissions";
 
                 stage = "scene-package";
                 string package = Path.Combine(directory, report.Id(path) + ".ulac");
@@ -46,7 +39,25 @@ internal static class SceneChecks
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                report.Error(stage, path, error);
+                if (sourceModel == null && asset.Content != null &&
+                    asset.Content.Documents.FirstOrDefault(d => d.Stripped || d.ClassId == 1001) is { } blocker &&
+                    error is NotSupportedException)
+                {
+                    outcome = blocker.Stripped ? "Stripped" : "PrefabInstance";
+                    report.Issue(stage, outcome, path, "Prefab 展開が必要なため変換を中断", true,
+                        before: blocker.Root.Line, classId: blocker.ClassId);
+                }
+                else if (sourceModel == null && asset.Content?.Documents.Any(d => d.ClassId == 224) == true &&
+                         error is InvalidDataException)
+                {
+                    outcome = "InvalidWithRectTransform";
+                    report.Issue(stage, outcome, path, "RectTransform を含む階層で構造検査に失敗", true);
+                }
+                else report.Error(stage, path, error);
+            }
+            finally
+            {
+                report.Components.Record(asset, sourceModel, outcome, report);
             }
         }
     }

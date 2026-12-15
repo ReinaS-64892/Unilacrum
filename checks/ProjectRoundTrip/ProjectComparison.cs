@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Unilacrum.Yaml;
+using Unilacrum.ProjectTest.Wire;
 
 namespace Unilacrum.ProjectTest;
 
@@ -17,15 +18,20 @@ internal sealed class ProjectComparison(Report report)
 
     readonly Identities left = new(), right = new();
 
-    public void Compare(string original, string restored)
+    public void Compare(string original, string restored, ProjectManifest? packed)
     {
+        var baseline = packed?.Entries.ToDictionary(e => e.Path);
         var before = Tree.Inventory(original, report);
         var after = Tree.Inventory(restored, report);
         var trees = new List<string>();
         foreach (var path in before.Keys.Union(after.Keys))
         {
             report.Id(path);
-            if (!before.TryGetValue(path, out bool a))
+            if (baseline != null && !baseline.ContainsKey(path) && before.ContainsKey(path))
+                report.Issue("inventory", "SourceAdded", path, "格納後に元側へ追加されたため再検査が必要", true);
+            else if (baseline != null && baseline.ContainsKey(path) && !before.ContainsKey(path))
+                report.Issue("inventory", "SourceRemoved", path, "格納後に元側から消失したため再検査が必要", true);
+            else if (!before.TryGetValue(path, out bool a))
                 report.Issue("inventory", "Extra", path, "復元側にのみ存在");
             else if (!after.TryGetValue(path, out bool b))
                 report.Issue("inventory", "Missing", path, "復元側で欠落");
@@ -33,10 +39,13 @@ internal sealed class ProjectComparison(Report report)
             else if (a) report.Directories++;
             else
             {
+                string stage = "open-original";
                 try
                 {
                     using var first = File.OpenRead(Path.Combine(original, path));
+                    stage = "open-restored";
                     using var second = File.OpenRead(Path.Combine(restored, path));
+                    stage = "detect-format";
                     if (Tree.IsYaml(path, first) || Tree.IsYaml(path, second))
                     {
                         try
@@ -52,24 +61,41 @@ internal sealed class ProjectComparison(Report report)
                             first.Position = second.Position = 0;
                         }
                     }
-                    if (first.Length != second.Length || !SHA256.HashData(first).SequenceEqual(SHA256.HashData(second)))
-                        report.Issue("bytes", "Content", path, "バイト列が異なる");
+                    stage = "hash-original";
+                    var originalHash = SHA256.HashData(first);
+                    stage = "hash-restored";
+                    var restoredHash = SHA256.HashData(second);
+                    if (!originalHash.SequenceEqual(restoredHash))
+                    {
+                        var entry = baseline?.GetValueOrDefault(path);
+                        if (entry != null && entry.Encoding is FileEntry.Types.Encoding.Opaque or FileEntry.Types.Encoding.Fallback &&
+                            entry.Sha256.Span.SequenceEqual(restoredHash))
+                            report.Issue("bytes", "SourceChanged", path, "復元側は格納時と一致。元側が変更された", true);
+                        else
+                            report.Issue("bytes", first.Length != second.Length ? "Length" : "Content",
+                                path, first.Length != second.Length ? "ファイル長が異なる" : "同じ長さでバイト列が異なる");
+                    }
                     report.ByteFiles++;
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error("read", path, ex); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error(stage, path, ex); }
             }
         }
         // Keep only the ID tables and one pair of syntax trees in memory.
         foreach (string path in trees)
         {
+            string stage = "compare-original";
             try
             {
                 using var first = File.OpenRead(Path.Combine(original, path));
+                var a = Tree.ReadYaml(path, first);
+                stage = "compare-restored";
                 using var second = File.OpenRead(Path.Combine(restored, path));
-                CompareFile(path, Tree.ReadYaml(path, first), Tree.ReadYaml(path, second));
+                var b = Tree.ReadYaml(path, second);
+                stage = "compare";
+                CompareFile(path, a, b);
                 report.YamlFiles++;
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error("compare", path, ex); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error(stage, path, ex); }
         }
     }
 
@@ -78,6 +104,7 @@ internal sealed class ProjectComparison(Report report)
         if (path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
         {
             var asset = new UnityAsset(path[..^5], null, file);
+            if (ids == left && report.CheckScenes) report.Components.Register(asset.Guid!, asset.Path);
             if (!ids.Guids.TryAdd(asset.Guid!, asset.Path))
                 report.Issue("index", "DuplicateGuid", path, "GUID 重複により参照先を特定できない", true);
         }
