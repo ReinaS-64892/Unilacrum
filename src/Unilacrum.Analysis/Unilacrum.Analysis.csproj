@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Unilacrum/Unilacrum.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <PackageReference Include="Semver" Version="3.0.0" />
     <PackageReference Include="YamlDotNet" Version="18.1.1" />

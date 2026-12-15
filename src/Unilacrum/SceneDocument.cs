@@ -94,6 +94,7 @@ namespace Unilacrum
         {
             Manifest = manifest;
             Data = data;
+            foreach (var schema in data.Behaviours) IndexSchema(schema);
             LoadResources();
             Settings = settings.AsReadOnly();
             foreach (var setting in data.Settings) settings.Add(new SceneSetting(setting));
@@ -115,6 +116,7 @@ namespace Unilacrum
         // Breadth-first traversal also validates forward references without recursion.
         public IReadOnlyList<SceneNode> Validate()
         {
+            if (Data.Behaviours.Count != 0 && Manifest.Minor < 6) Manifest.Minor = 6;
             ValidateResources();
             ValidateComponents();
             var ids = new HashSet<string>();

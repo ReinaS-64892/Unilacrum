@@ -1,0 +1,45 @@
+syntax = "proto3";
+package unilacrum.behaviour.v1;
+option csharp_namespace = "Unilacrum.Behaviours";
+
+// In scene 1.6, join the pair to m_Script on each attached class 114 document.
+// Values live in that document only. Match keys by current name, then former names.
+// Missing, ambiguous or unknown keys must not be synthesized or discarded.
+message BehaviourSchema {
+  string guid = 1;
+  sint64 file_id = 2;
+  BehaviourType component = 3;
+  repeated BehaviourType data_types = 4; // reachable definitions, including recursive types
+}
+message BehaviourType {
+  string assembly = 1;
+  string name = 2;
+  repeated BehaviourMember fields = 3; // base fields first
+  map<string, string> enum_values = 4; // invariant integral literals
+  repeated string bases = 5;
+}
+message BehaviourMember {
+  string name = 1;
+  string declaring_type = 2;
+  string type = 3; // element type for a collection
+  string type_assembly = 4;
+  BehaviourShape shape = 5;
+  BehaviourKind kind = 6;
+  repeated string former_names = 7;
+  bool is_public = 8;
+}
+enum BehaviourShape {
+  VALUE = 0;
+  ARRAY = 1;
+  LIST = 2;
+}
+enum BehaviourKind {
+  UNKNOWN = 0;
+  PRIMITIVE = 1;
+  ENUM = 2;
+  STRUCT = 3;
+  CLASS = 4;
+  ENGINE_VALUE = 5;
+  OBJECT_REFERENCE = 6;
+  MANAGED_REFERENCE = 7;
+}

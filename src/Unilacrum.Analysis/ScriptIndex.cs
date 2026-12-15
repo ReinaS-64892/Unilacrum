@@ -6,13 +6,14 @@ public sealed record ScriptBinding(string Guid, long FileId, string Assembly, st
 public enum MatchStatus { SourceFile, Binding, NeedsBinding, Ambiguous, NoType, MissingBindingTarget }
 public sealed record ScriptMatch(MatchStatus Status, TypeSchema? Component);
 
-public sealed class ScriptIndex
+public sealed partial class ScriptIndex
 {
     private readonly ILookup<string, TypeSchema> types;
     private readonly ILookup<(string, long), ScriptBinding> bindings;
 
     public ScriptIndex(AnalysisResult analysis, IEnumerable<ScriptBinding>? bindings = null)
     {
+        dataTypes = analysis.DataTypes.ToLookup(t => (t.Assembly, TypeKey(t.Name)));
         types = analysis.Components.Where(t => t.Guid != null).ToLookup(t => t.Guid!, StringComparer.OrdinalIgnoreCase);
         this.bindings = (bindings ?? []).ToLookup(b => (b.Guid.ToLowerInvariant(), b.FileId));
     }

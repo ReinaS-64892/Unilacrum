@@ -1,6 +1,7 @@
 syntax = "proto3";
 package unilacrum.v1;
 import "yaml.proto";
+import "behaviour.proto";
 option csharp_namespace = "Unilacrum.Wire";
 
 // Never reuse field numbers. Breaking changes require a new major.
@@ -17,6 +18,7 @@ message Scene {
   repeated PrefabInstance prefab_instances = 4;
   string asset_guid = 5; // Optional, for transferring linked assets together.
   repeated unilacrum.yaml.v1.Document settings = 6; // 1.5. Scene-global settings in source order.
+  repeated unilacrum.behaviour.v1.BehaviourSchema behaviours = 7; // 1.6. One per distinct resolved script.
 }
 
 // 1.4. Preserve the source relationship without loading or flattening the asset.
