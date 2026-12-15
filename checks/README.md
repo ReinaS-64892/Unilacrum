@@ -40,3 +40,5 @@ UnityVersion=6000.0.67f1 UnityData="$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Da
 ## 検証基盤の回帰テスト
 
 `bash checks/test-report.sh` は Unity でテスト専用のプロジェクトを作成し、上記コマンドの判定、実行版、元の 3 ディレクトリのファイル一覧と SHA-256 の不変性を確認する。[実行結果の例](example-report.md) では意図的に MeshFilter を含めて partial を検証している。
+
+同じテストで [YamlReport](YamlReport) も実行する。Unity が作成した Linked.prefab 内の MeshRenderer と、その参照先 Color.mat の GUID・fileID を公開 API で取得し、[検証スクリプト](verify-yaml.py) が YAML 単独の結果と比較する。Python 3 が必要。作業ディレクトリの yaml.json と project/ids.txt で照合結果を追跡できる。

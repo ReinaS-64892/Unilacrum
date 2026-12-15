@@ -10,9 +10,44 @@
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
 
+## Unity YAML と GUID・fileID の参照管理
+
+[Unilacrum.Yaml](src/Unilacrum.Yaml) は .NET Standard 2.1 の読み取り専用ライブラリ。Unity の起動やスクリプト実行を伴わず、プロジェクトの Assets 以下を検査できる。
+
+```sh
+dotnet run -c Release --project checks/YamlReport -- /path/to/MyGame /tmp/refs.json
+```
+
+出力先は新規ファイルを指定する。JSON の Assets に GUID・文書一覧、References に参照元ファイル・行・プロパティパス・対象・状態、Diagnostics に解析エラーや重複 GUID などを記録する。64 ビットの fileID は JSON では精度を保つため十進文字列にする。終了コード 1 は診断または未解決・不正な参照候補がある場合。プロジェクト外の Packages 参照も MissingGuid になり得る。
+
+```csharp
+using Unilacrum.Yaml;
+
+var index = UnityProject.Scan(projectPath);
+foreach (var r in index.References)
+    Console.WriteLine($"{r.Source.Path} {r.PropertyPath} → {r.Target?.Path} {r.FileId} ({r.Status})");
+
+// 指定した Material オブジェクトをどこから使っているかを調べる。
+var uses = index.Incoming("Assets/Color.mat", 2100000L);
+```
+
+単一ファイルは UnityYamlFile.Read(stream) または Parse(text) で読み込む。Documents から classID、符号付き fileID、stripped、Root を取得できる。構文木は順序と重複キーを維持する。原文は Source、字句は Raw(node)、UTF-8 のバイト範囲は Utf8Range(node) で取得する。範囲は先頭の BOM を含む原文に対して計算する。一般 YAML のアンカーとエイリアス、128 階層を超える入れ子には未対応。
+
+| 状態 | 判定 |
+| --- | --- |
+| Resolved | 対象ファイルの文書まで特定。GUID 省略または全ゼロは同一アセット内で検索 |
+| Null | fileID が 0 |
+| BuiltIn | テストで確認した Unity の組み込み GUID 2 種。内部オブジェクトは未検査 |
+| AssetOnly | .meta でアセットを特定したが、FBX など文書表がなく内部 ID は未検証 |
+| MissingGuid / AmbiguousGuid | GUID に一致するアセットがない、または複数存在 |
+| MissingFileId | 対象の文書表に該当 ID がない |
+| Invalid | ID の形式やキーの重複などが不正 |
+
+対象は .unity、.prefab、.mat、テキスト版 .asset などと .meta。fileID を持ち、他のキーが guid と type に限られるマッピングを参照候補として扱う。独自型との完全な識別、インポート時に生成される ID の検証、YAML から SceneDocument への変換は含まない。スキャンは構文木と原文をメモリに保持する。
+
 ## 実装状況と動かし方
 
-最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。以下の保管、YAML、FBX、CLI、AssetBundle 関連の記述は今後の設計案。
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML の読取・参照管理は独立ライブラリで提供する。原本保管、YAML の生成、FBX 内部の変換、AssetBundle 生成は今後の設計案。
 
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
@@ -176,7 +211,7 @@ documents/<sha256>.pb       対応する YAML の構文木
 ## Unity 固有の扱い
 
 - 拡張子と内容を照合する。`.yaml` は通常の YAML も許容し、`.asset` と `.mat` は Unity のテキスト形式を対象にする。バイナリ版 `.asset` は初期対象外。FBX は初期版ではバイナリ FBX に限定する。
-- [UnityYAML](https://docs.unity3d.com/6000.0/Documentation/Manual/UnityYAML.html) のディレクティブ、複数文書、`--- !u!21 &2100000` などのヘッダーを分離して扱う。汎用 YAML ライブラリの採否は実ファイルで検証する。未対応構文を黙って捨てない。
+- [UnityYAML](https://docs.unity3d.com/6000.0/Documentation/Manual/UnityYAML.html) のディレクティブ、複数文書、`--- !u!21 &2100000` などのヘッダーを分離して扱う。YamlDotNet のイベントを使い、Unity が生成したファイルで検証する。未対応構文を黙って捨てない。
 - [アセットのメタデータ](https://docs.unity3d.com/2022.3/Documentation/Manual/AssetMetadata.html)には GUID とインポート設定がある。アセットと親フォルダーの `.meta` も独立した原本として保存する。欠落時は pack で警告し、復元時に欠落分を勝手に生成しない。
 - 参照は同一ファイル内の fileID と、外部の GUID + fileID を区別する。たとえば `.mat` が FBX 内のサブアセットを指す場合、GUID だけでは対象を特定できない。参照候補の抽出は診断用とし、文字列の一括置換はしない。
 

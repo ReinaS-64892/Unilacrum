@@ -19,6 +19,8 @@ fingerprint() {
     (cd "$src" && find Assets Packages ProjectSettings -type f -print0 | sort -z | xargs -0 sha256sum)
 }
 fingerprint > "$work/before"
+dotnet run -c Release --project checks/YamlReport -- "$src" "$work/yaml.json"
+python3 checks/verify-yaml.py "$src/ids.txt" "$work/yaml.json"
 code=0
 bash checks/check-project.sh --trusted "$src" "$work/report" || code=$?
 test "$code" = 1

@@ -16,7 +16,16 @@ public static class ReportFixture
         EditorSceneManager.SaveScene(scene, "Assets/Hierarchy.unity");
         root.AddComponent<MeshFilter>();
         PrefabUtility.SaveAsPrefabAsset(root, "Assets/Partial.prefab");
-        AssetDatabase.CreateAsset(new Material(Shader.Find("Unlit/Color")), "Assets/Color.mat");
+        var material = new Material(Shader.Find("Unlit/Color"));
+        AssetDatabase.CreateAsset(material, "Assets/Color.mat");
+        root.AddComponent<MeshRenderer>().sharedMaterial = material;
+        var linked = PrefabUtility.SaveAsPrefabAsset(root, "Assets/Linked.prefab");
         AssetDatabase.SaveAssets();
+        var renderer = linked.GetComponent<MeshRenderer>();
+        if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(renderer, out string source, out long sourceId) ||
+            !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(renderer.sharedMaterial, out string target, out long targetId))
+            throw new System.InvalidOperationException("Expected persistent renderer and material IDs.");
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(Application.dataPath, "..", "ids.txt"),
+            new[] { source, sourceId.ToString(), target, targetId.ToString() });
     }
 }
