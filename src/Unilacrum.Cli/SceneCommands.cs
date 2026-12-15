@@ -4,12 +4,12 @@ using Unilacrum.Yaml;
 
 static class SceneCommands
 {
-    internal static void Export(string input, string output)
+    internal static void Export(string input, string output, bool omitSettings)
     {
         if (!input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .ulac input.");
         using var stream = File.OpenRead(input);
-        var assets = SceneYaml.Export(ScenePackage.Read(stream), Path.GetFileName(output));
+        var assets = SceneYaml.Export(ScenePackage.Read(stream), Path.GetFileName(output), omitSettings);
         string directory = Path.GetDirectoryName(Path.GetFullPath(output))!;
         var files = new Dictionary<string, string>();
         foreach (var asset in assets.Reverse())
@@ -60,6 +60,8 @@ static class SceneCommands
             using var meta = File.OpenRead(path + ".meta");
             result.Document.AssetGuid = new UnityAsset(input, null, UnityYamlFile.Read(meta)).Guid!;
         }
+        if (result.LinkedRenderers.Count > 0)
+            Console.Error.WriteLine($"Rendering nodes with retained references: {result.LinkedRenderers.Count}. Supply the referenced assets in the destination project.");
         foreach (string warning in result.Diagnostics) Console.Error.WriteLine(warning);
         using var data = new MemoryStream();
         ScenePackage.Write(data, result.Document);

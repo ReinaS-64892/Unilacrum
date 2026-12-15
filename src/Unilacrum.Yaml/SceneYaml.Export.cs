@@ -20,11 +20,18 @@ namespace Unilacrum.Yaml
             $"{{fileID: {asset.Content!.Documents[0].FileId}, guid: {asset.Guid}, type: 2}}";
 
         // The first asset is the main file. All paths are relative to its destination directory.
-        public static IReadOnlyList<UnityAsset> Export(SceneDocument scene, string fileName)
+        public static IReadOnlyList<UnityAsset> Export(SceneDocument scene, string fileName) =>
+            Export(scene, fileName, omitSettings: false);
+
+        public static IReadOnlyList<UnityAsset> Export(SceneDocument scene, string fileName, bool omitSettings)
         {
             var ext = Path.GetExtension(fileName).ToLowerInvariant();
             if (ext is not (".unity" or ".prefab") || fileName.Contains('/') || fileName.Contains('\\'))
                 throw new ArgumentException("Expected a .unity or .prefab file name.", nameof(fileName));
+            if (omitSettings && ext != ".prefab")
+                throw new ArgumentException("Only prefab export can omit scene settings.", nameof(omitSettings));
+            if (ext == ".prefab" && scene.Settings.Count > 0 && !omitSettings)
+                throw new NotSupportedException("A prefab cannot contain scene settings. Export .unity or explicitly omit settings.");
             var ordered = scene.Validate();
             var children = ordered.Where(n => n.PrefabParentFileId == 0).ToLookup(n => n.ParentId);
             var instances = scene.PrefabInstances.ToLookup(p => p.ParentFileId);
@@ -33,6 +40,7 @@ namespace Unilacrum.Yaml
 
             var ids = new Dictionary<string, (long GameObject, long Transform)>();
             var used = new HashSet<long> { 0 };
+            foreach (var setting in scene.Settings) used.Add(setting.FileId);
             foreach (var prefab in scene.PrefabInstances)
                 foreach (var doc in prefab.Documents) used.Add(doc.FileId);
             foreach (var node in ordered)
@@ -131,10 +139,13 @@ namespace Unilacrum.Yaml
             }
 
             var content = text.Length == Directives.Length ? null : UnityYamlFile.Parse(text.ToString());
-            if (scene.PrefabInstances.Count != 0 || ordered.Any(n => n.Components.Count != 0))
+            if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0 || ordered.Any(n => n.Components.Count != 0))
             {
                 var message = content == null ? new Wire.YamlFile { Major = 1 } :
                     YamlProtobuf.ToMessage(content, includeSource: false);
+                if (!omitSettings)
+                    for (int i = 0; i < scene.Settings.Count; i++)
+                        message.Documents.Insert(i, scene.Settings[i].ToDocument());
                 foreach (var node in ordered)
                     foreach (var component in node.Components)
                     {

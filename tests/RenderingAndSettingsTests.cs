@@ -1,0 +1,157 @@
+using System.IO.Compression;
+using Unilacrum;
+using Unilacrum.Yaml;
+using static Unilacrum.ComponentValue;
+using Xunit;
+
+public class RenderingAndSettingsTests
+{
+    private static SceneDocument Package(SceneDocument scene)
+    {
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
+        using (var manifest = zip.GetEntry("manifest.pb")!.Open())
+        {
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 5 }, prefix);
+        }
+        stream.Position = 0;
+        return ScenePackage.Read(stream);
+    }
+
+    [Fact]
+    public void AllSettingsPreserveIdentityUnknownFieldsAndEditableReferences()
+    {
+        var scene = new SceneDocument();
+        var root = scene.AddNode("unity:1:2", "Sun");
+        root.AddComponent(108, 3, "Light");
+        long id = 100000;
+        foreach (var kind in Enum.GetValues<SceneSettingKind>())
+            scene.AddSetting(kind, id++, Mapping(("m_Sun", Reference(3)),
+                ("future", Sequence(Text("007"), Text("光"))), ("future", Text("duplicate"))));
+        var input = SceneYaml.Export(scene, "Room.unity")[0].Content!;
+        var imported = SceneYaml.Import(input);
+        Assert.Empty(imported.Omissions);
+        var copy = Package(imported.Document);
+        Assert.Equal(4, copy.Settings.Count);
+        foreach (var setting in copy.Settings)
+        {
+            var original = input.Documents.Single(d => d.FileId == setting.FileId);
+            Assert.True(YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(original), setting.ToDocument()));
+            Assert.Equal("3", setting.Properties["m_Sun"]["fileID"].Scalar);
+        }
+        copy.Settings[1].Properties.Values("future").First()[0].Scalar = "edited";
+        var result = SceneYaml.Import(SceneYaml.Export(copy, "Room.unity")[0].Content!).Document;
+        Assert.Equal("edited", result.Settings[1].Properties.Values("future").First()[0].Scalar);
+        Assert.Equal("duplicate", result.Settings[1].Properties.Values("future").Last().Scalar);
+        Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Room.prefab"));
+        var prefab = SceneYaml.Export(copy, "Room.prefab", omitSettings: true);
+        Assert.Empty(SceneYaml.Import(prefab[0].Content!).Document.Settings);
+        Assert.Equal(4, copy.Settings.Count);
+    }
+
+    [Fact]
+    public void SettingsOnlySceneAndGeneratedIdentities()
+    {
+        var scene = new SceneDocument();
+        scene.AddSetting(SceneSettingKind.RenderSettings, 100000, Mapping(("m_Fog", Text("1"))));
+        var empty = SceneYaml.Import(SceneYaml.Export(scene, "Empty.unity")[0].Content!);
+        Assert.Empty(empty.Document.Nodes);
+        Assert.Single(empty.Document.Settings);
+        scene.AddNode("external", "A");
+        var file = SceneYaml.Export(scene, "Root.unity")[0].Content!;
+        Assert.Equal(104, file.Documents.Single(d => d.FileId == 100000).ClassId);
+        scene.AddSetting(SceneSettingKind.RenderSettings, 7, Mapping());
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
+    public void SettingsRejectInvalidHeadersAndSharedIds()
+    {
+        var bad = UnityYamlFile.Parse("--- !u!104 &7\nLightmapSettings: {}\n");
+        Assert.Throws<InvalidDataException>(() => SceneYaml.Import(bad, allowLoss: true));
+        var scene = new SceneDocument();
+        scene.AddNode("unity:1:2", "Root");
+        scene.AddSetting(SceneSettingKind.RenderSettings, 1, Mapping());
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
+    public void LinkedRendererPreservesSubassetsNullSlotsAndOverrides()
+    {
+        const string guid = "1234567890abcdef1234567890abcdef";
+        var scene = new SceneDocument();
+        var node = scene.AddNode("unity:1:2", "Root");
+        node.AddComponent(33, 3, "MeshFilter", ("m_Mesh", Reference(-91, guid)));
+        node.AddComponent(23, 4, "MeshRenderer", ("m_Enabled", Text("0")),
+            ("m_Materials", Sequence(Reference(21, guid, 2), Reference(0), Reference(21, guid, 2))),
+            ("m_ReceiveShadows", Text("0")), ("extra", Text("007")));
+        scene.AddSetting(SceneSettingKind.RenderSettings, 5, Mapping());
+        var file = SceneYaml.Export(scene, "R.unity")[0];
+        var input = SceneYaml.Import(file.Content!);
+        Assert.Empty(input.Omissions);
+        Assert.Equal(LinkReason.MultipleOrNoMaterials, input.LinkedRenderers[node.Id]);
+        var copy = Package(input.Document);
+        var link = copy.Nodes[0].LinkedRendering!;
+        Assert.False(link.Enabled);
+        Assert.Equal(-91, link.Mesh!.FileId);
+        Assert.Equal(guid, link.Mesh.Guid);
+        Assert.Equal(3, link.Mesh.Type);
+        Assert.Equal(new long[] { 21, 0, 21 }, link.Materials.Select(m => m.FileId));
+        Assert.True(link.Materials.ElementAt(1).IsNull);
+        var index = new ReferenceIndex(new[] { file });
+        Assert.Equal(ReferenceStatus.MissingGuid, index.Resolve(file, link.Mesh).Status);
+        link.Materials.First().Properties["fileID"].Scalar = "123";
+        var restored = SceneYaml.Import(SceneYaml.Export(copy, "R.unity")[0].Content!).Document.Nodes[0].LinkedRendering!;
+        Assert.Equal(new long[] { 123, 0, 21 }, restored.Materials.Select(m => m.FileId));
+        Assert.Equal("007", restored.Renderer!.Properties["extra"].Scalar);
+        Assert.Equal("0", restored.Renderer.Properties["m_ReceiveShadows"].Scalar);
+    }
+
+    [Theory]
+    [InlineData(LinkReason.MaterialFormat)]
+    [InlineData(LinkReason.MeshFormat)]
+    [InlineData(LinkReason.MaterialReference)]
+    [InlineData(LinkReason.Disabled)]
+    public void UnsupportedProjectionKeepsBothDocuments(LinkReason reason)
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("unity:1:2", "Root");
+        node.MeshId = scene.AddMesh("m", [System.Numerics.Vector3.Zero, System.Numerics.Vector3.UnitX,
+            System.Numerics.Vector3.UnitY], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("c", System.Numerics.Vector3.One).Id;
+        var exported = SceneYaml.Export(scene, "Linked.prefab");
+        var assets = new List<UnityAsset>();
+        foreach (var asset in exported)
+        {
+            var text = asset.Content!.Source;
+            if (reason == LinkReason.MaterialReference && asset.Path.EndsWith(".mat")) continue;
+            if (reason == LinkReason.MaterialFormat) text = text.Replace("fileID: 10755", "fileID: 12345");
+            if (reason == LinkReason.MeshFormat) text = text.Replace("m_MeshCompression: 0", "m_MeshCompression: 1");
+            if (reason == LinkReason.Disabled) text = text.Replace("m_Enabled: 1", "m_Enabled: 0");
+            assets.Add(new UnityAsset(asset.Path, UnityYamlFile.Parse(text), asset.Metadata));
+        }
+        var input = assets[0].Content!;
+        var imported = SceneYaml.Import(input, new ReferenceIndex(assets));
+        Assert.Equal(reason, imported.LinkedRenderers[node.Id]);
+        Assert.Empty(imported.Omissions);
+        Assert.Empty(imported.Document.Meshes);
+        Assert.Empty(imported.Document.Materials);
+        var output = SceneYaml.Export(imported.Document, "Copy.prefab").Single().Content!;
+        foreach (var doc in input.Documents.Where(d => d.ClassId is 23 or 33))
+            Assert.True(YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(doc),
+                YamlProtobuf.ToDocument(output.Documents.Single(d => d.FileId == doc.FileId))));
+    }
+
+    [Fact]
+    public void InvalidReferencesCannotBeReportedAsSuccessfulLinks()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root").AddComponent(33, 3, "MeshFilter",
+            ("m_Mesh", Mapping(("fileID", Text("bad")))));
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+}

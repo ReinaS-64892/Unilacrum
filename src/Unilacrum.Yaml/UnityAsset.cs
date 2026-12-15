@@ -88,23 +88,26 @@ namespace Unilacrum.Yaml
                 if (!UnityAsset.ValidGuid(guid)) return;
                 Guid = guid.ToLowerInvariant();
             }
-            if (fileId == 0) { Status = ReferenceStatus.Null; return; }
-            if (Guid == null || Guid == UnityAsset.ZeroGuid) Target = source;
-            else if (Guid is "0000000000000000e000000000000000" or "0000000000000000f000000000000000")
-            {
-                Status = ReferenceStatus.BuiltIn;
-                return;
-            }
-            else
-            {
-                if (!byGuid.TryGetValue(Guid, out var matches)) { Status = ReferenceStatus.MissingGuid; return; }
-                if (matches.Count != 1) { Status = ReferenceStatus.AmbiguousGuid; return; }
-                Target = matches[0];
-            }
+            (Status, Target, TargetDocument) = Resolve(source, fileId, Guid, byGuid);
+        }
 
-            TargetDocument = Target.Find(fileId);
-            Status = TargetDocument != null ? ReferenceStatus.Resolved :
-                Target.HasObjectTable ? ReferenceStatus.MissingFileId : ReferenceStatus.AssetOnly;
+        internal static (ReferenceStatus Status, UnityAsset? Asset, UnityDocument? Document) Resolve(
+            UnityAsset source, long fileId, string? guid, IReadOnlyDictionary<string, List<UnityAsset>> byGuid)
+        {
+            if (fileId == 0) return (ReferenceStatus.Null, null, null);
+            var target = source;
+            if (guid != null && guid != UnityAsset.ZeroGuid)
+            {
+                if (guid is "0000000000000000e000000000000000" or "0000000000000000f000000000000000")
+                    return (ReferenceStatus.BuiltIn, null, null);
+                if (!byGuid.TryGetValue(guid, out var matches)) return (ReferenceStatus.MissingGuid, null, null);
+                if (matches.Count != 1) return (ReferenceStatus.AmbiguousGuid, null, null);
+                target = matches[0];
+            }
+            var document = target.Find(fileId);
+            var status = document != null ? ReferenceStatus.Resolved :
+                target.HasObjectTable ? ReferenceStatus.MissingFileId : ReferenceStatus.AssetOnly;
+            return (status, target, document);
         }
     }
 }

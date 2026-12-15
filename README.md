@@ -53,7 +53,35 @@ SceneDocument restored = imported.Document;
 - Export は先頭に主ファイル、以降にリソースを持つ UnityAsset 一覧を返す。Content と Metadata が各ファイルの構文モデル。既存プロジェクトを読む場合は UnityProject.Scan の結果を Import に渡せる。CLI では MeshFilter があれば Assets 以下を検索し、プロジェクト外では入力と同じディレクトリだけを検索する。
 - 名前、親子関係、兄弟順、ローカル位置・回転・スケールを変換する。SceneRoots がない旧形式は m_RootOrder と文書順を使う。親子リンクの矛盾や循環は拒否する。ノード ID は `unity:<GameObject fileID>:<Transform fileID>` とし、再出力時に可能な限り両 ID を再利用する。任意の外部 ID は再採番する。
 - リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置のみの float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
-- 環境設定は診断付きで除外する。既定では解決できない描画リソースなどがあると変換を中断する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。描画リソースを解決できない場合も、このモードでは MeshFilter と MeshRenderer の文書を汎用形式で残す。型付きリソースに変換した場合の個別レンダラー設定は対象外。
+- 未接続文書などの省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。
+
+### 描画リソースの参照とシーン設定
+
+`SceneYaml.Import` は単純なメッシュと単色マテリアルを変換できる場合、従来どおり頂点と色を収録する。この変換では個別のレンダラー設定は対象外。外部モデル、未解決の参照、複数のマテリアル、無効な MeshRenderer、単独の MeshFilter などは参照形式で扱い、元のコンポーネント文書と全フィールドを保存する。どちらの形式でも `--allow-loss` は不要。
+
+- `SceneNode.LinkedRendering` は参照形式の描画情報を返す。Mesh と Materials から GUID・fileID・type を読み取れる。空きスロットは IsNull で判定し、重複と順序を維持する。Filter と Renderer の Properties で個別の値を編集できる。`SceneImport.LinkedRenderers` はノード ID 別の採用理由を返す。
+- `ReferenceIndex.Resolve(asset, reference)` で参照先と解決状況を確認できる。参照形式の .ulac に外部メッシュやマテリアルの実体は含まれない。移行先には元の参照と対応するアセットと .meta が必要。FBX 内のサブアセットやシェーダーの実行結果は YAML だけでは確認できない。
+- `SceneDocument.Settings` は OcclusionCullingSettings、RenderSettings、LightmapSettings、NavMeshSettings を元の fileID と文書順で保持する。型固有のフィールド、外部アセット参照、シーン内の太陽光参照などを構造化して保存する。ベイク済みデータそのものの再生成は行わない。
+
+```csharp
+using System.Linq;
+using Unilacrum;
+using Unilacrum.Yaml;
+
+var imported = SceneYaml.Import(syntax, index);
+var scene = imported.Document;
+var settings = scene.Settings.Single(s => s.Kind == SceneSettingKind.RenderSettings);
+settings.Properties["m_FogDensity"].Scalar = "0.03";
+var output = SceneYaml.Export(scene, "Room.unity");
+```
+
+Prefab にシーン全体の設定は格納できない。設定付きのシーンから階層だけを出力するときは明示的に `SceneYaml.Export(scene, "Root.prefab", omitSettings: true)` または次のコマンドを使う。元の .ulac は変更されない。
+
+```sh
+dotnet run --project src/Unilacrum.Cli -- scene-to-yaml room.ulac Root.prefab --omit-settings
+```
+
+Unity Runtime の直接配置では `UnityScene.Export(scene, parent, shader, writeStaticFlags, resolve)` の最後に `Func<ResourceReference, UnityEngine.Object>` を渡すと、参照形式の MeshFilter と MeshRenderer に既存リソースを割り当てられる。共有メッシュ、マテリアルの各スロット、有効状態を反映する。返されたリソースは呼び出し側が管理する。解決失敗時は生成したオブジェクトを破棄する。その他のレンダラー設定やシーン全体の設定の適用には .unity を経由する。直接配置でシーン全体の設定を受け取った場合は生成前に拒否する。
 
 ### PrefabInstance・Nested Prefab・Variant
 
@@ -157,7 +185,7 @@ var guid = restored.Nodes[0].Components[0].ScriptReference!["guid"].Scalar;
 
 - 例の GUID は出力先プロジェクトのスクリプトに合わせる。汎用プロパティの外部参照は元の GUID と fileID を維持する。参照先アセットの複製や、別 GUID への自動付け替えは行わない。実際に Unity で読み込むには対応するスクリプトと依存アセットが必要。
 - `ComponentValue.Mapping` で入れ子のフィールド、`Reference(fileId)` でローカル参照を作れる。重複キーは `Values(name)` で列挙する。`ToDocument()` は独立した protobuf 文書を返す。追加時に m_GameObject は自動で設定され、外部 ID のノードでは出力時に実際の所有者 ID が入る。重複 ID や矛盾する所有者は検証時に拒否する。
-- 交換用 .ulac はフィールドの構造を保持する。コメントや表記を含む原文の保存には下記の .pb 変換を使う。Unity Runtime の `UnityScene.Export` は汎用コンポーネントを含むシーンを生成前に拒否する。ファイル経由では `SceneYaml.Export` を使う。
+- 交換用 .ulac はフィールドの構造を保持する。コメントや表記を含む原文の保存には下記の .pb 変換を使う。Unity Runtime の `UnityScene.Export` は直接配置に対応しない汎用コンポーネントを含むシーンを生成前に拒否する。ファイル経由では `SceneYaml.Export` を使う。
 - `bash checks/test-scene-yaml.sh` で、Unity が作成した Prefab の自作スクリプト2件を .ulac 経由で .unity に変換し、Unity で相互参照や配列の値を検証できる。
 
 ## Unity YAML ⇄ Protobuf
@@ -300,13 +328,13 @@ node.MaterialId = scene.AddMaterial("red", new Vector3(1, 0, 0)).Id;
 ScenePackage.Write(outputStream, scene);
 ```
 
-頂点は System.Numerics.Vector3、三角形のインデックスは表から見て時計回り、色は各成分 0〜1 の不透明 RGB。法線は Unity 側で再計算する。1 ノードに 1 組のメッシュとマテリアルを指定する。テクスチャ、複数サブメッシュ、Unity からのメッシュ・マテリアルの逆変換は未対応。UnityScene.Import の Strict はこれらのコンポーネントを拒否し、AllowLoss は診断付きで省略する。
+頂点は System.Numerics.Vector3、三角形のインデックスは表から見て時計回り、色は各成分 0〜1 の不透明 RGB。法線は Unity 側で再計算する。埋め込み形式では 1 ノードに 1 組のメッシュとマテリアルを指定する。テクスチャや複数サブメッシュの埋め込み、Unity からのメッシュ・マテリアルの逆変換は未対応。UnityScene.Import の Strict はこれらのコンポーネントを拒否し、AllowLoss は診断付きで省略する。
 
 `bash checks/check-unity.sh` で一時プロジェクトを作り、外部アプリから Unity までをバッチ検証できる。Linux では Unity の起動に必要な共有ライブラリ（libxml2.so.2 等）が必要。テストはシーン上の形状、面の向き、色、配置、共有参照、破棄を確認する。画面描画は行わない。
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は PrefabInstance または AssetGuid を含む場合に 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) はシーン設定を含む場合に 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

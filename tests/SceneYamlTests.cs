@@ -93,12 +93,13 @@ public class SceneYamlTests
     }
 
     [Fact]
-    public void MissingResourcesRequireExplicitLossPermission()
+    public void MissingResourcesUseLinksWithoutOmissions()
     {
         var file = SceneYaml.Export(Example(true), "Root.prefab")[0].Content;
-        Assert.Throws<NotSupportedException>(() => SceneYaml.Import(file));
-        var partial = SceneYaml.Import(file, allowLoss: true);
-        Assert.Equal(2, partial.Diagnostics.Count);
+        var partial = SceneYaml.Import(file);
+        Assert.Empty(partial.Diagnostics);
+        Assert.Equal(2, partial.LinkedRenderers.Count);
+        Assert.All(partial.LinkedRenderers.Values, reason => Assert.Equal(LinkReason.MeshReference, reason));
         Assert.Empty(partial.Document.Meshes);
         Assert.All(partial.Document.Nodes, n => Assert.Empty(n.MeshId));
         var output = SceneYaml.Export(partial.Document, "Root.prefab")[0].Content!;

@@ -217,12 +217,19 @@ namespace Unilacrum
         {
             // Older scenes allowed arbitrary node IDs, even names that look like
             // conflicting Unity IDs. Only serialized links require stable identities.
-            if (prefabs.Count == 0 && !nodes.Any(n => n.Components.Count != 0 || n.Data.ComponentOrder.Count != 0 ||
+            if (settings.Count == 0 && prefabs.Count == 0 && !nodes.Any(n => n.Components.Count != 0 || n.Data.ComponentOrder.Count != 0 ||
                 n.Data.MeshFilterFileId != 0 || n.Data.MeshRendererFileId != 0)) return;
             var used = new HashSet<long> { 0 };
             void Reserve(long id)
             {
                 if (!used.Add(id)) throw new InvalidDataException("Duplicate or zero local identity.");
+            }
+            var kinds = new HashSet<SceneSettingKind>();
+            foreach (var setting in settings)
+            {
+                Reserve(setting.FileId);
+                if (!kinds.Add(setting.Kind)) throw new InvalidDataException("Duplicate scene setting.");
+                if (Manifest.Minor < 5) Manifest.Minor = 5;
             }
             foreach (var prefab in prefabs)
                 foreach (var doc in prefab.Documents) Reserve(doc.FileId);
@@ -257,6 +264,7 @@ namespace Unilacrum
                     Reserve(component.FileId);
                     local.Add(component.FileId);
                 }
+                node.LinkedRendering?.Validate();
                 foreach (long id in data.ComponentOrder)
                     if (!local.Remove(id)) throw new InvalidDataException("Invalid component order.");
             }

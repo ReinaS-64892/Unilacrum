@@ -16,6 +16,10 @@ namespace Unilacrum.Yaml
         public IReadOnlyList<UnityAsset> FindAssets(string guid) =>
             byGuid.TryGetValue(guid, out var matches) ? matches.AsReadOnly() : Array.Empty<UnityAsset>();
 
+        public (ReferenceStatus Status, UnityAsset? Asset, UnityDocument? Document) Resolve(
+            UnityAsset source, ResourceReference reference) =>
+            UnityReference.Resolve(source, reference.FileId, reference.Guid?.ToLowerInvariant(), byGuid);
+
         public IReadOnlyList<UnityReference> Incoming(string assetPath, long fileId) =>
             incoming.TryGetValue((assetPath, fileId), out var matches) ? matches.AsReadOnly() : Array.Empty<UnityReference>();
 

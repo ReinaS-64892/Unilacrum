@@ -95,15 +95,23 @@ namespace Unilacrum.Unity
 
         // The host can supply GameObjectUtility in an Editor-only assembly.
         public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
-            Action<GameObject, uint> writeStaticFlags)
+            Action<GameObject, uint> writeStaticFlags) =>
+            Export(scene, parent, shader, writeStaticFlags, null);
+
+        // Borrow linked resources from the host. Only generated resources belong to ExportResult.
+        public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
+            Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve)
         {
             var ordered = scene.Validate();
+            if (scene.Settings.Count != 0)
+                throw new NotSupportedException("Use SceneYaml.Export with a .unity file to preserve scene settings.");
             if (scene.PrefabInstances.Count != 0)
                 throw new NotSupportedException("Use SceneYaml.Export to preserve prefab links and overrides.");
             foreach (var node in ordered)
             {
-                if (node.Components.Count != 0)
-                    throw new NotSupportedException("Use SceneYaml.Export to preserve serialized components.");
+                foreach (var component in node.Components)
+                    if (resolve == null || component.ClassId is not (23 or 33))
+                        throw new NotSupportedException("Use SceneYaml.Export to preserve serialized components.");
                 if (node.StaticFlags != 0 && writeStaticFlags == null)
                     throw new NotSupportedException("Provide writeStaticFlags or use SceneYaml.Export to preserve static flags.");
             }
@@ -137,6 +145,8 @@ namespace Unilacrum.Unity
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
                     if (node.MeshId.Length != 0)
                         result.Attach(obj, meshes[node.MeshId], materials[node.MaterialId], shader);
+                    else if (node.LinkedRendering is { } link)
+                        AttachLinks(obj, link, resolve);
                 }
                 return result;
             }
@@ -145,6 +155,26 @@ namespace Unilacrum.Unity
                 result.Dispose();
                 throw;
             }
+        }
+
+        private static void AttachLinks(GameObject obj, LinkedRendering link,
+            Func<ResourceReference, UnityEngine.Object> resolve)
+        {
+            T Borrow<T>(ResourceReference reference) where T : UnityEngine.Object
+            {
+                if (reference.IsNull) return null;
+                if (resolve(reference) is T resource && resource) return resource;
+                throw new InvalidOperationException($"Expected a resolved {typeof(T).Name}.");
+            }
+
+            if (link.Mesh is { } mesh)
+                obj.AddComponent<MeshFilter>().sharedMesh = Borrow<Mesh>(mesh);
+            if (link.Renderer == null) return;
+            var materials = new List<Material>();
+            foreach (var slot in link.Materials) materials.Add(Borrow<Material>(slot));
+            var renderer = obj.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = materials.ToArray();
+            renderer.enabled = link.Enabled;
         }
 
         public static ImportResult Import(IEnumerable<GameObject> roots,

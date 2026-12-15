@@ -23,6 +23,8 @@ namespace Unilacrum.Yaml
         }
     }
 
+    public enum LinkReason { PartialPair, MultipleOrNoMaterials, Disabled, MeshReference, MaterialReference, MaterialFormat, MeshFormat }
+
     public sealed class SceneImport
     {
         public SceneDocument Document { get; }
@@ -30,9 +32,12 @@ namespace Unilacrum.Yaml
 
         public IReadOnlyList<SceneOmission> Omissions { get; }
 
-        internal SceneImport(SceneDocument document, List<SceneOmission> omissions)
+        public IReadOnlyDictionary<string, LinkReason> LinkedRenderers { get; }
+
+        internal SceneImport(SceneDocument document, List<SceneOmission> omissions, Dictionary<string, LinkReason> links)
         {
             Document = document;
+            LinkedRenderers = links;
             Omissions = omissions.AsReadOnly();
             Diagnostics = omissions.ConvertAll(item => item.Description).AsReadOnly();
         }
@@ -121,10 +126,47 @@ namespace Unilacrum.Yaml
             throw new InvalidDataException("Missing _Color.");
         }
 
+        private static LinkReason? ImportRendering(SceneNode node, SceneDocument scene, YamlMapping? filter,
+            YamlMapping? renderer, ReferenceIndex? resources)
+        {
+            if (filter == null && renderer == null) return null;
+            if (filter == null || renderer == null) return LinkReason.PartialPair;
+            var slots = Items(renderer, "m_Materials");
+            if (slots.Count != 1) return LinkReason.MultipleOrNoMaterials;
+            if (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1)
+                return LinkReason.Disabled;
+
+            // Only unsupported projections become links. Corrupt asset data still fails validation.
+            var reason = LinkReason.MeshReference;
+            try
+            {
+                var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
+                reason = LinkReason.MaterialReference;
+                var mat = Resolve(slots[0], resources, 21, "Material");
+                reason = LinkReason.MaterialFormat;
+                var color = ReadColor(mat.Body);
+                if (!scene.Meshes.ContainsKey(mesh.Id))
+                {
+                    reason = LinkReason.MeshFormat;
+                    var (vertices, indices) = ReadMesh(mesh.Body);
+                    scene.AddMesh(mesh.Id, vertices, indices);
+                }
+                if (!scene.Materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
+                node.MeshId = mesh.Id;
+                node.MaterialId = mat.Id;
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return reason;
+            }
+        }
+
         public static SceneImport Import(UnityYamlFile file, ReferenceIndex? resources = null, bool allowLoss = false)
         {
             var scene = new SceneDocument();
             var omissions = new List<SceneOmission>();
+            var links = new Dictionary<string, LinkReason>();
             void Loss(OmissionKind kind, UnityDocument document, string message)
             {
                 if (!allowLoss) throw new NotSupportedException(message);
@@ -159,8 +201,7 @@ namespace Unilacrum.Yaml
                         roots = Items(Body(doc, "SceneRoots"), "m_Roots").Select(Local).ToArray();
                         break;
                     case 29: case 104: case 157: case 196:
-                        omissions.Add(new SceneOmission(OmissionKind.Settings, doc,
-                            $"Scene settings class {doc.ClassId} ({id}) outside hierarchy scope."));
+                        scene.AddSetting(YamlProtobuf.ToDocument(doc));
                         break;
                     default:
                         components.Add(id, doc);
@@ -168,7 +209,7 @@ namespace Unilacrum.Yaml
                 }
             }
             var prefabs = new PrefabLinks(scene, file, components);
-            if (objects.Count == 0 && roots == null && scene.PrefabInstances.Count == 0)
+            if (objects.Count == 0 && roots == null && scene.PrefabInstances.Count == 0 && scene.Settings.Count == 0)
                 throw new InvalidDataException("No GameObjects or SceneRoots.");
             if (objects.Count != transforms.Count || owners.Values.Distinct().Count() != objects.Count ||
                 owners.Values.Any(o => !objects.ContainsKey(o)))
@@ -192,8 +233,6 @@ namespace Unilacrum.Yaml
                 if (prefabs.IsStrippedTransform(pair.Value)) Enqueue(pair.Key, pair.Value);
 
             string NodeId(long tr) => FormattableString.Invariant($"unity:{owners[tr]}:{tr}");
-            var meshes = scene.Meshes;
-            var materials = scene.Materials;
             while (queue.Count > 0)
             {
                 long trId = queue.Dequeue();
@@ -252,30 +291,8 @@ namespace Unilacrum.Yaml
                     else throw new InvalidDataException($"Duplicate component class {doc.ClassId}.");
                 }
                 if (!hasTransform) throw new InvalidDataException($"Missing Transform link on {goId}.");
-                if (filter != null || renderer != null)
-                {
-                    try
-                    {
-                        if (filter == null || renderer == null || Items(renderer, "m_Materials").Count != 1 ||
-                            (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1))
-                            throw new NotSupportedException("Expected one enabled renderer, material and mesh filter.");
-                        var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
-                        var mat = Resolve(Items(renderer, "m_Materials")[0], resources, 21, "Material");
-                        var color = ReadColor(mat.Body);
-                        if (!meshes.ContainsKey(mesh.Id))
-                        {
-                            var (vertices, indices) = ReadMesh(mesh.Body);
-                            scene.AddMesh(mesh.Id, vertices, indices);
-                        }
-                        if (!materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
-                        node.MeshId = mesh.Id;
-                        node.MaterialId = mat.Id;
-                    }
-                    catch (NotSupportedException ex)
-                    {
-                        Loss(OmissionKind.Rendering, objects[goId], $"{goId}: rendering omitted. {ex.Message}");
-                    }
-                }
+                if (ImportRendering(node, scene, filter, renderer, resources) is LinkReason reason)
+                    links.Add(node.Id, reason);
 
                 // Keep all extra documents, including the original render pair when
                 // it could not be projected onto the typed resource model.
@@ -292,7 +309,7 @@ namespace Unilacrum.Yaml
             foreach (var pair in components)
                 Loss(OmissionKind.Unattached, pair.Value, $"Unattached document {pair.Key} class {pair.Value.ClassId} omitted.");
             scene.Validate();
-            return new SceneImport(scene, omissions);
+            return new SceneImport(scene, omissions, links);
         }
     }
 }

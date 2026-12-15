@@ -95,6 +95,8 @@ namespace Unilacrum
             Manifest = manifest;
             Data = data;
             LoadResources();
+            Settings = settings.AsReadOnly();
+            foreach (var setting in data.Settings) settings.Add(new SceneSetting(setting));
             PrefabInstances = prefabs.AsReadOnly();
             foreach (var item in data.PrefabInstances) prefabs.Add(new ScenePrefabInstance(item));
             foreach (var node in data.Nodes) nodes.Add(new SceneNode(node));

@@ -16,6 +16,7 @@ message Scene {
   repeated Material materials = 3;
   repeated PrefabInstance prefab_instances = 4;
   string asset_guid = 5; // Optional, for transferring linked assets together.
+  repeated unilacrum.yaml.v1.Document settings = 6; // 1.5. Scene-global settings in source order.
 }
 
 // 1.4. Preserve the source relationship without loading or flattening the asset.
