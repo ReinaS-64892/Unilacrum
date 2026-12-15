@@ -18,6 +18,40 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
 
+### 型付き MonoBehaviour の取り込み
+
+`TypeReport` に `--scenes` を付けると、Assets の .unity と .prefab を検査し、照合に成功したファイルを `private/scenes/` に出力する。[型定義](schemas/behaviour.proto) を含む .ulac は、Unity や Roslyn がない環境でも共通ライブラリだけで編集できる。
+
+```csharp
+using Unilacrum;
+using Unilacrum.Analysis;
+using Unilacrum.Yaml;
+
+var index = new ScriptIndex(MonoBehaviourAnalyzer.AnalyzeProject(projectPath));
+using var input = File.OpenRead(prefabPath);
+var scene = SceneYaml.Import(UnityYamlFile.Read(input)).Document;
+index.Bind(scene); // 同じプロジェクト内の各シーンに再利用できる
+using var output = File.Open(packagePath, FileMode.CreateNew);
+ScenePackage.Write(output, scene);
+```
+
+読み込み側では型とフィールドを指定して値を変更できる。次の例は Example.Lamp に float 型の power がある場合。
+
+```csharp
+using var input = File.OpenRead(packagePath);
+var scene = ScenePackage.Read(input);
+foreach (var lamp in scene.MonoBehaviours.Where(b => b.TypeName == "Example.Lamp"))
+{
+    var field = lamp["power"];
+    if (field.Value?.Scalar is float power)
+        field.Value.Scalar = power * 2f;
+}
+using var edited = File.Open(editedPath, FileMode.CreateNew);
+ScenePackage.Write(edited, scene);
+```
+
+[外部 C# からの編集例](checks/BehaviourEdit/Program.cs) と [フィールド照合レポート](checks/TypeReport/README.md) も参照。
+
 ## 既存 Unity プロジェクトの互換性テスト
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
@@ -338,7 +372,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) はシーン設定を含む場合に 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

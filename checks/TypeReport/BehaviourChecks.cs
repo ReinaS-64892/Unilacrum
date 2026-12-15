@@ -1,0 +1,124 @@
+using System.Text.Json;
+using Unilacrum;
+using Unilacrum.Analysis;
+using Unilacrum.Behaviours;
+using Unilacrum.Yaml;
+using YamlKind = Unilacrum.Yaml.Wire.Node.KindOneofCase;
+
+internal sealed class BehaviourCounts
+{
+    public int Instances { get; set; }
+    public int Resolved { get; set; }
+    public Dictionary<BehaviourFieldStatus, int> Fields { get; } = [];
+    public Dictionary<BehaviourFieldStatus, int> NestedFields { get; } = [];
+}
+
+// Only counters, fixed error categories and validated aliases cross the privacy boundary.
+internal sealed class BehaviourChecks
+{
+    public int Files { get; private set; }
+    public int VerifiedFiles { get; private set; }
+    public int VerifiedDocuments { get; private set; }
+    public BehaviourCounts Totals { get; } = new();
+    public SortedDictionary<string, BehaviourCounts> ByScript { get; } = [];
+    public Dictionary<string, int> Failures { get; } = [];
+    private readonly List<object> localFiles = [];
+    private readonly List<object> examples = [];
+
+    public static BehaviourChecks Run(string root, string local, ScriptIndex index,
+        Dictionary<string, Script> scripts, JsonSerializerOptions json)
+    {
+        var result = new BehaviourChecks();
+        var aliases = scripts.ToLookup(p => (p.Value.Guid.ToLowerInvariant(), p.Value.FileId), p => p.Key);
+        var directory = Directory.CreateDirectory(Path.Combine(local, "scenes")).FullName;
+        var assets = UnityProject.Scan(root);
+        foreach (var asset in assets.Assets)
+        {
+            var ext = Path.GetExtension(asset.Path).ToLowerInvariant();
+            if (ext is not (".prefab" or ".unity")) continue;
+            string id = $"F{++result.Files:D6}";
+            string stage = "Import";
+            try
+            {
+                if (asset.Content == null) throw new InvalidDataException();
+                var scene = SceneYaml.Import(asset.Content, assets).Document;
+                scene.AssetGuid = asset.Guid ?? "";
+                stage = "Bind";
+                index.Bind(scene);
+                stage = "Package";
+                using var stream = new MemoryStream();
+                ScenePackage.Write(stream, scene);
+                stream.Position = 0;
+                var restored = ScenePackage.Read(stream);
+                if (!scene.BehaviourSchemas.SequenceEqual(restored.BehaviourSchemas))
+                    throw new InvalidDataException();
+                stage = "Fields";
+                foreach (var instance in restored.MonoBehaviours)
+                {
+                    var ids = instance.Script?.Guid is string guid
+                        ? aliases[(guid.ToLowerInvariant(), instance.Script.FileId)].Take(2).ToArray() : [];
+                    result.Record(instance, id, ids.Length == 1 ? ids[0] : "Unmapped");
+                }
+                stage = "Export";
+                var exported = SceneYaml.Export(restored, "Test" + ext)[0];
+                stage = "Compare";
+                static bool IsScript(UnityDocument doc) => doc.ClassId == 114 && !doc.Stripped;
+                var original = asset.Content.Documents.Where(IsScript).ToArray();
+                if (original.Length != exported.Content!.Documents.Count(IsScript) ||
+                    original.Any(doc => doc.FileId is not long fileId || exported.Find(fileId) is not { } copy ||
+                        !YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(doc), YamlProtobuf.ToDocument(copy))))
+                    throw new InvalidDataException();
+                stage = "Save";
+                using (var output = File.Open(Path.Combine(directory, id + ".ulac"), FileMode.CreateNew))
+                    stream.WriteTo(output);
+                result.VerifiedFiles++;
+                result.VerifiedDocuments += original.Length;
+                result.localFiles.Add(new { Id = id, asset.Path, Stage = "Verified" });
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                result.Failures[stage] = result.Failures.GetValueOrDefault(stage) + 1;
+                result.localFiles.Add(new { Id = id, asset.Path, Stage = stage, Error = error.GetType().Name });
+            }
+        }
+        File.WriteAllText(Path.Combine(local, "scene-checks.json"),
+            JsonSerializer.Serialize(new { Files = result.localFiles, Examples = result.examples }, json));
+        return result;
+    }
+
+    private void Record(SceneBehaviour instance, string file, string alias)
+    {
+        if (!ByScript.TryGetValue(alias, out var counts)) ByScript.Add(alias, counts = new());
+        Totals.Instances++;
+        counts.Instances++;
+        if (!instance.Resolved) return;
+        Totals.Resolved++;
+        counts.Resolved++;
+        foreach (var field in instance.Fields) Visit(field, null);
+
+        void Visit(BehaviourField field, string? parent)
+        {
+            var status = field.Status;
+            var all = parent == null ? Totals.Fields : Totals.NestedFields;
+            var perScript = parent == null ? counts.Fields : counts.NestedFields;
+            all[status] = all.GetValueOrDefault(status) + 1;
+            perScript[status] = perScript.GetValueOrDefault(status) + 1;
+            var name = parent == null ? field.Name : parent + "." + field.Name;
+            if (status != BehaviourFieldStatus.Matched && examples.Count < 1000)
+                examples.Add(new { File = file, Script = alias, instance.Component.FileId, Field = name, field.SerializedName, Status = status });
+            if (field.Value is not { ValueKind: BehaviourKind.Struct or BehaviourKind.Class } value) return;
+            if (value.Shape == BehaviourShape.Value) VisitObject(value, name);
+            else if (value.Raw.Kind == YamlKind.Sequence && value.Shape is BehaviourShape.Array or BehaviourShape.List)
+            {
+                int i = 0;
+                foreach (var item in value.Items) VisitObject(item, $"{name}[{i++}]");
+            }
+        }
+
+        void VisitObject(BehaviourValue value, string name)
+        {
+            if (value.Raw.Kind == YamlKind.Mapping)
+                foreach (var child in value.Fields) Visit(child, name);
+        }
+    }
+}

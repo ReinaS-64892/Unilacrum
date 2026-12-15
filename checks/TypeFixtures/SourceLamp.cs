@@ -7,6 +7,8 @@ public sealed class SourceLamp : PluginBase
     [SerializeReference] private object payload;
     public PluginLamp other;
     public Tuning[] samples;
+    public int[] numbers = { 42, -7, 0 };
+    public byte[] octets = { 0, 10, 255 };
     #if HAS_MARKER && !TOO_NEW && EDITOR_VERSION_OK && UNITY_2022_3_OR_NEWER
     public int conditionalSecret;
     #endif

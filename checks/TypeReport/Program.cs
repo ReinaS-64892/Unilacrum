@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Unilacrum.Analysis;
 
-if (args.Length < 2 || args.Length % 2 != 0)
+if (args.Length < 2)
     return Usage();
 
 try
@@ -12,10 +12,14 @@ try
     var defines = new List<string>();
     string? scripts = null, bindings = null;
     string platform = "Editor", editorTarget = "Standalone";
-    for (int i = 2; i < args.Length; i += 2)
+    bool scenes = false;
+    for (int i = 2; i < args.Length; i++)
     {
-        var value = args[i + 1];
-        switch (args[i])
+        var option = args[i];
+        if (option == "--scenes") { scenes = true; continue; }
+        if (++i >= args.Length) return Usage();
+        var value = args[i];
+        switch (option)
         {
             case "--define": defines.Add(value); break;
             case "--dll": plugins.Add(value); break;
@@ -57,11 +61,15 @@ try
         matches.Add(new(alias, status, match.Component?.Assembly, match.Component?.Name, script.Path));
     }
 
+    var local = Path.Combine(output, "private");
+    if (OperatingSystem.IsWindows()) Directory.CreateDirectory(local);
+    else Directory.CreateDirectory(local, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     var fields = analysis.Components.SelectMany(c => c.Fields).ToArray();
     // No paths, identifiers, compiler messages, field names, raw code or DLL bytes.
     var summary = new
     {
         FormatVersion = 1,
+        SceneChecks = scenes ? BehaviourChecks.Run(root, local, index, inputs, json) : null,
         PackageCount = analysis.Environment.Packages.Length,
         DependencyCount = analysis.Environment.Dependencies.Length,
         VersionDefineCount = analysis.Environment.Assemblies.Sum(a => a.VersionDefines.Length),
@@ -75,9 +83,6 @@ try
         Issues = analysis.Issues.GroupBy(i => i.Code).ToDictionary(g => g.Key, g => g.Sum(x => x.Count)),
         ScriptMatches = matches.Select(m => new { m.Id, m.Status })
     };
-    var local = Path.Combine(output, "private");
-    if (OperatingSystem.IsWindows()) Directory.CreateDirectory(local);
-    else Directory.CreateDirectory(local, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     File.WriteAllText(Path.Combine(local, "schema.json"), JsonSerializer.Serialize(analysis, json));
     File.WriteAllText(Path.Combine(local, "matches.json"), JsonSerializer.Serialize(matches, json));
     var share = Directory.CreateDirectory(Path.Combine(output, "share")).FullName;
@@ -99,7 +104,7 @@ catch (Exception ex) when (ex is not OutOfMemoryException)
 
 static int Usage()
 {
-    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--dll RELATIVE_PATH] [--define SYMBOL] [--platform Editor] [--editor-target Standalone] [--scripts private/scripts.json] [--bindings bindings.json]");
+    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--scenes] [--dll RELATIVE_PATH] [--define SYMBOL] [--platform Editor] [--editor-target Standalone] [--scripts private/scripts.json] [--bindings bindings.json]");
     return 2;
 }
 

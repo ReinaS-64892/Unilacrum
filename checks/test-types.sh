@@ -30,9 +30,9 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod TypeSmoke.Create
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes
-dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --dll Assets/DemoPlugin.dll \
+dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --dll Assets/DemoPlugin.dll \
     --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json"
-dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" \
+dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" --scenes \
     --scripts "$work/check/private/scripts.json"
 python3 - "$work" <<'PY'
 from pathlib import Path
@@ -40,6 +40,8 @@ import json, sys
 work = Path(sys.argv[1])
 source_only = json.loads((work / "source-only/share/report.json").read_text())
 assert sum(m["Status"] == "PluginNotSelected" for m in source_only["ScriptMatches"]) == 2
+assert source_only["SceneChecks"]["Totals"]["Resolved"] == 0
+assert source_only["SceneChecks"]["VerifiedDocuments"] == 3
 private = work / "types/private"
 types = json.loads((private / "schema.json").read_text())["Components"]
 fields = sorted(t["Name"] + "." + f["Name"] for t in types for f in t["Fields"])
@@ -50,6 +52,11 @@ matches = json.loads((private / "matches.json").read_text())
 assert len(matches) == 3 and all(m["Status"] == "Binding" for m in matches), matches
 raw = (work / "types/share/report.json").read_text()
 summary = json.loads(raw)
+check = summary["SceneChecks"]
+assert check["Files"] == check["VerifiedFiles"] == 1 and check["VerifiedDocuments"] == 3, check
+assert check["Totals"]["Resolved"] == check["Totals"]["Instances"] == 3
+assert check["Totals"]["Fields"] == {"Matched": len(fields)}, check
+assert check["Totals"]["NestedFields"] == {"Matched": 4}, check
 assert summary["VersionDefineCount"] == 2
 assert summary["MetadataComponents"] == 2 and summary["SourceComponents"] == 1
 assert summary["FieldsWithFormerNames"] == 1
@@ -66,3 +73,13 @@ for script in bindings:
     assert script["Guid"] not in raw and str(script["FileId"]) not in raw
 print("Unity and static analysis agree on", len(fields), "fields and", len(matches), "script identities.")
 PY
+
+dotnet run -c Release --project checks/BehaviourEdit -- "$work/types/private/scenes/F000001.ulac" "$work/edited.ulac"
+dotnet run -c Release --project src/Unilacrum.Cli -- scene-to-yaml "$work/edited.ulac" "$work/Edited.prefab"
+# Let Unity assign a fresh asset GUID to this second prefab.
+cp "$work/Edited.prefab" "$p/Assets/"
+UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
+    "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
+    -logFile "$work/verify.log" -executeMethod TypeSmoke.Verify
+grep -qx passed "$p/verified.txt"
+echo "Unity reimported the edited script fields and preserved references."

@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Unilacrum.Analysis/Unilacrum.Analysis.csproj" />
+    <ProjectReference Include="../../src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
   </ItemGroup>
 </Project>
