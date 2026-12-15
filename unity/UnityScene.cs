@@ -7,10 +7,66 @@ namespace Unilacrum.Unity
 {
     public enum LossPolicy { Strict, AllowLoss }
 
-    public sealed class ExportResult
+    public sealed class ExportResult : IDisposable
     {
         public IReadOnlyList<GameObject> Roots { get; }
         public IReadOnlyDictionary<string, GameObject> IdMap { get; }
+
+        private readonly Dictionary<string, Mesh> meshes = new();
+        private readonly Dictionary<string, Material> materials = new();
+        private bool disposed;
+
+        internal void Attach(GameObject obj, SceneMesh source, SceneMaterial color, Shader shader)
+        {
+            if (!meshes.TryGetValue(source.Id, out var mesh))
+            {
+                mesh = new Mesh();
+                meshes.Add(source.Id, mesh);
+                mesh.name = source.Id;
+                if (source.Vertices.Count > 65535)
+                    mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                var positions = new Vector3[source.Vertices.Count];
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    var v = source.Vertices[i];
+                    positions[i] = new Vector3(v.X, v.Y, v.Z);
+                }
+                mesh.vertices = positions;
+                mesh.triangles = System.Linq.Enumerable.ToArray(source.Triangles);
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+            }
+            if (!materials.TryGetValue(color.Id, out var material))
+            {
+                if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
+                material = new Material(shader);
+                materials.Add(color.Id, material);
+                material.name = color.Id;
+                string property = material.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
+                if (!material.HasProperty(property))
+                    throw new NotSupportedException("Shader requires _BaseColor or _Color.");
+                var rgb = color.BaseColor;
+                material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, 1));
+            }
+            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
+            obj.AddComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var obj in IdMap.Values) Release(obj);
+            foreach (var mesh in meshes.Values) Release(mesh);
+            foreach (var material in materials.Values) Release(material);
+        }
+
+        private static void Release(UnityEngine.Object obj)
+        {
+            if (!obj) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
 
         internal ExportResult(List<GameObject> roots, Dictionary<string, GameObject> map)
         {
@@ -31,14 +87,20 @@ namespace Unilacrum.Unity
         }
     }
 
-    // Call from the Unity main thread during play. Only local TRS and names are mapped.
+    // Call from the Unity main thread during play. Dispose the result when removing the scene.
     public static class UnityScene
     {
-        public static ExportResult Export(SceneDocument scene, Transform parent = null)
+        public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null)
         {
             var ordered = scene.Validate();
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
+            var result = new ExportResult(roots, map);
+            var meshes = scene.Meshes;
+            var materials = scene.Materials;
+            if (!shader && meshes.Count != 0)
+                shader = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline
+                    ? Shader.Find("Universal Render Pipeline/Unlit") : Shader.Find("Unlit/Color");
             try
             {
                 foreach (var node in ordered)
@@ -55,13 +117,14 @@ namespace Unilacrum.Unity
                     t.localPosition = new Vector3(p.X, p.Y, p.Z);
                     t.localRotation = new Quaternion(q.X, q.Y, q.Z, q.W);
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
+                    if (node.MeshId.Length != 0)
+                        result.Attach(obj, meshes[node.MeshId], materials[node.MaterialId], shader);
                 }
-                return new ExportResult(roots, map);
+                return result;
             }
             catch
             {
-                foreach (var obj in map.Values)
-                    if (obj) UnityEngine.Object.Destroy(obj);
+                result.Dispose();
                 throw;
             }
         }
