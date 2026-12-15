@@ -32,6 +32,8 @@ public class YamlTests
         Assert.Equal(long.MaxValue, first.FileId);
         var map = Assert.IsType<YamlMapping>(Assert.IsType<YamlMapping>(first.Root).Values("GameObject").Single());
         Assert.Equal(new[] { "0x3f800000", "'001'" }, map.Values("unknown").Select(file.Raw));
+        var (offset, length) = file.Utf8Range(map.Values("unknown").Last());
+        Assert.Equal("'001'", Encoding.UTF8.GetString(data.ToArray(), offset, length));
         var last = file.Documents[1];
         Assert.Equal(-883, last.FileId);
         Assert.True(last.Stripped);

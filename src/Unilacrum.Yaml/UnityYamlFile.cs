@@ -26,6 +26,10 @@ namespace Unilacrum.Yaml
 
         public string Raw(YamlNode node) => Source.Substring(node.Offset, node.Length);
 
+        public (int Offset, int Length) Utf8Range(YamlNode node) =>
+            (Utf8.GetByteCount(Source.AsSpan(0, node.Offset)),
+             Utf8.GetByteCount(Source.AsSpan(node.Offset, node.Length)));
+
         public static UnityYamlFile Read(Stream input)
         {
             using var reader = new StreamReader(input, Utf8, false, 4096, leaveOpen: true);
