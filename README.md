@@ -2,7 +2,32 @@
 
 外部の C# アプリと Unity の間でシーンやアセットを交換し、必要に応じて Unity のソースファイルも原形のまま保管できるライブラリ。
 
-初期設計案。以下の API、拡張子、対応範囲は提案段階にある。
+## 実装状況と動かし方
+
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。以下の保管、YAML、FBX、Mesh、Material、CLI、AssetBundle 関連の記述は今後の設計案。
+
+.NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
+
+```sh
+dotnet test
+dotnet run --project samples -- room.ulac
+```
+
+[Unity 6000.0.67f1](https://unity.com/releases/editor/whats-new/6000.0.67f1) を参照版とする。Linux の Unity Hub 標準配置を想定した任意の検証手順は次の通り。
+
+```sh
+dotnet build unity -c Release
+bash samples/check-mono.sh
+```
+
+別の版では UnityVersion 環境変数を指定する。配置が異なる場合はビルド時に `-p:UnityManaged=.../Data/Managed/UnityEngine`、検証スクリプトには UnityData 環境変数で Editor/Data を指定する。スクリプトはビルド先の依存 DLL と Unity 付属 Mono を使用し、シーンデータの往復を検査する。GameObject 操作は Play Mode での検証が別途必要。
+
+### 互換性の契約
+
+- [scene.proto](src/Unilacrum/scene.proto) の形式は 1.0。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
+- 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
+- 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。
 
 ## 二つの使い方
 
@@ -31,9 +56,9 @@ ScenePackage.Write(outputStream, scene);
 ```csharp
 // Unity 側のアプリ。配置先は呼び出し側が選ぶ。
 var scene = ScenePackage.Read(inputStream);
-var result = UnityScene.Export(scene, parentTransform, LossPolicy.Strict);
+var result = UnityScene.Export(scene, parentTransform);
 // 逆方向には生成したルート以下を取り込む。
-var captured = UnityScene.Import(result.Root, LossPolicy.Strict, result.IdMap);
+var captured = UnityScene.Import(result.Roots, LossPolicy.Strict, result.IdMap);
 ScenePackage.Write(returnStream, captured.Document);
 ```
 
@@ -47,7 +72,7 @@ ScenePackage.Write(returnStream, captured.Document);
 - Unity への出力結果は ID と生成オブジェクトの対応表を返す。再取り込み時に対応表を渡せば ID を再利用できる。対応表がない場合は新規採番し、階層と値の一致を保証範囲とする。
 - 次の拡張は Mesh と Material。ノードから共有リソースを ID で参照し、まず三角形メッシュと単色マテリアルで可視化を検証する。FBX の原本保存と FBX からのメッシュ抽出は別々に対応する。
 
-## 依存関係
+## 将来のモジュール構成
 
 | モジュール | 責務 |
 | --- | --- |
@@ -101,7 +126,7 @@ documents/<sha256>.pb       対応する YAML の構文木
 
 Unity レスでの直接生成は対象外とする。将来は Unity 側の独立した Editor 拡張が、復元または永続化したアセットを入力に [BuildPipeline.BuildAssetBundles](https://docs.unity3d.com/ja/6000.0/ScriptReference/BuildPipeline.BuildAssetBundles.html) を呼ぶ構成を想定する。初期版には Editor 拡張も build コマンドも含めない。
 
-## 開発順と受け入れテスト
+## 開発順と受け入れテスト（計画）
 
 1. **外部 C# での交換** — 原本なしで親子を作成し、メモリ上の Stream で往復する。ID、名前、兄弟順、ローカル変換を比較し、循環参照や破損入力を拒否する。Unity 未導入の環境でビルドとテストが通ることを確認する。
 2. **Unity ラッパー** — 同じデータを指定した親の下に配置し、再取り込みする。親に回転とスケールがある場合もローカル値が維持されること、未対応要素の診断と失敗時の後始末を検証する。
