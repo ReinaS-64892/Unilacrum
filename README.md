@@ -30,11 +30,43 @@ bash samples/check-mono.sh
 
 別の版では UnityVersion 環境変数を指定する。配置が異なる場合はビルド時に `-p:UnityManaged=.../Data/Managed/UnityEngine`、検証スクリプトには UnityData 環境変数で Editor/Data を指定する。スクリプトはビルド先の依存 DLL と Unity 付属 Mono を使用し、シーンデータの往復を検査する。GameObject 操作は Play Mode での検証が別途必要。
 
+### UPM・VPM パッケージを生成する
+
+.NET 10 SDK と参照用の Unity を用意する。標準配置以外では UnityManaged 環境変数に Unity の `Data/Managed/UnityEngine` ディレクトリを指定する。
+
+```sh
+dotnet run --project packaging -c Release
+```
+
+[package.json](packaging/package.json) の名前とバージョンを使用し、既定では `dist/` に出力する。出力先は環境変数 UNILACRUM_DIST で変更できる。
+
+| 出力 | 導入方法 |
+| --- | --- |
+| `io.github.reinas-64892.unilacrum-0.1.0.tgz` | Unity Package Manager の Install package from tarball で選択 |
+| `io.github.reinas-64892.unilacrum-0.1.0.zip` | VPM 配布用。直下に package.json を含む |
+| `index.json` | [ALCOM](https://vrc-get.anatawa12.com/ja/alcom/) に登録する [VPM リポジトリ](https://vcc.docs.vrchat.com/vpm/repos/)。ZIP の URL と SHA-256 を収録 |
+
+**同一プロジェクトでは導入方法を一つだけ選ぶ。** 手動導入した DLL や UnilacrumLoader.cs との重複に注意する。Unilacrum 本体、Unity ラッパー、Google.Protobuf、System.Runtime.CompilerServices.Unsafe、ローダーを同梱する。Unity の DLL は同梱しない。VPM は配布手段であり、VRChat の Udon での実行には対応していない。
+
+ローカルでは次のコマンドで配信中に、ALCOM のリポジトリ追加画面に `http://127.0.0.1:8765/index.json` を登録する。インストールや再取得時にもサーバーを起動しておく。
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory dist
+```
+
+配布時は次の例の URL を実際の配信先に置き換えて生成し、index.json と ZIP を同じディレクトリで配信する。生成処理にアップロードは含まれない。index.json は生成した 1 バージョンのみを収録し、再生成時に上書きする。
+
+```sh
+dotnet run --project packaging -c Release -- https://example.org/unilacrum/
+```
+
+`bash checks/check-packages.sh` は Python 3、vrc-get、Unity を使用し、内容の一致、ハッシュ、UPM と VPM の導入、ローダーと形状の動作を検証する。Linux 向けでポート 8765 の空きが必要。
+
 ### Unity に四面体を表示する
 
-1. 上のコマンドで [外部 C# サンプル](samples/Exchange.cs) を実行し、Unity ラッパーを Release ビルドする。
-2. Unity プロジェクトの Assets に `unity/bin/Release/netstandard2.1/` から `Unilacrum.dll`、`Unilacrum.Unity.Runtime.dll`、`Google.Protobuf.dll`、`System.Runtime.CompilerServices.Unsafe.dll` を入れる。既にある依存 DLL は重複させない。
-3. [UnilacrumLoader.cs](checks/UnilacrumLoader.cs) を Assets に入れ、生成したファイルを `room.ulac.bytes` という名前で Assets に置く。原点の空の GameObject にローダーを追加し、Package 欄にその TextAsset を割り当てる。
+1. 上のコマンドで [外部 C# サンプル](samples/Exchange.cs) を実行する。
+2. UPM または VPM でパッケージを導入する。
+3. 生成したファイルを `room.ulac.bytes` という名前で Assets に置く。原点の空の GameObject に UnilacrumLoader を追加し、Package 欄にその TextAsset を割り当てる。
 4. カメラを (0, 0, -8)、回転を (0, 0, 0) にして再生する。原点の左右に同じメッシュと色を使う四面体が 1 個ずつ配置される。
 
 Built-in では Unlit/Color、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。

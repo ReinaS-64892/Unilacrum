@@ -16,6 +16,7 @@ public static class UnitySmoke
         using var stream = File.OpenRead(Path.Combine(Application.dataPath, "..", "room.ulac"));
         var scene = ScenePackage.Read(stream);
         var parent = new GameObject("Placement");
+        Check(parent.AddComponent<UnilacrumLoader>() != null, "loader component");
         parent.transform.localScale = Vector3.one * 2;
         parent.transform.rotation = Quaternion.Euler(0, 90, 0);
         var result = UnityScene.Export(scene, parent.transform);
