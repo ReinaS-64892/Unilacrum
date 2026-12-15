@@ -26,6 +26,6 @@ public static class TypeSmoke
         }
         PrefabUtility.SaveAsPrefabAsset(root, "Assets/Fixture.prefab");
         File.WriteAllLines("fields.txt", fields);
-        UnilacrumScriptBindings.Write(new[] { "Assets/DemoPlugin.dll", "Assets/SourceLamp.cs" }, "bindings.json");
+        UnilacrumScriptBindings.Write(new[] { "Assets/DemoPlugin.dll", "Assets/Lamps/SourceLamp.cs" }, "bindings.json");
     }
 }

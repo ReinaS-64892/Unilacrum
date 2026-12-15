@@ -28,3 +28,24 @@ dotnet run -c Release --project checks/TypeReport -- "$sample" "$out/with-define
 - 型不明のフィールドは 5 → 9 件。定義を有効にして解析対象が広がると、依存先の不足も新たに現れる。
 - 既定の UnknownBase 263 件について、一時的に型の宣言元を集計すると 247 件が Editor/ 配下だった。ディレクトリだけで一律に除外せず、実際にシーンから参照されたスクリプトへの影響を別集計したい。
 - CLI の --define は全アセンブリに適用される。実プロジェクトで同等の条件を再現するには、導入済みのパッケージ名と版を調べ、asmdef ごとに versionDefines を評価してから defineConstraints と C# の条件分岐に反映する必要がある。
+
+## 自動解決の検証
+
+同じ 6 パッケージを使い、手動の --define を外して再計測した。VRChat SDK のソースや DLL は使っていない。検証用の別コピーに限り、次の内容を Packages/vpm-manifest.json に置いた。
+
+```json
+{
+  "dependencies": { "com.vrchat.avatars": { "version": "^3.9.0" } },
+  "locked": {
+    "com.vrchat.avatars": { "version": "3.10.6", "dependencies": { "com.vrchat.base": "3.10.6" } },
+    "com.vrchat.base": { "version": "3.10.6" }
+  }
+}
+```
+
+| 条件 | 具象 MonoBehaviour | 保存候補 | 関連データ型 |
+| --- | ---: | ---: | ---: |
+| 6 パッケージの実体のみ | 142 | 483 | 99 |
+| 検証用の VPM ロックを追加 | 151 | 534 | 116 |
+
+以前に手動指定で検出した 150 型の全フィールド定義が一致した。追加の 1 型は NDMF の Editor 用 ContextHolder。SDK 自体は参照していないため、フィールドの型不明は 9 件残った。Avatar Optimizer の 3.x という式は InvalidVersionExpression として記録された。
