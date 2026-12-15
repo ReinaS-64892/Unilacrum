@@ -1,0 +1,22 @@
+syntax = "proto3";
+package unilacrum.v1;
+option csharp_namespace = "Unilacrum.Wire";
+
+// Never reuse field numbers. Breaking changes require a new major.
+message Manifest {
+  uint32 major = 1;
+  uint32 minor = 2;
+  string kind = 3;
+  string source_unity_version = 4;
+}
+message Scene {
+  repeated Node nodes = 1; // Relative order among siblings is significant.
+}
+message Node {
+  string id = 1;
+  string name = 2;
+  string parent_id = 3; // Empty for a root.
+  repeated float position = 4; // xyz, default zero
+  repeated float rotation = 5; // xyzw, default identity
+  repeated float scale = 6;    // xyz, default one
+}

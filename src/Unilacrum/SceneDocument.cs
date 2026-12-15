@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using Google.Protobuf.Collections;
+
+namespace Unilacrum
+{
+    public sealed class SceneNode
+    {
+        internal readonly Wire.Node Data;
+        internal SceneNode(Wire.Node data) => Data = data;
+        public string Id => Data.Id;
+        public string Name { get => Data.Name; set => Data.Name = value; }
+        public string? ParentId => Data.ParentId.Length == 0 ? null : Data.ParentId;
+
+        private static Vector3 Vector(RepeatedField<float> v, Vector3 fallback) =>
+            v.Count == 0 ? fallback : v.Count == 3 ? new Vector3(v[0], v[1], v[2])
+            : throw new InvalidDataException("Expected xyz.");
+
+        private static void Set(RepeatedField<float> v, Vector3 value)
+        {
+            v.Clear();
+            v.Add(value.X);
+            v.Add(value.Y);
+            v.Add(value.Z);
+        }
+
+        public Vector3 LocalPosition
+        {
+            get => Vector(Data.Position, Vector3.Zero);
+            set => Set(Data.Position, value);
+        }
+
+        public Vector3 LocalScale
+        {
+            get => Vector(Data.Scale, Vector3.One);
+            set => Set(Data.Scale, value);
+        }
+
+        public Quaternion LocalRotation
+        {
+            get
+            {
+                var q = Data.Rotation;
+                return q.Count == 0 ? Quaternion.Identity :
+                    q.Count == 4 ? new Quaternion(q[0], q[1], q[2], q[3]) :
+                    throw new InvalidDataException("Expected xyzw.");
+            }
+            set
+            {
+                Set(Data.Rotation, new Vector3(value.X, value.Y, value.Z));
+                Data.Rotation.Add(value.W);
+            }
+        }
+    }
+
+    public sealed class SceneDocument
+    {
+        // Keep the parsed messages so unknown fields survive edits and re-encoding.
+        internal readonly Wire.Manifest Manifest;
+        internal readonly Wire.Scene Data;
+        private readonly List<SceneNode> nodes = new();
+        public IReadOnlyList<SceneNode> Nodes { get; }
+        public string SourceUnityVersion
+        {
+            get => Manifest.SourceUnityVersion;
+            set => Manifest.SourceUnityVersion = value;
+        }
+
+        public SceneDocument() : this(new Wire.Manifest { Major = 1, Kind = "scene" }, new Wire.Scene()) { }
+
+        internal SceneDocument(Wire.Manifest manifest, Wire.Scene data)
+        {
+            Manifest = manifest;
+            Data = data;
+            foreach (var node in data.Nodes) nodes.Add(new SceneNode(node));
+            Nodes = nodes.AsReadOnly();
+        }
+
+        public SceneNode AddNode(string id, string name, string? parentId = null)
+        {
+            var data = new Wire.Node { Id = id, Name = name, ParentId = parentId ?? "" };
+            var node = new SceneNode(data);
+            Data.Nodes.Add(data);
+            nodes.Add(node);
+            return node;
+        }
+
+        // Breadth-first traversal also validates forward references without recursion.
+        public IReadOnlyList<SceneNode> Validate()
+        {
+            var ids = new HashSet<string>();
+            var children = new Dictionary<string, List<SceneNode>>();
+            var ordered = new List<SceneNode>();
+            foreach (var node in nodes)
+            {
+                if (string.IsNullOrWhiteSpace(node.Id) || !ids.Add(node.Id))
+                    throw new InvalidDataException($"Empty or duplicate ID '{node.Id}'.");
+                if (!Finite(node.LocalPosition) || !Finite(node.LocalScale) ||
+                    !(Math.Abs(node.LocalRotation.LengthSquared() - 1) <= 0.0001f))
+                    throw new InvalidDataException($"Invalid transform on '{node.Id}'.");
+                if (node.ParentId is string parent)
+                {
+                    if (!children.TryGetValue(parent, out var list))
+                        children[parent] = list = new List<SceneNode>();
+                    list.Add(node);
+                }
+                else ordered.Add(node);
+            }
+            foreach (var parent in children.Keys)
+                if (!ids.Contains(parent)) throw new InvalidDataException($"Missing parent '{parent}'.");
+            for (int i = 0; i < ordered.Count; i++)
+                if (children.TryGetValue(ordered[i].Id, out var list)) ordered.AddRange(list);
+            if (ordered.Count != nodes.Count) throw new InvalidDataException("Hierarchy cycle.");
+            return ordered;
+        }
+
+        private static bool Finite(Vector3 v) =>
+            float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+    }
+}
