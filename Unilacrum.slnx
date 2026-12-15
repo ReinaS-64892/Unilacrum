@@ -6,8 +6,10 @@
   </Configurations>
   <Folder Name="/checks/">
     <Project Path="checks/ProjectRoundTrip/ProjectRoundTrip.csproj" />
+    <Project Path="checks/TypeReport/TypeReport.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Unilacrum.Analysis/Unilacrum.Analysis.csproj" />
     <Project Path="src/Unilacrum.Cli/Unilacrum.Cli.csproj" />
     <Project Path="src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <Project Path="src/Unilacrum/Unilacrum.csproj" />

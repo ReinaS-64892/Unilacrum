@@ -1,0 +1,46 @@
+namespace Unilacrum.Analysis;
+
+// Bind DLL subassets only with a mapping obtained from the project. A DLL GUID alone
+// cannot distinguish multiple MonoScripts in the same plugin.
+public sealed record ScriptBinding(string Guid, long FileId, string Assembly, string Name);
+public enum MatchStatus { SourceFile, Binding, NeedsBinding, Ambiguous, NoType, MissingBindingTarget }
+public sealed record ScriptMatch(MatchStatus Status, TypeSchema? Component);
+
+public sealed class ScriptIndex
+{
+    private readonly ILookup<string, TypeSchema> types;
+    private readonly ILookup<(string, long), ScriptBinding> bindings;
+
+    public ScriptIndex(AnalysisResult analysis, IEnumerable<ScriptBinding>? bindings = null)
+    {
+        types = analysis.Components.Where(t => t.Guid != null).ToLookup(t => t.Guid!, StringComparer.OrdinalIgnoreCase);
+        this.bindings = (bindings ?? []).ToLookup(b => (b.Guid.ToLowerInvariant(), b.FileId));
+    }
+
+    public ScriptMatch Resolve(string guid, long fileId)
+    {
+        var candidates = types[guid].ToList();
+        var exact = bindings[(guid.ToLowerInvariant(), fileId)].Distinct().ToArray();
+        if (exact.Length > 1) return new(MatchStatus.Ambiguous, null);
+        if (exact.Length == 1)
+        {
+            var matches = candidates.Where(c => c.Assembly == exact[0].Assembly && c.Name == exact[0].Name).ToArray();
+            return matches.Length switch
+            {
+                1 => new(MatchStatus.Binding, matches[0]),
+                0 => new(MatchStatus.MissingBindingTarget, null),
+                _ => new(MatchStatus.Ambiguous, null)
+            };
+        }
+        if (candidates.Count == 0) return new(MatchStatus.NoType, null);
+        if (fileId != 11500000 || candidates.Any(c => c.Origin == Origin.Metadata))
+            return new(MatchStatus.NeedsBinding, null);
+        var named = candidates.Where(c => c.Name.Split('.').Last() == Path.GetFileNameWithoutExtension(c.Path)).ToArray();
+        return named.Length switch
+        {
+            1 => new(MatchStatus.SourceFile, named[0]),
+            0 => new(MatchStatus.NeedsBinding, null),
+            _ => new(MatchStatus.Ambiguous, null)
+        };
+    }
+}
