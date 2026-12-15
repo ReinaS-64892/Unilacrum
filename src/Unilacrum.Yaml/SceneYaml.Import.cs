@@ -64,6 +64,17 @@ namespace Unilacrum.Yaml
             int.TryParse(Text(map, key), NumberStyles.Integer, Invariant, out int result)
                 ? result : throw new InvalidDataException($"Invalid {key} at line {map.Line}.");
 
+        private static uint StaticFlags(YamlMapping go)
+        {
+            const string key = "m_StaticEditorFlags";
+            if (Optional(go, key) == null) return 0;
+            // Both signed and unsigned decimal spellings occur in serialized masks.
+            if (!long.TryParse(Text(go, key), NumberStyles.Integer, Invariant, out long mask) ||
+                mask < int.MinValue || mask > uint.MaxValue)
+                throw new InvalidDataException($"Invalid static flags at line {go.Line}.");
+            return unchecked((uint)mask);
+        }
+
         private static float Number(YamlMapping map, string key) =>
             float.TryParse(Text(map, key), NumberStyles.Float, Invariant, out float result) && float.IsFinite(result)
                 ? result : throw new InvalidDataException($"Invalid {key} at line {map.Line}.");
@@ -192,11 +203,16 @@ namespace Unilacrum.Yaml
                 var q = Map(Field(tr, "m_LocalRotation"));
                 node.LocalRotation = new Quaternion(Vector(q), Number(q, "w"));
                 foreach (long child in childLists[trId]) Enqueue(child, trId);
-                foreach (var (key, expected, kind) in new[] {
-                    ("m_IsActive", "1", OmissionKind.Active), ("m_Layer", "0", OmissionKind.Layer),
-                    ("m_TagString", "Untagged", OmissionKind.Tag), ("m_StaticEditorFlags", "0", OmissionKind.StaticFlags) })
-                    if (Optional(go, key) != null && Text(go, key) != expected)
-                        Loss(kind, objects[goId], $"{goId}: {key} omitted.");
+                if (Optional(go, "m_IsActive") != null)
+                    node.Active = Int(go, "m_IsActive") switch
+                    {
+                        0 => false,
+                        1 => true,
+                        _ => throw new InvalidDataException($"Invalid active state at line {go.Line}.")
+                    };
+                if (Optional(go, "m_Layer") != null) node.Layer = Int(go, "m_Layer");
+                if (Optional(go, "m_TagString") != null) node.Tag = Text(go, "m_TagString");
+                node.StaticFlags = StaticFlags(go);
 
                 bool hasTransform = false;
                 var attached = new List<UnityDocument>();

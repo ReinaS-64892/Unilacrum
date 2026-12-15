@@ -91,10 +91,11 @@ namespace Unilacrum.Yaml
                 Link(tr);
                 if (render) { Link(filter); Link(renderer); }
                 foreach (var component in node.Components) Link(component.FileId);
-                Line("  m_Layer: 0");
+                Line("  m_Layer: " + node.Layer.ToString(Invariant));
                 Line("  m_Name: " + YamlWriter.Quote(node.Name));
-                Line("  m_TagString: Untagged");
-                Line("  m_IsActive: 1");
+                Line("  m_TagString: " + YamlWriter.Quote(node.Tag));
+                Line("  m_StaticEditorFlags: " + node.StaticFlags.ToString(Invariant));
+                Line("  m_IsActive: " + (node.Active ? "1" : "0"));
                 Begin(4, tr, "Transform");
                 Line("  m_GameObject: " + Ref(go));
                 Line("  serializedVersion: 2");

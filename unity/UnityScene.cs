@@ -90,12 +90,21 @@ namespace Unilacrum.Unity
     // Call from the Unity main thread during play. Dispose the result when removing the scene.
     public static class UnityScene
     {
-        public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null)
+        public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null) =>
+            Export(scene, parent, shader, null);
+
+        // The host can supply GameObjectUtility in an Editor-only assembly.
+        public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
+            Action<GameObject, uint> writeStaticFlags)
         {
             var ordered = scene.Validate();
             foreach (var node in ordered)
+            {
                 if (node.Components.Count != 0)
                     throw new NotSupportedException("Use SceneYaml.Export to preserve serialized components.");
+                if (node.StaticFlags != 0 && writeStaticFlags == null)
+                    throw new NotSupportedException("Provide writeStaticFlags or use SceneYaml.Export to preserve static flags.");
+            }
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
             var result = new ExportResult(roots, map);
@@ -112,6 +121,10 @@ namespace Unilacrum.Unity
                     var obj = new GameObject(node.Name);
                     map.Add(node.Id, obj);
                     if (node.ParentId == null) roots.Add(obj);
+                    obj.SetActive(node.Active);
+                    obj.layer = node.Layer;
+                    obj.tag = node.Tag;
+                    writeStaticFlags?.Invoke(obj, node.StaticFlags);
                     var t = obj.transform;
                     t.SetParent(target, false);
                     var p = node.LocalPosition;
@@ -133,7 +146,11 @@ namespace Unilacrum.Unity
         }
 
         public static ImportResult Import(IEnumerable<GameObject> roots,
-            LossPolicy policy = LossPolicy.Strict, IReadOnlyDictionary<string, GameObject> idMap = null)
+            LossPolicy policy = LossPolicy.Strict, IReadOnlyDictionary<string, GameObject> idMap = null) =>
+            Import(roots, policy, idMap, null);
+
+        public static ImportResult Import(IEnumerable<GameObject> roots, LossPolicy policy,
+            IReadOnlyDictionary<string, GameObject> idMap, Func<GameObject, uint> readStaticFlags)
         {
             var scene = new SceneDocument { SourceUnityVersion = Application.unityVersion };
             var diagnostics = new List<string>();
@@ -157,14 +174,16 @@ namespace Unilacrum.Unity
                     string type = component ? component.GetType().FullName : "missing script";
                     diagnostics.Add($"{id}: unsupported component {type}");
                 }
-                if (!obj.activeSelf) diagnostics.Add($"{id}: inactive state omitted");
-                if (obj.layer != 0) diagnostics.Add($"{id}: layer omitted");
-                if (obj.tag != "Untagged") diagnostics.Add($"{id}: tag omitted");
-                if (obj.isStatic) diagnostics.Add($"{id}: static flag omitted");
+                if (readStaticFlags == null && obj.isStatic)
+                    diagnostics.Add($"{id}: static flags omitted, provide readStaticFlags for the exact mask");
                 if (policy != LossPolicy.AllowLoss && diagnostics.Count > 0)
                     throw new NotSupportedException(diagnostics[0]);
 
                 var node = scene.AddNode(id, obj.name, parent);
+                node.Active = obj.activeSelf;
+                node.Layer = obj.layer;
+                node.Tag = obj.tag;
+                node.StaticFlags = readStaticFlags?.Invoke(obj) ?? 0;
                 var t = obj.transform;
                 var p = t.localPosition;
                 var q = t.localRotation;

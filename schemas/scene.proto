@@ -31,6 +31,12 @@ message Node {
   repeated sint64 component_order = 10;
   sint64 mesh_filter_file_id = 11;
   sint64 mesh_renderer_file_id = 12;
+
+  // 1.3. Absent fields retain the legacy GameObject defaults.
+  optional bool active = 13; // activeSelf, default true
+  optional string tag = 14; // default Untagged
+  int32 layer = 15; // layer index, 0..31
+  uint32 static_flags = 16; // preserve unknown bits
 }
 
 // Added in 1.1. An empty pair of references means a transform-only node.

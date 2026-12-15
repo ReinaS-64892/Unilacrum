@@ -53,7 +53,39 @@ SceneDocument restored = imported.Document;
 - Export は先頭に主ファイル、以降にリソースを持つ UnityAsset 一覧を返す。Content と Metadata が各ファイルの構文モデル。既存プロジェクトを読む場合は UnityProject.Scan の結果を Import に渡せる。CLI では MeshFilter があれば Assets 以下を検索し、プロジェクト外では入力と同じディレクトリだけを検索する。
 - 名前、親子関係、兄弟順、ローカル位置・回転・スケールを変換する。SceneRoots がない旧形式は m_RootOrder と文書順を使う。親子リンクの矛盾や循環は拒否する。ノード ID は `unity:<GameObject fileID>:<Transform fileID>` とし、再出力時に可能な限り両 ID を再利用する。任意の外部 ID は再採番する。
 - リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置のみの float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
-- 環境設定は診断付きで除外する。既定では非標準の GameObject 属性や解決できない描画リソースなどがあると変換を中断する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。描画リソースを解決できない場合も、このモードでは MeshFilter と MeshRenderer の文書を汎用形式で残す。型付きリソースに変換した場合の個別レンダラー設定、PrefabInstance や stripped オブジェクトの展開は未対応。
+- 環境設定は診断付きで除外する。既定では解決できない描画リソースなどがあると変換を中断する。省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。描画リソースを解決できない場合も、このモードでは MeshFilter と MeshRenderer の文書を汎用形式で残す。型付きリソースに変換した場合の個別レンダラー設定、PrefabInstance や stripped オブジェクトの展開は未対応。
+
+### GameObject の属性
+
+`SceneNode` で次の属性を読み書きできる。YAML や旧バージョンの .ulac に項目がなければ既定値を使う。
+
+| C# | Unity YAML | 既定値 | 意味 |
+| --- | --- | --- | --- |
+| Active | m_IsActive | true | 親の状態に依存しない activeSelf |
+| Tag | m_TagString | Untagged | タグ名。Unity で使用するカスタムタグは移行先プロジェクトにも登録する |
+| Layer | m_Layer | 0 | 0〜31 のレイヤー番号 |
+| StaticFlags | m_StaticEditorFlags | 0 | uint の全32ビット。符号付きで表記されたマスクも読める |
+
+```csharp
+var node = scene.AddNode("sign", "Sign");
+node.Active = false;
+node.Tag = "Player";
+node.Layer = 5;
+node.StaticFlags = 6u;
+var prefab = SceneYaml.Export(scene, "Sign.prefab");
+```
+
+YAML 経由では全属性を Unity なしで往復できる。Unity ラッパーの [GameObject.isStatic](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/GameObject-isStatic.html) からは個々のビットを区別できない。Editor 上で直接 GameObject を変換するときは、呼び出し側の Editor 専用コードから [GameObjectUtility](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/GameObjectUtility.GetStaticEditorFlags.html) の読み書きを渡せる。
+
+```csharp
+var captured = UnityScene.Import(roots, LossPolicy.Strict, null,
+    obj => unchecked((uint)UnityEditor.GameObjectUtility.GetStaticEditorFlags(obj)));
+using var placed = UnityScene.Export(captured.Document, parent, null,
+    (obj, mask) => UnityEditor.GameObjectUtility.SetStaticEditorFlags(
+        obj, unchecked((UnityEditor.StaticEditorFlags)mask)));
+```
+
+読み書き処理を渡さない場合、非ゼロの StaticFlags を持つ対象は Strict 取込と直接生成で拒否する。AllowLoss 取込では省略を診断に記録する。共通ライブラリと Unity Runtime に UnityEditor への参照はない。
 
 ### 未知のコンポーネントを扱う
 
@@ -229,7 +261,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は汎用コンポーネントまたは元のコンポーネント配置を含む場合に 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は既定値と異なる GameObject 属性を含む場合に 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

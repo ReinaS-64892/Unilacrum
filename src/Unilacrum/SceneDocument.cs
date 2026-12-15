@@ -16,6 +16,19 @@ namespace Unilacrum
             foreach (var doc in data.Components) components.Add(new SceneComponent(doc));
         }
         public string Id => Data.Id;
+        public bool Active
+        {
+            get => !Data.HasActive || Data.Active;
+            set { if (value) Data.ClearActive(); else Data.Active = false; }
+        }
+        public string Tag
+        {
+            get => Data.HasTag ? Data.Tag : "Untagged";
+            set { if (value == "Untagged") Data.ClearTag(); else Data.Tag = value; }
+        }
+        public int Layer { get => Data.Layer; set => Data.Layer = value; }
+        public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
+
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
         public string MaterialId { get => Data.MaterialId; set => Data.MaterialId = value; }
         public string Name { get => Data.Name; set => Data.Name = value; }
@@ -107,6 +120,10 @@ namespace Unilacrum
             {
                 if (string.IsNullOrWhiteSpace(node.Id) || !ids.Add(node.Id))
                     throw new InvalidDataException($"Empty or duplicate ID '{node.Id}'.");
+                if (node.Layer is < 0 or > 31 || string.IsNullOrWhiteSpace(node.Tag))
+                    throw new InvalidDataException($"Invalid layer or tag on '{node.Id}'.");
+                if (Manifest.Minor < 3 && (!node.Active || node.Layer != 0 || node.Tag != "Untagged" || node.StaticFlags != 0))
+                    Manifest.Minor = 3;
                 if (!Finite(node.LocalPosition) || !Finite(node.LocalScale) ||
                     !(Math.Abs(node.LocalRotation.LengthSquared() - 1) <= 0.0001f))
                     throw new InvalidDataException($"Invalid transform on '{node.Id}'.");
