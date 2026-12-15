@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../unity/Unilacrum.Unity.Runtime.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Target Name="StageRuntime" AfterTargets="Build">
+    <ItemGroup>
+      <RuntimeDll Include="../unity/bin/$(Configuration)/netstandard2.1/Unilacrum.dll;
+                           ../unity/bin/$(Configuration)/netstandard2.1/Unilacrum.Unity.Runtime.dll;
+                           ../unity/bin/$(Configuration)/netstandard2.1/Google.Protobuf.dll;
+                           ../unity/bin/$(Configuration)/netstandard2.1/System.Runtime.CompilerServices.Unsafe.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeDll)" DestinationFolder="$(TargetDir)Runtime" />
+  </Target>
+</Project>

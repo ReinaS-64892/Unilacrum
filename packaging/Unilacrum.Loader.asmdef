@@ -1,0 +1,9 @@
+{
+  "name": "Unilacrum.Loader",
+  "autoReferenced": true,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Unilacrum.dll",
+    "Unilacrum.Unity.Runtime.dll"
+  ]
+}

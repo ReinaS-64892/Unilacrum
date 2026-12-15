@@ -1,0 +1,11 @@
+{
+  "name": "io.github.reinas-64892.unilacrum",
+  "displayName": "Unilacrum",
+  "version": "0.1.0",
+  "description": "Load Unilacrum scenes, triangle meshes and solid materials in Unity.",
+  "author": {
+    "name": "ReinaS-64892",
+    "url": "https://github.com/ReinaS-64892/Unilacrum"
+  },
+  "vpmDependencies": {}
+}

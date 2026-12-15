@@ -5,3 +5,5 @@ obj/
 .agents/
 .aws/
 .codex/
+
+/dist/
