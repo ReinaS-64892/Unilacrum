@@ -2,14 +2,10 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
-var baseUrl = args.Length > 0 ? args[0].TrimEnd('/') + "/" : "http://127.0.0.1:8765/";
-if (args.Length > 1 || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var url) ||
-    (url.Scheme != "https" && !(url.IsLoopback && url.Scheme == "http")) ||
-    url.Query != "" || url.Fragment != "" || url.UserInfo != "")
-    throw new ArgumentException("Expected an HTTPS directory URL or a loopback HTTP URL.");
+if (args.Length != 0)
+    throw new ArgumentException("Package generation takes no arguments.");
 
 var repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
 var output = Environment.GetEnvironmentVariable("UNILACRUM_DIST") ?? Path.Combine(repo, "dist");
@@ -61,19 +57,4 @@ using (var tar = new TarWriter(gzip, TarEntryFormat.Ustar))
     }
 }
 
-// Only the listing carries download metadata. The ZIP has no self-reference.
-manifest["url"] = new Uri(url, zipName).AbsoluteUri;
-manifest["zipSHA256"] = Hex(SHA256.HashData(File.ReadAllBytes(zipPath)));
-var listing = new JsonObject
-{
-    ["name"] = "Unilacrum",
-    ["id"] = id + ".repository",
-    ["url"] = new Uri(url, "index.json").AbsoluteUri,
-    ["packages"] = new JsonObject
-    {
-        [id] = new JsonObject { ["versions"] = new JsonObject { [version] = manifest } }
-    }
-};
-File.WriteAllText(Path.Combine(output, "index.json"),
-    listing.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-Console.WriteLine($"UPM: {tgzPath}\nVPM: {zipPath}\nRepository URL after hosting: {listing["url"]}");
+Console.WriteLine($"UPM: {tgzPath}\nVPM: {zipPath}");

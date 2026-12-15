@@ -44,23 +44,18 @@ dotnet run --project packaging -c Release
 | --- | --- |
 | `io.github.reinas-64892.unilacrum-0.1.0.tgz` | Unity Package Manager の Install package from tarball で選択 |
 | `io.github.reinas-64892.unilacrum-0.1.0.zip` | VPM 配布用。直下に package.json を含む |
-| `index.json` | [ALCOM](https://vrc-get.anatawa12.com/ja/alcom/) に登録する [VPM リポジトリ](https://vcc.docs.vrchat.com/vpm/repos/)。ZIP の URL と SHA-256 を収録 |
 
 **同一プロジェクトでは導入方法を一つだけ選ぶ。** 手動導入した DLL や UnilacrumLoader.cs との重複に注意する。Unilacrum 本体、Unity ラッパー、Google.Protobuf、System.Runtime.CompilerServices.Unsafe、ローダーを同梱する。Unity の DLL は同梱しない。VPM は配布手段であり、VRChat の Udon での実行には対応していない。
 
-ローカルでは次のコマンドで配信中に、ALCOM のリポジトリ追加画面に `http://127.0.0.1:8765/index.json` を登録する。インストールや再取得時にもサーバーを起動しておく。
+### ALCOM の User Packages に追加する
 
-```sh
-python3 -m http.server 8765 --bind 127.0.0.1 --directory dist
-```
+1. ZIP を保管用のフォルダーに展開する。
+2. ALCOM の User Packages で追加を選び、`package.json` が直下にある展開先フォルダーを指定する。
+3. 対象プロジェクトのパッケージ管理画面から Unilacrum を追加する。登録後も展開先は残しておく。
 
-配布時は次の例の URL を実際の配信先に置き換えて生成し、index.json と ZIP を同じディレクトリで配信する。生成処理にアップロードは含まれない。index.json は生成した 1 バージョンのみを収録し、再生成時に上書きする。
+パッケージ生成は ZIP と UPM 用の .tgz の出力まで。サーバーやリポジトリ登録は不要。
 
-```sh
-dotnet run --project packaging -c Release -- https://example.org/unilacrum/
-```
-
-`bash checks/check-packages.sh` は Python 3、vrc-get、Unity を使用し、内容の一致、ハッシュ、UPM と VPM の導入、ローダーと形状の動作を検証する。Linux 向けでポート 8765 の空きが必要。
+`bash checks/check-packages.sh` は Python 3、vrc-get、Unity を使い、アーカイブの内容、UPM とローカル User Package からの導入、ローダーと形状の動作を検証する。テスト用の登録は一時環境に限定する。
 
 ### Unity に四面体を表示する
 

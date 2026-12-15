@@ -11,18 +11,17 @@ export UNILACRUM_DIST="$work/dist"
 dotnet run --project packaging -c Release
 dotnet run --project samples -c Release -- "$work/room.ulac"
 python3 - "$work" <<'PY'
-import hashlib, json, pathlib, sys, tarfile, zipfile
+import json, pathlib, sys, tarfile, zipfile
 work = pathlib.Path(sys.argv[1])
 dist = work / "dist"
-listing = json.loads((dist / "index.json").read_text())
-package, info = next(iter(listing["packages"].items()))
-version, metadata = next(iter(info["versions"].items()))
-archive = dist / metadata["url"].split("/")[-1]
-assert hashlib.sha256(archive.read_bytes()).hexdigest() == metadata["zipSHA256"]
+archive, = dist.glob("*.zip")
+assert set(dist.iterdir()) == {archive, archive.with_suffix(".tgz")}
 tgz = archive.with_suffix(".tgz")
 with tarfile.open(tgz) as tar, zipfile.ZipFile(archive) as zip:
     manifest = json.loads(zip.read("package.json"))
-    assert (manifest["name"], manifest["version"]) == (package, version)
+    package = manifest["name"]
+    assert archive.stem == package + "-" + manifest["version"]
+    zip.extractall(work / "user-package")
     assert set(tar.getnames()) == {"package/" + name for name in zip.namelist()}
     for name in zip.namelist():
         assert tar.extractfile("package/" + name).read() == zip.read(name)
@@ -42,13 +41,8 @@ for mode in upm vpm; do
         echo '{"dependencies":{}}' > "$p/Packages/manifest.json"
         (
             export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
-            python3 -m http.server 8765 --bind 127.0.0.1 --directory "$work/dist" &
-            server=$!
-            trap 'kill "$server" 2>/dev/null || true' EXIT
-            sleep 1
-            kill -0 "$server"
-            vrc-get repo add http://127.0.0.1:8765/index.json --no-update
-            vrc-get install --project "$p" --no-update --yes "$(cat "$work/id")"
+            vrc-get user-package add "$work/user-package"
+            vrc-get install --project "$p" --offline --yes "$(cat "$work/id")"
         )
     fi
     UPM_CACHE_ROOT="$p/upm" XDG_CACHE_HOME="$p/cache" \
