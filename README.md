@@ -14,6 +14,10 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 [プロジェクト往復テストの手順と判定範囲](checks/ProjectRoundTrip/README.md) に従い、共通形式から新しいプロジェクトを生成し、ID の再採番を考慮して構造と参照先を比較する。解析用に共有するファイルは **share/report.json**。private/ には非公開アセット本体が含まれるため共有しない。
 
+## MonoBehaviour の型解析
+
+[TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
+
 ## 既存 Unity プロジェクトの互換性テスト
 
 [実行手順と判定基準](checks/README.md) に従い、信頼できるプロジェクトの一時コピーを Unity で開いて階層の往復を比較する。結果は [Markdown](checks/example-report.md) と JSON で出力する。
