@@ -42,6 +42,29 @@ namespace Unilacrum
         public static ComponentValue Text(string value) =>
             new(new Document { Nodes = { new Node { Scalar = value } } }, 0);
 
+        internal void SetEntry(string name, ComponentValue? existing, ComponentValue? replacement)
+        {
+            // Keep the original wire nodes (including unknown fields) outside the changed entry.
+            var nodes = document.Nodes;
+            int position = existing?.start ?? end;
+            var copy = new Document();
+            replacement?.CopyTo(copy);
+            if (existing != null)
+                for (int i = existing.end - 1; i >= position; i--) nodes.RemoveAt(i);
+            if (replacement == null)
+            {
+                nodes.RemoveAt(position - 1);
+                Data.Mapping--;
+                return;
+            }
+            if (existing == null)
+            {
+                nodes.Insert(position++, new Node { Scalar = name });
+                Data.Mapping++;
+            }
+            foreach (var node in copy.Nodes) nodes.Insert(position++, node);
+        }
+
         private void CopyTo(Document target)
         {
             for (int i = start; i < end; i++) target.Nodes.Add(document.Nodes[i].Clone());
@@ -163,7 +186,22 @@ namespace Unilacrum
         public ComponentValue Reference => ComponentValue.Reference(FileId).InScene(scene);
         public int ClassId => data.ClassId;
         public string TypeName { get; }
-        public ComponentValue Properties { get; }
+        public ComponentValue Properties { get; private set; }
+
+        internal void SetField(string name, ComponentValue? value)
+        {
+            if (name is "m_GameObject" or "m_Script") throw new ArgumentException("Reserved field.");
+            value?.InScene(scene);
+            var existing = Properties.Values(name).SingleOrDefault();
+            if (existing == null && value == null) return;
+            if (existing?.Kind == Node.KindOneofCase.Scalar && value?.Kind == Node.KindOneofCase.Scalar)
+            {
+                existing.Scalar = value.Scalar;
+                return;
+            }
+            Properties.SetEntry(name, existing, value);
+            Properties = ComponentValue.FromDocument(data).Entries.Single().Value;
+        }
         public ComponentValue? ScriptReference =>
             ClassId == 114 ? Properties.Values("m_Script").FirstOrDefault() : null;
         public Document ToDocument() => data.Clone();

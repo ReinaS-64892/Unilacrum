@@ -41,9 +41,9 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 ## MonoBehaviour の型解析
 
-### アセンブリ別に型付き追加メソッドを生成する
+### アセンブリ別にコンポーネント型を生成する
 
-.NET 10 の生成ツールから `Unilacrum.Analysis` を参照する。次の例はローカルの Modular Avatar を解析し、解決できたスクリプトごとに拡張メソッドを作る。出力先には空のディレクトリを指定する。
+.NET 10 の生成ツールから `Unilacrum.Analysis` を参照する。次の例はローカルの Modular Avatar を解析し、解決できたスクリプトごとにScriptComponent 派生型を作る。出力先には空のディレクトリを指定する。
 
 ```csharp
 using Unilacrum.Analysis;
@@ -60,11 +60,22 @@ foreach (var (name, generated) in files)
 }
 ```
 
-生成した .g.cs は `Unilacrum` を参照する別のクラスライブラリに入れられる。利用側では `using Unilacrum.Generated;` を指定し、例えば `root.AddModularAvatarBoneProxy()` に生成された名前付き引数を渡す。対象バージョンに合わせて再生成する。生成物にはスクリプトの GUID、型名やフィールド名が含まれるため公開範囲に注意する。
+生成した .g.cs は `Unilacrum` を参照する別のクラスライブラリに入れられる。利用側では `using Unilacrum.Generated;` を指定し、例えば `root.AddComponent<ModularAvatarBoneProxy>()` で追加する。対象バージョンに合わせて再生成する。生成物にはスクリプトの GUID、型名やフィールド名が含まれるため公開範囲に注意する。
+
+例えば自作スクリプト Lamp に int count と Transform target がある場合は次のように操作する。
+
+```csharp
+var lamp = root.AddComponent<Lamp>();
+lamp.count = 3;
+lamp.target = root.CreateChild("Target");
+var first = root.GetComponent<Lamp>();
+```
+
+`GetComponent<T>()` は GUID と fileID が一致する最初のコンポーネントを返す。該当しなければ null。各取得結果は同じ保存データを読み書きする。未設定のプロパティは null で、スカラーに null を代入するとフィールドを削除する。オブジェクト参照に null を代入すると明示的な空参照になる。外部アセット参照の取得には `lamp.Component.Properties` を使う。
 
 AAO や TTT も `analysis.Components` の Assembly で選択する。VRCSDK は `new AnalysisOptions { IncludeVrchatSdk = true }` を解析の第2引数に渡し、`new ScriptIndex(analysis, bindings)` に公開 API で取得した `ScriptBinding` の列を指定する。DLL 内の型は GUID と fileID の対応が必要。未解決の型は生成されない。短い型名が重複する場合は `index.GenerateExtension(guid, fileId, alias)` で別名を指定する。
 
-対応する引数は bool、整数、浮動小数、文字列、列挙型、Transform と GameObject への SceneNode 参照。省略した引数は出力しない。配列、List、独自の入れ子型、SerializeReference などは UnsupportedFields に残る。スクリプトの初期化処理は実行しない。
+対応するプロパティは bool、整数、浮動小数、文字列、列挙型、Transform と GameObject への SceneNode 参照。未設定のフィールドは出力しない。配列、List、独自の入れ子型、SerializeReference などは UnsupportedFields に残る。スクリプトの初期化処理は実行しない。
 
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
 

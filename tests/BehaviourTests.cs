@@ -195,7 +195,7 @@ public sealed class BehaviourTests : IDisposable
     }
 
     [Fact]
-    public void GeneratedExtensionChecksNamedArgumentsAtCompileTime()
+    public void GeneratedComponentChecksPropertiesAtCompileTime()
     {
         var index = Analyze();
         var assembly = index.Resolve(Guid, 11500000).Component!.Assembly;
@@ -209,14 +209,36 @@ public sealed class BehaviourTests : IDisposable
         var usage = """
             using Unilacrum;
             using Unilacrum.Generated;
-            class Consumer {
-                void Write(SceneNode node) => node.AddLamp(count: 3, target: node, active: true,
-                    selected: LampExtensions.Values_selected.Bright);
+            public class Consumer {
+                public static void Write(SceneNode node) {
+                    var lamp = node.AddComponent<Lamp>();
+                    lamp.count = 3;
+                    lamp.target = node;
+                    lamp.active = true;
+                    lamp.selected = Lamp.Values_selected.Bright;
+                    node.GetComponent<Lamp>()!.label = "Light";
+                    lamp.count = null;
+                    lamp.count = 4;
+                }
+                public static bool Check(SceneNode node) {
+                    var lamp = node.GetComponent<Lamp>()!;
+                    return lamp.count == 4 && lamp.active == true && lamp.target == node
+                        && lamp.label == "Light" && lamp.selected == Lamp.Values_selected.Bright;
+                }
             }
             """;
         var valid = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(usage));
         Assert.Empty(valid.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-        var invalid = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(usage.Replace("count: 3", "count: false")));
-        Assert.Contains(invalid.GetDiagnostics(), d => d.Id == "CS1503");
+        using var output = new MemoryStream();
+        Assert.True(valid.Emit(output).Success);
+        var consumer = System.Reflection.Assembly.Load(output.ToArray()).GetType("Consumer")!;
+        var write = consumer.GetMethod("Write")!.CreateDelegate<Action<SceneNode>>();
+        var check = consumer.GetMethod("Check")!.CreateDelegate<Func<SceneNode, bool>>();
+        var scene = new SceneDocument();
+        write(scene.CreateGameObject("Root"));
+        var prefab = SceneYaml.Export(scene, "Root.prefab").Single().Content!;
+        Assert.True(check(SceneYaml.Import(prefab).Document.Roots.Single()));
+        var invalid = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(usage.Replace("count = 3", "count = false")));
+        Assert.Contains(invalid.GetDiagnostics(), d => d.Id == "CS0029");
     }
 }
