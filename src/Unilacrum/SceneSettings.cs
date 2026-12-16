@@ -51,6 +51,7 @@ namespace Unilacrum
             var data = document.Clone();
             var setting = new SceneSetting(data);
             settings.Add(setting);
+            Track(setting.FileId);
             Data.Settings.Add(data);
             return setting;
         }

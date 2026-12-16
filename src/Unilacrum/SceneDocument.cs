@@ -9,11 +9,12 @@ namespace Unilacrum
     public sealed partial class SceneNode
     {
         internal readonly Wire.Node Data;
-        internal SceneNode(Wire.Node data)
+        internal SceneNode(SceneDocument scene, Wire.Node data)
         {
+            Scene = scene;
             Data = data;
             Components = components.AsReadOnly();
-            foreach (var doc in data.Components) components.Add(new SceneComponent(doc));
+            foreach (var doc in data.Components) components.Add(new SceneComponent(doc, scene));
         }
         public string Id => Data.Id;
         public bool Active
@@ -100,16 +101,17 @@ namespace Unilacrum
             foreach (var setting in data.Settings) settings.Add(new SceneSetting(setting));
             PrefabInstances = prefabs.AsReadOnly();
             foreach (var item in data.PrefabInstances) prefabs.Add(new ScenePrefabInstance(item));
-            foreach (var node in data.Nodes) nodes.Add(new SceneNode(node));
+            foreach (var node in data.Nodes) nodes.Add(new SceneNode(this, node));
             Nodes = nodes.AsReadOnly();
         }
 
         public SceneNode AddNode(string id, string name, string? parentId = null)
         {
             var data = new Wire.Node { Id = id, Name = name, ParentId = parentId ?? "" };
-            var node = new SceneNode(data);
+            var node = new SceneNode(this, data);
             Data.Nodes.Add(data);
             nodes.Add(node);
+            Track(node);
             return node;
         }
 

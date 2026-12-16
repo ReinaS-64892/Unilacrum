@@ -14,6 +14,15 @@ namespace Unilacrum
     // including when it contains unknown fields from a newer writer.
     public sealed class ComponentValue
     {
+        private SceneDocument? scope;
+        internal ComponentValue InScene(SceneDocument? scene)
+        {
+            if (scope != null && scene != null && scope != scene)
+                throw new ArgumentException("Local reference belongs to another scene.");
+            scope ??= scene;
+            return this;
+        }
+
         private readonly Document document;
         private readonly int start;
         private readonly int end;
@@ -42,7 +51,9 @@ namespace Unilacrum
         {
             var doc = new Document { Nodes = { new Node { Sequence = (uint)items.Length } } };
             foreach (var item in items) item.CopyTo(doc);
-            return new ComponentValue(doc, 0);
+            var result = new ComponentValue(doc, 0);
+            foreach (var item in items) result.InScene(item.scope);
+            return result;
         }
 
         public static ComponentValue Mapping(params (string Key, ComponentValue Value)[] entries)
@@ -53,7 +64,9 @@ namespace Unilacrum
                 doc.Nodes.Add(new Node { Scalar = key });
                 value.CopyTo(doc);
             }
-            return new ComponentValue(doc, 0);
+            var result = new ComponentValue(doc, 0);
+            foreach (var entry in entries) result.InScene(entry.Value.scope);
+            return result;
         }
 
         public static ComponentValue Reference(long fileId, string? guid = null, int type = 3)
@@ -146,6 +159,8 @@ namespace Unilacrum
     {
         private readonly Document data;
         public long FileId => data.FileId;
+        private readonly SceneDocument? scene;
+        public ComponentValue Reference => ComponentValue.Reference(FileId).InScene(scene);
         public int ClassId => data.ClassId;
         public string TypeName { get; }
         public ComponentValue Properties { get; }
@@ -167,8 +182,9 @@ namespace Unilacrum
             return ids[0];
         }
 
-        internal SceneComponent(Document doc)
+        internal SceneComponent(Document doc, SceneDocument? scene = null)
         {
+            this.scene = scene;
             if (!doc.HasFileId || doc.FileId == 0 || !doc.HasClassId || doc.ClassId < 0 ||
                 doc.ClassId is 1 or 4 or 1001 or 1660057539 or 29 or 104 or 157 or 196 || doc.Stripped)
                 throw new InvalidDataException("Expected an attached component header.");
@@ -196,15 +212,16 @@ namespace Unilacrum
         {
             var owner = ComponentValue.Reference(UnityIds()?.GameObject ?? 0);
             var body = ComponentValue.Mapping(fields.Prepend(("m_GameObject", owner)).ToArray());
-            return Attach(body.AsComponent(classId, fileId, typeName));
+            return Attach(body.InScene(Scene).AsComponent(classId, fileId, typeName));
         }
 
         public SceneComponent AddComponent(Document document) => Attach(document.Clone());
 
         internal SceneComponent Attach(Document document)
         {
-            var component = new SceneComponent(document);
+            var component = new SceneComponent(document, Scene);
             Data.Components.Add(document);
+            Scene.Track(component.FileId);
             components.Add(component);
             return component;
         }

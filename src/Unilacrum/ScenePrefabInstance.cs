@@ -135,6 +135,7 @@ namespace Unilacrum
             if (addedComponents != null) item.AddedComponents.AddRange(addedComponents.Select(d => d.Clone()));
             var prefab = new ScenePrefabInstance(item);
             prefabs.Add(prefab);
+            foreach (var doc in prefab.Documents) Track(doc.FileId);
             Data.PrefabInstances.Add(item);
             return prefab;
         }

@@ -2,6 +2,29 @@
 
 外部の C# アプリと Unity の間でシーンやアセットを交換し、必要に応じて 利用者のアセット原本も原形のまま保管できるライブラリ。
 
+## 外部 C# から Prefab を作る
+
+`Unilacrum.Yaml` を参照し、Unity プロジェクトのルートを作業ディレクトリにする。次の例では既存の `Assets/Follow.cs` に `public Transform target` と `public BoxCollider hit` があり、隣に .meta があるものとする。
+
+```csharp
+using System.Numerics;
+using Unilacrum;
+using Unilacrum.Yaml;
+var scene = new SceneDocument();
+var rig = scene.CreateGameObject("Rig");
+var tip = rig.CreateChild("Arm").CreateChild("Tip");
+tip.LocalPosition = Vector3.UnitY;
+var box = tip.AddBoxCollider(Vector3.One, isTrigger: true);
+rig.AddScript("Assets/Follow.cs", ("target", tip.TransformReference), ("hit", box.Reference));
+scene.SavePrefab("Assets/Rig.prefab");
+```
+
+`SceneNode` で GameObject と Transform をまとめて扱う。`rig.Find("Arm/Tip")` で子をたどり、`SetParent` でローカル座標を維持して親を変更できる。`GetComponent("BoxCollider")` は最初に一致する汎用コンポーネントを返す。これらは `SceneYaml.Import(file).Document` の通常ノードにも使える。未展開の PrefabInstance は検索対象外。
+
+`CreateGameObject` と `CreateChild` は文書内で自動採番する。参照には `GameObjectReference`、`TransformReference`、コンポーネントの `Reference` を渡す。従来の `AddNode` に任意の文字列 ID を指定したノードでは GameObject と Transform の参照は作れない。`AddScript` は .meta の GUID を使い、フィールド名や型の実在は検証しない。
+
+`SavePrefab` は新規の単一ファイルを作る。Unity がインポート時に .meta を生成する。メッシュやマテリアルの別ファイルも生成する場合や .unity の出力には `SceneYaml.Export` を使う。
+
 ## 開発方針
 
 標準 I/O と公開仕様・公開 API の範囲で独自に実装する。Unity のソースコードやバイナリの複製・転用、Unity バイナリの直接的なリバースエンジニアリングは禁止する。詳細は [開発ルール](AGENTS.md) を参照。
