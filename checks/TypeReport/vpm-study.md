@@ -59,3 +59,16 @@ dotnet run -c Release --project checks/TypeReport -- "$sample" "$out/with-define
 - SDK を参照しない C# アプリで .ulac を読み、Control.name を参照し、2 型の radius を変更して YAML 出力に反映できた。
 - DLL だけの抽出では UniTask と Collections.Pooled が未解決だった。同梱の UniTask のソースの一部と asmdef を配置し、Dependencies/Managed を --dll-dir で追加すると、選択済み DLL での MissingPluginDependency は 0 件になった。Unity の API をすべて解決する検査ではなく、Roslyn の宣言診断や保存されていないフィールドの Missing は残る。
 - 別途 checks/test-types.sh では SDK と同じ配置に自作の 2 型入り DLL を置き、Unity 6000.0.67f1 の公開 API で対応表を一括生成。対応表なしの NeedsBinding と、対応表を利用した型の特定、外部での編集と Unity への再読込を確認した。
+
+## フィールド型の個別照合
+
+MA 1.19.5、TexTransTool 1.0.2、Avatar Optimizer 1.9.25、VRChat SDK 3.10.6 の型情報と自作 Prefab で、同一入力を b7f701c と修正版で比較した。各コンポーネントを一つずつ配置し、配列は一要素とした。SDK の識別にはテスト用の fileID と明示的なクラス識別子を使った。
+
+| 対象 | 変更前 | 修正後 |
+|---|---|---|
+| ModularAvatarBoneProxy.boneReference | UnknownType 1 | Matched 1 |
+| MaterialModifier.OverrideProperties 内の PropertyType | UnknownType 1 | Matched 1 |
+| VRCAvatarDescriptor.baseAnimationLayers 内の mask | UnknownType 1 | Matched 1 |
+| MergePhysBone の各設定内の curve と curveX/Y/Z | UnknownField 15 | Matched 15 |
+
+両方で4文書の往復が一致した。列挙型は整数として扱い、Unity のバージョンに依存する列挙値名は補完しない。AnimationCurve は参照型なので、C# の nullable 注釈があってもインラインのマッピングとして扱う。Unity 6000.0.67f1 での自作型の検証は `checks/test-types.sh` で行う。

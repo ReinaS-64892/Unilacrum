@@ -8,7 +8,7 @@ echo "Type analysis fixtures: $work"
 p="$work/project"
 mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
-echo '{"dependencies":{}}' > "$p/Packages/manifest.json"
+echo '{"dependencies":{"com.unity.modules.animation":"1.0.0"}}' > "$p/Packages/manifest.json"
 # Exercise SDK discovery with our own two-component fixture, never a downloaded SDK.
 sdk="$p/Packages/com.vrchat.avatars"
 mkdir -p "$sdk/Runtime/VRCSDK/Plugins"

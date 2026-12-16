@@ -6,6 +6,13 @@ public sealed class SourceLamp : PluginBase
     [SerializeField] private string labelSecret = "private";
     [SerializeReference] private object payload;
     public PluginLamp other;
+    public HumanBodyBones bone;
+    public AvatarMask mask;
+    public TextureFormat format;
+    public UnityEngine.Rendering.ShaderPropertyType property;
+#nullable enable
+    public AnimationCurve? curve = AnimationCurve.Linear(0, 0, 1, 1);
+#nullable restore
     public Tuning[] samples;
     public int[] numbers = { 42, -7, 0 };
     public byte[] octets = { 0, 10, 255 };

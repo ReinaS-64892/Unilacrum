@@ -20,7 +20,7 @@ public static class MonoBehaviourAnalyzer
         "Color", "Color32", "Rect", "RectInt", "Bounds", "BoundsInt", "LayerMask", "AnimationCurve", "Gradient",
         "Quaternion", "Matrix4x4", "RectOffset", "Keyframe", "Hash128"];
     private static readonly string[] Assets = ["GameObject", "Material", "Texture", "Texture2D", "Sprite", "Mesh",
-        "AudioClip", "AnimationClip", "Shader", "TextAsset", "RuntimeAnimatorController", "AnimatorOverrideController", "Font"];
+        "AudioClip", "AnimationClip", "AvatarMask", "Shader", "TextAsset", "RuntimeAnimatorController", "AnimatorOverrideController", "Font"];
     private static readonly string[] Components = ["Animator", "Camera", "Light", "Renderer", "MeshRenderer",
         "SkinnedMeshRenderer", "MeshFilter", "Collider", "Rigidbody", "AudioSource", "ParticleSystem"];
     internal static readonly HashSet<string> ObjectTypes = [.. Assets, .. Components, "Object", "Transform",
@@ -30,6 +30,9 @@ public static class MonoBehaviourAnalyzer
     {
         var text = """
             namespace UnityEngine {
+                // Numeric enum values are preserved without a version-specific member list.
+                public enum HumanBodyBones {}
+                public enum TextureFormat {}
                 public class Object {}
                 public class Component : Object {}
                 public class Behaviour : Component {}
@@ -41,6 +44,7 @@ public static class MonoBehaviourAnalyzer
                 public class SerializeReference : System.Attribute {}
                 public class HideInInspector : System.Attribute {}
             }
+            namespace UnityEngine.Rendering { public enum ShaderPropertyType {} }
             namespace UnityEngine.Serialization {
                 [System.AttributeUsage(System.AttributeTargets.Field, AllowMultiple=true)]
                 public class FormerlySerializedAsAttribute : System.Attribute {
@@ -49,7 +53,12 @@ public static class MonoBehaviourAnalyzer
             }
             """;
         text += "namespace UnityEngine {";
-        foreach (var name in Values) text += $"public struct {name} {{}}";
+        foreach (var name in Values)
+        {
+            // Reference types serialized inline must not become Nullable<T> in nullable-enabled sources.
+            var kind = name is "AnimationCurve" or "Gradient" or "RectOffset" ? "class" : "struct";
+            text += $"public {kind} {name} {{}}";
+        }
         foreach (var name in Assets) text += $"public class {name} : Object {{}}";
         foreach (var name in Components) text += $"public class {name} : Component {{}}";
         return CSharpCompilation.Create("UnityEngine.CoreModule", [CSharpSyntaxTree.ParseText(text + "}")],

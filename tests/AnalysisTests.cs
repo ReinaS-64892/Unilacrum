@@ -323,6 +323,44 @@ public sealed class AnalysisTests : IDisposable
     }
 
     [Fact]
+    public void ResolvesEngineEnumsAndNullableInlineClassesInNestedFields()
+    {
+        Write("Assets/Lamp.cs", """
+            #nullable enable
+            using UnityEngine;
+            using UnityEngine.Rendering;
+            public class Lamp : MonoBehaviour { public HumanBodyBones bone; public Options options; }
+            [System.Serializable] public struct Options {
+                public TextureFormat format;
+                public ShaderPropertyType property;
+                public AnimationCurve? curve;
+                public Gradient? gradient;
+                public RectOffset? padding;
+                public Vector3? unsupported;
+            }
+            """);
+        var result = MonoBehaviourAnalyzer.AnalyzeProject(root);
+        Assert.Equal(FieldKind.Enum, Assert.Single(result.Components).Fields.Single(f => f.Name == "bone").Kind);
+        var options = result.DataTypes.Single(t => t.Name == "Options");
+        Assert.Equal(new[] { FieldKind.Enum, FieldKind.Enum, FieldKind.EngineValue,
+            FieldKind.EngineValue, FieldKind.EngineValue }, options.Fields.Select(f => f.Kind));
+        Assert.DoesNotContain(result.Issues, i => i.Code == "UnknownFieldType");
+    }
+
+    [Fact]
+    public void ResolvesMaskReferenceInPluginWithoutLoadingEngineModule()
+    {
+        var api = MetadataReference.CreateFromImage(Compile("TestEngineContract",
+            Contracts + "namespace UnityEngine { public class AvatarMask : Object {} }"));
+        Plugin("Assets/LayerPlugin.dll", Compile("LayerPlugin", """
+            public class Player : UnityEngine.MonoBehaviour { public Layer[] layers; }
+            [System.Serializable] public struct Layer { public UnityEngine.AvatarMask mask; }
+            """, api));
+        var result = MonoBehaviourAnalyzer.AnalyzeProject(root, new() { ExternalDlls = ["Assets/LayerPlugin.dll"] });
+        Assert.Equal(FieldKind.ObjectReference, Assert.Single(Assert.Single(result.DataTypes).Fields).Kind);
+    }
+
+    [Fact]
     public void PluginCanReferenceEmbeddedSourceAssembly()
     {
         const string parent = "public abstract class Base : UnityEngine.MonoBehaviour { public int inherited; }";
