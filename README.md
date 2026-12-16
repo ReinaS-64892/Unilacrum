@@ -41,6 +41,31 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 ## MonoBehaviour の型解析
 
+### アセンブリ別に型付き追加メソッドを生成する
+
+.NET 10 の生成ツールから `Unilacrum.Analysis` を参照する。次の例はローカルの Modular Avatar を解析し、解決できたスクリプトごとに拡張メソッドを作る。出力先には空のディレクトリを指定する。
+
+```csharp
+using Unilacrum.Analysis;
+
+var analysis = MonoBehaviourAnalyzer.AnalyzeProject(projectPath);
+var index = new ScriptIndex(analysis);
+var files = index.GenerateAssemblyExtensions("nadena.dev.modular-avatar.core");
+Directory.CreateDirectory(outputDir);
+foreach (var (name, generated) in files)
+{
+    File.WriteAllText(Path.Combine(outputDir, name + ".g.cs"), generated.Source);
+    foreach (var field in generated.UnsupportedFields)
+        Console.Error.WriteLine($"{name}.{field}");
+}
+```
+
+生成した .g.cs は `Unilacrum` を参照する別のクラスライブラリに入れられる。利用側では `using Unilacrum.Generated;` を指定し、例えば `root.AddModularAvatarBoneProxy()` に生成された名前付き引数を渡す。対象バージョンに合わせて再生成する。生成物にはスクリプトの GUID、型名やフィールド名が含まれるため公開範囲に注意する。
+
+AAO や TTT も `analysis.Components` の Assembly で選択する。VRCSDK は `new AnalysisOptions { IncludeVrchatSdk = true }` を解析の第2引数に渡し、`new ScriptIndex(analysis, bindings)` に公開 API で取得した `ScriptBinding` の列を指定する。DLL 内の型は GUID と fileID の対応が必要。未解決の型は生成されない。短い型名が重複する場合は `index.GenerateExtension(guid, fileId, alias)` で別名を指定する。
+
+対応する引数は bool、整数、浮動小数、文字列、列挙型、Transform と GameObject への SceneNode 参照。省略した引数は出力しない。配列、List、独自の入れ子型、SerializeReference などは UnsupportedFields に残る。スクリプトの初期化処理は実行しない。
+
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
 
 VRChat SDK を導入済みの場合、[TypeReport の --vrchat-sdk](checks/TypeReport/README.md#vrchat-sdk-の型情報を使う) で SDK の型情報を参照できる。対応表の出力には [Editor 専用パッケージを Packages にリンク](checks/TypeReport/README.md#対応表の出力ツールを導入する) できる。一般の外部 DLL は `--dll` と依存先の `--dll-dir` で選択する。

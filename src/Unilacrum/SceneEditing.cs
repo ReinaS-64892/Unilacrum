@@ -89,12 +89,16 @@ namespace Unilacrum
             AddComponent(classId, Scene.AllocateId(), typeName, fields);
 
         public SceneComponent AddMonoBehaviour(string scriptGuid, params (string Key, ComponentValue Value)[] fields)
+            => AddMonoBehaviour(scriptGuid, 11500000, fields);
+
+        public SceneComponent AddMonoBehaviour(string scriptGuid, long scriptFileId, params (string Key, ComponentValue Value)[] fields)
         {
+            if (scriptFileId == 0) throw new ArgumentOutOfRangeException(nameof(scriptFileId));
             if (!Guid.TryParseExact(scriptGuid, "N", out var guid) || guid == Guid.Empty)
                 throw new ArgumentException("Expected a script asset GUID.", nameof(scriptGuid));
             return AddComponent(114, "MonoBehaviour", new[]
             {
-                ("m_Enabled", Text("1")), ("m_Script", Reference(11500000, guid.ToString("N"))),
+                ("m_Enabled", Text("1")), ("m_Script", Reference(scriptFileId, guid.ToString("N"))),
                 ("m_Name", Text("")), ("m_EditorClassIdentifier", Text(""))
             }.Concat(fields).ToArray());
         }

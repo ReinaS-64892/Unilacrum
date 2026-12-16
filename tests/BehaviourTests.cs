@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using System.IO.Compression;
 using Unilacrum;
 using Unilacrum.Analysis;
@@ -24,6 +26,7 @@ public sealed class BehaviourTests : IDisposable
                 public abstract class Base : MonoBehaviour { [SerializeField] private bool active; }
                 public class Lamp : Base {
                     public enum Mode { Dim, Bright = 42 }
+                    public Mode selected;
                     [System.Serializable] public struct Item { public Mode mode; public float gain; }
                     [FormerlySerializedAs("oldCount")] public int count;
                     public List<Item> items;
@@ -189,5 +192,31 @@ public sealed class BehaviourTests : IDisposable
         Assert.Equal(BehaviourFieldStatus.UnknownType, script["menu"].Status);
         Assert.Equal("Test", script["menu"].Raw["name"].Scalar);
         Assert.DoesNotContain(script.Fields, f => f.Name == "unsupported");
+    }
+
+    [Fact]
+    public void GeneratedExtensionChecksNamedArgumentsAtCompileTime()
+    {
+        var index = Analyze();
+        var assembly = index.Resolve(Guid, 11500000).Component!.Assembly;
+        var code = index.GenerateAssemblyExtensions(assembly)["Lamp"];
+        Assert.Contains("items", code.UnsupportedFields);
+        Assert.Contains("payload", code.UnsupportedFields);
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Select(path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("Consumer", [CSharpSyntaxTree.ParseText(code.Source)], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var usage = """
+            using Unilacrum;
+            using Unilacrum.Generated;
+            class Consumer {
+                void Write(SceneNode node) => node.AddLamp(count: 3, target: node, active: true,
+                    selected: LampExtensions.Values_selected.Bright);
+            }
+            """;
+        var valid = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(usage));
+        Assert.Empty(valid.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var invalid = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(usage.Replace("count: 3", "count: false")));
+        Assert.Contains(invalid.GetDiagnostics(), d => d.Id == "CS1503");
     }
 }
