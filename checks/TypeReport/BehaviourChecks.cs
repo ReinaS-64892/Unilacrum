@@ -25,13 +25,44 @@ internal sealed class BehaviourChecks
     private readonly List<object> localFiles = [];
     private readonly List<object> examples = [];
 
-    public static BehaviourChecks Run(string root, string local, ScriptIndex index,
+    // Use only an explicit assembly::full.type paired with an external script.
+    // Empty identifiers are common. Never derive fileIDs from type names.
+    public static IEnumerable<ScriptBinding> Identifiers(ReferenceIndex assets)
+    {
+        static YamlNode? One(YamlMapping node, string key)
+        {
+            var matches = node.Values(key).Take(2).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
+        }
+
+        foreach (var asset in assets.Assets)
+        {
+            if (asset.Content == null || Path.GetExtension(asset.Path).ToLowerInvariant() is not (".prefab" or ".unity"))
+                continue;
+            foreach (var doc in asset.Content.Documents)
+            {
+                if (doc.Stripped || doc.ClassId != 114 || doc.Root is not YamlMapping root ||
+                    One(root, "MonoBehaviour") is not YamlMapping body ||
+                    One(body, "m_EditorClassIdentifier") is not YamlScalar identifier ||
+                    string.IsNullOrEmpty(identifier.Value) ||
+                    One(body, "m_Script") is not YamlMapping script ||
+                    One(script, "guid") is not YamlScalar guid || guid.Value.Length != 32 || !guid.Value.All(Uri.IsHexDigit) ||
+                    One(script, "fileID") is not YamlScalar id ||
+                    !long.TryParse(id.Value, System.Globalization.NumberStyles.AllowLeadingSign,
+                        System.Globalization.CultureInfo.InvariantCulture, out long fileId) || fileId == 0) continue;
+                var parts = identifier.Value.Split("::");
+                if (parts.Length == 2 && parts.All(p => p.Length > 0))
+                    yield return new(guid.Value, fileId, parts[0], parts[1]);
+            }
+        }
+    }
+
+    public static BehaviourChecks Run(ReferenceIndex assets, string local, ScriptIndex index,
         Dictionary<string, Script> scripts, JsonSerializerOptions json)
     {
         var result = new BehaviourChecks();
         var aliases = scripts.ToLookup(p => (p.Value.Guid.ToLowerInvariant(), p.Value.FileId), p => p.Key);
         var directory = Directory.CreateDirectory(Path.Combine(local, "scenes")).FullName;
-        var assets = UnityProject.Scan(root);
         foreach (var asset in assets.Assets)
         {
             var ext = Path.GetExtension(asset.Path).ToLowerInvariant();

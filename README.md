@@ -18,6 +18,8 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
 
+VRChat SDK を導入済みの場合、[TypeReport の --vrchat-sdk](checks/TypeReport/README.md#vrchat-sdk-の型情報を使う) で SDK の型情報を参照できる。一般の外部 DLL は `--dll` と依存先の `--dll-dir` で選択する。
+
 ### 型付き MonoBehaviour の取り込み
 
 `TypeReport` に `--scenes` を付けると、Assets の .unity と .prefab を検査し、照合に成功したファイルを `private/scenes/` に出力する。[型定義](schemas/behaviour.proto) を含む .ulac は、Unity や Roslyn がない環境でも共通ライブラリだけで編集できる。

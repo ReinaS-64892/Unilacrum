@@ -52,18 +52,53 @@ dotnet run -c Release --project src/Unilacrum.Cli -- \
   scene-to-yaml "/path/to/edited.ulac" "/path/to/export/Edited.prefab"
 ```
 
+## VRChat SDK の型情報を使う
+
+SDK の解析権限があるプロジェクトでは、次のコマンドでローカルの SDK を選択できる。通常の TypeReport は外部 DLL を開かない。
+
+```sh
+dotnet run -c Release --project checks/TypeReport -- \
+  "/path/to/MyGame" "/path/to/results-sdk" \
+  --scenes --vrchat-sdk --scripts "/path/to/new-results/private/scripts.json"
+```
+
+`--vrchat-sdk` は Packages 直下の package.json の name が com.vrchat.base、com.vrchat.avatars、com.vrchat.worlds のいずれかであるパッケージを対象にする。物理フォルダ名は任意。Runtime/VRCSDK/Plugins 直下にある [対象 DLL 一覧](../../src/Unilacrum.Analysis/PluginSelection.cs) のメタデータを参照する。VRCCore は Editor とプレイヤーで選択を切り替える。SDK の取得やインストールは行わない。古い配置や一覧にない外部 DLL は `--dll` で個別指定できる。
+
+SDK Base の Collections.Pooled が未解決なら、実際の配置に合わせて `--dll-dir "Packages/com.vrchat.base/Runtime/VRCSDK/Dependencies/Managed"` を追加する。フォルダが存在する場合だけ指定する。UniTask などプロジェクトに asmdef とソースがある依存先も利用できる。[SDK 3.10.6 での検証内容](vpm-study.md#vrchat-sdk-3106-の外部参照) も参照。
+
+型情報には二つの用途がある。
+
+1. MA の MenuItem.Control など、C# から参照する SDK の型を解決する。この用途には対応表は不要。
+2. DLL に入っている MonoBehaviour 本体を特定する。同じ DLL の各型は同じ GUID を共有する。`--scenes` では Assets の .unity と .prefab の `m_EditorClassIdentifier` が `Assembly::Namespace.Type` 形式で、GUID、fileID の組に対して一意かつ DLL の型と合う場合に ClassIdentifier として照合する。空欄や矛盾があれば推測しない。
+
+**NeedsBinding が残る場合**は、信頼できるプロジェクトの作業コピーで [ScriptBindings.cs](../TypeFixtures/ScriptBindings.cs) を Assets/Editor/ に置き、Unity の **Tools → Unilacrum → Export VRChat SDK bindings** で対応表を一括保存する。選択操作は不要。上のコマンドで新しい出力先を指定し、`--bindings "/path/to/bindings.json"` を加える。[Unity の公開 API](https://docs.unity3d.com/ja/6000.0/ScriptReference/AssetDatabase.TryGetGUIDAndLocalFileIdentifier.html) で得た対応表を優先する。プロジェクトを開くとそのコードが実行され得る。対応表はローカル専用で、SDK やプロジェクトを更新したら作り直す。
+
+C# で直接使う場合は `new AnalysisOptions { IncludeVrchatSdk = true }` を AnalyzeProject に渡す。DLL への参照元を含む型定義は `ScriptIndex.Bind` でシーンへ格納できる。共通ライブラリや Unity ラッパーに SDK 依存は追加されない。
+
 ## 外部プラグインの指定と照合
 
-`private/matches.json` の `PluginNotSelected` を確認し、解析権限がある外部のマネージド DLL だけをプロジェクト相対パスで指定する。依存先も必要なら `--dll` を繰り返す。Unity 本体や付属ライブラリは指定しない。DLL の自動探索による読み込み、IL 解析、対象コードの実行は行わない。
+`private/matches.json` の `PluginNotSelected` を確認し、解析権限がある外部のマネージド DLL だけをプロジェクト相対パスで指定する。依存先も必要なら `--dll` を繰り返す。Unity 本体や付属ライブラリは指定しない。IL 解析、対象コードの実行は行わない。
 
 ```sh
 dotnet run -c Release --project checks/TypeReport -- \
   "/path/to/MyGame" "/path/to/type-results-with-plugins" \
   --scripts "/path/to/new-results/private/scripts.json" \
   --dll "Assets/Plugins/DemoPlugin.dll" \
+  --dll-dir "Assets/Plugins/Dependencies" \
   --bindings "/path/to/bindings.json" \
   --platform Editor --editor-target Android
 ```
+
+`--dll-dir` は依存 DLL の探索先を追加する。繰り返し指定でき、各フォルダ直下のファイルだけが候補となる。選択済み DLL の参照名から必要な依存先を再帰的に辿り、ファイル名とアセンブリ名を照合する。複数候補は自動選択しない。名前が一致しない配置は `--dll` で明示する。版の互換性の保証や任意のディレクトリへの探索は行わない。asmdef の overrideReferences、precompiledReferences も適用する。
+
+`private/schema.json` の Plugins には実パス（プロジェクト相対）、アセンブリ名、版、選択理由、参照名と未解決名を記録する。共有用には PluginCount、PluginSources と診断件数を追加する。
+
+| 診断 | 意味 |
+| --- | --- |
+| VrchatSdkNotFound | 対象パッケージ内に対応する DLL がない |
+| AmbiguousSdkPlugin / AmbiguousPluginDependency | 同名の候補が複数ある |
+| MissingPluginDependency | 選択済みの DLL や有効なソースアセンブリだけでは外部参照を満たせない |
+| InvalidPluginMetadata / PluginIdentityMismatch | 自動選択した候補がマネージド DLL として読めない、または参照名と一致しない |
 
 `--bindings` は任意。同一 DLL に複数のスクリプトがある場合も GUID と fileID の組で識別する。必要なら信頼できるプロジェクトの作業コピーに [ScriptBindings.cs](../TypeFixtures/ScriptBindings.cs) を `Assets/Editor/` 以下に置く。Unity の Project ウィンドウで対象の外部 DLL や C# ファイルを選択し、**Tools → Unilacrum → Export selected script bindings** からプロジェクト外に保存する。この操作では Unity がプロジェクトのコードを実行し得る。生成した JSON は非公開とする。
 

@@ -9,7 +9,11 @@ p="$work/project"
 mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
 echo '{"dependencies":{}}' > "$p/Packages/manifest.json"
-dotnet build checks/TypeFixtures -c Release -p:UnityManaged="$data/Managed/UnityEngine"
+# Exercise SDK discovery with our own two-component fixture, never a downloaded SDK.
+sdk="$p/Packages/com.vrchat.avatars"
+mkdir -p "$sdk/Runtime/VRCSDK/Plugins"
+echo '{"name":"com.vrchat.avatars","version":"0.0.1","displayName":"Synthetic binding test"}' > "$sdk/package.json"
+dotnet build checks/TypeFixtures -c Release -p:UnityManaged="$data/Managed/UnityEngine" -p:AssemblyName=VRCSDK3A -o "$work/plugin"
 mkdir -p "$p/Assets/Lamps" "$p/Packages/org.example.marker"
 echo '{"name":"org.example.marker","version":"1.4.0","displayName":"Marker"}' > "$p/Packages/org.example.marker/package.json"
 cat > "$p/Assets/Lamps/Lamps.asmdef" <<'JSON'
@@ -23,16 +27,18 @@ cat > "$p/Assets/Lamps/Lamps.asmdef" <<'JSON'
     "defineConstraints":["HAS_MARKER","!TOO_NEW"]
 }
 JSON
-cp checks/TypeFixtures/bin/Release/netstandard2.1/DemoPlugin.dll "$p/Assets/"
+cp "$work/plugin/VRCSDK3A.dll" "$sdk/Runtime/VRCSDK/Plugins/"
 cp checks/TypeFixtures/SourceLamp.cs "$p/Assets/Lamps/"
 cp checks/TypeFixtures/{TypeSmoke,ScriptBindings}.cs "$p/Assets/Editor/"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod TypeSmoke.Create
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes
-dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --dll Assets/DemoPlugin.dll \
+dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --vrchat-sdk \
     --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json"
 dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" --scenes \
+    --scripts "$work/check/private/scripts.json"
+dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/unbound" --vrchat-sdk \
     --scripts "$work/check/private/scripts.json"
 python3 - "$work" <<'PY'
 from pathlib import Path
@@ -42,6 +48,9 @@ source_only = json.loads((work / "source-only/share/report.json").read_text())
 assert sum(m["Status"] == "PluginNotSelected" for m in source_only["ScriptMatches"]) == 2
 assert source_only["SceneChecks"]["Totals"]["Resolved"] == 0
 assert source_only["SceneChecks"]["VerifiedDocuments"] == 3
+unbound = json.loads((work / "unbound/share/report.json").read_text())
+assert sum(m["Status"] == "NeedsBinding" for m in unbound["ScriptMatches"]) == 2
+assert unbound["MetadataComponents"] == 2
 private = work / "types/private"
 types = json.loads((private / "schema.json").read_text())["Components"]
 fields = sorted(t["Name"] + "." + f["Name"] for t in types for f in t["Fields"])
@@ -57,11 +66,12 @@ assert check["Files"] == check["VerifiedFiles"] == 1 and check["VerifiedDocument
 assert check["Totals"]["Resolved"] == check["Totals"]["Instances"] == 3
 assert check["Totals"]["Fields"] == {"Matched": len(fields)}, check
 assert check["Totals"]["NestedFields"] == {"Matched": 4}, check
+assert summary["PluginSources"] == {"VrchatSdk": 1}
 assert summary["VersionDefineCount"] == 2
 assert summary["MetadataComponents"] == 2 and summary["SourceComponents"] == 1
 assert summary["FieldsWithFormerNames"] == 1
 assert summary["FieldKinds"].get("Unknown", 0) == 0, summary
-for value in ["Secret", "Lamp", "Demo", "Assets", "dll", "org.example.marker", "HAS_MARKER", str(work)]:
+for value in ["Secret", "Lamp", "Demo", "VRCSDK3A", "com.vrchat.avatars", "Assets", "dll", "org.example.marker", "HAS_MARKER", str(work)]:
     assert value not in raw
 scripts = json.loads((work / "check/private/scripts.json").read_text())
 bindings = json.loads((work / "project/bindings.json").read_text())["Bindings"]

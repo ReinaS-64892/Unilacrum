@@ -26,6 +26,33 @@ public static class UnilacrumScriptBindings
         Write(paths, path);
     }
 
+    [MenuItem("Tools/Unilacrum/Export VRChat SDK bindings")]
+    public static void ExportSdk()
+    {
+        var path = EditorUtility.SaveFilePanel("Private SDK script bindings", "", "bindings", "json");
+        if (!string.IsNullOrEmpty(path)) Write(SdkPaths(), path);
+    }
+
+    public static IEnumerable<string> SdkPaths()
+    {
+        // AssetDatabase paths use the registered package name, even if the
+        // on-disk package directory uses a different name.
+        var plugins = new HashSet<string> {
+            "VRCSDKBase", "VRCSDK3A", "VRCSDK3", "VRCSDK3W", "VRC.Dynamics",
+            "VRC.SDK3.Dynamics.Constraint", "VRC.SDK3.Dynamics.Contact", "VRC.SDK3.Dynamics.PhysBone",
+            "VRC.Core.Isolated", "VRC.Primitives", "VRC.Primitives.UniTask", "VRC.Utility", "VRCCore-Editor"
+        };
+        foreach (string path in AssetDatabase.GetAllAssetPaths())
+        {
+            if (!path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) continue;
+            var parts = path.Split('/');
+            if (parts.Length != 6 || parts[0] != "Packages" ||
+                (parts[1] != "com.vrchat.base" && parts[1] != "com.vrchat.avatars" && parts[1] != "com.vrchat.worlds") ||
+                parts[2] != "Runtime" || parts[3] != "VRCSDK" || parts[4] != "Plugins") continue;
+            if (plugins.Contains(Path.GetFileNameWithoutExtension(path))) yield return path;
+        }
+    }
+
     public static void Write(IEnumerable<string> paths, string output)
     {
         var result = new Result();

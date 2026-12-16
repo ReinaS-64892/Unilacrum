@@ -49,3 +49,13 @@ dotnet run -c Release --project checks/TypeReport -- "$sample" "$out/with-define
 | 検証用の VPM ロックを追加 | 151 | 534 | 116 |
 
 以前に手動指定で検出した 150 型の全フィールド定義が一致した。追加の 1 型は NDMF の Editor 用 ContextHolder。SDK 自体は参照していないため、フィールドの型不明は 9 件残った。Avatar Optimizer の 3.x という式は InvalidVersionExpression として記録された。
+
+## VRChat SDK 3.10.6 の外部参照
+
+[公式 VPM リポジトリ](https://vrchat.github.io/packages/index.json) の Base と Avatars の配布物を一時ディレクトリで SHA-256 照合した。既存の 6 パッケージに SDK の package.json、選択対象 DLL と .meta を加え、TypeReport の --scenes --vrchat-sdk で検証した。SDK のコードは実行せず、DLL や外部ソースは配布物やリポジトリに含めない。
+
+- Editor 設定で 11 本の SDK DLL から 44 個の具象 MonoBehaviour を検出。MA の ModularAvatarMenuItem.Control を VRCExpressionsMenu.Control として解決し、内部の 9 フィールドを取得できた。
+- MA の 3 型と VRCPhysBone、VRCPhysBoneCollider を含む自作 Prefab で、5 文書すべての YAML 往復に成功。後者 2 型は同一 DLL を参照する。検証用に任意の異なる fileID と明示的な m_EditorClassIdentifier を与えた。実プロジェクトの fileID との対応は別途確認が必要。
+- SDK を参照しない C# アプリで .ulac を読み、Control.name を参照し、2 型の radius を変更して YAML 出力に反映できた。
+- DLL だけの抽出では UniTask と Collections.Pooled が未解決だった。同梱の UniTask のソースの一部と asmdef を配置し、Dependencies/Managed を --dll-dir で追加すると、選択済み DLL での MissingPluginDependency は 0 件になった。Unity の API をすべて解決する検査ではなく、Roslyn の宣言診断や保存されていないフィールドの Missing は残る。
+- 別途 checks/test-types.sh では SDK と同じ配置に自作の 2 型入り DLL を置き、Unity 6000.0.67f1 の公開 API で対応表を一括生成。対応表なしの NeedsBinding と、対応表を利用した型の特定、外部での編集と Unity への再読込を確認した。
