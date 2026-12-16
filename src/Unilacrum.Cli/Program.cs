@@ -4,9 +4,10 @@ using Unilacrum.Prefabs;
 var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
-if (!sceneImport && args is not (["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
+if (!sceneImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
+    Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
@@ -17,6 +18,14 @@ if (!sceneImport && args is not (["fbx-ids", _] or ["scene-to-yaml", _, _] or ["
 
 try
 {
+    if (args[0] == "flatten-prefab")
+    {
+        if (!args[3].EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Expected .prefab output.");
+        var flat = new PrefabResolver(args[1]).Flatten(args[2]);
+        using var stream = File.Open(args[3], FileMode.CreateNew, FileAccess.Write);
+        stream.Write(System.Text.Encoding.UTF8.GetBytes(flat.Source));
+        return 0;
+    }
     if (args[0] == "fbx-ids")
     {
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(FbxModel.Read(args[1]).Objects));
@@ -43,7 +52,7 @@ try
     return 0;
 }
 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
-    or ArgumentException or InvalidOperationException or Assimp.AssimpException or NotSupportedException or YamlDotNet.Core.YamlException)
+    or FormatException or OverflowException or ArgumentException or InvalidOperationException or Assimp.AssimpException or NotSupportedException or YamlDotNet.Core.YamlException)
 {
     Console.Error.WriteLine(error.Message);
     return 1;

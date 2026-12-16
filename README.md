@@ -168,7 +168,23 @@ dotnet run --project src/Unilacrum.Cli -- yaml-to-scene Assets/Lamp.prefab lamp.
 dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/Assets/Lamp.prefab
 ```
 
-`bash checks/test-prefab.sh` は Unity で作った元 Prefab、Variant、入れ子の Prefab、Scene を別プロジェクトへ往復し、接続先、子とコンポーネントの追加・削除、兄弟順、値とオブジェクト参照を確認する。Unity で完全に展開した後の参照も検査する。Unity を使わずに全 Override を適用した階層を生成する機能は含まない。`UnityScene.Export` はインスタンスを黙って省略しないよう生成前に拒否するため、Prefab の接続維持には `SceneYaml.Export` を使う。
+`bash checks/test-prefab.sh` は Unity で作った元 Prefab、Variant、入れ子の Prefab、Scene を別プロジェクトへ往復し、接続先、子とコンポーネントの追加・削除、兄弟順、値とオブジェクト参照を確認する。Unity で完全に展開した後の参照も検査する。対応範囲を限定した階層の展開には次の `PrefabResolver` を使う。`UnityScene.Export` はインスタンスを黙って省略しないよう生成前に拒否するため、Prefab の接続維持には `SceneYaml.Export` を使う。
+
+### FBX と Variant を通常 Prefab に展開する（実験版）
+
+`Unilacrum.Prefabs` は .NET 10 と AssimpNetter を使う。変換時に Unity のインストールや事前の ID 対応表は不要。入力の FBX と Prefab には対応する `.meta` が必要。
+
+```sh
+dotnet run -c Release --project src/Unilacrum.Cli -- fbx-ids /path/to/MyGame/Assets/Model.fbx
+dotnet run -c Release --project src/Unilacrum.Cli -- flatten-prefab /path/to/MyGame Assets/Container.prefab /path/to/MyGame/Assets/Flat.prefab
+```
+
+C# では `new PrefabResolver(projectPath).Flatten("Assets/Container.prefab")` で `UnityYamlFile` を取得する。Assets と Packages の実ファイルを索引化し、リンクは辿らない。元の Prefab を再帰的に展開し、配置ごとに ID とローカル参照を変換する。CLI は新規の .prefab だけを作成する。メッシュは元の FBX、外部マテリアルは元の .mat を参照し続けるので、参照先と .meta を残す。Unity では出力ファイル名がルート名になる。
+
+- Unity 6000.0.67f1 の `fileIdsGeneration: 2` で観測した規則を使用。GameObject は `Type:GameObject->//RootNode/root/Arm0`、Transform は `Type:Transform->//RootNode/root/Arm/Transform0`、Mesh は `Type:Mesh->Body0` のような文字列を UTF-8 で XXH64（seed 0）に渡し、符号付き 64 bit で扱う。配置ごとの ID は `(sourceId ^ instanceId) & long.MaxValue`。他のバージョンや設定での互換性は未確認。
+- 対象は Y-up の静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照から外部参照への上書きに対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
+- `bash checks/test-fbx.sh` は一時プロジェクトに自作 ASCII・バイナリ FBX を生成し、Unity の公開 API で観測した fileID と照合する。バイナリ FBX から作った 2 段の Variant を同じ親に 2 回配置し、片方だけマテリアルを変更する。展開結果を Unity に再インポートし、通常 Prefab であること、階層、順序、型、ID、ローカル変換、メッシュとマテリアル参照を比較する。既定の Editor は Linux の `~/Unity/Hub/Editor/6000.0.67f1/Editor`。別の環境では `UnityData` に Editor/Data のパスを指定する。
+
 
 ### GameObject の属性
 

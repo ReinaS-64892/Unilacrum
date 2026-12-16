@@ -18,7 +18,7 @@ public static class FbxProbe
             PrefabUtility.SaveAsPrefabAsset(go, "Assets/" + name + ".prefab");
             Object.DestroyImmediate(go);
         }
-        var part = Instance("Sample.fbx");
+        var part = Instance("Binary.fbx");
         var tip = part.transform.Find("Arm/Tip");
         tip.localPosition = new Vector3(1, 2, 3);
         PrefabUtility.RecordPrefabInstancePropertyModifications(tip);
@@ -30,7 +30,13 @@ public static class FbxProbe
         Save(last, "Final");
         var container = new GameObject("Container");
         Instance("Final.prefab").transform.SetParent(container.transform, false);
-        Instance("Final.prefab").transform.SetParent(container.transform, false);
+        var second = Instance("Final.prefab");
+        second.transform.SetParent(container.transform, false);
+        var renderer = second.GetComponentInChildren<MeshRenderer>();
+        var material = new Material(renderer.sharedMaterial.shader) { color = Color.red };
+        AssetDatabase.CreateAsset(material, "Assets/Override.mat");
+        renderer.sharedMaterial = material;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
         Save(container, "Container");
         foreach (var path in Directory.GetFiles("Assets", "*.fbx").Concat(Directory.GetFiles("Assets", "*.prefab")))
         {
@@ -52,5 +58,44 @@ public static class FbxProbe
             foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(path))
                 if (obj is Mesh) Record(obj, obj.name);
         }
+    }
+    public static void Verify()
+    {
+        var original = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Container.prefab");
+        var flat = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Flat.prefab");
+        if (!flat || PrefabUtility.GetPrefabAssetType(flat) != PrefabAssetType.Regular)
+            throw new InvalidDataException("Expected a regular prefab.");
+        long Id(Object obj)
+        {
+            if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj, out string guid, out long id))
+                throw new InvalidDataException(obj.name);
+            return id;
+        }
+        int count = 0;
+        void Compare(Transform a, Transform b)
+        {
+            if (PrefabUtility.IsPartOfPrefabInstance(b) || a.childCount != b.childCount ||
+                (a.parent && a.name != b.name) || Vector3.Distance(a.localPosition, b.localPosition) > 0.0001f ||
+                Quaternion.Angle(a.localRotation, b.localRotation) > 0.01f ||
+                Vector3.Distance(a.localScale, b.localScale) > 0.0001f)
+                throw new InvalidDataException($"Hierarchy or transform mismatch at {a.name} vs {b.name}");
+            Object[] Objects(Transform t) => new Object[] { t.gameObject }.Concat(t.GetComponents<Component>()).ToArray();
+            var left = Objects(a);
+            var right = Objects(b);
+            if (left.Length != right.Length) throw new InvalidDataException(a.name);
+            for (int i = 0; i < left.Length; ++i)
+            {
+                if (left[i].GetType() != right[i].GetType() || Id(left[i]) != Id(right[i]))
+                    throw new InvalidDataException($"{left[i]} {Id(left[i])} vs {right[i]} {Id(right[i])}");
+                count++;
+            }
+            if (a.TryGetComponent<MeshFilter>(out var filter) &&
+                (!filter.sharedMesh || filter.sharedMesh != b.GetComponent<MeshFilter>().sharedMesh ||
+                !a.GetComponent<MeshRenderer>().sharedMaterials.SequenceEqual(b.GetComponent<MeshRenderer>().sharedMaterials)))
+                throw new InvalidDataException($"Mesh or material mismatch at {a.name}");
+            for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
+        }
+        Compare(original.transform, flat.transform);
+        Debug.Log($"probe verified {count} objects");
     }
 }

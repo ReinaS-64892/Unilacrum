@@ -44,6 +44,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var source = context.ImportFileFromStream(input, PostProcessSteps.None, "fbx");
         if (source.Cameras.Count != 0 || source.Lights.Count != 0 || source.Meshes.Any(m => m.HasBones))
             throw new NotSupportedException("This projection supports static FBX hierarchies only.");
+        if (source.Animations.Count != 0 || source.Materials.Any(m => m.Name != "DefaultMaterial") ||
+            importer.Values("externalObjects").SingleOrDefault() is YamlMapping { Entries.Count: > 0 })
+            throw new NotSupportedException("Animated models and imported or remapped materials are unsupported.");
         var result = new SceneDocument { AssetGuid = asset.Guid! };
         var objects = new List<ModelObject>();
         var meshNames = new HashSet<string>();
@@ -69,6 +72,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             item.LocalPosition = new Vector3(-position.X, position.Y, position.Z) * units;
             item.LocalScale = scale;
             item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
+            // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
+            if (node.Parent == source.RootNode && Metadata("FrontAxisSign", 1) == -1)
+                item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
             if (node.MeshCount > 0)
             {
                 if (node.MeshCount != 1 || !meshNames.Add(node.Name))
