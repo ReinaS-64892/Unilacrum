@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
+    <ProjectReference Include="../Unilacrum.Prefabs/Unilacrum.Prefabs.csproj" />
   </ItemGroup>
 </Project>

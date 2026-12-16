@@ -1,11 +1,13 @@
 using Unilacrum.Yaml;
+using Unilacrum.Prefabs;
 
 var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
-if (!sceneImport && args is not (["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
+if (!sceneImport && args is not (["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
+    Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings]");
@@ -15,6 +17,11 @@ if (!sceneImport && args is not (["scene-to-yaml", _, _] or ["scene-to-yaml", _,
 
 try
 {
+    if (args[0] == "fbx-ids")
+    {
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(FbxModel.Read(args[1]).Objects));
+        return 0;
+    }
     if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4); return 0; }
     if (sceneImport)
     {
@@ -36,7 +43,7 @@ try
     return 0;
 }
 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
-    or ArgumentException or NotSupportedException or YamlDotNet.Core.YamlException)
+    or ArgumentException or InvalidOperationException or Assimp.AssimpException or NotSupportedException or YamlDotNet.Core.YamlException)
 {
     Console.Error.WriteLine(error.Message);
     return 1;
