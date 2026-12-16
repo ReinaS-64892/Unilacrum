@@ -26,7 +26,7 @@ internal static class ProjectPackage
             using var buffer = new MemoryStream();
             Stream payload = file;
             entry.Encoding = Mode.Opaque;
-            if (Tree.IsYaml(path, file))
+            if (Tree.Detect(path, file) == ProjectFormat.Yaml)
             {
                 var stage = "parse";
                 try

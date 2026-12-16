@@ -91,6 +91,28 @@ Transform:
     result = run(0, "run", src, scene_run, "--scenes")
     assert result["Scenes"] == 1 and result["SceneChanges"] == 0
     assert len(list((scene_run / "private/scenes").glob("*.ulac"))) == 1
+    # Non-YAML .asset files keep their exact bytes even in strict model mode.
+    mixed = shutil.copytree(src, work / "mixed")
+    settings = mixed / "Packages/local/.github/ProjectRoot/ProjectSettings"
+    settings.mkdir(parents=True)
+    xr = settings / "XRSettings.asset"
+    xr.write_bytes(b'\xef\xbb\xbf { "SECRET": ["TopSecret"] }\r\n')
+    lighting = mixed / "Assets/LightingData.asset"
+    lighting.write_bytes(b'\x01\x00SECRET\x80')
+    mixed_out = work / "mixed-results"
+    result = run(0, "run", mixed, mixed_out, "--model")
+    assert result["VerifiedByteAssets"] == {"JsonAsset": 1, "BinaryLightingData": 1}
+    copy = mixed_out / "private/Restored"
+    for file in (xr, lighting):
+        assert (copy / file.relative_to(mixed)).read_bytes() == file.read_bytes()
+    (copy / lighting.relative_to(mixed)).write_bytes(b'\x01\x00SECRET\x81')
+    result = run(1, "compare", mixed, copy, work / "mixed-diff")
+    assert result["Counts"] == {"Content": 1} and result["VerifiedByteAssets"] == {"JsonAsset": 1}
+    lighting.write_bytes(b'%YAML 1.1\n--- !u!1 &3\nSECRET: \0')
+    write(xr, '{ "SECRET": [ }')
+    result = run(2, "run", mixed, work / "mixed-invalid", "--model")
+    assert not result["VerifiedByteAssets"] and result["Counts"]["NulInPrefix"] == 1
+    assert result["Incomplete"] == 2
     # Same distribution as the large report: 8 x 5 + 1 prefab links, 1 scene link.
     render = shutil.copytree(src, work / "render")
     folder = render / "Assets"

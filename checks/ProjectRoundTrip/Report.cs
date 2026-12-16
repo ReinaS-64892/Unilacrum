@@ -39,6 +39,7 @@ internal sealed class Report : IDisposable
     public Dictionary<string, int> VerifiedSettings { get; } = [];
     public Dictionary<string, int> RenderingLinkReasons { get; } = [];
     public Dictionary<string, int> RenderingReferenceStatus { get; } = [];
+    public Dictionary<string, int> VerifiedByteAssets { get; } = [];
     public int VerifiedLinkedRenderers;
     public int VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides;
     public bool CheckModel, CheckScenes;
@@ -152,7 +153,7 @@ internal sealed class Report : IDisposable
             VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides,
             VerifiedSettings, VerifiedLinkedRenderers, RenderingLinkReasons, RenderingReferenceStatus,
             VerifiedNonDefaultAttributes, Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
-            CheckModel, SceneModels, SceneDocuments, GenericDocuments, DetachedDocuments,
+            VerifiedByteAssets, CheckModel, SceneModels, SceneDocuments, GenericDocuments, DetachedDocuments,
             ComparedDocuments, MatchedDocuments,
             ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
             References, RemappedIds, Counts = reasons, Examples = examples };

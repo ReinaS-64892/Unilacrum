@@ -48,7 +48,9 @@ internal sealed class ProjectComparison(Report report)
                     stage = "open-restored";
                     using var second = File.OpenRead(Path.Combine(restored, path));
                     stage = "detect-format";
-                    if (Tree.IsYaml(path, first) || Tree.IsYaml(path, second))
+                    var originalFormat = Tree.Detect(path, first);
+                    var restoredFormat = Tree.Detect(path, second);
+                    if (originalFormat == ProjectFormat.Yaml || restoredFormat == ProjectFormat.Yaml)
                     {
                         try
                         {
@@ -85,6 +87,10 @@ internal sealed class ProjectComparison(Report report)
                             report.Issue("bytes", first.Length != second.Length ? "Length" : "Content",
                                 path, first.Length != second.Length ? "ファイル長が異なる" : "同じ長さでバイト列が異なる");
                     }
+                    else if (originalFormat == restoredFormat && originalFormat is
+                        ProjectFormat.JsonAsset or ProjectFormat.BinaryLightingData)
+                        report.VerifiedByteAssets[originalFormat.ToString()] =
+                            report.VerifiedByteAssets.GetValueOrDefault(originalFormat.ToString()) + 1;
                     report.ByteFiles++;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { report.Error(stage, path, ex); }

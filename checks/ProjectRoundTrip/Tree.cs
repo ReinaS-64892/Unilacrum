@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Unilacrum.Yaml;
 
 namespace Unilacrum.ProjectTest;
 
+internal enum ProjectFormat { Yaml, JsonAsset, BinaryLightingData, Other }
 internal enum CoverageLimit { YamlTooLarge, NulInPrefix, MissingHeader }
 
 internal sealed class CoverageException(CoverageLimit limit) : NotSupportedException
@@ -72,15 +74,41 @@ internal static class Tree
         return file;
     }
 
-    public static bool IsYaml(string path, Stream stream)
+    public static ProjectFormat Detect(string path, Stream stream)
     {
-        if (UnityProject.IsYamlPath(path)) return true;
-        // Also cover text-serialized Unity formats not yet in the extension table.
-        Span<byte> prefix = stackalloc byte[128];
-        int count = stream.Read(prefix);
+        bool asset = Path.GetExtension(path).Equals(".asset", StringComparison.OrdinalIgnoreCase);
+        if (!asset && UnityProject.IsYamlPath(path)) return ProjectFormat.Yaml;
+
+        Span<byte> prefix = stackalloc byte[asset ? 4096 : 128];
+        int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
         stream.Position = 0;
         var text = prefix[..count];
-        if (text.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) text = text[3..];
-        return text.StartsWith("%YAML"u8) || text.StartsWith("--- !u!"u8);
+        if (text.StartsWith("\uFEFF"u8)) text = text[3..];
+        int start = 0;
+        while (start < text.Length && text[start] is 9 or 10 or 13 or 32) start++;
+        text = text[start..];
+        if (text.StartsWith("%YAML"u8) || text.StartsWith("--- !u!"u8)) return ProjectFormat.Yaml;
+        if (!asset) return ProjectFormat.Other;
+
+        // A Unity YAML header takes priority even if a later byte is corrupt.
+        // Do not infer a binary format for arbitrary damaged text assets.
+        if (Path.GetFileName(path).Equals("LightingData.asset", StringComparison.OrdinalIgnoreCase) &&
+            text.Contains((byte)0) && !text.StartsWith("#"u8))
+            return ProjectFormat.BinaryLightingData;
+
+        // Some ProjectSettings entries contain JSON despite the .asset suffix.
+        // Require a complete valid container, never just a leading brace.
+        if (stream.Length <= 128 * 1024 * 1024 && (text.StartsWith("{"u8) || text.StartsWith("["u8)))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(stream);
+                if (json.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                    return ProjectFormat.JsonAsset;
+            }
+            catch (JsonException) { /* Leave unrecognized text to the YAML diagnostics. */ }
+            finally { stream.Position = 0; }
+        }
+        return ProjectFormat.Yaml;
     }
 }

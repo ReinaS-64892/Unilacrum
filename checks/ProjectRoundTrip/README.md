@@ -19,6 +19,7 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 - Assets、Packages、ProjectSettings の .unity と .prefab は [SceneArchive](../../schemas/project.proto) 内の ScenePackage を経由する。GameObject の属性、Transform と RectTransform の位置・回転・スケール、親子関係、ルート順、コンポーネント順は読み戻した SceneDocument から生成する。参照先のメッシュやマテリアルはプロジェクト内の別エントリーとして保持する。
 - 文書順、モデルに専用項目がないキー、UI 固有属性、タグ、元の浮動小数点表記などを補助データに残す。型付きの値は対応する箇所を空にして格納する。非標準の浮動小数点表記は同じ float 値の場合だけ再使用する。シーンの汎用コンポーネント、設定、PrefabInstance などは ScenePackage 内の文書から復元する。
 - シーンに未接続の文書と、.asset、.mat、.meta、.yaml などは順序と重複キーを保持する汎用の [YAML 文書モデル](../../schemas/yaml.proto) を使う。専用の型モデルへの変換率と構造の一致率は別に評価する。拡張子の一覧にないファイルでも先頭が `%YAML` または `--- !u!` なら検査対象にする。
+- 拡張子が .asset でも、128 MiB 以下で JSON のオブジェクトまたは配列としてファイル全体を読み取れる場合はバイト単位で保存する。LightingData.asset は、先頭に Unity YAML のヘッダーやコメントがなく最初の 4096 バイトに NUL を含む場合にバイナリ候補として同じ扱いにする。内部構造は解析しない。SHA-256 が一致した件数を `VerifiedByteAssets` の `JsonAsset` と `BinaryLightingData` に記録する。これらは ByteFiles の内数で、YAML 文書の構造一致数には含めない。
 - YAML の解析やモデル化に失敗したファイルは未検証とし、原文での代替復元を行わない。バイナリ版 .asset など YAML と判定したファイルが未対応の場合も同様。FBX 等の非 YAML ファイルは従来どおりバイト単位で保存・照合する。復元結果をバックアップとして扱わない。
 - `SceneModels` は格納したシーンと Prefab のファイル数。`SceneDocuments` は ScenePackage 経由の文書数。`GenericDocuments` は汎用モデルだけで格納した文書数で、`DetachedDocuments` はそのうち未接続の文書数。`MatchedDocuments` は `ComparedDocuments` のうち差分がない文書数。欠落・追加や未検証は比較済みの分母から外れるため、必ず Status、Changes、Incomplete も確認する。
 
