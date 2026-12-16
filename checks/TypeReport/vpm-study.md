@@ -69,6 +69,9 @@ MA 1.19.5、TexTransTool 1.0.2、Avatar Optimizer 1.9.25、VRChat SDK 3.10.6 の
 | ModularAvatarBoneProxy.boneReference | UnknownType 1 | Matched 1 |
 | MaterialModifier.OverrideProperties 内の PropertyType | UnknownType 1 | Matched 1 |
 | VRCAvatarDescriptor.baseAnimationLayers 内の mask | UnknownType 1 | Matched 1 |
+| AtlasTexture.AtlasSetting.TextureIndividualFineTuning 内の CompressionData.OverrideTextureFormat | UnknownType 1 | Matched 1 |
+| AtlasTextureExperimentalFeature.TextureIndividualFineTuning 内の CompressionData.OverrideTextureFormat | UnknownType 1 | Matched 1 |
+| TextureConfigurator.CompressionSetting.OverrideTextureFormat | UnknownType 1 | Matched 1 |
 | MergePhysBone の各設定内の curve と curveX/Y/Z | UnknownField 15 | Matched 15 |
 
-両方で4文書の往復が一致した。列挙型は整数として扱い、Unity のバージョンに依存する列挙値名は補完しない。AnimationCurve は参照型なので、C# の nullable 注釈があってもインラインのマッピングとして扱う。Unity 6000.0.67f1 での自作型の検証は `checks/test-types.sh` で行う。
+両方で7文書の往復が一致した。直下とネストの合計で Matched は 21 → 42、UnknownType は 6 → 0、UnknownField は 15 → 0。テストで省略した保存キーの Missing は 201 のまま。列挙型は整数として扱い、Unity のバージョンに依存する列挙値名は補完しない。AnimationCurve は参照型なので、C# の nullable 注釈があってもインラインのマッピングとして扱う。Unity 6000.0.67f1 での自作型の検証は `checks/test-types.sh` で行う。
