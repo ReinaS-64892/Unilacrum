@@ -21,8 +21,8 @@ internal sealed class ProjectComparison(Report report)
     public void Compare(string original, string restored, ProjectManifest? packed)
     {
         var baseline = packed?.Entries.ToDictionary(e => e.Path);
-        var before = Tree.Inventory(original, report);
-        var after = Tree.Inventory(restored, report);
+        var before = Tree.Inventory(original, report, countLinks: packed == null);
+        var after = Tree.Inventory(restored, report, countLinks: false);
         var trees = new List<string>();
         foreach (var path in before.Keys.Union(after.Keys))
         {
@@ -33,20 +33,28 @@ internal sealed class ProjectComparison(Report report)
                 report.Issue("inventory", "SourceAdded", path, "格納後に元側へ追加されたため再検査が必要", true);
             else if (baseline != null && baseline.ContainsKey(path) && !before.ContainsKey(path))
                 report.Issue("inventory", "SourceRemoved", path, "格納後に元側から消失したため再検査が必要", true);
-            else if (!before.TryGetValue(path, out bool a))
+            else if (!before.TryGetValue(path, out var a))
                 report.Issue("inventory", "Extra", path, "復元側にのみ存在");
-            else if (!after.TryGetValue(path, out bool b))
+            else if (!after.TryGetValue(path, out var b))
                 report.Issue("inventory", "Missing", path, "復元側で欠落");
-            else if (a != b) report.Issue("inventory", "FileKind", path, "ファイルとディレクトリの違い");
-            else if (a) report.Directories++;
+            else if (a.LinkTarget != null || b.LinkTarget != null)
+            {
+                if (a.LinkTarget == null || b.LinkTarget == null)
+                    report.Issue("inventory", "FileKind", path, "リンクと実体の違い");
+                else if (!LinkOptions.Paths.Equals(a.LinkTarget, b.LinkTarget))
+                    report.Issue("inventory", "LinkTarget", path, "リンクの参照先が変更された");
+                else report.VerifiedLinks++;
+            }
+            else if (a.Directory != b.Directory) report.Issue("inventory", "FileKind", path, "ファイルとディレクトリの違い");
+            else if (a.Directory) report.Directories++;
             else
             {
                 string stage = "open-original";
                 try
                 {
-                    using var first = File.OpenRead(Path.Combine(original, path));
+                    using var first = File.OpenRead(before[path].PhysicalPath);
                     stage = "open-restored";
-                    using var second = File.OpenRead(Path.Combine(restored, path));
+                    using var second = File.OpenRead(after[path].PhysicalPath);
                     stage = "detect-format";
                     var originalFormat = Tree.Detect(path, first);
                     var restoredFormat = Tree.Detect(path, second);
@@ -102,10 +110,10 @@ internal sealed class ProjectComparison(Report report)
             string stage = "compare-original";
             try
             {
-                using var first = File.OpenRead(Path.Combine(original, path));
+                using var first = File.OpenRead(before[path].PhysicalPath);
                 var a = Tree.ReadYaml(path, first);
                 stage = "compare-restored";
-                using var second = File.OpenRead(Path.Combine(restored, path));
+                using var second = File.OpenRead(after[path].PhysicalPath);
                 var b = Tree.ReadYaml(path, second);
                 stage = "compare";
                 CompareFile(path, a, b);

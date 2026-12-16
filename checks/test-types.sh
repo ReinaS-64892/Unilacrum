@@ -36,10 +36,12 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod TypeSmoke.Create
 test -f "$p/Library/ScriptAssemblies/Unilacrum.ScriptBindings.Editor.dll"
-# ProjectRoundTrip excludes symlinks from its inventory.
-mv "$p/Packages/$package" "$work/$package"
-dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes
-mv "$work/$package" "$p/Packages/$package"
+# Include the external editor package in the restored project as ordinary files.
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes \
+    --links follow --link-root "$PWD/packages/$package"
+restored="$work/check/private/Restored"
+test ! -L "$restored/Packages/$package"
+test -f "$restored/Packages/$package/Editor/ScriptBindings.cs"
 dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --vrchat-sdk \
     --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json" --bindings "$p/source-bindings.json"
 dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" --scenes \
@@ -94,9 +96,9 @@ PY
 dotnet run -c Release --project checks/BehaviourEdit -- "$work/types/private/scenes/F000001.ulac" "$work/edited.ulac"
 dotnet run -c Release --project src/Unilacrum.Cli -- scene-to-yaml "$work/edited.ulac" "$work/Edited.prefab"
 # Let Unity assign a fresh asset GUID to this second prefab.
-cp "$work/Edited.prefab" "$p/Assets/"
+cp "$work/Edited.prefab" "$restored/Assets/"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
-    "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
+    "$data/../Unity" -batchmode -nographics -quit -projectPath "$restored" \
     -logFile "$work/verify.log" -executeMethod TypeSmoke.Verify
-grep -qx passed "$p/verified.txt"
+grep -qx passed "$restored/verified.txt"
 echo "Unity reimported the edited script fields and preserved references."

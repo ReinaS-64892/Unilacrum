@@ -31,30 +31,73 @@ internal static class Tree
              name.StartsWith("UnityEngine", StringComparison.OrdinalIgnoreCase)));
     }
 
-    public static SortedDictionary<string, bool> Inventory(string root, Report report)
+    public static SortedDictionary<string, TreeEntry> Inventory(string root, Report report, bool countLinks)
     {
-        var result = new SortedDictionary<string, bool>(StringComparer.Ordinal);
-        void Visit(string path)
+        var result = new SortedDictionary<string, TreeEntry>(StringComparer.Ordinal);
+        var ancestors = new HashSet<string>(LinkOptions.Paths) { Path.TrimEndingDirectorySeparator(root) };
+
+        void Visit(string path, string full)
         {
-            var full = Path.Combine(root, path);
+            void Skip(string code, string reason) => report.Issue("inventory", code, path, reason, true);
+            bool followed = false;
+            if (new FileInfo(full).LinkTarget is string target)
+            {
+                if (report.Links.Mode == LinkMode.Ignore || Excluded(path))
+                {
+                    if (countLinks) report.IgnoredLinks++;
+                    Skip("Excluded", "リンクまたは対象外の配布物を除外");
+                    return;
+                }
+                try
+                {
+                    if (report.Links.Mode == LinkMode.Preserve)
+                    {
+                        var stored = report.Links.Target(root, full, target);
+                        result.Add(path, new(full, Directory.Exists(full), stored));
+                        if (countLinks) report.PreservedLinks++;
+                        return;
+                    }
+                    full = report.Links.Resolve(root, full);
+                    if (!Path.Exists(full))
+                    {
+                        Skip("LinkMissing", "リンク先が存在しないかアクセスできない");
+                        return;
+                    }
+                    followed = true;
+                }
+                catch (ArgumentException) { Skip("LinkPath", "正規化で意味が変わり得るリンク先"); return; }
+                catch (UnauthorizedAccessException) { Skip("LinkOutside", "許可された範囲外のリンク"); return; }
+                catch (InvalidDataException) { Skip("LinkCycle", "循環またはリンクの段数超過"); return; }
+                catch (NotSupportedException) { Skip("Excluded", "対象外の配布物へのリンク"); return; }
+                catch (IOException) { Skip("LinkRead", "リンク先を確認できない"); return; }
+            }
             var attributes = File.GetAttributes(full);
             bool directory = attributes.HasFlag(FileAttributes.Directory);
-            if (attributes.HasFlag(FileAttributes.ReparsePoint) || (!directory && Excluded(path)))
+            if (attributes.HasFlag(FileAttributes.ReparsePoint) || (!directory && (Excluded(path) || Excluded(full))))
             {
-                report.Issue("inventory", "Excluded", path, "リンクまたは対象外の配布物を除外", true);
+                Skip("Excluded", "リンクまたは対象外の配布物を除外");
                 return;
             }
-            result.Add(path, directory);
-            if (directory)
-                foreach (string child in Directory.EnumerateFileSystemEntries(full))
-                    Visit(path + "/" + Path.GetFileName(child));
+            full = Path.TrimEndingDirectorySeparator(full);
+            if (directory && !ancestors.Add(full))
+            {
+                Skip("LinkCycle", "リンク先が祖先ディレクトリ");
+                return;
+            }
+            if (followed && countLinks) report.FollowedLinks++;
+            result.Add(path, new(full, directory));
+            if (!directory) return;
+            foreach (string child in Directory.EnumerateFileSystemEntries(full))
+                Visit(path + "/" + Path.GetFileName(child), child);
+            ancestors.Remove(full);
         }
         foreach (var directory in Roots)
         {
-            if (Directory.Exists(Path.Combine(root, directory))) Visit(directory);
+            var full = Path.Combine(root, directory);
+            if (Directory.Exists(full) || new DirectoryInfo(full).LinkTarget != null) Visit(directory, full);
             else report.Issue("inventory", "MissingRoot", directory, "必須ディレクトリが存在しない", true);
         }
-        if (!result.TryGetValue("ProjectSettings/ProjectVersion.txt", out var isDir) || isDir)
+        if (!result.TryGetValue("ProjectSettings/ProjectVersion.txt", out var version) || version.Directory)
             report.Issue("inventory", "MissingVersion", "ProjectSettings/ProjectVersion.txt",
                 "Unity バージョン情報が存在しない", true);
         return result;

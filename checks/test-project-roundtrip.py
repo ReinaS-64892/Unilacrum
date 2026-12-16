@@ -15,7 +15,7 @@ tool = ["dotnet", str(project / "bin/Release/net10.0/ProjectRoundTrip.dll")]
 def run(expected, *args):
     result = subprocess.run([*tool, *args], capture_output=True)
     assert result.returncode == expected, (result.stdout, result.stderr)
-    share = (args[-2] if args[-1] in ("--scenes", "--model") else args[-1]) / "share"
+    share = args[3 if args[0] == "compare" else 2] / "share"
     for data in [result.stdout, result.stderr, *(p.read_bytes() for p in share.iterdir())]:
         for secret in [b"SECRET", str(work).encode(), guid.encode(), b"12345678912345678",
                        b"TopSecret", b"U0VDUkVU", b"536563726574", b"c" * 32, b"d" * 32, b"11500000"]:
@@ -113,6 +113,75 @@ Transform:
     result = run(2, "run", mixed, work / "mixed-invalid", "--model")
     assert not result["VerifiedByteAssets"] and result["Counts"]["NulInPrefix"] == 1
     assert result["Incomplete"] == 2
+    # Portable file/directory aliases and an external embedded package.
+    linked = shutil.copytree(src, work / "linked")
+    ext = work / "SECRET-external"
+    ext.mkdir()
+    write(ext / "entry.yaml", "SECRET: TopSecret\n")
+    (linked / "Packages/fixture").symlink_to(ext, target_is_directory=True)
+    (linked / "Assets/alias.txt").symlink_to("../ProjectSettings/ProjectVersion.txt")
+    (linked / "Assets/absolute.txt").symlink_to(linked / "Assets/SECRET.fbx")
+    (linked / "Assets/dir").symlink_to("Empty", target_is_directory=True)
+    (linked / "Assets/chain.txt").symlink_to("alias.txt")
+    allow = ["--link-root", ext]
+    ignored = run(2, "run", linked, work / "ignored", "--links", "ignore")
+    assert ignored["IgnoredLinks"] == ignored["Counts"]["Excluded"] == 5
+    assert not (work / "ignored/private/Restored/Assets/alias.txt").exists()
+    outside = run(2, "run", linked, work / "outside", "--links", "follow")
+    assert outside["Counts"] == {"LinkOutside": 1}
+    hold = work / "preserve"
+    kept = run(0, "run", linked, hold, "--links", "preserve", "--model", *allow)
+    assert kept["VerifiedLinks"] == kept["PreservedLinks"] == 5
+    restored = hold / "private/Restored"
+    assert (restored / "Assets/alias.txt").readlink() == Path("../ProjectSettings/ProjectVersion.txt")
+    assert (restored / "Assets/absolute.txt").resolve() == restored / "Assets/SECRET.fbx"
+    assert (restored / "Assets/dir").is_symlink() and (restored / "Assets/dir").is_dir()
+    assert (restored / "Packages/fixture").resolve() == ext
+    # No external links without explicit permission, even in a standalone restore.
+    archive = hold / "private/project.ulac"
+    assert subprocess.run([*tool, "restore", archive, work / "denied"]).returncode == 2
+    assert not (work / "denied/private/Restored").exists()
+    subprocess.run([*tool, "restore", archive, work / "allowed", *allow], check=True)
+    assert (work / "allowed/private/Restored/Packages/fixture").is_symlink()
+    (restored / "Assets/alias.txt").unlink()
+    (restored / "Assets/alias.txt").symlink_to("absolute.txt")
+    changed = run(1, "compare", linked, restored, work / "retarget", "--links", "preserve", *allow)
+    assert changed["Counts"] == {"LinkTarget": 1}
+    flat = work / "follow"
+    copied = run(0, "run", linked, flat, "--model", "--links", "follow", *allow)
+    assert copied["FollowedLinks"] == 5 and copied["VerifiedLinks"] == 0
+    materialized = flat / "private/Restored"
+    assert not any(p.is_symlink() for p in materialized.rglob("*"))
+    assert (materialized / "Assets/dir").is_dir()
+    assert (materialized / "Assets/chain.txt").read_bytes() == (linked / "Assets/alias.txt").read_bytes()
+    assert (materialized / "Packages/fixture/entry.yaml").is_file()
+    write(materialized / "Packages/fixture/entry.yaml", "SECRET: changed\n")
+    changed = run(1, "compare", linked, materialized, work / "changed", "--links", "follow", *allow)
+    assert changed["Counts"] == {"Value": 1}
+    # A permitted external directory cannot extend its own permissions.
+    beyond = work / "SECRET-unlisted"
+    beyond.mkdir()
+    write(beyond / "private.txt", "SECRET")
+    (ext / "jump").symlink_to(beyond, target_is_directory=True)
+    (linked / "Assets/via-prefix.txt").symlink_to(ext / "jump/private.txt")
+    guarded = run(2, "run", linked, work / "guarded", "--links", "follow", *allow)
+    assert guarded["Counts"] == {"LinkOutside": 2}, guarded
+    assert not (work / "guarded/private/Restored/Assets/via-prefix.txt").exists()
+    assert not (work / "guarded/private/Restored/Packages/fixture/jump").exists()
+    (linked / "Assets/via-prefix.txt").unlink()
+    ext.rename(work / "external-offline")
+    subprocess.run([*tool, "restore", flat / "private/project.ulac", work / "offline-copy"], check=True)
+    assert (work / "offline-copy/private/Restored/Packages/fixture/entry.yaml").is_file()
+    (linked / "Packages/fixture").unlink()
+    (linked / "Assets/loop").symlink_to(".", target_is_directory=True)
+    (linked / "Assets/broken").symlink_to("missing")
+    (linked / "Assets/self").symlink_to("self")
+    kept = run(0, "run", linked, work / "keepbroken", "--links", "preserve")
+    assert kept["VerifiedLinks"] == 7
+    assert (work / "keepbroken/private/Restored/Assets/broken").is_symlink()
+    (linked / "Assets/hidden.txt").symlink_to("missing.assetbundle")
+    bad = run(2, "run", linked, work / "loop", "--links", "follow")
+    assert bad["Counts"] == {"LinkMissing": 1, "LinkCycle": 2, "Excluded": 1}, bad
     # Same distribution as the large report: 8 x 5 + 1 prefab links, 1 scene link.
     render = shutil.copytree(src, work / "render")
     folder = render / "Assets"

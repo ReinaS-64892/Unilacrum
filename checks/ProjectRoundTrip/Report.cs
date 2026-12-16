@@ -20,7 +20,9 @@ internal sealed class Report : IDisposable
     readonly Dictionary<(string Stage, string Code, string Kind, int? ClassId, int? Error), List<Difference>> samples = [];
     readonly Dictionary<(string Stage, string Code, string Kind, int? ClassId, int? Error), int> groups = [];
     readonly Dictionary<(string Directory, string Code), int> folders = [];
-    readonly HashSet<string> excluded = [];
+    readonly HashSet<(string Path, string Code)> excluded = [];
+    public required LinkOptions Links { get; init; }
+    public int PreservedLinks, FollowedLinks, IgnoredLinks, VerifiedLinks;
     readonly HashSet<(string File, string Code)> parseErrors = [];
     public int SuppressedDuplicates { get; private set; }
 
@@ -74,7 +76,7 @@ internal sealed class Report : IDisposable
         int document = 0, string position = "", int before = 0, int after = 0,
         int? classId = null, string? script = null, int? errorCode = null)
     {
-        if ((stage == "inventory" && code == "Excluded" && !excluded.Add(file)) ||
+        if ((stage == "inventory" && (code == "Excluded" || code.StartsWith("Link", StringComparison.Ordinal)) && !excluded.Add((file, code))) ||
             (stage is "parse" or "index" && !parseErrors.Add((file, code))))
         {
             SuppressedDuplicates++;
@@ -153,6 +155,7 @@ internal sealed class Report : IDisposable
             VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides,
             VerifiedSettings, VerifiedLinkedRenderers, RenderingLinkReasons, RenderingReferenceStatus,
             VerifiedNonDefaultAttributes, Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
+            LinkMode = Links.Mode.ToString(), PreservedLinks, FollowedLinks, IgnoredLinks, VerifiedLinks,
             VerifiedByteAssets, CheckModel, SceneModels, SceneDocuments, GenericDocuments, DetachedDocuments,
             ComparedDocuments, MatchedDocuments,
             ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
@@ -162,6 +165,7 @@ internal sealed class Report : IDisposable
         md.AppendLine($"**{Status}**　差分 {Changes} 件、未検証・エラー {Incomplete} 件");
         md.AppendLine($"\nYAML {YamlFiles} 件、バイト比較 {ByteFiles} 件、フォルダー {Directories} 件、参照 {References} 件、対応付けた ID 変更 {RemappedIds} 件");
         md.AppendLine($"\n構造一致 {MatchedDocuments} / 比較文書 {ComparedDocuments}、シーンモデル経由 {SceneDocuments}、汎用文書 {GenericDocuments}（うち未接続 {DetachedDocuments}）");
+        md.AppendLine($"\nリンク {Links.Mode}　保持 {PreservedLinks}、実体化 {FollowedLinks}、除外 {IgnoredLinks}、リンク一致 {VerifiedLinks}");
         md.AppendLine("\n対象は Assets、Packages、ProjectSettings。Unity の実行時動作は判定に含めない。");
         md.AppendLine($"\nプロジェクト構造の差分 {projectChanges} 件、未検証 {projectIncomplete} 件");
         if (CheckScenes)

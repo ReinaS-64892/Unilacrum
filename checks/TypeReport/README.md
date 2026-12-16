@@ -93,7 +93,7 @@ ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 
 Unity で開き直すと **Tools → Unilacrum** に出力メニューが現れる。`manifest.json` の編集やランタイムの導入は不要。リンク先はそのまま残し、出力した JSON はプロジェクト外に保管する。
 
-ProjectRoundTrip はシンボリックリンクを除外として報告する。往復検査はリンクの追加前に行うか、Unity を閉じて `unlink "$project/Packages/$pkg"` でリンクだけを外してから行う。
+ProjectRoundTrip でこのパッケージを含めるには、上記の変数を使って `--links follow --link-root "$PWD/packages/$pkg"` を付ける。リンク自体を復元するなら `follow` を `preserve` に替える。[リンクの扱い](../ProjectRoundTrip/README.md#シンボリックリンクを扱う) を参照。
 
 ## 外部プラグインの指定と照合
 

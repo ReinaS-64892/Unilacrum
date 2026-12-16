@@ -16,11 +16,15 @@ message FileEntry {
     FALLBACK = 3;
     SCENE_MODEL = 4;
     UNAVAILABLE = 5;
+    SYMLINK = 6;
   }
   string path = 1;
   Encoding encoding = 2;
   bytes sha256 = 3;
   int64 size = 4;
+  // Only SYMLINK entries. Internal targets are relative to the link's parent.
+  string link_target = 5;
+  bool directory_link = 6;
 }
 
 // A document header without nodes is supplied entirely by the scene package.

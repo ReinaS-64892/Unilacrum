@@ -15,14 +15,21 @@ internal static class ProjectPackage
     {
         var manifest = new ProjectManifest { Major = 1 };
         using var zip = new ZipArchive(File.Open(package, FileMode.CreateNew, FileAccess.Write), ZipArchiveMode.Create);
-        foreach (var (path, directory) in Tree.Inventory(source, report))
+        foreach (var (path, item) in Tree.Inventory(source, report, countLinks: true))
         {
             report.Id(path);
             var entry = new FileEntry { Path = path };
             int index = manifest.Entries.Count;
             manifest.Entries.Add(entry);
-            if (directory) continue;
-            using var file = File.OpenRead(Path.Combine(source, path));
+            if (item.LinkTarget is string target)
+            {
+                entry.Encoding = Mode.Symlink;
+                entry.LinkTarget = target;
+                entry.DirectoryLink = item.Directory;
+                continue;
+            }
+            if (item.Directory) continue;
+            using var file = File.OpenRead(item.PhysicalPath);
             using var buffer = new MemoryStream();
             Stream payload = file;
             entry.Encoding = Mode.Opaque;
@@ -98,19 +105,32 @@ internal static class ProjectPackage
         var manifest = ProjectManifest.Parser.ParseFrom(input);
         if (manifest.Major != 1) throw new NotSupportedException();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var links = new List<(FileEntry Entry, string Target)>();
         foreach (var entry in manifest.Entries)
         {
             var parts = entry.Path.Split('/');
             if (!Tree.Roots.Contains(parts[0]) || parts.Any(p => p is "" or "." or ".." ||
                 p.Contains('\\') || p.Contains(':') || p.Contains('\0')) || !paths.Add(entry.Path) ||
-                (entry.Encoding != Mode.Directory && (Tree.Excluded(entry.Path) || parts.Length == 1)))
+                (entry.Encoding != Mode.Directory && Tree.Excluded(entry.Path)) ||
+                (parts.Length == 1 && entry.Encoding is not (Mode.Directory or Mode.Symlink)))
                 throw new InvalidDataException();
+            // An entry can never be written through a link or under a file.
+            if (parts.Length > 1 && !directories.Contains(entry.Path[..entry.Path.LastIndexOf('/')]))
+                throw new InvalidDataException();
+            if (entry.Encoding == Mode.Directory) directories.Add(entry.Path);
+            if (entry.Encoding == Mode.Symlink)
+            {
+                var target = report.Links.Target(destination, Path.Combine(destination, entry.Path), entry.LinkTarget);
+                links.Add((entry, target));
+            }
         }
         if (Path.Exists(destination)) throw new IOException();
         Directory.CreateDirectory(destination);
         for (int i = 0; i < manifest.Entries.Count; i++)
         {
             var entry = manifest.Entries[i];
+            if (entry.Encoding == Mode.Symlink) continue;
             if (entry.Encoding == Mode.Unavailable)
             {
                 if (!report.CheckModel) report.Issue("restore", "Unavailable", entry.Path, "未格納の文書", true);
@@ -147,6 +167,21 @@ internal static class ProjectPackage
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 report.Error("restore", entry.Path, ex);
+            }
+        }
+
+        // Only after every ordinary payload has been written.
+        foreach (var (entry, target) in links)
+        {
+            try
+            {
+                var path = Path.Combine(destination, entry.Path);
+                if (entry.DirectoryLink) Directory.CreateSymbolicLink(path, target);
+                else File.CreateSymbolicLink(path, target);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                report.Error("restore-link", entry.Path, ex);
             }
         }
     }

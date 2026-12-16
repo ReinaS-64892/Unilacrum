@@ -14,6 +14,8 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 `--model` は SceneDocument と汎用 YAML 文書モデルを使い、原文なしで全 YAML 文書を往復検査する。型解析用の scripts.json が必要な場合は従来の `--scenes` を使う。[プロジェクト往復テストの手順と判定範囲](checks/ProjectRoundTrip/README.md) に従い、共通形式から新しいプロジェクトを生成し、ID の再採番を考慮して構造と参照先を比較する。解析用に共有するファイルは **share/report.json**。private/ には非公開アセット本体が含まれるため共有しない。
 
+[シンボリックリンクの扱い](checks/ProjectRoundTrip/README.md#シンボリックリンクを扱う) は `--links ignore`（既定）、`--links preserve`（リンクを再作成）、`--links follow`（実体を収録）から選べる。プロジェクト外の参照先には `--link-root DIR` を指定する。
+
 ## MonoBehaviour の型解析
 
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。

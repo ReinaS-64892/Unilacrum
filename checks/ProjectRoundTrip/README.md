@@ -30,6 +30,28 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- restore "/path/to/mod
 dotnet run -c Release --project checks/ProjectRoundTrip -- compare "/path/to/MyGame" "/path/to/replay/private/Restored" "/path/to/recheck"
 ```
 
+## シンボリックリンクを扱う
+
+`run` と `compare` の末尾に `--links` を指定する。ファイルとディレクトリの両方に適用する。入力プロジェクト自体と出力先には実ディレクトリを使う。
+
+| 指定 | アーカイブと復元 | 比較対象 |
+|---|---|---|
+| `--links ignore`（既定） | リンクを除外し、従来どおり Excluded として未検証にする | リンク以外 |
+| `--links preserve` | リンク先の情報を保管し、通常ファイルの復元後にシンボリックリンクを作る | リンクの有無と正規化した参照先 |
+| `--links follow` | リンク先を元のリンク位置に実ファイル・実ディレクトリとして格納する | 展開した内容。YAML は構造、その他は SHA-256 |
+
+```sh
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "$project" "$HOME/results-follow" --model \
+  --links follow --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.bindings"
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "$project" "$HOME/results-preserve" --model \
+  --links preserve --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.bindings"
+```
+
+- プロジェクト外を指す場合は必要な実ディレクトリを `--link-root DIR` で個別に許可する。複数指定可能。許可範囲外は LinkOutside として未検証にする。実行中にリンクを変更しない。信頼できるプロジェクトとアーカイブで使用する。
+- preserve は内部の絶対リンクを復元先に合わせて相対化する。外部リンクは絶対パスにして保持するため、単独の `restore` にも該当する `--link-root` が必要。リンク先そのものは検査せず、切れたリンクや循環も保持できる。復元後に外部リンクを通じて編集すると外部の実体に反映される。OS によってリンクの作成権限が必要になる。
+- follow は単独の `restore` 時に元のリンク先を必要としない。同じ実体への別名は別々に格納するため、容量の増加や .meta の GUID 重複に注意する。循環と64段以上の連鎖は LinkCycle、存在しない参照先は LinkMissing として扱う。リンク先の途中にあるリンクも検査する。どちらの方式でも `alias/../file` のように途中の名前の後で親に戻る経路は LinkPath として見送る。先頭の `../` は使える。
+- `--scenes --links follow` の追加検査は実体化後の復元先を走査する。preserve の追加検査はリンク先を辿らない。共有レポートの LinkMode は選択した方式、IgnoredLinks・PreservedLinks・FollowedLinks は元側での処理数、VerifiedLinks はリンク先の一致件数。リンク先の実名・パスは共有レポートに含めない。
+
 ## 共有するもの
 
 **解析を依頼するときは share/report.json だけでよい。** 読みやすい一覧は share/report.md にも出力する。共有先には件数、工程、ファイル種別、実行内の匿名番号、文書番号、行、構造上の位置、固定の分類と説明だけを記録する。実際のパス、オブジェクト名、独自キー、値、GUID、fileID、ファイルハッシュ、バイナリ、ソース、例外原文、スタックトレース、Unity ログは載せない。件数や位置などのメタデータは残る。
@@ -48,7 +70,7 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- compare "/path/to/MyG
 
 ## 仕組みと判定範囲
 
-1. Assets、Packages、ProjectSettings のファイルと空フォルダーを列挙する。Library、Temp、Logs、ユーザー設定、ルート直下の独自ファイル、プロジェクト外の依存パッケージは収録しない。リンク、UnityEngine/UnityEditor で始まる DLL、.assetbundle、.bundle、.unity3d は除外して未検証扱いにする。
+1. Assets、Packages、ProjectSettings のファイルと空フォルダーを列挙する。Library、Temp、Logs、ユーザー設定、ルート直下の独自ファイル、プロジェクト外の依存パッケージは既定では収録しない。リンクは上記の指定に従う。UnityEngine/UnityEditor で始まる DLL、.assetbundle、.bundle、.unity3d は除外して未検証扱いにする。
 2. [project.proto](../../schemas/project.proto) の目録と各ペイロードを ZIP に格納する。Unity YAML と .meta は原文なしの [yaml.proto](../../schemas/yaml.proto) から再生成する。FBX、画像、C#、JSON などはストリームで保管し、復元後に SHA-256 でバイト比較する。通常モードと --scenes では YAML の解析・再生成に失敗した場合、バイナリ版 .asset、128 MiB 超の YAML は原本を保管し、構造は未検証とする。プロジェクト用 .ulac は ScenePackage.Read の入力には使えない。
 3. アーカイブを閉じて開き直し、サイズとハッシュを確認しながら別のディレクトリに展開する。原本と再生成物のファイル構成、文書クラス、stripped、マッピングのキー・値・順序、配列順、タグ、スカラー値を比較する。コメント、引用形式、空白、改行などの表記差は比較しない。浮動小数点などの文字列表記の違いは検出する。
 4. GUID は .meta の対応パス、fileID は該当ファイルの文書位置に置き換えて参照先を比較する。ID だけの一貫した再採番は許容し、別の対象への付け替えは検出する。重複 GUID は未検証扱い。組み込み・外部パッケージ・FBX 内のサブアセットなど、対応先を証明できない ID は元の値で比較する。独自の ID 文字列や YAML 以外に埋め込まれた ID の置換には対応しない。文書順の変更は差分になり得る。元からある参照切れの修復は行わない。
