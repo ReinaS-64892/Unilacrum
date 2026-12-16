@@ -34,7 +34,7 @@ run_unity restored Check
 grep -F "UNILACRUM_YAML_OK $version" "$work/restored.log"
 
 # Regenerate the entire source fixture through the project archive too.
-dotnet run -c Release --project checks/ProjectRoundTrip -- run "$work/source" "$work/project-check"
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "$work/source" "$work/project-check" --model
 # The oracle is external test data, outside Assets, Packages and ProjectSettings.
 cp "$work/source/ids.txt" "$work/project-check/private/Restored/"
 run_unity project-check/private/Restored Check

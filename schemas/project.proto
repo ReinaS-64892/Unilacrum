@@ -1,5 +1,6 @@
 syntax = "proto3";
 package unilacrum.project.v1;
+import "yaml.proto";
 option csharp_namespace = "Unilacrum.ProjectTest.Wire";
 
 // Private project archive. Payload entry names are derived from the zero-based index.
@@ -13,9 +14,18 @@ message FileEntry {
     YAML_TREE = 1;
     OPAQUE = 2;
     FALLBACK = 3;
+    SCENE_MODEL = 4;
+    UNAVAILABLE = 5;
   }
   string path = 1;
   Encoding encoding = 2;
   bytes sha256 = 3;
   int64 size = 4;
+}
+
+// A document header without nodes is supplied entirely by the scene package.
+// For typed objects the layout retains only extra fields and presentation.
+message SceneArchive {
+  bytes scene_package = 1;
+  repeated unilacrum.yaml.v1.Document layout = 2;
 }

@@ -15,7 +15,7 @@ tool = ["dotnet", str(project / "bin/Release/net10.0/ProjectRoundTrip.dll")]
 def run(expected, *args):
     result = subprocess.run([*tool, *args], capture_output=True)
     assert result.returncode == expected, (result.stdout, result.stderr)
-    share = (args[-2] if args[-1] == "--scenes" else args[-1]) / "share"
+    share = (args[-2] if args[-1] in ("--scenes", "--model") else args[-1]) / "share"
     for data in [result.stdout, result.stderr, *(p.read_bytes() for p in share.iterdir())]:
         for secret in [b"SECRET", str(work).encode(), guid.encode(), b"12345678912345678",
                        b"TopSecret", b"U0VDUkVU", b"536563726574", b"c" * 32, b"d" * 32, b"11500000"]:
@@ -141,6 +141,74 @@ MeshRenderer:
     assert result["RenderingReferenceStatus"] == {"MeshAssetOnly": 42, "MaterialMissingGuid": 42}
     assert result["VerifiedSettings"] == dict(OcclusionCullingSettings=1, RenderSettings=1,
                                                LightmapSettings=1, NavMeshSettings=1)
+    # The model archive is the only input to a second, independent restore.
+    model = shutil.copytree(render, work / "model")
+    scene = model / "Assets/SECRET.unity"
+    write(scene, scene.read_text().replace("--- !u!4 &2\nTransform:", "--- !u!224 &2\nRectTransform:")
+          .replace("m_Name: SECRET", "m_Name: SECRET\n  m_StaticEditorFlags: -1\n  SECRET: [1, 2, 3]")
+          .replace("m_LocalPosition: {x: 0,", "m_AnchorMin: {x: 0, y: 1}\n  m_LocalPosition: {x: 0.000,")
+          + """--- !u!1660057539 &987
+SceneRoots:
+  m_Roots: [{fileID: 2}]
+  SECRET: TopSecret
+--- !u!7001 &999
+Future:
+  SECRET: [{fileID: 1}, {fileID: 2}]
+""")
+    write(model / "Packages/SECRET.newformat", "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &1\nMaterial:\n  SECRET: 9\n")
+    write(model / "ProjectSettings/SECRET.yaml", "SECRET: [a, b, c]\n")
+    model_out = work / "model-results"
+    result = run(0, "run", model, model_out, "--model")
+    assert result["CheckModel"] and result["SceneModels"] == 10, result
+    assert result["SceneDocuments"] == 173 and result["DetachedDocuments"] == 1, result
+    assert result["GenericDocuments"] == 7, result
+    assert result["MatchedDocuments"] == result["ComparedDocuments"] == 180
+    archive = model_out / "private/project.ulac"
+    with zipfile.ZipFile(archive) as z:
+        assert sum(b"scene.pb" in z.read(n) for n in z.namelist()) == 10
+    isolated = work / "isolated"
+    model.rename(work / "offline")
+    shutil.rmtree(model_out / "private/Restored")
+    subprocess.run([*tool, "restore", archive, isolated], check=True)
+    (work / "offline").rename(model)
+    rebuilt = isolated / "private/Restored"
+    run(0, "compare", model, rebuilt, work / "recheck")
+    # Change component and sibling order without changing either set of IDs.
+    ref = rebuilt / "Assets/SECRET0.prefab"
+    clean = ref.read_text()
+    def swap(text, a, b):
+        assert a in text and b in text
+        return text.replace(a, "TEMP").replace(b, a).replace("TEMP", b)
+    changed = swap(clean, "component: {fileID: 3}", "component: {fileID: 4}")
+    write(ref, swap(changed, "{fileID: 12}", "{fileID: 22}"))
+    result = run(1, "compare", model, rebuilt, work / "model-order")
+    assert result["Counts"]["ComponentOrder"] == 1 and result["Counts"]["HierarchyOrder"] == 1
+    write(ref, clean)
+    target = rebuilt / "ProjectSettings/SECRET.yaml"
+    write(target, "SECRET: [a, c]\n")
+    asset = rebuilt / "Assets/SECRET.asset"
+    write(asset, asset.read_text().replace("  SECRET: 536563726574", "  SECRETadded: 3"))
+    ref = rebuilt / "Assets/SECRET0.prefab"
+    write(ref, ref.read_text().replace("m_Father: {fileID: 2}", "m_Father: {fileID: 12}", 1))
+    write(rebuilt / "Packages/SECRET.newformat", "--- !u!21 &1\nMaterial:\n  SECRET: 10\n")
+    result = run(1, "compare", model, rebuilt, work / "model-diff")
+    for code in ("FieldMissing", "FieldAdded", "ItemMissing", "ReferenceTarget", "Value"):
+        assert result["Counts"][code] == 1, result["Counts"]
+    assert result["MatchedDocuments"] == 176
+    issues = (work / "model-diff/private/issues.jsonl").read_text().splitlines()
+    assert len(issues) == result["Changes"]
+    assert {json.loads(row)["Code"] for row in issues} == set(result["Counts"])
+    write(target, "SECRET: [a, b, extra, c]\n")
+    write(asset, asset.read_text().split("--- !u!114 &-2")[0])
+    write(rebuilt / "Packages/SECRET.newformat", "--- !u!21 &1\nMaterial:\n  SECRET: 9\n--- !u!21 &2\nMaterial:\n  SECRET: 10\n")
+    result = run(1, "compare", model, rebuilt, work / "model-count")
+    for code in ("ItemAdded", "DocumentMissing", "DocumentAdded"):
+        assert result["Counts"][code] == 1, result["Counts"]
+    # Failed model imports must not be replaced by the original YAML.
+    write(scene, "--- !u!1 &1\nGameObject:\n  m_Name: SECRET\n")
+    broken = work / "broken-model"
+    result = run(2, "run", model, broken, "--model")
+    assert result["Status"] == "incomplete" and not (broken / "private/Restored/Assets/SECRET.unity").exists()
     large = shutil.copytree(src, work / "large")
     for i in range(505):
         write(large / "Assets" / f"SECRET{i}.assetbundle", "SECRET")

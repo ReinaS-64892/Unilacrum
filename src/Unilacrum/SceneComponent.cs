@@ -72,6 +72,14 @@ namespace Unilacrum
             return doc;
         }
 
+        // Mutable view over the complete tree, including non-component Unity documents.
+        public static ComponentValue FromDocument(Document document)
+        {
+            var root = new ComponentValue(document, 0);
+            if (!root.IsWholeDocument) throw new InvalidDataException("Trailing document nodes.");
+            return root;
+        }
+
         internal ComponentValue(Document doc, int first)
         {
             document = doc;

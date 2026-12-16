@@ -9,10 +9,10 @@
 ## 非公開プロジェクトの往復テスト
 
 ```sh
-dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame" "/path/to/new-results" --scenes
+dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame" "/path/to/new-results" --model
 ```
 
-[プロジェクト往復テストの手順と判定範囲](checks/ProjectRoundTrip/README.md) に従い、共通形式から新しいプロジェクトを生成し、ID の再採番を考慮して構造と参照先を比較する。解析用に共有するファイルは **share/report.json**。private/ には非公開アセット本体が含まれるため共有しない。
+`--model` は SceneDocument と汎用 YAML 文書モデルを使い、原文なしで全 YAML 文書を往復検査する。型解析用の scripts.json が必要な場合は従来の `--scenes` を使う。[プロジェクト往復テストの手順と判定範囲](checks/ProjectRoundTrip/README.md) に従い、共通形式から新しいプロジェクトを生成し、ID の再採番を考慮して構造と参照先を比較する。解析用に共有するファイルは **share/report.json**。private/ には非公開アセット本体が含まれるため共有しない。
 
 ## MonoBehaviour の型解析
 

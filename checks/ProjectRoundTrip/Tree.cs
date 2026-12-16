@@ -76,12 +76,11 @@ internal static class Tree
     {
         if (UnityProject.IsYamlPath(path)) return true;
         // Also cover text-serialized Unity formats not yet in the extension table.
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".lighting" or ".spriteatlas" or ".rendertexture"
-            or ".cubemap" or ".guiskin" or ".terrainlayer" or ".mixer" or ".preset" or ".flare" or ".fontsettings"))
-            return false;
-        Span<byte> prefix = stackalloc byte[16];
+        Span<byte> prefix = stackalloc byte[128];
         int count = stream.Read(prefix);
         stream.Position = 0;
-        return prefix[..count].IndexOf("%YAML"u8) >= 0;
+        var text = prefix[..count];
+        if (text.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) text = text[3..];
+        return text.StartsWith("%YAML"u8) || text.StartsWith("--- !u!"u8);
     }
 }

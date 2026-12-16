@@ -8,8 +8,13 @@ internal sealed record Difference(string Stage, string Code, string File, string
     int Document, string Position, int LineBefore, int LineAfter, string Reason, string DirectoryId,
     int? ClassId, string? Script, int? ErrorCode);
 
-internal sealed class Report
+internal sealed class Report : IDisposable
 {
+    private StreamWriter? issueLog;
+    public void StartIssueLog(string directory) =>
+        issueLog = new StreamWriter(File.Open(Path.Combine(directory, "issues.jsonl"), FileMode.CreateNew, FileAccess.Write));
+    public void Dispose() => issueLog?.Dispose();
+
     readonly Dictionary<string, string> paths = new(StringComparer.Ordinal);
     public ComponentStatistics Components { get; } = new();
     readonly Dictionary<(string Stage, string Code, string Kind, int? ClassId, int? Error), List<Difference>> samples = [];
@@ -36,7 +41,9 @@ internal sealed class Report
     public Dictionary<string, int> RenderingReferenceStatus { get; } = [];
     public int VerifiedLinkedRenderers;
     public int VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides;
-    public bool CheckScenes;
+    public bool CheckModel, CheckScenes;
+    public int SceneModels, SceneDocuments, GenericDocuments, DetachedDocuments;
+    public int ComparedDocuments, MatchedDocuments;
     public int Scenes, SceneChanges, SceneIncomplete;
     public int Changes, Incomplete, YamlFiles, ByteFiles, Directories, References, RemappedIds;
     public string Status => Changes > 0 ? "different" : Incomplete > 0 ? "incomplete" : "matched";
@@ -87,6 +94,7 @@ internal sealed class Report
         folders[(folder, code)] = folders.GetValueOrDefault((folder, code)) + 1;
         if (!samples.TryGetValue(group, out var bucket)) samples[group] = bucket = [];
         if (bucket.Count < 500) bucket.Add(item);
+        issueLog?.WriteLine(JsonSerializer.Serialize(item));
         if (localIssues.Count < 10000) localIssues.Add(item);
     }
 
@@ -144,12 +152,15 @@ internal sealed class Report
             VerifiedPrefabInstances, VerifiedStripped, VerifiedOverrides,
             VerifiedSettings, VerifiedLinkedRenderers, RenderingLinkReasons, RenderingReferenceStatus,
             VerifiedNonDefaultAttributes, Components.Classes, Scripts = Components.ScriptCounts, Changes, Incomplete, ProjectChanges = projectChanges,
+            CheckModel, SceneModels, SceneDocuments, GenericDocuments, DetachedDocuments,
+            ComparedDocuments, MatchedDocuments,
             ProjectIncomplete = projectIncomplete, CheckScenes, Scenes, SceneChanges, SceneIncomplete, YamlFiles, ByteFiles, Directories,
             References, RemappedIds, Counts = reasons, Examples = examples };
         File.WriteAllText(Path.Combine(share, "report.json"), JsonSerializer.Serialize(summary, options));
         var md = new StringBuilder("# Unity プロジェクト構造比較\n\n");
         md.AppendLine($"**{Status}**　差分 {Changes} 件、未検証・エラー {Incomplete} 件");
         md.AppendLine($"\nYAML {YamlFiles} 件、バイト比較 {ByteFiles} 件、フォルダー {Directories} 件、参照 {References} 件、対応付けた ID 変更 {RemappedIds} 件");
+        md.AppendLine($"\n構造一致 {MatchedDocuments} / 比較文書 {ComparedDocuments}、シーンモデル経由 {SceneDocuments}、汎用文書 {GenericDocuments}（うち未接続 {DetachedDocuments}）");
         md.AppendLine("\n対象は Assets、Packages、ProjectSettings。Unity の実行時動作は判定に含めない。");
         md.AppendLine($"\nプロジェクト構造の差分 {projectChanges} 件、未検証 {projectIncomplete} 件");
         if (CheckScenes)

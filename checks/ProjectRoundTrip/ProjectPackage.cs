@@ -33,18 +33,32 @@ internal static class ProjectPackage
                 {
                     var yaml = Tree.ReadYaml(path, file);
                     stage = "encode";
-                    var message = YamlProtobuf.ToMessage(yaml, includeSource: false);
-                    stage = "render";
-                    // Test renderability while a private fallback is still available.
-                    YamlProtobuf.FromMessage(message);
-                    message.WriteTo(buffer);
+                    if (report.CheckModel && Path.GetExtension(path).ToLowerInvariant() is ".unity" or ".prefab")
+                    {
+                        stage = "model-import";
+                        ModelArchive.Encode(yaml, report).WriteTo(buffer);
+                        entry.Encoding = Mode.SceneModel;
+                    }
+                    else
+                    {
+                        var message = YamlProtobuf.ToMessage(yaml, includeSource: false);
+                        stage = "render";
+                        YamlProtobuf.FromMessage(message);
+                        message.WriteTo(buffer);
+                        entry.Encoding = Mode.YamlTree;
+                        report.GenericDocuments += message.Documents.Count;
+                    }
                     buffer.Position = 0;
                     payload = buffer;
-                    entry.Encoding = Mode.YamlTree;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     report.Error(stage, path, ex);
+                    if (report.CheckModel)
+                    {
+                        entry.Encoding = Mode.Unavailable;
+                        continue;
+                    }
                     entry.Encoding = Mode.Fallback;
                     file.Position = 0;
                 }
@@ -97,6 +111,11 @@ internal static class ProjectPackage
         for (int i = 0; i < manifest.Entries.Count; i++)
         {
             var entry = manifest.Entries[i];
+            if (entry.Encoding == Mode.Unavailable)
+            {
+                if (!report.CheckModel) report.Issue("restore", "Unavailable", entry.Path, "未格納の文書", true);
+                continue;
+            }
             var target = Path.Combine(destination, entry.Path);
             if (entry.Encoding == Mode.Directory) { Directory.CreateDirectory(target); continue; }
             try
@@ -107,12 +126,15 @@ internal static class ProjectPackage
                 using var file = File.Open(target, FileMode.CreateNew, FileAccess.Write);
                 switch (entry.Encoding)
                 {
+                    case Mode.SceneModel:
                     case Mode.YamlTree:
                         using (var buffer = new MemoryStream())
                         {
                             if (Copy(stream, buffer, entry.Size) != entry.Sha256) throw new InvalidDataException();
                             buffer.Position = 0;
-                            YamlProtobuf.Decode(buffer, file);
+                            if (entry.Encoding == Mode.SceneModel)
+                                ModelArchive.Decode(buffer, file, Path.GetExtension(entry.Path).ToLowerInvariant());
+                            else YamlProtobuf.Decode(buffer, file);
                         }
                         break;
                     case Mode.Opaque:
