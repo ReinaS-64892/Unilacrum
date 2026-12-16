@@ -190,4 +190,123 @@ public sealed class AnalysisTests : IDisposable
         Write(path, "not a PE");
         Assert.Throws<InvalidDataException>(() => MonoBehaviourAnalyzer.AnalyzeProject(root, new() { ExternalDlls = [path] }));
     }
+
+    void Plugin(string path, byte[] bytes)
+    {
+        var file = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, bytes);
+    }
+
+    [Fact]
+    public void ResolvesOnlyReachableDependenciesInSelectedDirectories()
+    {
+        var api = MetadataReference.CreateFromImage(Compile("TestEngineContract", Contracts));
+        var leaf = Compile("Leaf", "[System.Serializable] public struct Tuning { public float scale; }");
+        var middle = Compile("Middle", """
+            public abstract class Parent : UnityEngine.MonoBehaviour { public Tuning options; }
+            """, api, MetadataReference.CreateFromImage(leaf));
+        var main = Compile("Main", "public sealed class Lamp : Parent { public int power; }",
+            api, MetadataReference.CreateFromImage(middle));
+        Plugin("Assets/Main.dll", main);
+        Plugin("Assets/Plugins/Middle.dll", middle);
+        Plugin("Assets/Plugins/Leaf.dll", leaf);
+        Write("Assets/Plugins/Unused.dll", "not managed");
+        Write("Assets/Plugins/UnityEngine.CoreModule.dll", "excluded");
+        var options = new AnalysisOptions { ExternalDlls = ["Assets/Main.dll"] };
+        var isolated = MonoBehaviourAnalyzer.AnalyzeProject(root, options);
+        Assert.Single(isolated.Plugins);
+        Assert.Empty(isolated.Components);
+        Assert.Contains(isolated.Issues, i => i.Code == "MissingPluginDependency" && i.Location == "Main/Middle");
+
+        var result = MonoBehaviourAnalyzer.AnalyzeProject(root, options with { DllSearchDirectories = ["Assets/Plugins"] });
+        Assert.Equal(3, result.Plugins.Length);
+        Assert.Equal(2, result.Plugins.Count(p => p.Source == PluginSource.Dependency));
+        Assert.Equal(new[] { "options", "power" }, Assert.Single(result.Components).Fields.Select(f => f.Name));
+        Assert.Equal("Tuning", Assert.Single(result.DataTypes).Name);
+        Assert.DoesNotContain(result.Issues, i => i.Code == "InvalidPluginMetadata");
+        Plugin("Assets/Second/Middle.dll", middle);
+        var duplicate = MonoBehaviourAnalyzer.AnalyzeProject(root, options with
+            { DllSearchDirectories = ["Assets/Plugins", "Assets/Second"] });
+        Assert.Single(duplicate.Plugins);
+        Assert.Contains(duplicate.Issues, i => i.Code == "AmbiguousPluginDependency");
+        Plugin("Assets/Second/Middle.dll", leaf);
+        var mismatch = MonoBehaviourAnalyzer.AnalyzeProject(root, options with { DllSearchDirectories = ["Assets/Second"] });
+        Assert.Single(mismatch.Plugins);
+        Assert.Contains(mismatch.Issues, i => i.Code == "PluginIdentityMismatch");
+    }
+
+    [Fact]
+    public void SdkOptInResolvesNestedMetadataOnlyInRegisteredPackageAndAllowedAsmdef()
+    {
+        const string folder = "Packages/local-sdk/Runtime/VRCSDK/Plugins/";
+        Write("Packages/local-sdk/package.json", """{"name":"com.vrchat.avatars","version":"3.10.6"}""");
+        var plugin = Compile("VRCSDK3A", """
+            namespace Example {
+                public class Menu {
+                    [System.Serializable] public class Control { public string label; }
+                }
+            }
+            """);
+        Plugin(folder + "VRCSDK3A.dll", plugin);
+        Write(folder + "Other.dll", "unrelated");
+        Write(folder + "VRCSDK3A-Editor.dll", "not a runtime plugin");
+        Write("Packages/Other/Runtime/VRCSDK/Plugins/VRCSDKBase.dll", "wrong package");
+        Write("Assets/With/With.asmdef", """
+            {"name":"With","overrideReferences":true,"precompiledReferences":["VRCSDK3A.dll"]}
+            """);
+        Write("Assets/Without/Without.asmdef", """{"name":"Without","overrideReferences":true}""");
+        foreach (var name in new[] { "With", "Without" })
+            Write("Assets/" + name + "/Widget.cs", """
+                #nullable enable
+                public class Widget : UnityEngine.MonoBehaviour { public Example.Menu.Control? data; }
+                """);
+        Assert.Empty(MonoBehaviourAnalyzer.AnalyzeProject(root).Plugins);
+        var result = MonoBehaviourAnalyzer.AnalyzeProject(root, new() { IncludeVrchatSdk = true });
+        Assert.Equal(PluginSource.VrchatSdk, Assert.Single(result.Plugins).Source);
+        Assert.DoesNotContain(result.Issues, i => i.Code == "InvalidPluginMetadata");
+        Assert.Equal(FieldKind.Class, result.Components.Single(t => t.Assembly == "With").Fields.Single().Kind);
+        Assert.Equal(FieldKind.Unknown, result.Components.Single(t => t.Assembly == "Without").Fields.Single().Kind);
+        Assert.Equal("label", Assert.Single(Assert.Single(result.DataTypes).Fields).Name);
+    }
+
+    [Fact]
+    public void PluginCanReferenceEmbeddedSourceAssembly()
+    {
+        const string parent = "public abstract class Base : UnityEngine.MonoBehaviour { public int inherited; }";
+        var api = MetadataReference.CreateFromImage(Compile("TestEngineContract", Contracts));
+        var shared = MetadataReference.CreateFromImage(Compile("Shared", parent, api));
+        Plugin("Assets/Main.dll", Compile("Main", "public class Widget : Base {}", shared, api));
+        Write("Packages/shared/Shared.asmdef", """{"name":"Shared"}""");
+        Write("Packages/shared/Shared.cs", parent);
+        var analysis = MonoBehaviourAnalyzer.AnalyzeProject(root, new() { ExternalDlls = ["Assets/Main.dll"] });
+        Assert.DoesNotContain(analysis.Issues, i => i.Code == "MissingPluginDependency" && i.Location == "Main/Shared");
+        Assert.Equal("inherited", Assert.Single(Assert.Single(analysis.Components).Fields).Name);
+    }
+
+    [Fact]
+    public void IdentifierMustAgreeWithPluginGuidAndBeUnambiguous()
+    {
+        const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var api = MetadataReference.CreateFromImage(Compile("TestEngineContract", Contracts));
+        Plugin("Assets/Pair.dll", Compile("Pair", """
+            namespace Demo {
+                public class First : UnityEngine.MonoBehaviour {}
+                public class Second : UnityEngine.MonoBehaviour {}
+            }
+            """, api));
+        Write("Assets/Pair.dll.meta", "guid: " + guid);
+        var analysis = MonoBehaviourAnalyzer.AnalyzeProject(root, new() { ExternalDlls = ["Assets/Pair.dll"] });
+        var first = new ScriptBinding(guid, -21, "Pair", "Demo.First");
+        var other = first with { Name = "Demo.Second" };
+        var index = new ScriptIndex(analysis, [], [first, first with { Guid = guid.ToUpperInvariant() }]);
+        Assert.Equal(MatchStatus.ClassIdentifier, index.Resolve(guid, -21).Status);
+        Assert.Equal("Demo.First", index.Resolve(guid, -21).Component.Name);
+        Assert.Equal(MatchStatus.NeedsBinding, index.Resolve(guid, -22).Status);
+        Assert.Equal(MatchStatus.NoType, index.Resolve(new string('b', 32), -21).Status);
+        Assert.Equal(MatchStatus.Ambiguous, new ScriptIndex(analysis, [], [first, other]).Resolve(guid, -21).Status);
+        Assert.Equal(MatchStatus.NeedsBinding,
+            new ScriptIndex(analysis, [], [first with { Assembly = "Wrong" }]).Resolve(guid, -21).Status);
+        Assert.Equal("Demo.Second", new ScriptIndex(analysis, [other], [first]).Resolve(guid, -21).Component.Name);
+    }
 }

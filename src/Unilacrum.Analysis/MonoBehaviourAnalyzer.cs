@@ -10,7 +10,8 @@ public static class MonoBehaviourAnalyzer
         allowUnsafe: true, metadataImportOptions: MetadataImportOptions.All);
     private static readonly Lazy<MetadataReference[]> Framework = new(() =>
         new[] { "System.Private.CoreLib", "System.Runtime", "netstandard", "mscorlib", "System.Collections",
-                "System.Linq", "System.Runtime.InteropServices", "System.ComponentModel.Primitives" }
+                "System.Linq", "System.Runtime.InteropServices", "System.ComponentModel.Primitives",
+                "System.Collections.Immutable", "Microsoft.Win32.Registry" }
             .Select(name => MetadataReference.CreateFromFile(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),
                 name + ".dll"))).ToArray());
 
@@ -19,7 +20,7 @@ public static class MonoBehaviourAnalyzer
         "Color", "Color32", "Rect", "RectInt", "Bounds", "BoundsInt", "LayerMask", "AnimationCurve", "Gradient",
         "Quaternion", "Matrix4x4", "RectOffset", "Keyframe", "Hash128"];
     private static readonly string[] Assets = ["GameObject", "Material", "Texture", "Texture2D", "Sprite", "Mesh",
-        "AudioClip", "AnimationClip", "Shader", "TextAsset", "RuntimeAnimatorController", "Font"];
+        "AudioClip", "AnimationClip", "Shader", "TextAsset", "RuntimeAnimatorController", "AnimatorOverrideController", "Font"];
     private static readonly string[] Components = ["Animator", "Camera", "Light", "Renderer", "MeshRenderer",
         "SkinnedMeshRenderer", "MeshFilter", "Collider", "Rigidbody", "AudioSource", "ParticleSystem"];
     internal static readonly HashSet<string> ObjectTypes = [.. Assets, .. Components, "Object", "Transform",
@@ -59,24 +60,10 @@ public static class MonoBehaviourAnalyzer
     {
         options ??= new();
         var project = new ProjectFiles(root, options);
-        var plugins = new Dictionary<string, ExternalAssembly>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var path in options.ExternalDlls.Select(project.Plugin).Distinct())
-            {
-                var plugin = new ExternalAssembly(project.Root, path);
-                if (project.Groups.ContainsKey(plugin.Name) || !plugins.TryAdd(plugin.Name, plugin))
-                {
-                    plugin.Dispose();
-                    throw new InvalidDataException("Duplicate external assembly name.");
-                }
-            }
-            return Analyze(project, plugins);
-        }
-        finally
-        {
-            foreach (var plugin in plugins.Values) plugin.Dispose();
-        }
+        using var selection = new PluginSelection(project);
+        selection.Load(options);
+        var details = selection.Describe();
+        return Analyze(project, selection.Plugins) with { Plugins = details };
     }
 
     private static AnalysisResult Analyze(ProjectFiles project, Dictionary<string, ExternalAssembly> plugins)
@@ -124,8 +111,12 @@ public static class MonoBehaviourAnalyzer
                 project.Issues.Add(new(errors.Key, group.Name, errors.Count()));
             extractor.Visit(compilation.Assembly);
         }
+        // SDK dependencies can also be supplied by an embedded source assembly (e.g. UniTask).
+        var sourceReferences = plugins.Values.SelectMany(p => p.References).Distinct()
+            .Where(built.ContainsKey).Select(name => built[name].ToMetadataReference());
         var reader = CSharpCompilation.Create("Unilacrum.MetadataReader",
-            references: Framework.Value.Append(Contracts.Value).Concat(plugins.Values.Select(p => p.Reference)),
+            references: Framework.Value.Append(Contracts.Value).Concat(plugins.Values.Select(p => p.Reference))
+                .Concat(sourceReferences),
             options: Options);
         foreach (var plugin in plugins.Values)
         {

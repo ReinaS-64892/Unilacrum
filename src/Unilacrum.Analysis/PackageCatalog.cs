@@ -11,6 +11,7 @@ internal sealed class PackageCatalog(ProjectFiles project)
     private readonly HashSet<string> ambiguous = [];
     private readonly JsonDocumentOptions jsonOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
+    public HashSet<string> VrchatRoots { get; } = new(StringComparer.Ordinal);
     public PackageVersion[] Packages => packages.Values.OrderBy(p => p.Name).ToArray();
     public PackageDependency[] Dependencies => requirements.OrderBy(r => r.Owner, StringComparer.Ordinal)
         .ThenBy(r => r.Name, StringComparer.Ordinal).ThenBy(r => r.Requirement, StringComparer.Ordinal).ToArray();
@@ -31,6 +32,8 @@ internal sealed class PackageCatalog(ProjectFiles project)
             {
                 var name = Text(doc, "name");
                 if (string.IsNullOrWhiteSpace(name)) { project.Issues.Add(new("InvalidPackageManifest", path)); return; }
+                if (name is "com.vrchat.base" or "com.vrchat.avatars" or "com.vrchat.worlds")
+                    VrchatRoots.Add(path[..^"package.json".Length]);
                 Register(name, Text(doc, "version"), PackageSource.Embedded);
                 Requirements(name, doc, "dependencies");
                 Requirements(name, doc, "vpmDependencies");

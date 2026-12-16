@@ -135,6 +135,20 @@ internal sealed class ProjectFiles
         return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
     }
 
+    public IEnumerable<string> Plugins => files.Where(p => p.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+        && !ExternalAssembly.Reserved(Path.GetFileNameWithoutExtension(p)));
+
+    public IEnumerable<string> VrchatPluginFolders =>
+        catalog.VrchatRoots.Select(root => root + "Runtime/VRCSDK/Plugins");
+
+    public string PluginDirectory(string path)
+    {
+        var relative = Path.GetRelativePath(Root, Path.GetFullPath(path, Root)).Replace('\\', '/').TrimEnd('/');
+        if (!Plugins.Any(p => p[..p.LastIndexOf('/')] == relative))
+            throw new InvalidDataException("Expected a project directory with external plugins.");
+        return relative;
+    }
+
     public string Plugin(string path)
     {
         var relative = Path.GetRelativePath(Root, Path.GetFullPath(path, Root)).Replace('\\', '/');
