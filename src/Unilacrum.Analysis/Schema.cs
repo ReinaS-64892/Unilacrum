@@ -17,7 +17,10 @@ public enum TypeRole { MonoBehaviour, Enum, Struct, Class }
 public sealed record FieldSchema(string Name, string DeclaringType, string Type, string? TypeAssembly,
     Shape Shape, FieldKind Kind, bool IsPublic, string[] FormerNames);
 public sealed record TypeSchema(string Assembly, string Name, TypeRole Role, Origin Origin, string? Path,
-    string? Guid, string[] Bases, FieldSchema[] Fields, IReadOnlyDictionary<string, string> EnumValues);
+    string? Guid, string[] Bases, FieldSchema[] Fields, IReadOnlyDictionary<string, string> EnumValues)
+{
+    public bool UniqueSourceCandidate { get; init; }
+}
 public sealed record AnalysisIssue(string Code, string? Location, int Count = 1);
 public sealed record AnalysisResult(TypeSchema[] Components, TypeSchema[] DataTypes, AnalysisIssue[] Issues)
 {

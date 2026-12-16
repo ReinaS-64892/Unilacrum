@@ -73,7 +73,7 @@ SDK Base の Collections.Pooled が未解決なら、実際の配置に合わせ
 
 **NeedsBinding が残る場合**は、[Editor パッケージ](#対応表の出力ツールを導入する) を導入し、Unity の **Tools → Unilacrum → Export VRChat SDK bindings** で対応表を一括保存する。選択操作は不要。上のコマンドで新しい出力先を指定し、`--bindings "/path/to/bindings.json"` を加える。[Unity の公開 API](https://docs.unity3d.com/ja/6000.0/ScriptReference/AssetDatabase.TryGetGUIDAndLocalFileIdentifier.html) で得た対応表を優先する。プロジェクトを開くとそのコードが実行され得る。対応表はローカル専用で、SDK やプロジェクトを更新したら作り直す。
 
-ファイル名とクラス名が異なる `.cs` も、fileID が 11500000 でファイル名に一致する候補がない場合は、同じ形式の `m_EditorClassIdentifier` で照合する。候補が一つでも名前だけでは推測しない。空欄の場合は Unity で対象の `.cs` を選択し、**Tools → Unilacrum → Export selected script bindings** で別の JSON に保存する。Unity が型を取得できないスクリプトは出力されない。
+ファイル名とクラス名が異なる `.cs` も、fileID が 11500000 でファイル名に一致する候補がない場合は、同じ形式の `m_EditorClassIdentifier` で照合する。識別子が空欄なら下記の単一候補の規則を使う。それでも解決できない場合は Unity で対象の `.cs` を選択し、**Tools → Unilacrum → Export selected script bindings** で別の JSON に保存する。Unity が型を取得できないスクリプトは出力されない。
 
 SDK 用と選択分の対応表は同じコマンドに `--bindings sdk.json --bindings selected.json` と指定できる。同一の対応は一つにまとめ、同じ GUID と fileID に異なる型があれば `Ambiguous` とする。
 
@@ -122,6 +122,7 @@ dotnet run -c Release --project checks/TypeReport -- \
 `--bindings` は任意。同一 DLL に複数のスクリプトがある場合も GUID と fileID の組で識別する。[Editor パッケージ](#対応表の出力ツールを導入する) を導入する。Unity の Project ウィンドウで対象の外部 DLL や C# ファイルを選択し、**Tools → Unilacrum → Export selected script bindings** からプロジェクト外に保存する。この操作では Unity がプロジェクトのコードを実行し得る。生成した JSON は非公開とする。
 
 - `SourceFile` は GUID、fileID 11500000、ファイル名に合う一意のソース型。`Binding` は対応表のアセンブリ名と完全修飾型名も一致したもの。
+- `UniqueSourceCandidate` は [Unity 6 のファイル名と型の規則](https://docs.unity3d.com/6000.0/Documentation/Manual/naming-scripts.html) に基づく静的判定。GUID と fileID 11500000 に合うソースで、ファイル名が異なり、対応表や識別子がなく、有効なトップレベルの型宣言が具象・非ジェネリックの MonoBehaviour 一つなら採用する。間接継承も含む。入れ子の enum などは数えない。通常クラスの併存、partial、ファイルローカル型、複数の名前空間宣言、無効な分岐内の名前空間宣言、構文診断がある場合はこの判定を控える。DLL には適用しない。
 - `NeedsBinding` は対応表が必要。`Ambiguous` は候補が複数。`MissingBindingTarget` は対応表の型を検出できなかったもの。`NoType` は GUID に合う型がないもの。
 
 ## パッケージと条件コンパイル
@@ -155,3 +156,5 @@ dotnet run -c Release --project checks/TypeReport -- \
 ## 検証
 
 `dotnet test Unilacrum.slnx -c Release` で自作ソースとテスト DLL を検証する。Unity 6000.0.67f1 がある Linux 環境では `bash checks/test-types.sh` で一時プロジェクトを作成し、公開 API で取得したフィールド名とスクリプトの識別情報を照合する。さらに外部 C# から編集した値と参照先を Unity で再確認する。必要に応じて `UnityData` に Editor/Data のパスを指定する。
+
+`bash checks/test-script-names.sh` は自作の .cs ファイルを一時プロジェクトに配置し、公開 API の MonoScript.GetClass() の結果を observed.tsv に記録する。TypeReport には GUID、fileID、パスのみを渡し、解決したアセンブリと完全修飾型名を照合する。`UnityVersion` で別のインストール済みバージョンを指定できる。6000.0.67f1 での観測を基準とし、複数クラスで名前一致がない場合や単独の partial などでは Unity が型を返しても静的判定を保留する。アタッチ可否は検証対象に含めない。

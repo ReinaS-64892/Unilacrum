@@ -3,7 +3,7 @@ namespace Unilacrum.Analysis;
 // Bind DLL subassets only with a mapping obtained from the project. A DLL GUID alone
 // cannot distinguish multiple MonoScripts in the same plugin.
 public sealed record ScriptBinding(string Guid, long FileId, string Assembly, string Name);
-public enum MatchStatus { SourceFile, Binding, NeedsBinding, Ambiguous, NoType, MissingBindingTarget, ClassIdentifier }
+public enum MatchStatus { SourceFile, Binding, NeedsBinding, Ambiguous, NoType, MissingBindingTarget, ClassIdentifier, UniqueSourceCandidate }
 public sealed record ScriptMatch(MatchStatus Status, TypeSchema? Component);
 
 public sealed partial class ScriptIndex
@@ -61,8 +61,12 @@ public sealed partial class ScriptIndex
                 var matches = candidates.Where(c => c.Assembly == hints[0].Assembly && c.Name == hints[0].Name).ToArray();
                 if (matches.Length > 1) return new(MatchStatus.Ambiguous, null);
                 if (matches.Length == 1) return new(MatchStatus.ClassIdentifier, matches[0]);
+                return new(MatchStatus.NeedsBinding, null);
             }
         }
+        if (source && candidates.Count > 1) return new(MatchStatus.Ambiguous, null);
+        if (source && candidates[0].UniqueSourceCandidate)
+            return new(MatchStatus.UniqueSourceCandidate, candidates[0]);
         return new(MatchStatus.NeedsBinding, null);
     }
 }

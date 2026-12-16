@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Unilacrum.Analysis;
 
@@ -76,7 +78,38 @@ internal sealed class SchemaExtractor(ProjectFiles project, IReadOnlyDictionary<
             project.Issues.Add(new("DuplicateFieldName", Name(type) + "." + collision.Key));
         return new(assembly, type.IsGenericType ? Display(type) : Name(type), role,
             dll == null ? Origin.Source : Origin.Metadata, path, path == null ? null : guids[path],
-            Hierarchy(type.BaseType).Select(Display).ToArray(), fields.ToArray(), constants);
+            Hierarchy(type.BaseType).Select(Display).ToArray(), fields.ToArray(), constants)
+        {
+            UniqueSourceCandidate = role == TypeRole.MonoBehaviour && dll == null &&
+                Path.GetFileNameWithoutExtension(path) != type.Name && IsSingleSourceClass(type)
+        };
+    }
+
+    // Count declarations before filtering for concrete behaviours. An ordinary
+    // helper class may be the type returned by MonoScript.GetClass().
+    private static bool IsSingleSourceClass(INamedTypeSymbol type)
+    {
+        if (type.ContainingType != null || type.DeclaringSyntaxReferences.Length != 1 ||
+            type.DeclaringSyntaxReferences[0].GetSyntax() is not ClassDeclarationSyntax declaration ||
+            declaration.Modifiers.Any(SyntaxKind.PartialKeyword) || declaration.Modifiers.Any(SyntaxKind.FileKeyword))
+            return false;
+
+        var root = declaration.SyntaxTree.GetRoot();
+        if (root.ContainsDiagnostics) return false;
+        // Nested declarations (for example a component's own enum) are
+        // not separate top-level script candidates.
+        var declarations = root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax);
+        int namespaces = 0;
+        foreach (var node in declarations)
+        {
+            if (node is BaseNamespaceDeclarationSyntax && ++namespaces > 1) return false;
+            if (node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax && node.Span != declaration.Span)
+                return false;
+        }
+
+        // Inactive branches can still contain competing namespaces.
+        return !root.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia))
+            .Any(t => SyntaxFactory.ParseTokens(t.ToString()).Any(token => token.IsKind(SyntaxKind.NamespaceKeyword)));
     }
 
     private FieldSchema? DescribeField(IFieldSymbol field, ImmutableHashSet<(string, string)> ancestors)

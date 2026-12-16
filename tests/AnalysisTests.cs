@@ -134,7 +134,7 @@ public sealed class AnalysisTests : IDisposable
     }
 
     [Fact]
-    public void MismatchedSourceFileRequiresAnExplicitType()
+    public void MismatchedSourceFileRespectsExplicitTypeEvidence()
     {
         const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         Write("Assets/Other.cs.meta", "guid: " + guid);
@@ -142,13 +142,47 @@ public sealed class AnalysisTests : IDisposable
         var result = MonoBehaviourAnalyzer.AnalyzeProject(root);
         var hint = new ScriptBinding(guid, 11500000, "Assembly-CSharp", "Demo.Lamp");
         var wrong = hint with { Name = "Demo.Other" };
-        Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.UniqueSourceCandidate, new ScriptIndex(result).Resolve(guid, 11500000).Status);
         Assert.Equal(MatchStatus.ClassIdentifier, new ScriptIndex(result, [], [hint]).Resolve(guid, 11500000).Status);
         Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result, [], [wrong]).Resolve(guid, 11500000).Status);
         Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result, [], [hint with { FileId = 2 }]).Resolve(guid, 2).Status);
         Assert.Equal(MatchStatus.Ambiguous, new ScriptIndex(result, [], [hint, wrong]).Resolve(guid, 11500000).Status);
         Assert.Equal(MatchStatus.Binding, new ScriptIndex(result, [hint, hint], [wrong]).Resolve(guid, 11500000).Status);
         Assert.Equal(MatchStatus.Ambiguous, new ScriptIndex(result, [hint, wrong]).Resolve(guid, 11500000).Status);
+    }
+
+    [Theory]
+    [InlineData("class Other {}", MatchStatus.NeedsBinding)]
+    [InlineData("class Helper {}", MatchStatus.NeedsBinding)]
+    [InlineData("class Second : Parent {}", MatchStatus.Ambiguous)]
+    [InlineData("class Other : Parent {}", MatchStatus.SourceFile)]
+    [InlineData("class Data : UnityEngine.ScriptableObject {}", MatchStatus.NeedsBinding)]
+    [InlineData("", MatchStatus.UniqueSourceCandidate)]
+    public void CountsAllTopLevelDeclarationsBeforeSelectingAComponent(string extra, MatchStatus expected)
+    {
+        const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        Write("Assets/Parent.cs", "public abstract class Parent : UnityEngine.MonoBehaviour {}");
+        Write("Assets/Other.cs.meta", "guid: " + guid);
+        Write("Assets/Other.cs", "namespace Demo { " + extra +
+            " internal class Lamp : Parent { public enum Mode { On, Off } } }");
+        var match = new ScriptIndex(MonoBehaviourAnalyzer.AnalyzeProject(root)).Resolve(guid, 11500000);
+        Assert.Equal(expected, match.Status);
+        if (expected == MatchStatus.UniqueSourceCandidate) Assert.Equal("Demo.Lamp", match.Component!.Name);
+        if (expected == MatchStatus.SourceFile) Assert.Equal("Demo.Other", match.Component!.Name);
+    }
+
+    [Theory]
+    [InlineData("partial class Lamp : UnityEngine.MonoBehaviour {}")]
+    [InlineData("class Outer { public class Lamp : UnityEngine.MonoBehaviour {} }")]
+    [InlineData("namespace A { class Lamp : UnityEngine.MonoBehaviour {} } namespace B {}")]
+    [InlineData("namespace A { class Lamp : UnityEngine.MonoBehaviour {} }\n#if NEVER\nnamespace B {}\n#endif")]
+    public void SkipsUnsafeSourceFallbacks(string source)
+    {
+        const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        Write("Assets/Other.cs.meta", "guid: " + guid);
+        Write("Assets/Other.cs", source);
+        var match = new ScriptIndex(MonoBehaviourAnalyzer.AnalyzeProject(root)).Resolve(guid, 11500000);
+        Assert.Equal(MatchStatus.NeedsBinding, match.Status);
     }
 
     [Fact]
