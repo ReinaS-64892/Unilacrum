@@ -134,6 +134,24 @@ public sealed class AnalysisTests : IDisposable
     }
 
     [Fact]
+    public void MismatchedSourceFileRequiresAnExplicitType()
+    {
+        const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        Write("Assets/Other.cs.meta", "guid: " + guid);
+        Write("Assets/Other.cs", "namespace Demo { class Lamp : UnityEngine.MonoBehaviour {} }");
+        var result = MonoBehaviourAnalyzer.AnalyzeProject(root);
+        var hint = new ScriptBinding(guid, 11500000, "Assembly-CSharp", "Demo.Lamp");
+        var wrong = hint with { Name = "Demo.Other" };
+        Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.ClassIdentifier, new ScriptIndex(result, [], [hint]).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result, [], [wrong]).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.NeedsBinding, new ScriptIndex(result, [], [hint with { FileId = 2 }]).Resolve(guid, 2).Status);
+        Assert.Equal(MatchStatus.Ambiguous, new ScriptIndex(result, [], [hint, wrong]).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.Binding, new ScriptIndex(result, [hint, hint], [wrong]).Resolve(guid, 11500000).Status);
+        Assert.Equal(MatchStatus.Ambiguous, new ScriptIndex(result, [hint, wrong]).Resolve(guid, 11500000).Status);
+    }
+
+    [Fact]
     public void AvoidsGuessingAmbiguousOrUnmappedScripts()
     {
         const string guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

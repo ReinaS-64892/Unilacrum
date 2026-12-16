@@ -73,6 +73,10 @@ SDK Base の Collections.Pooled が未解決なら、実際の配置に合わせ
 
 **NeedsBinding が残る場合**は、[Editor パッケージ](#対応表の出力ツールを導入する) を導入し、Unity の **Tools → Unilacrum → Export VRChat SDK bindings** で対応表を一括保存する。選択操作は不要。上のコマンドで新しい出力先を指定し、`--bindings "/path/to/bindings.json"` を加える。[Unity の公開 API](https://docs.unity3d.com/ja/6000.0/ScriptReference/AssetDatabase.TryGetGUIDAndLocalFileIdentifier.html) で得た対応表を優先する。プロジェクトを開くとそのコードが実行され得る。対応表はローカル専用で、SDK やプロジェクトを更新したら作り直す。
 
+ファイル名とクラス名が異なる `.cs` も、fileID が 11500000 でファイル名に一致する候補がない場合は、同じ形式の `m_EditorClassIdentifier` で照合する。候補が一つでも名前だけでは推測しない。空欄の場合は Unity で対象の `.cs` を選択し、**Tools → Unilacrum → Export selected script bindings** で別の JSON に保存する。Unity が型を取得できないスクリプトは出力されない。
+
+SDK 用と選択分の対応表は同じコマンドに `--bindings sdk.json --bindings selected.json` と指定できる。同一の対応は一つにまとめ、同じ GUID と fileID に異なる型があれば `Ambiguous` とする。
+
 C# で直接使う場合は `new AnalysisOptions { IncludeVrchatSdk = true }` を AnalyzeProject に渡す。DLL への参照元を含む型定義は `ScriptIndex.Bind` でシーンへ格納できる。共通ライブラリや Unity ラッパーに SDK 依存は追加されない。
 
 ### 対応表の出力ツールを導入する

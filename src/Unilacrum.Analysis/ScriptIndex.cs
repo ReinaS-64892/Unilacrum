@@ -44,7 +44,15 @@ public sealed partial class ScriptIndex
             };
         }
         if (candidates.Count == 0) return new(MatchStatus.NoType, null);
-        if (fileId != 0 && candidates.All(c => c.Origin == Origin.Metadata))
+        bool metadata = candidates.All(c => c.Origin == Origin.Metadata);
+        bool source = fileId == 11500000 && candidates.All(c => c.Origin == Origin.Source);
+        if (source)
+        {
+            var named = candidates.Where(c => c.Name.Split('.').Last() == Path.GetFileNameWithoutExtension(c.Path)).ToArray();
+            if (named.Length == 1) return new(MatchStatus.SourceFile, named[0]);
+            if (named.Length > 1) return new(MatchStatus.Ambiguous, null);
+        }
+        if (fileId != 0 && (metadata || source))
         {
             var hints = identifiers[key].Take(2).ToArray();
             if (hints.Length > 1) return new(MatchStatus.Ambiguous, null);
@@ -55,14 +63,6 @@ public sealed partial class ScriptIndex
                 if (matches.Length == 1) return new(MatchStatus.ClassIdentifier, matches[0]);
             }
         }
-        if (fileId != 11500000 || candidates.Any(c => c.Origin == Origin.Metadata))
-            return new(MatchStatus.NeedsBinding, null);
-        var named = candidates.Where(c => c.Name.Split('.').Last() == Path.GetFileNameWithoutExtension(c.Path)).ToArray();
-        return named.Length switch
-        {
-            1 => new(MatchStatus.SourceFile, named[0]),
-            0 => new(MatchStatus.NeedsBinding, null),
-            _ => new(MatchStatus.Ambiguous, null)
-        };
+        return new(MatchStatus.NeedsBinding, null);
     }
 }

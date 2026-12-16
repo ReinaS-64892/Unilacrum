@@ -11,7 +11,8 @@ try
     var plugins = new List<string>();
     var dllDirectories = new List<string>();
     var defines = new List<string>();
-    string? scripts = null, bindings = null;
+    string? scripts = null;
+    var bindings = new List<string>();
     string platform = "Editor", editorTarget = "Standalone";
     bool scenes = false, vrchat = false;
     for (int i = 2; i < args.Length; i++)
@@ -29,7 +30,7 @@ try
             case "--editor-target": editorTarget = value; break;
             case "--platform": platform = value; break;
             case "--scripts": scripts = value; break;
-            case "--bindings": bindings = value; break;
+            case "--bindings": bindings.Add(value); break;
             default: return Usage();
         }
     }
@@ -45,10 +46,10 @@ try
         Defines = defines, ExternalDlls = plugins, Platform = platform, EditorTarget = editorTarget
     });
     var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-    var mapping = bindings == null ? [] :
-        JsonSerializer.Deserialize<BindingFile>(File.ReadAllText(bindings), json)?.Bindings ?? throw new JsonException();
+    var mapping = bindings.SelectMany(path =>
+        JsonSerializer.Deserialize<BindingFile>(File.ReadAllText(path), json)?.Bindings ?? throw new JsonException());
     var assets = scenes ? Unilacrum.Yaml.UnityProject.Scan(root) : null;
-    var index = new ScriptIndex(analysis, mapping, assets != null && analysis.Plugins.Length > 0
+    var index = new ScriptIndex(analysis, mapping, assets != null
         ? BehaviourChecks.Identifiers(assets) : []);
     var inputs = scripts == null ? new Dictionary<string, Script>() :
         JsonSerializer.Deserialize<Dictionary<string, Script>>(File.ReadAllText(scripts), json) ?? throw new JsonException();
@@ -112,7 +113,7 @@ catch (Exception ex) when (ex is not OutOfMemoryException)
 
 static int Usage()
 {
-    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--scenes] [--vrchat-sdk] [--dll RELATIVE_PATH] [--dll-dir DIRECTORY] [--define SYMBOL] [--platform Editor] [--editor-target Standalone] [--scripts private/scripts.json] [--bindings bindings.json]");
+    Console.Error.WriteLine("TypeReport PROJECT NEW_OUTPUT [--scenes] [--vrchat-sdk] [--dll RELATIVE_PATH] [--dll-dir DIRECTORY] [--define SYMBOL] [--platform Editor] [--editor-target Standalone] [--scripts private/scripts.json] [--bindings bindings.json]...");
     return 2;
 }
 

@@ -41,7 +41,7 @@ mv "$p/Packages/$package" "$work/$package"
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes
 mv "$work/$package" "$p/Packages/$package"
 dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --vrchat-sdk \
-    --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json"
+    --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json" --bindings "$p/source-bindings.json"
 dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" --scenes \
     --scripts "$work/check/private/scripts.json"
 dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/unbound" --vrchat-sdk \
@@ -81,6 +81,7 @@ for value in ["Secret", "Lamp", "Demo", "VRCSDK3A", "com.vrchat.avatars", "Asset
     assert value not in raw
 scripts = json.loads((work / "check/private/scripts.json").read_text())
 bindings = json.loads((work / "project/bindings.json").read_text())["Bindings"]
+bindings += json.loads((work / "project/source-bindings.json").read_text())["Bindings"]
 by_id = {(b["Guid"], b["FileId"]): (b["Assembly"], b["Name"]) for b in bindings}
 for match in matches:
     script = scripts[match["Id"]]
