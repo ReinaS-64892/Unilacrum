@@ -25,6 +25,11 @@ internal sealed class BehaviourChecks
     private readonly List<object> localFiles = [];
     private readonly List<object> examples = [];
 
+    // Local only. Group by declaration context, never by a value or collection index.
+    private sealed record Unknown(string Script, string Component, string Owner, string Field,
+        string? Type, BehaviourFieldStatus Status, YamlKind YamlKind, bool Nested);
+    private readonly Dictionary<Unknown, int> unknowns = [];
+
     // Use only an explicit assembly::full.type paired with an external script.
     // Empty identifiers are common. Never derive fileIDs from type names.
     public static IEnumerable<ScriptBinding> Identifiers(ReferenceIndex assets)
@@ -114,6 +119,12 @@ internal sealed class BehaviourChecks
         }
         File.WriteAllText(Path.Combine(local, "scene-checks.json"),
             JsonSerializer.Serialize(new { Files = result.localFiles, Examples = result.examples }, json));
+        var unknowns = result.unknowns.OrderByDescending(pair => pair.Value)
+            .ThenBy(pair => pair.Key.Script, StringComparer.Ordinal)
+            .ThenBy(pair => pair.Key.Field, StringComparer.Ordinal)
+            .Select(pair => new { pair.Key.Script, pair.Key.Component, pair.Key.Owner, pair.Key.Field,
+                pair.Key.Type, pair.Key.Status, pair.Key.YamlKind, pair.Key.Nested, Count = pair.Value });
+        File.WriteAllText(Path.Combine(local, "unknown-fields.json"), JsonSerializer.Serialize(unknowns, json));
         return result;
     }
 
@@ -125,15 +136,21 @@ internal sealed class BehaviourChecks
         if (!instance.Resolved) return;
         Totals.Resolved++;
         counts.Resolved++;
-        foreach (var field in instance.Fields) Visit(field, null);
+        foreach (var field in instance.Fields) Visit(field, null, instance.TypeName!);
 
-        void Visit(BehaviourField field, string? parent)
+        void Visit(BehaviourField field, string? parent, string owner)
         {
             var status = field.Status;
             var all = parent == null ? Totals.Fields : Totals.NestedFields;
             var perScript = parent == null ? counts.Fields : counts.NestedFields;
             all[status] = all.GetValueOrDefault(status) + 1;
             perScript[status] = perScript.GetValueOrDefault(status) + 1;
+            if (status is BehaviourFieldStatus.UnknownField or BehaviourFieldStatus.UnknownType)
+            {
+                var key = new Unknown(alias, instance.TypeName!, owner, field.SerializedName!,
+                    field.Value?.Type, status, field.Raw!.Kind, parent != null);
+                unknowns[key] = unknowns.GetValueOrDefault(key) + 1;
+            }
             var name = parent == null ? field.Name : parent + "." + field.Name;
             if (status != BehaviourFieldStatus.Matched && examples.Count < 1000)
                 examples.Add(new { File = file, Script = alias, instance.Component.FileId, Field = name, field.SerializedName, Status = status });
@@ -149,7 +166,7 @@ internal sealed class BehaviourChecks
         void VisitObject(BehaviourValue value, string name)
         {
             if (value.Raw.Kind == YamlKind.Mapping)
-                foreach (var child in value.Fields) Visit(child, name);
+                foreach (var child in value.Fields) Visit(child, name, value.Type);
         }
     }
 }

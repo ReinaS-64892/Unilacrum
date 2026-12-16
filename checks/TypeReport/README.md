@@ -30,6 +30,7 @@ dotnet run -c Release --project checks/TypeReport -- \
 
 - `private/scenes/F*.ulac` に往復比較できたシーンを保存する。型を解決できないコンポーネントも汎用のまま残る。元の .meta の GUID があれば保持する。同じプロジェクトに別アセットとして戻すときは元の GUID を重複させないこと。
 - `private/scene-checks.json` にシーン番号と元パス、失敗工程、フィールドの診断例（最大 1,000 件）を保存する。シーン番号は今回の検査内でのみ有効。**private/ には非公開アセットの内容が含まれる。**
+- `private/unknown-fields.json` は UnknownType と UnknownField の全件を、匿名番号・コンポーネント・所有型・保存キー・宣言型・状態・YAML の形状・ネスト有無ごとに集計する。配列の添字は区別しない。値は記録しないが型名と保存キーが含まれるためローカル専用。対応する宣言がなければ Type は null になる。
 - `share/report.json` の SceneChecks に件数を保存する。Files と VerifiedFiles は入力数と往復成功数、VerifiedDocuments は比較に成功した文書数。Failures は工程別の失敗数。Totals と ByScript はパッケージ再読込後の実体数と照合結果で、以降の工程で失敗したものも含む。`--scripts` の匿名 ID に結び付かない実体は Unmapped にまとめる。
 - Instances は実体数、Resolved はスキーマが結び付いた実体数。Fields は型解決済みの直下フィールドの延べ数、NestedFields は構造体やクラスの内部フィールドの延べ数。リストの要素も個別に数える。フィールドの一致率と YAML の往復成功率は独立している。
 
