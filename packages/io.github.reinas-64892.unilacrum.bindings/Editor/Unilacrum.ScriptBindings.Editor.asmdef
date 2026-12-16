@@ -1,0 +1,6 @@
+{
+  "name": "Unilacrum.ScriptBindings.Editor",
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": []
+}

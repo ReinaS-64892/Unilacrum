@@ -71,9 +71,24 @@ SDK Base の Collections.Pooled が未解決なら、実際の配置に合わせ
 1. MA の MenuItem.Control など、C# から参照する SDK の型を解決する。この用途には対応表は不要。
 2. DLL に入っている MonoBehaviour 本体を特定する。同じ DLL の各型は同じ GUID を共有する。`--scenes` では Assets の .unity と .prefab の `m_EditorClassIdentifier` が `Assembly::Namespace.Type` 形式で、GUID、fileID の組に対して一意かつ DLL の型と合う場合に ClassIdentifier として照合する。空欄や矛盾があれば推測しない。
 
-**NeedsBinding が残る場合**は、信頼できるプロジェクトの作業コピーで [ScriptBindings.cs](../TypeFixtures/ScriptBindings.cs) を Assets/Editor/ に置き、Unity の **Tools → Unilacrum → Export VRChat SDK bindings** で対応表を一括保存する。選択操作は不要。上のコマンドで新しい出力先を指定し、`--bindings "/path/to/bindings.json"` を加える。[Unity の公開 API](https://docs.unity3d.com/ja/6000.0/ScriptReference/AssetDatabase.TryGetGUIDAndLocalFileIdentifier.html) で得た対応表を優先する。プロジェクトを開くとそのコードが実行され得る。対応表はローカル専用で、SDK やプロジェクトを更新したら作り直す。
+**NeedsBinding が残る場合**は、[Editor パッケージ](#対応表の出力ツールを導入する) を導入し、Unity の **Tools → Unilacrum → Export VRChat SDK bindings** で対応表を一括保存する。選択操作は不要。上のコマンドで新しい出力先を指定し、`--bindings "/path/to/bindings.json"` を加える。[Unity の公開 API](https://docs.unity3d.com/ja/6000.0/ScriptReference/AssetDatabase.TryGetGUIDAndLocalFileIdentifier.html) で得た対応表を優先する。プロジェクトを開くとそのコードが実行され得る。対応表はローカル専用で、SDK やプロジェクトを更新したら作り直す。
 
 C# で直接使う場合は `new AnalysisOptions { IncludeVrchatSdk = true }` を AnalyzeProject に渡す。DLL への参照元を含む型定義は `ScriptIndex.Bind` でシーンへ格納できる。共通ライブラリや Unity ラッパーに SDK 依存は追加されない。
+
+### 対応表の出力ツールを導入する
+
+Unity を閉じ、信頼できるプロジェクトの作業コピーに [Unilacrum Script Bindings](../../packages/io.github.reinas-64892.unilacrum.bindings) をリンクする。以前コピーした `Assets/Editor/ScriptBindings.cs` があれば、メニューの重複を避けるため先に Unity 上で削除しておく。
+
+```bash
+cd ~/Unilacrum
+project="/path/to/UnityProject"
+pkg=io.github.reinas-64892.unilacrum.bindings
+ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
+```
+
+Unity で開き直すと **Tools → Unilacrum** に出力メニューが現れる。`manifest.json` の編集やランタイムの導入は不要。リンク先はそのまま残し、出力した JSON はプロジェクト外に保管する。
+
+ProjectRoundTrip はシンボリックリンクを除外として報告する。往復検査はリンクの追加前に行うか、Unity を閉じて `unlink "$project/Packages/$pkg"` でリンクだけを外してから行う。
 
 ## 外部プラグインの指定と照合
 
@@ -100,7 +115,7 @@ dotnet run -c Release --project checks/TypeReport -- \
 | MissingPluginDependency | 選択済みの DLL や有効なソースアセンブリだけでは外部参照を満たせない |
 | InvalidPluginMetadata / PluginIdentityMismatch | 自動選択した候補がマネージド DLL として読めない、または参照名と一致しない |
 
-`--bindings` は任意。同一 DLL に複数のスクリプトがある場合も GUID と fileID の組で識別する。必要なら信頼できるプロジェクトの作業コピーに [ScriptBindings.cs](../TypeFixtures/ScriptBindings.cs) を `Assets/Editor/` 以下に置く。Unity の Project ウィンドウで対象の外部 DLL や C# ファイルを選択し、**Tools → Unilacrum → Export selected script bindings** からプロジェクト外に保存する。この操作では Unity がプロジェクトのコードを実行し得る。生成した JSON は非公開とする。
+`--bindings` は任意。同一 DLL に複数のスクリプトがある場合も GUID と fileID の組で識別する。[Editor パッケージ](#対応表の出力ツールを導入する) を導入する。Unity の Project ウィンドウで対象の外部 DLL や C# ファイルを選択し、**Tools → Unilacrum → Export selected script bindings** からプロジェクト外に保存する。この操作では Unity がプロジェクトのコードを実行し得る。生成した JSON は非公開とする。
 
 - `SourceFile` は GUID、fileID 11500000、ファイル名に合う一意のソース型。`Binding` は対応表のアセンブリ名と完全修飾型名も一致したもの。
 - `NeedsBinding` は対応表が必要。`Ambiguous` は候補が複数。`MissingBindingTarget` は対応表の型を検出できなかったもの。`NoType` は GUID に合う型がないもの。

@@ -29,11 +29,17 @@ cat > "$p/Assets/Lamps/Lamps.asmdef" <<'JSON'
 JSON
 cp "$work/plugin/VRCSDK3A.dll" "$sdk/Runtime/VRCSDK/Plugins/"
 cp checks/TypeFixtures/SourceLamp.cs "$p/Assets/Lamps/"
-cp checks/TypeFixtures/{TypeSmoke,ScriptBindings}.cs "$p/Assets/Editor/"
+cp checks/TypeFixtures/TypeSmoke.cs "$p/Assets/Editor/"
+package=io.github.reinas-64892.unilacrum.bindings
+ln -s "$PWD/packages/$package" "$p/Packages/$package"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod TypeSmoke.Create
+test -f "$p/Library/ScriptAssemblies/Unilacrum.ScriptBindings.Editor.dll"
+# ProjectRoundTrip excludes symlinks from its inventory.
+mv "$p/Packages/$package" "$work/$package"
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes
+mv "$work/$package" "$p/Packages/$package"
 dotnet run -c Release --project checks/TypeReport -- "$p" "$work/types" --scenes --vrchat-sdk \
     --scripts "$work/check/private/scripts.json" --bindings "$p/bindings.json"
 dotnet run -c Release --no-build --project checks/TypeReport -- "$p" "$work/source-only" --scenes \

@@ -18,7 +18,7 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- run "/path/to/MyGame"
 
 [TypeReport の使い方](checks/TypeReport/README.md) に従い、Roslyn で C# と指定した外部 DLL のメタデータから継承関係や保存対象フィールドを抽出する。往復テストと同じ匿名番号でスクリプト参照を照合できる。解析ライブラリは .NET 10 専用で、Unity 向けパッケージの依存には含めない。
 
-VRChat SDK を導入済みの場合、[TypeReport の --vrchat-sdk](checks/TypeReport/README.md#vrchat-sdk-の型情報を使う) で SDK の型情報を参照できる。一般の外部 DLL は `--dll` と依存先の `--dll-dir` で選択する。
+VRChat SDK を導入済みの場合、[TypeReport の --vrchat-sdk](checks/TypeReport/README.md#vrchat-sdk-の型情報を使う) で SDK の型情報を参照できる。対応表の出力には [Editor 専用パッケージを Packages にリンク](checks/TypeReport/README.md#対応表の出力ツールを導入する) できる。一般の外部 DLL は `--dll` と依存先の `--dll-dir` で選択する。
 
 ### 型付き MonoBehaviour の取り込み
 
