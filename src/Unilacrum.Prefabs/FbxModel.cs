@@ -117,25 +117,32 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var steps = PostProcessSteps.Triangulate;
         if (importNormals) steps |= PostProcessSteps.GenerateNormals;
         var source = ReadSource(input, steps);
-        CheckStaticHierarchy(source);
-        if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
-            throw new NotSupportedException("Animated or morphed models are unsupported.");
-        if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
         if (Metadata(source, "FrontAxis", 2) != 2 || Metadata(source, "CoordAxisSign", 1) != 1 ||
             Metadata(source, "FrontAxisSign", 1) is not (1 or -1))
             throw new NotSupportedException("Unsupported FBX axis convention.");
         float units = Units(source, settings);
         if (!(units > 0) || !float.IsFinite(units)) throw new InvalidDataException("Invalid FBX scale.");
+        bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
+        return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
+            units, importNormals, importTangents, sortChildren, fbx: true);
+    }
+
+    internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
+        bool importNormals, bool importTangents, bool sortChildren, bool fbx)
+    {
+        CheckStaticHierarchy(source);
+        if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
+            throw new NotSupportedException("Animated or morphed models are unsupported.");
+        if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
         var colors = source.Materials.Select(DiffuseColor).ToArray();
         var result = new SceneDocument();
         var meshes = new HashSet<string>();
         var materials = new HashSet<int>();
-        bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
 
         void Visit(Node node, string name, string? parent)
         {
             var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
-            SetTransform(item, node, source, units);
+            SetTransform(item, node, source, units, fbx);
             if (node.HasMeshes)
             {
                 var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
@@ -146,7 +153,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 foreach (var mesh in nodeMeshes)
                 {
                     int index = mesh.MaterialIndex;
-                    if ((uint)index >= (uint)colors.Length) throw new InvalidDataException("Invalid FBX material index.");
+                    if ((uint)index >= (uint)colors.Length) throw new InvalidDataException("Invalid model material index.");
                     var materialId = FormattableString.Invariant($"material-{index}");
                     if (materials.Add(index)) result.AddMaterial(materialId, colors[index]);
                     materialIds.Add(materialId);
@@ -159,7 +166,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             foreach (var child in children) Visit(child, child.Name, item.Id);
         }
 
-        Visit(ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file), null);
+        Visit(root, rootName, null);
         result.Validate();
         return result;
     }
@@ -181,7 +188,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (mesh.VertexColorChannelCount > 1)
                 throw new NotSupportedException("Only one vertex color channel is supported.");
             if (mesh.HasVertexColors(0) != (colors != null))
-                throw new NotSupportedException("Merged FBX meshes must have matching vertex channels.");
+                throw new NotSupportedException("Merged model meshes must have matching vertex channels.");
             if (normals != null && mesh.Normals.Count != mesh.VertexCount ||
                 mesh.HasTangentBasis && (mesh.Tangents.Count != mesh.VertexCount || mesh.BiTangents.Count != mesh.VertexCount) ||
                 colors != null && mesh.VertexColorChannels[0].Count != mesh.VertexCount)
@@ -190,7 +197,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 uvs.TryGetValue(channel, out var output);
                 if (mesh.HasTextureCoords(channel) != (output != null))
-                    throw new NotSupportedException("Merged FBX meshes must have matching UV channels.");
+                    throw new NotSupportedException("Merged model meshes must have matching UV channels.");
                 if (output == null) continue;
                 if (mesh.UVComponentCount[channel] != 2)
                     throw new NotSupportedException("Only 2D UV coordinates are supported.");
@@ -334,7 +341,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return root.ChildCount == 1 && GetSetting(settings, "preserveHierarchy") != "1" ? root.Children[0] : root;
     }
 
-    private static void SetTransform(SceneNode item, Node node, Scene source, float units)
+    private static void SetTransform(SceneNode item, Node node, Scene source, float units, bool fbx = true)
     {
         var matrix = Matrix4x4.Transpose(node.Transform);
         if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
@@ -343,7 +350,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         item.LocalScale = scale;
         item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
         // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
-        if (node.Parent == source.RootNode && Metadata(source, "FrontAxisSign", 1) == -1)
+        if (fbx && node.Parent == source.RootNode && Metadata(source, "FrontAxisSign", 1) == -1)
             item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
     }
 }

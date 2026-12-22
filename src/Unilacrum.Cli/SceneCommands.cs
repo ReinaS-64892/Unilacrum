@@ -8,9 +8,16 @@ static class SceneCommands
 {
     internal static void ImportFbx(string input, string output)
     {
+        if (!Path.GetExtension(input).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .fbx input.");
+        ImportModel(input, output, "assimp");
+    }
+
+    internal static void ImportModel(string input, string output, string? backend)
+    {
         if (!string.Equals(Path.GetExtension(output), ".ulac", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .ulac output.");
-        WritePackage(output, FbxModel.ImportStatic(input));
+        WritePackage(output, new ModelImporter().Import(input, backend));
     }
 
     internal static void ExportBundle(string input, string output, BundleTarget target, BundleCompression compression)
