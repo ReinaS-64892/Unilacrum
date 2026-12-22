@@ -263,6 +263,7 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (node.Camera != null && Manifest.Minor < 18) Manifest.Minor = 18;
                 if (node.Light != null && Manifest.Minor < 17) Manifest.Minor = 17;
                 if (!node.RendererEnabled)
                 {

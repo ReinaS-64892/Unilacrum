@@ -75,6 +75,40 @@ public static class DeformedProbe
         File.WriteAllText("deformation.json", JsonUtility.ToJson(observation, true));
     }
 
+    private static void VerifyCameras(string name)
+    {
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+        using var stream = File.OpenRead(name + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var root = result.Roots.Single();
+        var cameras = source.GetComponentsInChildren<Camera>(true);
+        if (cameras.Length != 5 || root.GetComponentsInChildren<Camera>(true).Length != cameras.Length)
+            throw new InvalidDataException("Expected five imported cameras.");
+        foreach (var a in cameras)
+        {
+            var b = root.transform.Find(a.name).GetComponent<Camera>();
+            if (!b || a.enabled != b.enabled || a.orthographic != b.orthographic ||
+                a.usePhysicalProperties != b.usePhysicalProperties || a.gateFit != b.gateFit)
+                throw new InvalidDataException($"Camera mode mismatch at {name}/{a.name}.");
+            void Compare(float x, float y, string field, float limit = Tolerance)
+            {
+                if (NumericChecks.Differs(Mathf.Abs(x - y), limit))
+                    throw new InvalidDataException($"{name}/{a.name} {field} expected {x}, got {y}.");
+            }
+            Compare(Quaternion.Angle(a.transform.localRotation, b.transform.localRotation), 0, "rotation", .01f);
+            Compare(a.nearClipPlane, b.nearClipPlane, "near");
+            Compare(a.farClipPlane, b.farClipPlane, "far");
+            Compare(a.orthographicSize, b.orthographicSize, "size");
+            Compare(a.fieldOfView, b.fieldOfView, "FOV");
+            Compare(a.focalLength, b.focalLength, "focal length");
+            Compare(a.focusDistance, b.focusDistance, "focus distance");
+            Compare(Vector2.Distance(a.sensorSize, b.sensorSize), 0, "sensor");
+            Compare(Vector2.Distance(a.lensShift, b.lensShift), 0, "shift");
+        }
+        NumericChecks.Report(name);
+        Debug.Log($"CAMERAS_OK {name}");
+    }
+
     private static void VerifyLights()
     {
         var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Lamp.fbx");
@@ -112,6 +146,8 @@ public static class DeformedProbe
         Verify();
         VerifyVisibility();
         VerifyLights();
+        VerifyCameras("Cam");
+        VerifyCameras("SimpleCam");
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);
         VerifyWeights("Weights6_0.001", 6);

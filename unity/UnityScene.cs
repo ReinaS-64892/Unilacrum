@@ -315,6 +315,21 @@ namespace Unilacrum.Unity
                     t.localPosition = new Vector3(p.X, p.Y, p.Z);
                     t.localRotation = new Quaternion(q.X, q.Y, q.Z, q.W);
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
+                    if (node.Camera is { } lens)
+                    {
+                        var camera = obj.AddComponent<Camera>();
+                        camera.orthographic = lens.Orthographic;
+                        camera.orthographicSize = lens.OrthographicSize;
+                        camera.nearClipPlane = lens.NearClip;
+                        camera.farClipPlane = lens.FarClip;
+                        camera.sensorSize = new Vector2(lens.SensorSize.X, lens.SensorSize.Y);
+                        camera.lensShift = new Vector2(lens.LensShift.X, lens.LensShift.Y);
+                        camera.gateFit = (Camera.GateFitMode)lens.GateFit;
+                        camera.focusDistance = lens.FocusDistance;
+                        camera.focalLength = lens.FocalLength;
+                        camera.usePhysicalProperties = lens.Physical;
+                        if (!lens.Physical) camera.fieldOfView = lens.FieldOfView;
+                    }
                     if (node.Light is { } sourceLight)
                     {
                         var light = obj.AddComponent<Light>();

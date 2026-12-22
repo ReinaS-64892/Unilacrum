@@ -33,18 +33,19 @@ import_model() {
 }
 python3 checks/FbxFixtures/swap_uvs.py "$p/Assets"
 python3 checks/FbxFixtures/disabled_components.py "$p/Assets"
-# Enabling either component must not silently discard it.
-for kind in Camera Light; do
-    if [[ $kind == Light && $backend == ufbx ]]; then continue; fi
-    model="$work/$kind.fbx"
-    cp "$p/Assets/Disabled.fbx" "$model"
-    sed "s/import${kind}s: 0/import${kind}s: 1/" "$p/Assets/Disabled.fbx.meta" > "$model.meta"
-    if import_model "$model" "$work/$kind.ulac" > "$work/$kind.log" 2>&1; then
-        echo "Unexpected success with $kind enabled" >&2
-        exit 1
-    fi
-    grep -F "FBX ${kind,,} import is unsupported." "$work/$kind.log"
-done
+# Assimp cannot project enabled cameras or lights.
+if [[ $backend == assimp ]]; then
+    for kind in Camera Light; do
+        model="$work/$kind.fbx"
+        cp "$p/Assets/Disabled.fbx" "$model"
+        sed "s/import${kind}s: 0/import${kind}s: 1/" "$p/Assets/Disabled.fbx.meta" > "$model.meta"
+        if import_model "$model" "$work/$kind.ulac" > "$work/$kind.log" 2>&1; then
+            echo "Unexpected success with $kind enabled" >&2
+            exit 1
+        fi
+        grep -F "FBX ${kind,,} import is unsupported." "$work/$kind.log"
+    done
+fi
 for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
@@ -97,6 +98,10 @@ ModelImporter:
     maxBonesPerVertex: $limit
     minBoneWeight: $minimum
 META
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
+    python3 checks/FbxFixtures/cameras.py "$p/Assets"
+    for name in Cam SimpleCam; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/lights.py "$p/Assets"
@@ -153,6 +158,7 @@ if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"
     grep -F LIGHTS_OK "$work/verify.log"
+    grep -F CAMERAS_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"

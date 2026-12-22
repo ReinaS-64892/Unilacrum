@@ -509,3 +509,30 @@ UL_API int UL_CALL ul_light(void *handle, int index, float *values)
     values[6] = ufbx_find_bool(&light->props, "CastShadows", false);
     return (int)light->type + 1;
 }
+
+// Keep the original film gate and offsets. The projection depends on importer settings.
+UL_API int UL_CALL ul_camera(void *handle, int index, float *values)
+{
+    const ufbx_node *node = get_node(handle, index);
+    if (!node) return -1;
+    if (!node->camera || ufbx_find_int(&node->props, "DefaultAttributeIndex", -1) < 0) return 0;
+    const ufbx_props *p = &node->camera->props;
+    values[0] = (float)ufbx_find_real(p, "NearPlane", 10);
+    values[1] = (float)ufbx_find_real(p, "FarPlane", 4000);
+    values[2] = (float)ufbx_find_real(p, "FilmWidth", 0.816);
+    values[3] = (float)ufbx_find_real(p, "FilmHeight", 0.612);
+    values[4] = (float)ufbx_find_real(p, "FilmOffsetX", 0);
+    values[5] = (float)ufbx_find_real(p, "FilmOffsetY", 0);
+    values[6] = (float)ufbx_find_real(p, "FocalLength", 34.89328);
+    values[7] = (float)ufbx_find_real(p, "FieldOfView", 33.330788);
+    values[8] = (float)ufbx_find_real(p, "FocusDistance", 200);
+    values[9] = (float)ufbx_find_int(p, "GateFit", 0);
+    values[10] = (float)ufbx_find_int(p, "ApertureMode", 3);
+    values[11] = (float)ufbx_find_int(p, "CameraProjectionType", 0);
+    values[12] = ufbx_find_prop(p, "ApertureMode") != NULL;
+    ufbx_vec3 eye = ufbx_find_vec3(p, "Position", ufbx_zero_vec3);
+    ufbx_vec3 target = ufbx_find_vec3(p, "InterestPosition", ufbx_zero_vec3);
+    double x = eye.x - target.x, y = eye.y - target.y, z = eye.z - target.z;
+    values[13] = (float)sqrt(x*x + y*y + z*z);
+    return 1;
+}

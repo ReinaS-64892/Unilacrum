@@ -42,6 +42,9 @@ internal static class UfbxNative
     internal static extern int ul_light(IntPtr scene, int index, [Out] float[] values);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_camera(IntPtr scene, int index, [Out] float[] values);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_slot(IntPtr scene, int index, int slot);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

@@ -51,6 +51,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly Dictionary<int, string> materials = new();
         readonly Node[] nodes;
         readonly Dictionary<int, SceneLight> lights = new();
+        readonly Dictionary<int, SceneCamera> cameras = new();
         readonly Dictionary<string, FbxModel.MaterialLink> links;
 
         static string Id(int index) => $"node-{index}";
@@ -64,7 +65,6 @@ public sealed class UfbxBackend : IModelImportBackend
                 throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
             rotate = ul_setting(scene, 3) < 0;
             var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
-            FbxModel.CheckCameraAndLightImport(settings, ul_count(scene, 4), 0);
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
@@ -95,6 +95,8 @@ public sealed class UfbxBackend : IModelImportBackend
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
             mikk = tangents && tangentMode == "3";
+            bool importCameras = Setting("importCameras") != "0" && ul_count(scene, 4) > 0;
+            bool physical = Setting("importPhysicalCameras") != "0";
             bool importLights = Setting("importLights") != "0" && ul_count(scene, 5) > 0;
             nodes = new Node[ul_count(scene, 0)];
             for (int i = 0; i < nodes.Length; i++)
@@ -102,6 +104,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 var info = new int[4];
                 var trs = new float[10];
                 string label = Text(ul_node(scene, i, info, trs));
+                if (importCameras && ReadCamera(i, physical) is { } camera) cameras.Add(i, camera);
                 if (importLights)
                 {
                     var values = new float[7];
@@ -141,6 +144,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 var item = result.AddNode(Id(n.Index), n == root ? name : n.Name, n == root ? null : Id(n.Parent));
                 var local = Local(n, synthetic, n.Trs);
                 item.Light = lights.GetValueOrDefault(n.Index);
+                item.Camera = cameras.GetValueOrDefault(n.Index);
                 item.LocalPosition = local.Position;
                 item.LocalRotation = local.Rotation;
                 item.LocalScale = local.Scale;
@@ -206,9 +210,36 @@ public sealed class UfbxBackend : IModelImportBackend
             return id;
         }
 
+        SceneCamera? ReadCamera(int index, bool physical)
+        {
+            var v = new float[14];
+            int status = ul_camera(scene, index, v);
+            if (status < 0) throw new InvalidDataException("Invalid camera node.");
+            if (status == 0) return null;
+            var sensor = new Vector2(v[2], v[3]) * 25.4f;
+            var shift = new Vector2(v[4] / v[2], v[5] / v[3]);
+            // Unity stores vertical FOV. HorizontalAndVertical imports at the minimum FOV.
+            float vertical = v[10] switch
+            {
+                0 => .00001f,
+                1 => (float)(360 / Math.PI * Math.Atan(Math.Tan(v[7] * Math.PI / 360) * v[3] / v[2])),
+                2 => v[7],
+                3 => (float)(360 / Math.PI * Math.Atan(sensor.Y / (2 * v[6]))),
+                _ => throw new NotSupportedException("Unsupported FBX camera aperture mode.")
+            };
+            // Half the frustum height at the FBX interest point, also stored for perspective cameras.
+            float size = v[13] == 0 ? 5 : v[10] == 0 ? 0 :
+                (float)(v[13] * scale * Math.Tan(vertical * Math.PI / 360));
+            bool usePhysical = physical && v[10] == 3 && v[12] != 0;
+            return new SceneCamera(!usePhysical && v[11] == 1, usePhysical, v[0] * scale, v[1] * scale,
+                vertical, size, v[6], sensor, shift, v[8] * scale, (CameraGateFit)v[9]);
+        }
+
         SceneTransformSample Local(Node node, Node synthetic, float[] t)
         {
             var rotation = new Quaternion(t[3], -t[4], -t[5], t[6]);
+            if (cameras.ContainsKey(node.Index))
+                rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
             if (lights.ContainsKey(node.Index))
                 rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
             if (node.Parent == synthetic.Index && rotate)

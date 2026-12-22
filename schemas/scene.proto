@@ -85,6 +85,7 @@ message Node {
   Deformation deformation = 19; // 1.9. Skinning and blend shapes for the embedded mesh.
   optional bool renderer_enabled = 20; // 1.15. Embedded renderer, absent means enabled.
   Light light = 21; // 1.17. Embedded static light.
+  Camera camera = 22; // 1.18. Embedded camera.
 }
 
 message Deformation {
@@ -174,4 +175,20 @@ message Light {
   float range = 6;
   float spot_angle = 7;
   bool hard_shadows = 8;
+}
+
+message Camera {
+  bool orthographic = 1;
+  bool physical = 2;
+  float near_clip = 3;
+  float far_clip = 4;
+  float field_of_view = 5;
+  float orthographic_size = 6;
+  float focal_length = 7;
+  float sensor_width = 8;
+  float sensor_height = 9;
+  float shift_x = 10;
+  float shift_y = 11;
+  float focus_distance = 12;
+  uint32 gate_fit = 13;
 }

@@ -56,6 +56,8 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("External materials require a resolver.");
             if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1))
                 throw new NotSupportedException("Texture and opacity export is unsupported.");
+            if (ordered.Any(n => n.Camera != null))
+                throw new NotSupportedException("Embedded camera export requires UnityScene.Export.");
             if (ordered.Any(n => n.Light != null))
                 throw new NotSupportedException("Embedded light export requires UnityScene.Export.");
             if (scene.Animations.Count != 0)

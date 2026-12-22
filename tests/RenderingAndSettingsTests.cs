@@ -23,6 +23,32 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void EmbeddedCameraPreservesLensAndRejectsLossyExports()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("camera", "Camera");
+        var sensor = new System.Numerics.Vector2(36, 24);
+        var shift = new System.Numerics.Vector2(.1f, -.2f);
+        node.Camera = new SceneCamera(false, true, .1f, 1000, 26.99147f, 5, 50, sensor, shift, 10, CameraGateFit.Horizontal);
+        var copy = Package(scene, 18);
+        var camera = Assert.IsType<SceneCamera>(copy.Nodes.Single().Camera);
+        Assert.True(camera.Physical);
+        Assert.False(camera.Orthographic);
+        Assert.Equal(sensor, camera.SensorSize);
+        Assert.Equal(shift, camera.LensShift);
+        Assert.Equal(CameraGateFit.Horizontal, camera.GateFit);
+        Assert.Equal(50, camera.FocalLength);
+        Assert.Equal(10, camera.FocusDistance);
+        Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Camera.prefab").ToArray());
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(copy,
+            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        Assert.Throws<InvalidDataException>(() =>
+            new SceneCamera(false, false, 10, 1, 60, 5, 50, sensor, shift, 10, CameraGateFit.None));
+        Assert.Throws<InvalidDataException>(() =>
+            new SceneCamera(false, false, 1, 10, float.NaN, 5, 50, sensor, shift, 10, CameraGateFit.None));
+    }
+
+    [Fact]
     public void EmbeddedLightRoundTripsAndRejectsLossyExports()
     {
         var scene = new SceneDocument();

@@ -373,7 +373,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return context.ImportFileFromStream(input, steps, "fbx");
     }
 
-    internal static void CheckCameraAndLightImport(YamlMapping? settings, int cameras, int lights)
+    private static void CheckCameraAndLightImport(YamlMapping? settings, int cameras, int lights)
     {
         if (cameras != 0 && GetSetting(settings, "importCameras") != "0")
             throw new NotSupportedException("FBX camera import is unsupported.");
