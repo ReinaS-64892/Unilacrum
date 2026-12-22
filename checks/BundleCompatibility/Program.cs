@@ -21,21 +21,35 @@ child.CreateChild("Tip");
 parent.CreateChild("Joint");
 var minimal = new SceneDocument();
 minimal.CreateGameObject("Root");
-foreach (var scene in new[] { minimal, hierarchy, ScenePackage.Read(stream) })
+var moved = new SceneDocument();
+var pivot = moved.CreateGameObject("Pivot");
+pivot.LocalPosition = new Vector3(2.5f, -3, 17);
+pivot.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .625f);
+pivot.LocalScale = new Vector3(.5f, 3, 2);
+pivot.Layer = 5;
+pivot.Active = false;
+foreach (var scene in new[] { minimal, moved, hierarchy, ScenePackage.Read(stream) })
 {
     var name = scene.Roots.Single().Name;
     var snapshot = Expected(scene);
-    if (name == "Root")
-    {
-        var folder = Directory.CreateDirectory(Path.Combine(work, "Bundles", name, "unilacrum-none"));
-        using var bundle = File.Open(Path.Combine(folder.FullName, "root"), FileMode.CreateNew);
-        PrefabBundleWriter.Write(bundle, scene, "root", target);
-    }
     var plan = new PrefabPlan(scene, target);
     File.WriteAllText(Path.Combine(work, name + ".plan.json"),
         JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
     using (var output = File.Open(Path.Combine(work, name + ".ulac"), FileMode.CreateNew))
         ScenePackage.Write(output, scene);
+    if (name is "Root" or "Pivot")
+    {
+        using var input = File.OpenRead(Path.Combine(work, name + ".ulac"));
+        var source = ScenePackage.Read(input);
+        var key = name.ToLowerInvariant();
+        foreach (var mode in new[] { BundleCompression.None, BundleCompression.Lz4 })
+        {
+            var builder = "unilacrum-" + mode.ToString().ToLowerInvariant();
+            var folder = Directory.CreateDirectory(Path.Combine(work, "Bundles", name, builder));
+            using var bundle = File.Open(Path.Combine(folder.FullName, key), FileMode.CreateNew);
+            PrefabBundleWriter.Write(bundle, source, key, target, mode);
+        }
+    }
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));
     foreach (var asset in SceneYaml.Export(scene, name + ".prefab"))

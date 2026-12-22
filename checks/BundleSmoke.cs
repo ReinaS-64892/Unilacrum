@@ -29,7 +29,7 @@ public static class BundleSmoke
     {
         public string unity = Application.unityVersion;
         public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
-        public string independentBuilder = "Root only";
+        public string independentBuilder = "Root, Pivot (none, lz4)";
         public float tolerance = Comparison.Tolerance;
         public bool passed;
         public string error = "";
@@ -42,7 +42,7 @@ public static class BundleSmoke
         var report = new Report();
         try
         {
-            foreach (var fixture in new[] { "Root", "Hierarchy", "Room" })
+            foreach (var fixture in new[] { "Root", "Pivot", "Hierarchy", "Room" })
                 Verify(work, fixture, report);
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
         }
@@ -81,7 +81,11 @@ public static class BundleSmoke
         Add("import", BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);
         var builders = new List<IFixtureBuilder> { new EditorBuilder("lz4"), new EditorBuilder("none") };
-        if (fixture == "Root") builders.Add(new IndependentBuilder());
+        if (fixture == "Root" || fixture == "Pivot")
+        {
+            builders.Add(new IndependentBuilder("none"));
+            builders.Add(new IndependentBuilder("lz4"));
+        }
         foreach (var builder in builders)
         {
             var output = Path.Combine(work, "Bundles", fixture, builder.Name);
@@ -106,6 +110,8 @@ public static class BundleSmoke
 // The .NET process writes this fixture before Unity starts.
 sealed class IndependentBuilder : IFixtureBuilder
 {
-    public string Name => "unilacrum-none";
-    public string Build(string sourceUlac, string asset, string output) => Path.Combine(output, "root");
+    public string Name { get; }
+    public IndependentBuilder(string compression) => Name = "unilacrum-" + compression;
+    public string Build(string sourceUlac, string asset, string output) =>
+        Path.Combine(output, Path.GetFileNameWithoutExtension(sourceUlac).ToLowerInvariant());
 }
