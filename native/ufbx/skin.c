@@ -142,14 +142,57 @@ static bool keyed_property(const ufbx_anim_prop *prop, bool transform) {
     return false;
 }
 
-// For d < 0 the target is a node, otherwise a mesh and channel.
+// A renderer can inherit an animated property even when its own node is static.
+// Direct visibility keys hold their value until the next key on the import grid.
+// Inherited values use the parent's evaluated curve.
+static int sample_visibility(const ufbx_anim_stack *stack, const ufbx_node *target, double time, float *out)
+{
+    double value = 1;
+    bool keyed = false;
+    for (const ufbx_node *node = target; node; node = node->parent) {
+        bool animated = false;
+        double previous = 0;
+        for (size_t i = 0; i < stack->layers.count; ++i) {
+            const ufbx_anim_prop *prop = ufbx_find_anim_prop(stack->layers.data[i], &node->element, "Visibility");
+            if (!prop || !prop->anim_value) continue;
+            const ufbx_anim_curve *curve = prop->anim_value->curves[0];
+            if (!curve || !curve->keyframes.count) continue;
+            if (!out) return 1;
+            if (node == target) {
+                const ufbx_keyframe *keys = curve->keyframes.data;
+                size_t lo = 0, hi = curve->keyframes.count;
+                while (lo < hi) {
+                    size_t mid = lo + (hi - lo) / 2;
+                    if (keys[mid].time <= time + 1e-9) lo = mid + 1;
+                    else hi = mid;
+                }
+                double held = lo ? keys[lo - 1].time : time;
+                if (!animated || held > previous) previous = held;
+            }
+            animated = true;
+        }
+        if (animated) {
+            keyed = true;
+            value *= ufbx_evaluate_prop(stack->anim, &node->element, "Visibility",
+                node == target ? previous : time).value_real;
+        } else if (out) {
+            value *= ufbx_find_real(&node->props, "Visibility", 1);
+        }
+        if (!ufbx_find_bool(&node->props, "Visibility Inheritance", true)) break;
+    }
+    if (out) out[0] = (float)value;
+    return keyed ? 1 : 0;
+}
+
+// d = -2 samples visibility, -1 a transform, otherwise a mesh blend channel.
 // A null output queries whether any layer keys this target.
-UL_API int ul_sample(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
+UL_API int ul_sample_v2(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
     ufbx_anim_stack *stack = stack_at(s, i);
     if (!stack) return -1;
     ufbx_node *node = d < 0 && (size_t)target < s->nodes.count ? s->nodes.data[target] : NULL;
     ufbx_blend_channel *channel = d >= 0 ? shape_at(s, target, d, c) : NULL;
     if (!node && !channel) return -1;
+    if (d == -2) return sample_visibility(stack, node, time, out);
     if (!out) {
         const ufbx_element *element = node ? &node->element : &channel->element;
         for (size_t j = 0; j < stack->layers.count; j++) {

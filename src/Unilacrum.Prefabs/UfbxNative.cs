@@ -86,6 +86,6 @@ internal static class UfbxNative
     internal static extern IntPtr ul_clip(IntPtr scene, int clip, [Out] double[] info);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ul_sample(IntPtr scene, int clip, int target, int deformer, int channel,
+    internal static extern int ul_sample_v2(IntPtr scene, int clip, int target, int deformer, int channel,
         double time, [Out] float[]? output);
 }

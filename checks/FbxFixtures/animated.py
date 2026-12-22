@@ -153,3 +153,44 @@ ModelImporter:
   importAnimation: 1
   animationType: 2
 """)
+
+
+def blink(name, first, last, parent=False, inherit=True, mixed=False, middle=None):
+    curve = linear_curve(949, first, last)
+    if middle is not None:
+        curve = (curve.replace("*2", "*3")
+                 .replace(f"0,{FBX_SECOND}", f"0,{FBX_SECOND//2},{FBX_SECOND}")
+                 .replace(f"a: {first},{last}\n", f"a: {first},{middle},{last}\n")
+                 .replace("a: 2\n", "a: 3\n"))
+    body = '0,400,0\n'
+    props = '            P: "Visibility", "Visibility", "", "A",1\n'
+    if not inherit:
+        props += '            P: "Visibility Inheritance", "Visibility Inheritance", "", "",0\n'
+    data = replace_once(text, body, body + props)
+    data = replace_once(data, curve_node(948, "DeformPercent", {"DeformPercent": 0}) + linear_curve(949, 0, 100),
+                        curve_node(948, "Visibility", {"Visibility": 1}) + curve)
+    data = replace_once(data, '948,932,"DeformPercent"', f'948,{1 if parent else 4},"Visibility"')
+    data = replace_once(data, '949,948,"d|DeformPercent"', '949,948,"d|Visibility"')
+    if not mixed:
+        data = "".join(line for line in data.splitlines(keepends=True)
+                       if ',"d|' not in line or ',"d|Visibility"' in line)
+        for deformer in (910, 931):
+            data = replace_once(data, f'    C: "OO",{deformer},98765\n', '')
+    (directory / f"{name}.fbx").write_text(data)
+
+
+blink("BlinkThree", 1, 1, middle=0)
+blink("BlinkRise", 0, 1)
+blink("BlinkFraction", 0.01, 0.4)
+blink("BlinkDark", 0, 0)
+blink("BlinkSkin", 1, 0, mixed=True)
+blink("BlinkParent", 1, 0, parent=True)
+blink("BlinkIndependent", 1, 0, parent=True, inherit=False)
+blink("BlinkIgnored", 1, 0)
+(directory / "BlinkIgnored.fbx.meta").write_text("""fileFormatVersion: 2
+guid: 49fb19385ef1478c85bc14c065e0acdd
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    importVisibility: 0
+""")

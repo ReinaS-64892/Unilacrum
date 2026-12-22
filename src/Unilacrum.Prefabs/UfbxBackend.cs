@@ -27,6 +27,10 @@ public sealed class UfbxBackend : IModelImportBackend
         if (handle == IntPtr.Zero)
             throw new InvalidDataException(Encoding.UTF8.GetString(error).TrimEnd('\0'));
         try { return new Projection(handle, file).Read(); }
+        catch (EntryPointNotFoundException e)
+        {
+            throw new NotSupportedException("Rebuild the ufbx bridge with native/ufbx/build.sh and check LD_LIBRARY_PATH.", e);
+        }
         finally { ul_free(handle); }
     }
 
@@ -233,20 +237,21 @@ public sealed class UfbxBackend : IModelImportBackend
                 int count = SceneAnimation.GetSampleCount(duration, rate);
                 var transforms = new List<TransformTrack>();
                 var shapes = new List<BlendShapeTrack>();
+                var visibility = new List<VisibilityTrack>();
                 var buffer = new float[10];
 
                 T[]? Read<T>(int target, int d, int c, Func<T> value)
                 {
-                    int keyed = ul_sample(scene, i, target, d, c, start, null);
+                    int keyed = ul_sample_v2(scene, i, target, d, c, start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
-                    remaining -= (long)count * (d < 0 ? 40 : 4);
+                    remaining -= (long)count * (d == -1 ? 40 : 4);
                     if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
                     var samples = new T[count];
                     for (int k = 0; k < count; k++)
                     {
                         double time = k == count - 1 ? clip.End : start + k / rate;
-                        if (ul_sample(scene, i, target, d, c, time, buffer) != 1)
+                        if (ul_sample_v2(scene, i, target, d, c, time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
                     }
@@ -260,6 +265,11 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (track != null) transforms.Add(new TransformTrack(Id(node.Index), track));
                     int m = node.Mesh;
                     if (m < 0) continue;
+                    if (importVisibility)
+                    {
+                        var values = Read(node.Index, -2, -1, () => buffer[0]);
+                        if (values != null) visibility.Add(new VisibilityTrack(Id(node.Index), values));
+                    }
                     for (int d = 0; d < meshes[m].Blends; d++)
                     {
                         int channels = ul_shapes(scene, m, d);
@@ -272,16 +282,17 @@ public sealed class UfbxBackend : IModelImportBackend
                         }
                     }
                 }
-                if (transforms.Count + shapes.Count == 0) continue;
+                if (transforms.Count + shapes.Count + visibility.Count == 0) continue;
                 // A zero-frame slice of a keyed take imports as a one-second empty clip.
                 if (duration == 0)
                 {
                     duration = 1;
                     transforms.Clear();
                     shapes.Clear();
+                    visibility.Clear();
                 }
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime));
+                    clip.Take, clip.LoopTime, visibility));
             }
         }
 

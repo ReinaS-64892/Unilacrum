@@ -5,6 +5,41 @@ using Xunit;
 
 public class AnimationTests
 {
+    [Fact]
+    public void VisibilityOnlyClipPreservesFractionalSamplesAndRequiresRenderer()
+    {
+        static SceneAnimation Clip(params VisibilityTrack[] tracks) =>
+            new("blink", 0, 1, 1, [], null, "", false, tracks);
+        var track = new VisibilityTrack("model", [0, .4f]);
+        Assert.Throws<InvalidDataException>(() => Clip(track, track));
+        Assert.Throws<InvalidDataException>(() => Clip(new VisibilityTrack("model", [0])));
+        Assert.Throws<InvalidDataException>(() => Clip(new VisibilityTrack("model", [0, float.NaN])));
+        var invalid = new SceneDocument();
+        invalid.AddNode("model", "Model");
+        invalid.AddAnimation(Clip(track));
+        Assert.Throws<InvalidDataException>(() => invalid.Validate());
+
+        var scene = new SceneDocument();
+        AddModel(scene);
+        scene.AddAnimation(Clip(track));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 16 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = Assert.Single(ScenePackage.Read(bytes).Animations);
+        var restored = Assert.Single(clip.Visibility);
+        Assert.Equal(track.NodeId, restored.NodeId);
+        Assert.Equal(track.Samples, restored.Samples);
+        Assert.Equal(.2f, clip.Sample(restored, .5));
+    }
+
     [Theory]
     [InlineData(0, 24, 1)]
     [InlineData(1, 24, 25)]

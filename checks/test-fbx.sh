@@ -119,7 +119,7 @@ META
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
-    for name in EmptyTake Constant Split; do
+    for name in EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"

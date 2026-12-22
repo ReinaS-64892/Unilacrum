@@ -31,6 +31,12 @@ message Animation {
   repeated BlendShapeTrack blend_shapes = 6;
   string take_name = 7; // 1.14. Source FBX take for an explicit ModelImporter clip.
   bool loop_time = 8;
+  repeated VisibilityTrack visibility = 9; // 1.16. Renderer.m_Enabled values on the clip sample grid.
+
+  message VisibilityTrack {
+    string node_id = 1;
+    repeated float samples = 2;
+  }
 
   message TransformTrack {
     string node_id = 1;

@@ -55,12 +55,21 @@ namespace Unilacrum.Unity
                 weights.Add((renderer, index, clip.Sample(track, time)));
             }
 
+            var visibility = new List<(Renderer Target, bool Enabled)>();
+            foreach (var track in clip.Visibility)
+            {
+                var renderer = Resolve(track.NodeId).GetComponent<Renderer>();
+                if (!renderer) throw new InvalidOperationException($"Missing renderer on animation target '{track.NodeId}'.");
+                visibility.Add((renderer, clip.Sample(track, time) != 0));
+            }
+
             foreach (var (target, position, rotation, scale) in transforms)
             {
                 target.localPosition = position;
                 target.localRotation = rotation;
                 target.localScale = scale;
             }
+            foreach (var (target, enabled) in visibility) target.enabled = enabled;
             foreach (var (renderer, index, weight) in weights) renderer.SetBlendShapeWeight(index, weight);
         }
 

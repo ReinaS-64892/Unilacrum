@@ -66,7 +66,53 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        foreach (string asset in new[] { "BlinkThree", "BlinkRise", "BlinkFraction", "BlinkDark", "BlinkSkin", "BlinkParent" })
+            VerifyVisibility(asset, true);
+        VerifyVisibility("BlinkIndependent", false);
+        VerifyVisibility("BlinkIgnored", false);
+        NumericChecks.Report("visibility");
         Debug.Log("ANIMATION_OK");
+    }
+
+    private static void VerifyVisibility(string asset, bool animated)
+    {
+        string path = $"Assets/{asset}.fbx";
+        var clips = Clips(path);
+        using var stream = File.OpenRead(asset + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        if (!animated)
+        {
+            if (clips.Length != 0 || result.Animations.Count != 0)
+                throw new InvalidDataException($"{asset} should have no animation.");
+            return;
+        }
+        var clip = clips.Single();
+        var motion = result.Animations.Single();
+        var visibility = motion.Visibility.Single();
+        var binding = AnimationUtility.GetCurveBindings(clip).Single(b => b.propertyName == "m_Enabled");
+        if (binding.type != typeof(Renderer) || binding.path != "Body")
+            throw new InvalidDataException($"{asset} unexpected visibility binding.");
+        var curve = AnimationUtility.GetEditorCurve(clip, binding);
+        Check(motion.Duration, clip.length, TransformTolerance, asset);
+        for (int i = 0; i < visibility.Samples.Count; ++i)
+            Check(visibility.Samples[i], curve.Evaluate(i / clip.frameRate), TransformTolerance, $"{asset} frame {i}");
+        var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        try
+        {
+            var expected = clone.GetComponentInChildren<Renderer>(true);
+            var actual = result.Roots.Single().GetComponentInChildren<Renderer>(true);
+            foreach (float time in new[] { 0f, .2f, .49f, .5f, .51f, .95f, .99f, 1f, 0f })
+            {
+                clip.SampleAnimation(clone, time);
+                result.SampleAnimation(motion, time);
+                if (expected.enabled != actual.enabled)
+                    throw new InvalidDataException($"{asset} visibility mismatch at {time} s.");
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(clone);
+        }
     }
 
     private static AnimationClip[] Clips(string path) => AssetDatabase.LoadAllAssetsAtPath(path)
