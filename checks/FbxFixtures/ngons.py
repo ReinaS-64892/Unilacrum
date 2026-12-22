@@ -1,4 +1,4 @@
-"""Planar FBX polygons with and without an inward corner."""
+"""Planar, concave, and warped FBX polygons."""
 import math
 from pathlib import Path
 import sys
@@ -7,12 +7,14 @@ root = Path(sys.argv[1])
 base = (root / "Sample.fbx").read_text()
 
 
-def polygon(name, n, *, notch=None, axis=0, reverse=False, rotation=0):
+def polygon(name, n, *, notch=None, axis=0, reverse=False, rotation=0, slope=0, bend=0):
     points = []
     for i in range(n):
         r = 25 if i == notch else 100
         angle = rotation + 2 * math.pi * i / n
         v = [round(r * math.cos(angle), 3), round(r * math.sin(angle), 3), 0]
+        if slope:
+            v[2] = round(slope * v[0] + 0.4 * v[1] + (bend if i == 1 else 0), 3)
         points.extend(v[-axis:] + v[:-axis])
     order = list(range(n))
     if reverse:
@@ -39,3 +41,9 @@ polygon("Large", 384)
 for n in (12, 20):
     for offset in (0, 1, 2, n // 2 - 1, n // 2, n - 1):
         polygon(f"Cut{n}_{offset}", n, notch=offset, rotation=0.04)
+
+# Near the boundary between the XY and YZ projections, displace one corner.
+for n in (5, 6):
+    for slope in (99, 101):
+        for bend in (-15, 15):
+            polygon(f"Tilt{n}_{slope}_{bend}", n, rotation=0.13, slope=slope / 100, bend=bend)

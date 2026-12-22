@@ -169,10 +169,24 @@ UL_API int UL_CALL ul_mesh(void *handle, int index, int *info)
     info[3] = to_int(mesh->color_sets.count);
     info[4] = to_int(mesh->skin_deformers.count);
     info[5] = to_int(mesh->blend_deformers.count);
-    info[6] = mesh->vertex_normal.exists;
+    info[6] = mesh->generated_normals ? 2 : mesh->vertex_normal.exists;
     info[7] = mesh->vertex_tangent.exists && mesh->vertex_bitangent.exists;
     for (int i = 0; i < 6; ++i)
         if (info[i] < 0) return 0;
+    return 1;
+}
+
+// Keep ufbx smoothing boundaries when accumulating normals after triangulation.
+UL_API int UL_CALL ul_normal_groups(void *handle, int index, int *groups, int count)
+{
+    const ufbx_mesh *mesh = get_mesh(handle, index);
+    if (!mesh || !mesh->generated_normals || !groups || count < 0 ||
+        mesh->vertex_normal.indices.count != (size_t)count) return 0;
+    for (int i = 0; i < count; ++i) {
+        uint32_t group = mesh->vertex_normal.indices.data[i];
+        if (group >= (uint32_t)count) return 0;
+        groups[i] = (int)group;
+    }
     return 1;
 }
 
@@ -292,14 +306,50 @@ static int sweep_chain(uint32_t *out, polygon_chain chain)
     return 1;
 }
 
+// On warped polygons a whole-face normal can select a different plane.
+// Use the widest coordinate span as a baseline and maximize triangle area.
+static int projection_axis(const ufbx_mesh *mesh, ufbx_face face)
+{
+    ufbx_vec3 low[3], high[3];
+    for (uint32_t i = 0; i < face.num_indices; ++i) {
+        ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i);
+        for (int k = 0; k < 3; ++k) {
+            if (!i || p.v[k] < low[k].v[k]) low[k] = p;
+            if (!i || p.v[k] > high[k].v[k]) high[k] = p;
+        }
+    }
+    int span = 0;
+    for (int k = 1; k < 3; ++k)
+        if (high[k].v[k] - low[k].v[k] > high[span].v[span] - low[span].v[span]) span = k;
+    ufbx_vec3 a = low[span], b = high[span];
+    double largest = 0;
+    int dominant = 0;
+    for (uint32_t i = 0; i < face.num_indices; ++i) {
+        ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i);
+        double components[3];
+        double area = 0;
+        for (int k = 0; k < 3; ++k) {
+            int u = (k+1)%3, v = (k+2)%3;
+            components[k] = (b.v[u]-a.v[u])*(p.v[v]-a.v[v]) - (b.v[v]-a.v[v])*(p.v[u]-a.v[u]);
+            area += components[k] * components[k];
+        }
+        if (area > largest) {
+            largest = area;
+            dominant = 0;
+            for (int k = 1; k < 3; ++k)
+                if (fabs(components[k]) > fabs(components[dominant])) dominant = k;
+        }
+    }
+    return dominant;
+}
+
 static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
 {
     if (!mesh->vertex_position.exists ||
         (size_t)face.index_begin + face.num_indices > mesh->num_indices) return 0;
     ufbx_vec3 normal = ufbx_get_weighted_face_normal(&mesh->vertex_position, face);
-    int dominant = 0;
-    for (int i = 1; i < 3; ++i)
-        if (fabs(normal.v[i]) > fabs(normal.v[dominant])) dominant = i;
+    int dominant = projection_axis(mesh, face);
+    for (int k = 0; k < 3; ++k) if (k != dominant) normal.v[k] = 0;
     int axis = (dominant + 1) % 3;
     int reverse = (axis != 0) != (normal.v[dominant] < 0);
     size_t n = face.num_indices;

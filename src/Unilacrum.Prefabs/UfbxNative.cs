@@ -45,6 +45,9 @@ internal static class UfbxNative
     internal static extern int ul_mesh(IntPtr scene, int index, [Out] int[] info);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_normal_groups(IntPtr scene, int meshIndex, [Out] int[] groups, int count);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_corner(IntPtr scene, int meshIndex, int index, [Out] float[] data);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

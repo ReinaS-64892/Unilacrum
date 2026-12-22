@@ -114,6 +114,10 @@ public static class DeformedProbe
         foreach (int n in new[] { 12, 20 })
             foreach (int offset in new[] { 0, 1, 2, n / 2 - 1, n / 2, n - 1 })
                 VerifyWeld($"NgonCut{n}_{offset}", n, n - 2);
+        foreach (int n in new[] { 5, 6 })
+            foreach (int slope in new[] { 99, 101 })
+                foreach (int bend in new[] { -15, 15 })
+                    VerifyWeld($"NgonTilt{n}_{slope}_{bend}", n, n - 2);
         NumericChecks.Report("ngons");
     }
 

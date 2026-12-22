@@ -37,7 +37,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
-        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld;
+        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, areaAndAngle;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -68,6 +68,7 @@ public sealed class UfbxBackend : IModelImportBackend
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
+            areaAndAngle = (FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4") == "4";
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
             mikk = tangents && tangentMode == "3";
@@ -320,6 +321,8 @@ public sealed class UfbxBackend : IModelImportBackend
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
                 }
+            if (normals && areaAndAngle && info[6] == 2)
+                GenerateNormals(m, positions, indices, ns);
             // MikkTSpace uses exact source attributes to identify tangent groups.
             // Even a small normal difference can split both ends of a shared edge.
             Vector4[]? perCorner = null;
@@ -389,6 +392,32 @@ public sealed class UfbxBackend : IModelImportBackend
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
                 uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
             return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5]);
+        }
+
+        void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
+        {
+            var groups = new int[ns.Length];
+            if (ul_normal_groups(scene, mesh, groups, groups.Length) == 0)
+                throw new InvalidDataException("Invalid generated FBX normal groups.");
+            var sums = new Vector3[groups.Length];
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                var cross = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+                float area = cross.Length();
+                if (area == 0) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    float dot = Vector3.Dot(positions[b] - positions[a], positions[c] - positions[a]);
+                    sums[groups[a]] += cross * MathF.Atan2(area, dot);
+                    (a, b, c) = (b, c, a);
+                }
+            }
+            for (int i = 0; i < ns.Length; i++)
+            {
+                var sum = sums[groups[i]];
+                if (sum.LengthSquared() > 0) ns[i] = Vector3.Normalize(sum);
+            }
         }
 
         static Vector4 Tangent(Vector3 n, Vector3 u, Vector3 v)
