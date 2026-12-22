@@ -381,7 +381,7 @@ var uses = index.Incoming("Assets/Color.mat", 2100000L);
 
 ## 実装状況と動かし方
 
-最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML と Protobuf の相互変換・参照管理は独立ライブラリで提供する。テスト用のプロジェクト復元は構造比較を目的とする。プロジェクト単位の完全な原本保管、FBX 内部の変換、AssetBundle 生成は今後の設計案。
+最初の実装は名前、親子関係、兄弟順、ローカル位置・回転・スケールの交換と、三角形メッシュ・単色マテリアルの Unity への出力に対応する。共通モデルとパッケージ処理は現在 1 つの .NET Standard 2.1 ライブラリに収録。Unity 側は任意の別 DLL で、UnityEditor 参照はない。YAML と Protobuf の相互変換・参照管理は独立ライブラリで提供する。テスト用のプロジェクト復元は構造比較を目的とする。プロジェクト単位の完全な原本保管、FBX 内部の変換は今後の設計案。
 
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
@@ -465,7 +465,7 @@ ScenePackage.Write(outputStream, scene);
 
 両方とも同じコンテナを使い、目録の種別で区別する。交換用データを保管用として復元しようとした場合は、原本がないことを明示して失敗する。保管用から交換用への変換は、対象形式に対応する Importer がある場合だけ行う。交換用データの変更は保管済み原本に波及しない。
 
-**AssetBundle は出力専用とする。** 既存 Bundle の読み込み、解析、展開、変換、デシリアライズは実装しない。テストでも生成物をロードしない。入力は対応するソース形式に限定する。
+**AssetBundle は出力専用とする。** 既存 Bundle の読み込み、解析、展開、変換、デシリアライズは実装しない。自作の出力が正しく読み込めるか検証する場合に限り、Unity Editor 上で標準の公開 API を使ってロードできる。入力は対応するソース形式に限定する。
 
 ## 交換 API
 
@@ -549,9 +549,56 @@ documents/<sha256>.pb       対応する YAML の構文木
 - [アセットのメタデータ](https://docs.unity3d.com/2022.3/Documentation/Manual/AssetMetadata.html)には GUID とインポート設定がある。アセットと親フォルダーの `.meta` も独立した原本として保存する。欠落時は pack で警告し、復元時に欠落分を勝手に生成しない。
 - 参照は同一ファイル内の fileID と、外部の GUID + fileID を区別する。たとえば `.mat` が FBX 内のサブアセットを指す場合、GUID だけでは対象を特定できない。参照候補の抽出は診断用とし、文字列の一括置換はしない。
 
-## 将来の AssetBundle 出力
+## Phase 5 — AssetBundle 出力
 
-Unity レスでの直接生成は対象外とする。将来は Unity 側の独立した Editor 拡張が、復元または永続化したアセットを入力に [BuildPipeline.BuildAssetBundles](https://docs.unity3d.com/ja/6000.0/ScriptReference/BuildPipeline.BuildAssetBundles.html) を呼ぶ構成を想定する。初期版には Editor 拡張も build コマンドも含めない。
+単一の Prefab を Unity Editor の `BuildPipeline.BuildAssetBundles` でビルドする。
+共通ライブラリと Runtime に UnityEditor 依存はない。
+
+### 任意の Prefab をバッチでビルドする
+
+対象プロジェクトの Assets/Editor に editor/BundleBuilder.cs を配置し、
+Prefab と依存アセットを Assets 以下に用意する。AssetBundle モジュールと対象プラットフォームのサポートが必要。
+
+```sh
+"$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Unity" -batchmode -nographics -quit \
+  -projectPath "$project" -buildTarget Linux64 \
+  -executeMethod Unilacrum.Editor.BundleBuilder.Run \
+  -ulacAsset Assets/Room.prefab -ulacBundle room \
+  -ulacOutput "$PWD/Bundles" -ulacCompression lz4
+```
+
+圧縮は `lz4`、`lzma`、`none` から選ぶ。Bundle 名には英小文字、数字、ハイフン、アンダースコアを使い、先頭は英数字にする。
+出力先には Bundle と異なる名前の新規ディレクトリを指定する。
+成功時には Bundle、Unity のマニフェスト、対象・圧縮方式・サイズなどを記録した report.json が生成される。
+
+## Phase 6 — AssetBundle 互換性検証
+
+```sh
+bash checks/test-bundle.sh
+```
+
+Linux の一時プロジェクトで、自作の SceneDocument から期待値と Prefab を別々に作る。
+Unity Editor がロードしたオブジェクトを公開 API で観測し、次の4種類のスナップショットを全組み合わせで比較する。
+
+- `source` は SceneDocument の期待値（ファイル名は `*.expected.json`）
+- `import` はインポート済み Prefab
+- `unity-lz4` と `unity-none` は Unity が今回生成した LZ4 と非圧縮 Bundle のロード結果
+
+対象は単一 Transform の Root、同名の子・非アクティブな親・回転・スケールを含む Hierarchy、
+samples/Exchange.cs の共有メッシュとマテリアルを持つ Room。合計18組を比較する。
+独自生成器は未実装。将来は checks/BundleSmoke.cs の IFixtureBuilder に自作 .ulac から
+生成する経路を追加し、同じ比較に参加させる。
+
+階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
+同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
+座標・頂点・色などの浮動小数点値は絶対誤差 1e-5 以内、回転は四元数の符号反転を許容する。
+-nographics で Bundle のシェーダーが _Color を公開しない場合は、マテリアルの複製に
+Editor の同名シェーダーを指定して保存色を確認する。描画結果や任意のスクリプトの値は検証しない。
+
+表示された一時ディレクトリに各スナップショット、editor.log、Bundles 以下の出力と
+`compatibility.json` が残る。差分があると終了コードは非ゼロになり、
+`comparisons[].differences` で対象フィールドと期待値・実測値を確認できる。
+ビルドやロード時の例外は `error` に記録する。
 
 ## 開発順と受け入れテスト（計画）
 

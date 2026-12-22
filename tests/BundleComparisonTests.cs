@@ -1,0 +1,61 @@
+using BundleCompatibility;
+using Xunit;
+
+public class BundleComparisonTests
+{
+    static Snapshot Sample() => new()
+    {
+        asset = "Assets/Root.prefab",
+        nodes =
+        {
+            new Node { name = "Root", parent = -1, components = ["Transform"],
+                position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1] },
+            new Node { name = "Child", parent = 0, mesh = 0, material = 0,
+                components = ["Transform", "MeshFilter", "MeshRenderer"],
+                position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1] }
+        },
+        meshes = { new Geometry { vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], triangles = [0, 1, 2] } },
+        materials = { new Surface { shader = "Unlit/Color", color = [1, 0, 0, 1] } }
+    };
+
+    [Fact]
+    public void RotationSignAndSmallRoundingAreEquivalent()
+    {
+        var value = Sample();
+        value.nodes[0].rotation[3] = -1;
+        value.meshes[0].vertices[0] = Comparison.Tolerance;
+        var diff = new Comparison();
+        diff.Compare(Sample(), value);
+        Assert.Empty(diff.differences);
+    }
+
+    [Fact]
+    public void ReportsAllChangedPathsIncludingMissingAndNonFiniteValues()
+    {
+        var value = Sample();
+        value.nodes[1].parent = -1;
+        value.nodes[1].position[2] = Comparison.Tolerance * 2;
+        value.nodes[1].components[2] = "Missing";
+        value.meshes[0].triangles = [0, 2];
+        value.materials[0].color[2] = float.NaN;
+        var diff = new Comparison();
+        diff.Compare(Sample(), value);
+        Assert.Equal(new[] { "nodes[1].parent", "nodes[1].components[2]", "nodes[1].position[2]",
+            "meshes[0].triangles.count", "meshes[0].triangles[1]", "materials[0].color[2]" },
+            diff.differences.Select(s => s.Split(':')[0]));
+    }
+
+    [Fact]
+    public void EqualContentDoesNotHideBrokenSharing()
+    {
+        var expected = Sample();
+        var actual = Sample();
+        expected.nodes[0].mesh = actual.nodes[0].mesh = 0;
+        actual.meshes.Add(Sample().meshes[0]);
+        actual.nodes[1].mesh = 1;
+        var diff = new Comparison();
+        diff.Compare(expected, actual);
+        Assert.Contains(diff.differences, d => d.StartsWith("nodes[1].mesh:"));
+        Assert.Contains(diff.differences, d => d.StartsWith("meshes.count:"));
+    }
+}

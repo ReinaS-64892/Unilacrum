@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+
+namespace BundleCompatibility
+{
+    [Serializable]
+    public sealed class Snapshot
+    {
+        public string asset;
+        public List<Node> nodes = new List<Node>();
+        public List<Geometry> meshes = new List<Geometry>();
+        public List<Surface> materials = new List<Surface>();
+
+        // First encounter in depth-first sibling order defines identity, independent
+        // of the source IDs or Unity instance IDs. -1 represents a missing reference.
+        public static int Intern<T>(List<T> values, T value)
+        {
+            int index = values.IndexOf(value);
+            if (index >= 0) return index;
+            values.Add(value);
+            return values.Count - 1;
+        }
+    }
+
+    [Serializable]
+    public sealed class Node
+    {
+        public string name, tag;
+        public int parent, layer, mesh = -1, material = -1;
+        public bool active;
+        public float[] position, rotation, scale;
+        public string[] components;
+    }
+
+    [Serializable]
+    public sealed class Geometry
+    {
+        public float[] vertices;
+        public int[] triangles;
+    }
+
+    [Serializable]
+    public sealed class Surface
+    {
+        public string shader;
+        public float[] color;
+    }
+}

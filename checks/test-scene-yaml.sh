@@ -11,7 +11,7 @@ for project in source restored; do
     p="$work/$project"
     mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
     cp checks/UnilacrumProbe.cs "$p/Assets/"
-    cp checks/{ReportFixture,YamlFixture,SceneYamlSmoke}.cs "$p/Assets/Editor/"
+    cp checks/{ReportFixture,YamlFixture,RoomFixture,SceneYamlSmoke}.cs "$p/Assets/Editor/"
     printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
     echo '{"dependencies":{}}' > "$p/Packages/manifest.json"
 done

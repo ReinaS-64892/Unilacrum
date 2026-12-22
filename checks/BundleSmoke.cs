@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using BundleCompatibility;
+using UnityEditor;
+using UnityEngine;
+using Unilacrum.Editor;
+
+interface IFixtureBuilder
+{
+    string Name { get; }
+    string Build(string sourceUlac, string asset, string output);
+}
+
+sealed class EditorBuilder : IFixtureBuilder
+{
+    readonly string compression;
+    public EditorBuilder(string compression) => this.compression = compression;
+    public string Name => "unity-" + compression;
+    public string Build(string sourceUlac, string asset, string output) =>
+        BundleBuilder.Build(asset, Path.GetFileNameWithoutExtension(sourceUlac).ToLowerInvariant(),
+            output, BuildTarget.StandaloneLinux64, compression);
+}
+
+public static class BundleSmoke
+{
+    [Serializable]
+    sealed class Report
+    {
+        public string unity = Application.unityVersion;
+        public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
+        public string independentBuilder = "not implemented";
+        public float tolerance = Comparison.Tolerance;
+        public bool passed;
+        public string error = "";
+        public List<Comparison> comparisons = new List<Comparison>();
+    }
+
+    public static void Run()
+    {
+        var work = Path.GetFullPath(Path.Combine(Application.dataPath, "../.."));
+        var report = new Report();
+        try
+        {
+            foreach (var fixture in new[] { "Root", "Hierarchy", "Room" })
+                Verify(work, fixture, report);
+            report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
+        }
+        catch (Exception ex)
+        {
+            report.error = ex.Message;
+            throw;
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(work, "compatibility.json"), JsonUtility.ToJson(report, true));
+        }
+        if (!report.passed) throw new InvalidDataException("See compatibility.json for differences.");
+        Debug.Log("UNILACRUM_BUNDLE_OK " + Application.unityVersion);
+    }
+
+    static void Verify(string work, string fixture, Report report)
+    {
+        var prefix = Path.Combine(work, fixture);
+        var expected = JsonUtility.FromJson<Snapshot>(File.ReadAllText(prefix + ".expected.json"));
+        var snapshots = new Dictionary<string, Snapshot> { { "source", expected } };
+        void Add(string name, Snapshot snapshot)
+        {
+            File.WriteAllText(prefix + "." + name + ".json", JsonUtility.ToJson(snapshot, true));
+            foreach (var previous in snapshots)
+            {
+                var check = new Comparison { fixture = fixture, expected = previous.Key, actual = name };
+                report.comparisons.Add(check);
+                check.Compare(previous.Value, snapshot);
+            }
+            snapshots.Add(name, snapshot);
+        }
+
+        var asset = expected.asset;
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
+        Add("import", BundleCapture.Read(asset, prefab));
+        if (fixture == "Room") RoomFixture.Check(prefab);
+        IFixtureBuilder[] builders = { new EditorBuilder("lz4"), new EditorBuilder("none") };
+        foreach (var builder in builders)
+        {
+            var output = Path.Combine(work, "Bundles", fixture, builder.Name);
+            var path = builder.Build(prefix + ".ulac", asset, output);
+            // Only load the synthetic fixture just produced by this test.
+            var bundle = AssetBundle.LoadFromFile(path);
+            if (!bundle) throw new InvalidDataException($"Cannot load {fixture} from {builder.Name}");
+            try
+            {
+                var names = bundle.GetAllAssetNames();
+                if (names.Length != 1 || !string.Equals(asset, names[0], StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Unexpected asset list for {fixture} from {builder.Name}");
+                var root = bundle.LoadAsset<GameObject>(asset);
+                Add(builder.Name, BundleCapture.Read(asset, root));
+                if (fixture == "Room") RoomFixture.Check(root);
+            }
+            finally { bundle.Unload(true); }
+        }
+    }
+}

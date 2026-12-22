@@ -6,6 +6,7 @@
   </Configurations>
   <Folder Name="/checks/">
     <Project Path="checks/BehaviourEdit/BehaviourEdit.csproj" />
+    <Project Path="checks/BundleCompatibility/BundleCompatibility.csproj" />
     <Project Path="checks/ProjectRoundTrip/ProjectRoundTrip.csproj" />
     <Project Path="checks/TypeReport/TypeReport.csproj" />
   </Folder>
