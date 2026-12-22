@@ -86,6 +86,10 @@ public static class DeformedProbe
         TextureProbe.Verify();
         VerifyWeld("Weld", 4);
         VerifyWeld("Seam", 5);
+        VerifyWeld("NearUV", 4);
+        VerifyWeld("FarUV", 5);
+        VerifyWeld("NearNormal", 4);
+        VerifyWeld("FarNormal", 5);
     }
 
     private static void VerifyWeld(string name, int expected)
@@ -102,7 +106,8 @@ public static class DeformedProbe
         {
             int j = Enumerable.Range(0, expected).Single(k =>
                 Vector3.Distance(copy.vertices[k], source.vertices[i]) < Tolerance &&
-                Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance);
+                Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance &&
+                Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance);
             if (source.triangles.Count(k => k == i) != copy.triangles.Count(k => k == j))
                 throw new InvalidDataException("Shared corner count differs.");
         }

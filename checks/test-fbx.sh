@@ -44,7 +44,7 @@ if [[ $backend == ufbx ]]; then
     python3 checks/FbxFixtures/textured.py "$p/Assets"
     import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
-    for name in Weld Seam; do
+    for name in Weld Seam NearUV FarUV NearNormal FarNormal; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"

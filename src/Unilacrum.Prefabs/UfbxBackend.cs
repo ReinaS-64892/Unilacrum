@@ -258,9 +258,19 @@ public sealed class UfbxBackend : IModelImportBackend
 
         sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);
 
-        readonly record struct VertexKey(int Control, Vector3 Position, Vector3 Normal,
-            Vector4 Tangent, Vector4 Color, int Orientation, Vector2 UV0, Vector2 UV1, Vector2 UV2,
-            Vector2 UV3, Vector2 UV4, Vector2 UV5, Vector2 UV6, Vector2 UV7);
+        readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Tangent,
+            Vector4 Color, int Orientation);
+
+        // Empirical thresholds from the two-triangle FBX fixtures. Nearness is not
+        // transitive, so compare to retained corners instead of using fuzzy hash keys.
+        static bool SameCorner(int a, int b, Vector3[]? normals, Vector2[][] uv)
+        {
+            if (normals != null && normals[a] != normals[b] &&
+                Vector3.Dot(normals[a], normals[b]) < .99885f) return false;
+            foreach (var channel in uv)
+                if (Vector2.DistanceSquared(channel[a], channel[b]) > .001f * .001f) return false;
+            return true;
+        }
 
         Geometry ReadGeometry(int m)
         {
@@ -284,6 +294,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (corners[i] < 0) throw new InvalidDataException("Invalid control vertex.");
                 positions[i] = Direction(0) * scale;
                 ns[i] = Direction(3);
+                if (ns[i].LengthSquared() > 0) ns[i] = Vector3.Normalize(ns[i]);
                 if (ts != null && info[7] != 0) ts[i] = Tangent(ns[i], Direction(6), Direction(9));
                 if (colors != null) colors[i] = new(data[12], data[13], data[14], data[15]);
                 for (int j = 0; j < uv.Length; j++) uv[j][i] = new(data[16 + j*2], data[17 + j*2]);
@@ -307,7 +318,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Deformation is indexed by FBX control point. Never merge distinct palettes
                 // or shape deltas, even when their rest positions coincide.
                 bool deformed = info[4] > 0 || info[5] > 0;
-                var unique = new Dictionary<VertexKey, int>();
+                var heads = new Dictionary<VertexKey, int>();
+                var next = new List<int>();
                 var sources = new List<int>();
                 int orientation = 0;
                 for (int k = 0; k < indices.Count; k++)
@@ -321,15 +333,17 @@ public sealed class UfbxBackend : IModelImportBackend
                         orientation = Math.Sign(b.X * c.Y - b.Y * c.X);
                     }
                     int i = indices[k];
-                    Vector2 Channel(int j) => j < uv.Length ? uv[j][i] : default;
-                    var key = new VertexKey(deformed ? corners[i] : -1, positions[i], normals ? ns[i] : default,
-                        ts?[i] ?? default, colors?[i] ?? default, orientation,
-                        Channel(0), Channel(1), Channel(2), Channel(3),
-                        Channel(4), Channel(5), Channel(6), Channel(7));
-                    if (!unique.TryGetValue(key, out int index))
+                    var key = new VertexKey(deformed ? corners[i] : -1, positions[i],
+                        ts?[i] ?? default, colors?[i] ?? default, orientation);
+                    int head = heads.GetValueOrDefault(key, -1);
+                    int index = head;
+                    while (index >= 0 && !SameCorner(i, sources[index], normals ? ns : null, uv))
+                        index = next[index];
+                    if (index < 0)
                     {
                         index = sources.Count;
-                        unique.Add(key, index);
+                        heads[key] = index;
+                        next.Add(head);
                         sources.Add(i);
                     }
                     indices[k] = index;
