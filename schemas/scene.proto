@@ -60,6 +60,11 @@ message Mesh {
   string id = 1;
   repeated float vertices = 2; // packed xyz positions
   repeated int32 triangles = 3; // clockwise from the visible side
+  // 1.7. Each optional channel has one entry per vertex.
+  repeated float normals = 4; // packed xyz
+  repeated float tangents = 5; // packed xyzw, where w is the handedness
+  repeated float colors = 6; // packed rgba
+  repeated float uv0 = 7; // packed uv
 }
 message Material {
   string id = 1;

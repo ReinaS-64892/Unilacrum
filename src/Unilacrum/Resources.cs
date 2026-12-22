@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Numerics;
+using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
@@ -10,6 +12,13 @@ namespace Unilacrum
         public string Id { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> Triangles { get; }
+        public IReadOnlyList<Vector3> Normals { get; }
+        public IReadOnlyList<Vector4> Tangents { get; }
+        public IReadOnlyList<Vector4> Colors { get; }
+        public IReadOnlyList<Vector2> UV0 { get; }
+
+        internal bool HasVertexAttributes =>
+            Normals.Count != 0 || Tangents.Count != 0 || Colors.Count != 0 || UV0.Count != 0;
 
         internal SceneMesh(Wire.Mesh data)
         {
@@ -29,8 +38,30 @@ namespace Unilacrum
             foreach (int index in data.Triangles)
                 if (index < 0 || index >= vertices.Length)
                     throw new InvalidDataException($"Invalid index {index} in '{Id}'.");
-            Vertices = System.Array.AsReadOnly(vertices);
+            Vertices = Array.AsReadOnly(vertices);
             Triangles = new ReadOnlyCollection<int>(data.Triangles);
+            Normals = ReadChannel(data.Normals, 3, "normals", (values, i) =>
+                new Vector3(values[i], values[i + 1], values[i + 2]));
+            Tangents = ReadChannel(data.Tangents, 4, "tangents", (values, i) =>
+                new Vector4(values[i], values[i + 1], values[i + 2], values[i + 3]));
+            Colors = ReadChannel(data.Colors, 4, "colors", (values, i) =>
+                new Vector4(values[i], values[i + 1], values[i + 2], values[i + 3]));
+            UV0 = ReadChannel(data.Uv0, 2, "UV0", (values, i) => new Vector2(values[i], values[i + 1]));
+        }
+
+        private IReadOnlyList<T> ReadChannel<T>(RepeatedField<float> values, int width, string channel,
+            Func<RepeatedField<float>, int, T> read)
+        {
+            if (values.Count == 0) return Array.Empty<T>();
+            if (values.Count % width != 0 || values.Count / width != Vertices.Count)
+                throw new InvalidDataException($"Expected one {channel} entry per vertex in '{Id}'.");
+            foreach (float value in values)
+                if (!float.IsFinite(value))
+                    throw new InvalidDataException($"Non-finite {channel} in '{Id}'.");
+            var entries = new T[Vertices.Count];
+            for (int i = 0; i < entries.Length; i++)
+                entries[i] = read(values, i * width);
+            return Array.AsReadOnly(entries);
         }
     }
 
@@ -67,24 +98,59 @@ namespace Unilacrum
 
         private void LoadResources()
         {
-            foreach (var mesh in Data.Meshes) Register(meshes, mesh.Id, new SceneMesh(mesh));
+            foreach (var mesh in Data.Meshes)
+            {
+                var resource = Register(meshes, mesh.Id, new SceneMesh(mesh));
+                if (resource.HasVertexAttributes && Manifest.Minor < 7) Manifest.Minor = 7;
+            }
             foreach (var mat in Data.Materials) Register(materials, mat.Id, new SceneMaterial(mat));
         }
 
-        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles)
+        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles) =>
+            AddMesh(id, vertices, triangles, null);
+
+        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
+            IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents = null,
+            IEnumerable<Vector4>? colors = null, IEnumerable<Vector2>? uv0 = null)
         {
             var data = new Wire.Mesh { Id = id };
-            foreach (var v in vertices)
-            {
-                data.Vertices.Add(v.X);
-                data.Vertices.Add(v.Y);
-                data.Vertices.Add(v.Z);
-            }
+            AddVectors(data.Vertices, vertices);
             data.Triangles.AddRange(triangles);
+            if (normals != null) AddVectors(data.Normals, normals);
+            if (tangents != null) AddVectors(data.Tangents, tangents);
+            if (colors != null) AddVectors(data.Colors, colors);
+            if (uv0 != null)
+                foreach (var uv in uv0)
+                {
+                    data.Uv0.Add(uv.X);
+                    data.Uv0.Add(uv.Y);
+                }
             var mesh = Register(meshes, id, new SceneMesh(data));
             Data.Meshes.Add(data);
-            if (Manifest.Minor < 1) Manifest.Minor = 1;
+            uint minor = mesh.HasVertexAttributes ? 7u : 1u;
+            if (Manifest.Minor < minor) Manifest.Minor = minor;
             return mesh;
+        }
+
+        private static void AddVectors(RepeatedField<float> values, IEnumerable<Vector3> vectors)
+        {
+            foreach (var v in vectors)
+            {
+                values.Add(v.X);
+                values.Add(v.Y);
+                values.Add(v.Z);
+            }
+        }
+
+        private static void AddVectors(RepeatedField<float> values, IEnumerable<Vector4> vectors)
+        {
+            foreach (var v in vectors)
+            {
+                values.Add(v.X);
+                values.Add(v.Y);
+                values.Add(v.Z);
+                values.Add(v.W);
+            }
         }
 
         public SceneMaterial AddMaterial(string id, Vector3 baseColor)

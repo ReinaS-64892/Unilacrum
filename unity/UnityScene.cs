@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using N = System.Numerics;
 
@@ -32,8 +33,17 @@ namespace Unilacrum.Unity
                     positions[i] = new Vector3(v.X, v.Y, v.Z);
                 }
                 mesh.vertices = positions;
-                mesh.triangles = System.Linq.Enumerable.ToArray(source.Triangles);
-                mesh.RecalculateNormals();
+                mesh.triangles = source.Triangles.ToArray();
+                if (source.Normals.Count != 0)
+                    mesh.normals = source.Normals.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
+                else
+                    mesh.RecalculateNormals();
+                if (source.Tangents.Count != 0)
+                    mesh.tangents = source.Tangents.Select(v => new Vector4(v.X, v.Y, v.Z, v.W)).ToArray();
+                if (source.Colors.Count != 0)
+                    mesh.colors = source.Colors.Select(v => new Color(v.X, v.Y, v.Z, v.W)).ToArray();
+                if (source.UV0.Count != 0)
+                    mesh.uv = source.UV0.Select(v => new Vector2(v.X, v.Y)).ToArray();
                 mesh.RecalculateBounds();
             }
             if (!materials.TryGetValue(color.Id, out var material))
