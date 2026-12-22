@@ -98,6 +98,7 @@ message Node {
   bool mesh_collider = 23; // 1.21. Default non-convex collider sharing the embedded mesh.
   sint64 mesh_collider_file_id = 24; // Reserved YAML identity, zero for a new collider.
   GenericAvatar generic_avatar = 25; // 1.22. Build from this node's transform hierarchy.
+  AvatarSource generic_avatar_source = 26; // 1.23. Import-only CopyFromOther reference.
 }
 
 message Deformation {
@@ -209,4 +210,10 @@ message GenericAvatar {
   string name = 1;
   string root_motion_transform = 2;
   bool cull_update_transforms = 3;
+}
+
+message AvatarSource {
+  string guid = 1;
+  sint64 file_id = 2;
+  int32 type = 3;
 }

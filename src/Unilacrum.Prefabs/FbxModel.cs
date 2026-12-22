@@ -118,7 +118,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
         bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null,
-        SceneGenericAvatar? avatar = null)
+        RigSettings? avatar = null)
     {
         CheckStaticHierarchy(source, settings);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
@@ -133,7 +133,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         void Visit(Node node, string name, string? parent)
         {
             var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
-            if (parent == null) item.GenericAvatar = avatar;
+            if (parent == null) avatar?.Apply(item, false);
             SetTransform(item, node, source, units, axes);
             if (node.HasMeshes)
             {
@@ -295,6 +295,15 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime);
+    internal sealed record RigSettings(string Name, string Motion, string? SourceGuid = null, long FileId = 0, int Type = 3)
+    {
+        internal void Apply(SceneNode root, bool cull)
+        {
+            if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
+            else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
+        }
+    }
+
     internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005);
 
     private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
@@ -327,11 +336,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
-        Dictionary<string, MaterialLink> Links, SceneGenericAvatar? Avatar) ImportSettings(string file, bool readModelExtras = false)
+        Dictionary<string, MaterialLink> Links, RigSettings? Avatar) ImportSettings(string file, bool readModelExtras = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
-        SceneGenericAvatar? avatar = null;
+        RigSettings? avatar = null;
         var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
         var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
         UnityYamlFile? metadata;
@@ -362,11 +371,22 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             else if (remaps is YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
-            if ((GetSetting(importer, "animationType") ?? "2") == "2" && GetSetting(importer, "avatarSetup") == "1")
+            bool generic = (GetSetting(importer, "animationType") ?? "2") == "2";
+            if (generic && GetSetting(importer, "avatarSetup") == "1")
             {
                 var description = importer.Values("humanDescription").SingleOrDefault() as YamlMapping;
-                avatar = new SceneGenericAvatar(Path.GetFileNameWithoutExtension(file) + "Avatar",
+                avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar",
                     GetSetting(description, "rootMotionBoneName") ?? "");
+            }
+            else if (generic && GetSetting(importer, "avatarSetup") == "2" &&
+                importer.Values("lastHumanDescriptionAvatarSource").SingleOrDefault() is YamlMapping source &&
+                GetSetting(source, "fileID") is string fileId && fileId != "0")
+            {
+                if (GetSetting(source, "guid") is not string guid ||
+                    !long.TryParse(fileId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ||
+                    !int.TryParse(GetSetting(source, "type"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int type))
+                    throw new InvalidDataException("Invalid ModelImporter avatar reference.");
+                avatar = new RigSettings("", "", guid, id, type);
             }
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;

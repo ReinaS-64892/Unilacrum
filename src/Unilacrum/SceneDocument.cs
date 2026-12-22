@@ -50,6 +50,27 @@ namespace Unilacrum
         public int Layer { get => Data.Layer; set => Data.Layer = value; }
         public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
 
+        /// <summary>Generic CopyFromOther importer source. Does not create an Animator.</summary>
+        public ResourceReference? GenericAvatarSource => Data.GenericAvatarSource is { } source
+            ? ReadAvatarSource(source) : null;
+
+        private static ResourceReference ReadAvatarSource(Wire.AvatarSource source)
+        {
+            var link = new ResourceReference(ComponentValue.Reference(source.FileId, source.Guid, source.Type));
+            if (link.IsNull || link.IsLocal || source.Type < 0)
+                throw new InvalidDataException("Invalid generic avatar source.");
+            return link;
+        }
+
+        public void SetGenericAvatarSource(string guid, long fileId, int type = 3)
+        {
+            var source = new Wire.AvatarSource { Guid = guid, FileId = fileId, Type = type };
+            ReadAvatarSource(source);
+            Data.GenericAvatarSource = source;
+        }
+
+        public void ClearGenericAvatarSource() => Data.GenericAvatarSource = null;
+
         public SceneGenericAvatar? GenericAvatar
         {
             get => Data.GenericAvatar is { } a ? new SceneGenericAvatar(a.Name, a.RootMotionTransform, a.CullUpdateTransforms) : null;

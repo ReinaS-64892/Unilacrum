@@ -171,7 +171,7 @@ META
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
     for model in Sample Deformed Animated VisibilityOnlyShape VisibilityOnlySkin; do
-        for mode in 0 1 2; do
+        for mode in 0 1 2 3; do
             name="Generic$model$mode"
             cp "$p/Assets/$model.fbx" "$p/Assets/$name.fbx"
             cat > "$p/Assets/$name.fbx.meta" <<META
@@ -180,9 +180,13 @@ guid: $(printf '%s' "$name" | md5sum | cut -c1-32)
 ModelImporter:
   serializedVersion: 22200
   animationType: 2
-  avatarSetup: $((mode > 0))
-  importAnimation: $((mode < 2))
+  avatarSetup: $((mode == 3 ? 2 : mode > 0))
+  importAnimation: $((mode != 2))
 META
+            if [[ $mode == 3 ]]; then
+                source_guid=$(printf 'Generic%s1' "$model" | md5sum | cut -c1-32)
+                printf '  lastHumanDescriptionAvatarSource: {fileID: 9000000, guid: %s, type: 3}\n' "$source_guid" >> "$p/Assets/$name.fbx.meta"
+            fi
             if [[ $name == GenericDeformed2 ]]; then
                 printf '  humanDescription:\n    rootMotionBoneName: Arm\n' >> "$p/Assets/$name.fbx.meta"
             fi

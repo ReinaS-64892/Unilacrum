@@ -23,6 +23,28 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void GenericAvatarSourceIsAnExternalImporterDependency()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("rig", "Rig");
+        const string guid = "1234567890abcdef1234567890abcdef";
+        Assert.Throws<InvalidDataException>(() => node.SetGenericAvatarSource(guid, 0));
+        Assert.Throws<InvalidDataException>(() => node.SetGenericAvatarSource(new string('0', 32), 1));
+        Assert.Throws<InvalidDataException>(() => node.SetGenericAvatarSource(guid, 1, -1));
+        node.SetGenericAvatarSource(guid, -1234567890123, 2);
+        var copy = Package(scene, 23).Nodes.Single();
+        var source = Assert.IsType<ResourceReference>(copy.GenericAvatarSource);
+        Assert.Equal(guid, source.Guid);
+        Assert.Equal(-1234567890123, source.FileId);
+        Assert.Equal(2, source.Type);
+        Assert.Null(copy.GenericAvatar);
+        node.GenericAvatar = new SceneGenericAvatar("RigAvatar");
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.ClearGenericAvatarSource();
+        scene.Validate();
+    }
+
+    [Fact]
     public void GenericAvatarKeepsMotionNodeAndCullingWithoutClips()
     {
         var scene = new SceneDocument();

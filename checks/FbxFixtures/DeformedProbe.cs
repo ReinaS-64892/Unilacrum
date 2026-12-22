@@ -141,7 +141,7 @@ public static class DeformedProbe
     private static void VerifyAvatars()
     {
         foreach (string model in new[] { "Sample", "Deformed", "Animated", "VisibilityOnlyShape", "VisibilityOnlySkin" })
-        for (int mode = 0; mode < 3; mode++)
+        for (int mode = 0; mode < 4; mode++)
         {
             string name = $"Generic{model}{mode}";
             string path = $"Assets/{name}.fbx";
@@ -152,7 +152,19 @@ public static class DeformedProbe
             var scene = ScenePackage.Read(input);
             var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal)).ToArray();
-            if ((bool)avatar != (mode > 0) || (bool)animator != (mode > 0) || scene.Animations.Count != clips.Length)
+            var link = scene.Nodes.Single(n => n.ParentId == null).GenericAvatarSource;
+            if (mode == 3)
+            {
+                var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+                var expected = AssetDatabase.LoadAssetAtPath<Avatar>($"Assets/Generic{model}1.fbx");
+                if (!expected || importer.sourceAvatar != expected ||
+                    !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(expected, out string guid, out long id) ||
+                    link == null || link.Guid != guid || link.FileId != id || link.Type != 3)
+                    throw new InvalidDataException($"Incorrect external avatar source for {name}.");
+            }
+            else if (link != null) throw new InvalidDataException($"Unexpected avatar reference for {name}.");
+            bool create = mode == 1 || mode == 2;
+            if ((bool)avatar != create || (bool)animator != create || scene.Animations.Count != clips.Length)
                 throw new InvalidDataException($"Unexpected Generic import for {name}.");
             if (name == "GenericDeformed2" && scene.Nodes.Single(n => n.ParentId == null).GenericAvatar?.RootMotionTransform != "Arm")
                 throw new InvalidDataException("Missing generic root motion transform.");

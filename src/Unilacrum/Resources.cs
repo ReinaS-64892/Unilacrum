@@ -263,6 +263,12 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (node.GenericAvatarSource != null)
+                {
+                    if (node.GenericAvatar != null)
+                        throw new InvalidDataException("Cannot both create and copy a generic avatar.");
+                    if (Manifest.Minor < 23) Manifest.Minor = 23;
+                }
                 if (node.GenericAvatar != null && Manifest.Minor < 22) Manifest.Minor = 22;
                 if (node.MeshCollider)
                 {
