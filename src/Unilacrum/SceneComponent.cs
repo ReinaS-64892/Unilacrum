@@ -281,7 +281,7 @@ namespace Unilacrum
             // Older scenes allowed arbitrary node IDs, even names that look like
             // conflicting Unity IDs. Only serialized links require stable identities.
             if (settings.Count == 0 && prefabs.Count == 0 && !nodes.Any(n => n.Components.Count != 0 || n.Data.ComponentOrder.Count != 0 ||
-                n.Data.MeshFilterFileId != 0 || n.Data.MeshRendererFileId != 0)) return;
+                n.Data.MeshFilterFileId != 0 || n.Data.MeshRendererFileId != 0 || n.Data.MeshColliderFileId != 0)) return;
             var used = new HashSet<long> { 0 };
             void Reserve(long id)
             {
@@ -306,7 +306,7 @@ namespace Unilacrum
                 }
                 var data = node.Data;
                 if (data.Components.Count == 0 && data.ComponentOrder.Count == 0 &&
-                    data.MeshFilterFileId == 0 && data.MeshRendererFileId == 0) continue;
+                    data.MeshFilterFileId == 0 && data.MeshRendererFileId == 0 && data.MeshColliderFileId == 0) continue;
                 if (Manifest.Minor < 2) Manifest.Minor = 2;
                 var local = new HashSet<long>();
                 if (ids.HasValue) local.Add(ids.Value.Transform);
@@ -316,6 +316,12 @@ namespace Unilacrum
                     Reserve(data.MeshRendererFileId);
                     local.Add(data.MeshFilterFileId);
                     local.Add(data.MeshRendererFileId);
+                }
+                if (data.MeshColliderFileId != 0)
+                {
+                    if (Manifest.Minor < 21) Manifest.Minor = 21;
+                    Reserve(data.MeshColliderFileId);
+                    local.Add(data.MeshColliderFileId);
                 }
                 foreach (var component in node.Components)
                 {

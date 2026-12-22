@@ -23,6 +23,40 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void StaticColliderSharesMeshAndKeepsIdentityThroughYaml()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("body", "Body");
+        node.MeshCollider = true;
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.MeshId = scene.AddMesh("triangle", [System.Numerics.Vector3.Zero, System.Numerics.Vector3.UnitX,
+            System.Numerics.Vector3.UnitY], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", System.Numerics.Vector3.One).Id;
+        var restored = Package(scene, 21);
+        Assert.True(restored.Nodes.Single().MeshCollider);
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(restored,
+            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        var assets = SceneYaml.Export(restored, "Body.prefab").ToArray();
+        var collider = assets[0].Content!.Documents.Single(d => d.ClassId == 64);
+        var imported = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));
+        var customized = UnityYamlFile.Parse(assets[0].Content!.Source.Replace("m_Convex: 0", "m_Convex: 1"));
+        var customNode = SceneYaml.Import(customized, new ReferenceIndex(assets)).Document.Nodes.Single();
+        Assert.False(customNode.MeshCollider);
+        Assert.NotNull(customNode.GetComponent("MeshCollider"));
+        var copy = Package(imported.Document, 21);
+        Assert.True(copy.Nodes.Single().MeshCollider);
+        Assert.Empty(copy.Nodes.Single().Components);
+        var reexport = SceneYaml.Export(copy, "Body.prefab").ToArray();
+        Assert.Equal(collider.FileId, reexport[0].Content!.Documents.Single(d => d.ClassId == 64).FileId);
+        copy.Nodes.Single().MeshCollider = false;
+        var removed = SceneYaml.Export(copy, "Body.prefab").ToArray();
+        Assert.DoesNotContain(removed[0].Content!.Documents, d => d.ClassId == 64);
+        SceneYaml.Import(removed[0].Content!, new ReferenceIndex(removed));
+        node.SetDeformation([], [], [new SceneBlendFrame("shape", 100, new System.Numerics.Vector3[3])]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
     public void EmbeddedCameraPreservesLensAndRejectsLossyExports()
     {
         var scene = new SceneDocument();

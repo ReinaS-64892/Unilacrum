@@ -95,6 +95,8 @@ message Node {
   optional bool renderer_enabled = 20; // 1.15. Embedded renderer, absent means enabled.
   Light light = 21; // 1.17. Embedded static light.
   Camera camera = 22; // 1.18. Embedded camera.
+  bool mesh_collider = 23; // 1.21. Default non-convex collider sharing the embedded mesh.
+  sint64 mesh_collider_file_id = 24; // Reserved YAML identity, zero for a new collider.
 }
 
 message Deformation {

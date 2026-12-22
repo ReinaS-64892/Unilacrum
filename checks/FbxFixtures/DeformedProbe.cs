@@ -141,6 +141,15 @@ public static class DeformedProbe
     public static void VerifyAll()
     {
         FbxProbe.Verify();
+        foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
+        {
+            bool expected = name != "ColliderDeformed";
+            using var input = File.OpenRead("../" + name + ".ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            FbxProbe.VerifyCollider(AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx"), expected);
+            FbxProbe.VerifyCollider(copy.Roots.Single(), expected);
+        }
+        Debug.Log("COLLIDERS_OK");
         FbxProbe.VerifyEmbedded("Layers");
         NumericChecks.Report("layers");
         Verify();

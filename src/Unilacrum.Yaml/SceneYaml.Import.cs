@@ -111,6 +111,21 @@ namespace Unilacrum.Yaml
             return (guid + ":" + id.ToString(Invariant), Body(doc, type));
         }
 
+        // Recognize only our default, shared-mesh shape. Preserve customized colliders verbatim.
+        private static bool IsDefaultCollider(UnityDocument doc, string meshId)
+        {
+            if (Map(doc.Root).Values("MeshCollider").SingleOrDefault() is not YamlMapping body ||
+                body.Entries.Count != 8 || Optional(body, "m_Mesh") is not YamlMapping mesh ||
+                mesh.Entries.Count != 3 || Optional(body, "m_GameObject") is not YamlMapping owner ||
+                owner.Entries.Count != 1) return false;
+            bool Is(string key, string value) => Optional(body, key) is YamlScalar scalar && scalar.Value == value;
+            return Is("m_ObjectHideFlags", "0") && Is("serializedVersion", "5") && Is("m_IsTrigger", "0") &&
+                Is("m_Enabled", "1") && Is("m_Convex", "0") && Is("m_CookingOptions", "30") &&
+                Optional(mesh, "type") is YamlScalar { Value: "2" } &&
+                Optional(mesh, "guid") is YamlScalar guid && Optional(mesh, "fileID") is YamlScalar id &&
+                guid.Value.ToLowerInvariant() + ":" + id.Value == meshId;
+        }
+
         private static Vector3 ReadColor(YamlMapping mat)
         {
             var shader = Map(Field(mat, "m_Shader"));
@@ -317,6 +332,12 @@ namespace Unilacrum.Yaml
                 {
                     if (node.MeshId.Length > 0 && doc.ClassId == 33) node.Data.MeshFilterFileId = doc.FileId!.Value;
                     else if (node.MeshId.Length > 0 && doc.ClassId == 23) node.Data.MeshRendererFileId = doc.FileId!.Value;
+                    else if (node.MeshId.Length > 0 && doc.ClassId == 64 && !node.MeshCollider &&
+                        IsDefaultCollider(doc, node.MeshId))
+                    {
+                        node.MeshCollider = true;
+                        node.Data.MeshColliderFileId = doc.FileId!.Value;
+                    }
                     else node.Attach(YamlProtobuf.ToDocument(doc));
                 }
                 if (attached.Count > 0) node.Data.ComponentOrder.AddRange(order);

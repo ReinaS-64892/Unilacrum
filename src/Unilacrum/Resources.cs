@@ -263,6 +263,12 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (node.MeshCollider)
+                {
+                    if (node.MeshId.Length == 0 || node.Deformation != null)
+                        throw new InvalidDataException($"MeshCollider requires a static embedded mesh on '{node.Id}'.");
+                    if (Manifest.Minor < 21) Manifest.Minor = 21;
+                }
                 if (node.Camera != null && Manifest.Minor < 18) Manifest.Minor = 18;
                 if (node.Light != null && Manifest.Minor < 17) Manifest.Minor = 17;
                 if (!node.RendererEnabled)

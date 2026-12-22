@@ -401,6 +401,7 @@ namespace Unilacrum.Unity
                     {
                         if (node.Deformation == null)
                             result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader, node.RendererEnabled);
+                        if (node.MeshCollider) obj.AddComponent<MeshCollider>().sharedMesh = obj.GetComponent<MeshFilter>().sharedMesh;
                     }
                     else if (node.LinkedRendering is { } link)
                         AttachLinks(obj, link, resolve);

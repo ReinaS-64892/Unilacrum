@@ -60,6 +60,19 @@ public static class FbxProbe
                 if (obj is Mesh) Record(obj, obj.name);
         }
     }
+    public static void VerifyCollider(GameObject model, bool expected)
+    {
+        var colliders = model.GetComponentsInChildren<Collider>(true);
+        if (colliders.Length != (expected ? 1 : 0))
+            throw new InvalidDataException($"Unexpected collider count for {model.name}.");
+        if (!expected) return;
+        var mesh = model.GetComponentInChildren<MeshFilter>(true);
+        if (colliders[0] is not MeshCollider c || c.gameObject != mesh.gameObject ||
+            !c.sharedMesh || c.sharedMesh != mesh.sharedMesh || !c.enabled || c.convex || c.isTrigger ||
+            c.sharedMaterial || (int)c.cookingOptions != 30)
+            throw new InvalidDataException($"MeshCollider mismatch for {model.name}.");
+    }
+
     public static void VerifyEmbedded(string name)
     {
         var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
@@ -75,6 +88,9 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) CompareNode(a.GetChild(i), b.GetChild(i));
         }
         CompareNode(source.transform, result.transform);
+        bool collider = name is "ColliderSample" or "ColliderMulti";
+        VerifyCollider(source, collider);
+        VerifyCollider(result, collider);
         if (name == "Disabled")
         {
             foreach (var model in new[] { source, result })
@@ -88,7 +104,7 @@ public static class FbxProbe
         var reference = original.sharedMesh;
         var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
         var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
-        bool multi = name is "Multi" or "SwapMulti";
+        bool multi = name is "Multi" or "SwapMulti" or "ColliderMulti";
         bool colored = name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
         int slots = multi ? 2 : 1;
         if (!mesh || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
@@ -173,7 +189,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
-        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
+        foreach (var name in new[] { "ColliderSample", "ColliderMulti", "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
         NumericChecks.Report("static");
         var bases = Directory.GetFiles("Assets", "Basis_*.fbx");
         if (bases.Length != 49) throw new InvalidDataException("Expected all axis permutations and one multi-root model.");

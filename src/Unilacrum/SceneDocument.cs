@@ -33,6 +33,8 @@ namespace Unilacrum
         public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
 
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
+        /// <summary>Attach a default non-convex MeshCollider using this static mesh.</summary>
+        public bool MeshCollider { get => Data.MeshCollider; set => Data.MeshCollider = value; }
         /// <summary>Enabled state of the embedded mesh renderer, independent of GameObject activity.</summary>
         public bool RendererEnabled
         {

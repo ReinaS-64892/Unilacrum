@@ -25,6 +25,7 @@ namespace Unilacrum
             }
             Track(node.Data.MeshFilterFileId);
             Track(node.Data.MeshRendererFileId);
+            Track(node.Data.MeshColliderFileId);
             foreach (var component in node.Components) Track(component.FileId);
         }
 

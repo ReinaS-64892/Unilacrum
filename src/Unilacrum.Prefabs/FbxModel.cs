@@ -32,7 +32,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var importer = (YamlMapping)((YamlMapping)asset.Metadata!.Documents.Single().Root).Values("ModelImporter").Single();
         var settings = (YamlMapping)importer.Values("meshes").Single();
         string? Setting(string key) => GetSetting(settings, key);
-        if (Setting("fileIdsGeneration") != "2" || Setting("addColliders") == "1" ||
+        if (Setting("fileIdsGeneration") != "2" ||
             Setting("nodeNameCollisionStrategy") == "0" ||
             importer.Values("internalIDToNameTable").SingleOrDefault() is YamlSequence { Items.Count: > 0 })
             throw new NotSupportedException("Unsupported ModelImporter identity or conversion settings.");
@@ -70,6 +70,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 item.AddComponent(33, filter, "MeshFilter", ("m_Mesh", Reference(mesh, asset.Guid)));
                 item.AddComponent(23, renderer, "MeshRenderer", ("m_Enabled", Text("1")),
                     ("m_Materials", Sequence(Reference(10303, "0000000000000000f000000000000000", 0))));
+                if (Setting("addColliders") == "1")
+                {
+                    long collider = ModelIds.Component(path, "MeshCollider");
+                    objects.Add(new(path, "MeshCollider", collider));
+                    item.AddComponent(64, collider, "MeshCollider", ("m_Enabled", Text("1")),
+                        ("m_IsTrigger", Text("0")), ("m_Convex", Text("0")), ("m_CookingOptions", Text("30")),
+                        ("m_Mesh", Reference(mesh, asset.Guid)));
+                }
             }
             var seen = new HashSet<string>();
             var children = node.Children.Select(child =>
@@ -141,6 +149,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     materialIds.Add(materialId);
                 }
                 item.MeshId = meshId;
+                item.MeshCollider = GetSetting(settings, "addColliders") == "1";
                 item.SetMaterials(materialIds);
             }
             IEnumerable<Node> children = node.Children;
@@ -352,8 +361,6 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
-            if (GetSetting(settings, "addColliders") == "1")
-                throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
         }
 
         return (settings, tangentSpace, animation, links);

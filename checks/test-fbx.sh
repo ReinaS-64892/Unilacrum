@@ -14,9 +14,23 @@ echo "FBX fixtures: $work"
 p="$work/project"
 mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
-echo '{"dependencies":{"com.unity.modules.animation":"1.0.0"}}' > "$p/Packages/manifest.json"
+echo '{"dependencies":{"com.unity.modules.physics":"1.0.0","com.unity.modules.animation":"1.0.0"}}' > "$p/Packages/manifest.json"
 python3 checks/FbxFixtures/create.py "$p/Assets"
 python3 checks/FbxFixtures/binary.py "$p/Assets/Binary.fbx"
+collider_fixture() {
+    cp "$p/Assets/$1.fbx" "$p/Assets/Collider$1.fbx"
+    cat > "$p/Assets/Collider$1.fbx.meta" <<META
+fileFormatVersion: 2
+guid: 87644910f3a74ebe82fbd05cdc907b0$2
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    addColliders: 1
+    fileIdsGeneration: 2
+    sortHierarchyByName: 1
+META
+}
+collider_fixture Sample 1
 cp checks/FbxFixtures/FbxProbe.cs "$p/Assets/Editor/"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
@@ -31,6 +45,7 @@ import_model() {
     LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         dotnet "$cli" model-to-scene "$1" "$2" --backend "$backend"
 }
+collider_fixture Multi 2
 python3 checks/FbxFixtures/swap_uvs.py "$p/Assets"
 python3 checks/FbxFixtures/disabled_components.py "$p/Assets"
 # Assimp cannot project enabled cameras or lights.
@@ -49,7 +64,7 @@ fi
 python3 checks/FbxFixtures/axes.py "$p/Assets"
 bases=()
 for file in "$p"/Assets/Basis_*.fbx "$p"/Assets/Baked_*.fbx; do bases+=("$(basename "$file" .fbx)"); done
-for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
+for name in ColliderSample ColliderMulti Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
@@ -84,6 +99,8 @@ ModelImporter:
 META
     import_model "$work/Remapped.fbx" "$p/Remapped.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
+    collider_fixture Deformed 3
+    import_model "$p/Assets/ColliderDeformed.fbx" "$work/ColliderDeformed.ulac"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Weights.fbx" Weights
     import_model "$p/Assets/Weights.fbx" "$p/Weights.ulac"
@@ -164,6 +181,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     -logFile "$work/verify.log" -executeMethod "$verify"
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
+    grep -F COLLIDERS_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"
     grep -F LIGHTS_OK "$work/verify.log"
     grep -F CAMERAS_OK "$work/verify.log"

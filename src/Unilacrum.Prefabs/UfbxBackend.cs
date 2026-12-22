@@ -45,7 +45,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, areaAndAngle;
-        readonly bool importVisibility, importShapes, shapeNormals, importShapeNormals;
+        readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -87,6 +87,7 @@ public sealed class UfbxBackend : IModelImportBackend
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
+            addColliders = Setting("addColliders") == "1";
             importVisibility = Setting("importVisibility") != "0";
             importShapes = Setting("importBlendShapes") != "0";
             string? shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
@@ -158,8 +159,10 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (geometry.Skin || geometry.Blends > 0)
                         Deform(item, n.Mesh, geometry);
                     else
-                        // Unity 6000.0 applies static FBX visibility only to MeshRenderer.
+                    {
+                        item.MeshCollider = addColliders;
                         item.RendererEnabled = visibility[n.Index] != 0;
+                    }
                 }
                 var ordered = children[n.Index];
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);

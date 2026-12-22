@@ -65,6 +65,7 @@ namespace Unilacrum.Yaml
                 foreach (var component in node.Components) used.Add(component.FileId);
                 used.Add(node.Data.MeshFilterFileId);
                 used.Add(node.Data.MeshRendererFileId);
+                used.Add(node.Data.MeshColliderFileId);
             }
             long next = 100000;
             long Allocate()
@@ -106,6 +107,8 @@ namespace Unilacrum.Yaml
                 long filter = node.Data.MeshFilterFileId;
                 long renderer = node.Data.MeshRendererFileId;
                 if (render && filter == 0) (filter, renderer) = (Allocate(), Allocate());
+                long collider = node.MeshCollider ? node.Data.MeshColliderFileId : 0;
+                if (node.MeshCollider && collider == 0) collider = Allocate();
                 Begin(1, go, "GameObject");
                 Line("  serializedVersion: 6");
                 Line("  m_Component:");
@@ -115,9 +118,11 @@ namespace Unilacrum.Yaml
                     if (emitted.Add(id)) Line("  - component: " + Ref(id));
                 }
                 foreach (long id in node.Data.ComponentOrder)
-                    if (render || (id != filter && id != renderer)) Link(id);
+                    if ((render || (id != filter && id != renderer)) &&
+                        (node.MeshCollider || id != node.Data.MeshColliderFileId)) Link(id);
                 Link(tr);
                 if (render) { Link(filter); Link(renderer); }
+                if (collider != 0) Link(collider);
                 foreach (var component in node.Components) Link(component.FileId);
                 Line("  m_Layer: " + node.Layer.ToString(Invariant));
                 Line("  m_Name: " + YamlWriter.Quote(node.Name));
@@ -145,6 +150,17 @@ namespace Unilacrum.Yaml
                     Line("  - " + (resources[id].External is { } link
                         ? FormattableString.Invariant($"{{fileID: {link.FileId}, guid: {link.Guid}, type: {link.Type}}}")
                         : External(materials[id])));
+                if (collider != 0)
+                {
+                    Begin(64, collider, "MeshCollider");
+                    Line("  m_GameObject: " + Ref(go));
+                    Line("  m_IsTrigger: 0");
+                    Line("  m_Enabled: 1");
+                    Line("  serializedVersion: 5");
+                    Line("  m_Convex: 0");
+                    Line("  m_CookingOptions: 30");
+                    Line("  m_Mesh: " + External(meshes[node.MeshId]));
+                }
             }
             if (ext == ".unity")
             {
