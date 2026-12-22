@@ -229,6 +229,51 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/A
 
 `bash checks/test-prefab.sh` は Unity で作った元 Prefab、Variant、入れ子の Prefab、Scene を別プロジェクトへ往復し、接続先、子とコンポーネントの追加・削除、兄弟順、値とオブジェクト参照を確認する。Unity で完全に展開した後の参照も検査する。対応範囲を限定した階層の展開には次の `PrefabResolver` を使う。`UnityScene.Export` はインスタンスを黙って省略しないよう生成前に拒否するため、Prefab の接続維持には `SceneYaml.Export` を使う。
 
+### モデルの取り込み先とバックエンドを選ぶ
+
+`Unilacrum.Prefabs.ModelImporter` は入力形式に対応する最初のバックエンドを使う。
+明示指定した場合はそのバックエンドだけを使い、失敗しても別の実装で読み直さない。
+
+| バックエンド | 形式 | 検証範囲 |
+| --- | --- | --- |
+| assimp（既定） | FBX、OBJ、Collada (.dae) | 静的 FBX の Unity 比較、単体の OBJ・DAE の三角形と面の向きの .NET テスト |
+| ufbx（任意） | FBX | 静的モデルに加え、線形スキン、バインドポーズ、ボーンウェイト、BlendShape |
+
+```csharp
+var importer = new Unilacrum.Prefabs.ModelImporter();
+var model = importer.Import("Character.fbx", "ufbx");
+```
+
+追加実装は `IModelImportBackend` を実装し、`new ModelImporter(first, second)` に登録順で渡す。
+OBJ と DAE は自己完結したファイルを想定し、外部の MTL・画像ファイルは解決しない。
+
+```sh
+dotnet run --project src/Unilacrum.Cli -- model-to-scene Triangle.obj Triangle.ulac
+dotnet run --project src/Unilacrum.Cli -- model-to-scene Triangle.dae Other.ulac --backend assimp
+
+# Linux で任意の ufbx バックエンドをビルドして使う
+bash native/ufbx/build.sh
+LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  dotnet run --project src/Unilacrum.Cli -- model-to-scene Character.fbx Character.ulac --backend ufbx
+```
+
+ビルドスクリプトは [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/v0.25.0) の C ソース、
+ヘッダー、ライセンスを取得し、SHA-256 を照合してローカルでコンパイルする。
+`UFBX_SOURCE` に同じ3ファイルがあるディレクトリの絶対パスを設定するとオフラインでも使える。
+配布する場合は生成先の ufbx-LICENSE を添付する。
+
+`SceneNode.Deformation` はボーンのノード ID、バインド姿勢、頂点ごとの影響と
+シェイプの各フレームを保持する。UnityScene.Export は SkinnedMeshRenderer を構築し、
+全ノードの作成後にボーンを接続する。ランタイム出力は頂点あたり最大4影響。
+変形を失う YAML 出力と独自 Bundle 出力は明示的に拒否する。
+
+`bash checks/test-fbx.sh ufbx` は自作 FBX の直接インポートと .ulac の Unity 再出力を
+比較する。2ボーンと1シェイプの三角形で、ボーン名・ルート・行列・影響・フレームの重み・
+位置、法線、接線の差分を許容誤差 0.0001 で検証する。
+現状の ufbx 経路は面のコーナーごとに頂点を作る。シェイプ法線は変形後の面から再計算し、
+シェイプ固有の接線差分は未生成。複雑な平滑化、頂点の統合、非線形スキン、AnimationClip、
+Avatar、カメラ、ライト、テクスチャの再現は未対応。
+
 ### 静的 FBX からメッシュと色を .ulac に取り込む（実験版）
 
 ```sh
@@ -480,7 +525,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) はボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

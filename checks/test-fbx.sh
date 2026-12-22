@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+backend=${1:-assimp}
+case "$backend" in
+    assimp) ;;
+    ufbx) bash native/ufbx/build.sh ;;
+    *) echo "Usage: $0 [assimp|ufbx]" >&2; exit 2 ;;
+esac
 version=${UnityVersion:-6000.0.67f1}
 data=${UnityData:-"$HOME/Unity/Hub/Editor/$version/Editor/Data"}
 work=$(mktemp -d "${TMPDIR:-/tmp}/ulac-fbx.XXXXXXXX")
@@ -21,13 +27,29 @@ python3 checks/FbxFixtures/check.py "$p" "$cli"
 # Import both with Unity metadata and directly from a fresh FBX.
 python3 checks/FbxFixtures/colored.py "$p/Assets/Sample.fbx" "$p/Assets/Colored.fbx"
 python3 checks/FbxFixtures/multi.py "$p/Assets/Colored.fbx" "$p/Assets/Multi.fbx"
+import_model() {
+    LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        dotnet "$cli" model-to-scene "$1" "$2" --backend "$backend"
+}
 for name in Sample Binary Colored Multi; do
     mkdir "$p/Assets/Embedded$name"
-    dotnet "$cli" fbx-to-scene "$p/Assets/$name.fbx" "$work/$name.ulac"
+    import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
+if [[ $backend == ufbx ]]; then
+    python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
+    import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
+    dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
+    out=unity/bin/Release/netstandard2.1
+    cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
+    cp checks/FbxFixtures/DeformedProbe.cs "$p/Assets/Editor/"
+    verify=DeformedProbe.VerifyAll
+else
+    verify=FbxProbe.Verify
+fi
 dotnet "$cli" flatten-prefab "$p" Assets/Container.prefab "$p/Assets/Flat.prefab"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
-    -logFile "$work/verify.log" -executeMethod FbxProbe.Verify
+    -logFile "$work/verify.log" -executeMethod "$verify"
+if [[ $backend == ufbx ]]; then grep -F DEFORMATION_OK "$work/verify.log"; fi
 grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"

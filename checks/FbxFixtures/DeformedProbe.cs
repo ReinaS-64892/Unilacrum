@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Unilacrum;
+using Unilacrum.Unity;
+using UnityEditor;
+using UnityEngine;
+
+public static class DeformedProbe
+{
+    private const string SourcePath = "Assets/Deformed.fbx";
+    private const string PackagePath = "Deformed.ulac";
+    private const float Tolerance = 0.0001f;
+
+    [Serializable]
+    private sealed class Observation
+    {
+        public string rootName;
+        public string rendererName;
+        public string rootBoneName;
+        public string[] boneNames;
+        public BindPose[] bindposes;
+        public VertexWeight[] boneWeights;
+        public Vector3[] positions;
+        public Shape[] blendShapes;
+    }
+
+    [Serializable]
+    private sealed class BindPose
+    {
+        public float[] values = new float[16];
+
+        public BindPose(Matrix4x4 matrix)
+        {
+            for (int row = 0; row < 4; row++)
+                for (int column = 0; column < 4; column++)
+                    values[row * 4 + column] = matrix[row, column];
+        }
+    }
+
+    [Serializable]
+    private sealed class VertexWeight
+    {
+        public int[] indices;
+        public float[] weights;
+
+        public VertexWeight(BoneWeight value)
+        {
+            indices = new[] { value.boneIndex0, value.boneIndex1, value.boneIndex2, value.boneIndex3 };
+            weights = new[] { value.weight0, value.weight1, value.weight2, value.weight3 };
+        }
+    }
+
+    [Serializable]
+    private sealed class Shape
+    {
+        public string name;
+        public float initialWeight;
+        public Frame[] frames;
+    }
+
+    [Serializable]
+    private sealed class Frame
+    {
+        public float weight;
+        public Vector3[] deltaVertices;
+        public Vector3[] deltaNormals;
+        public Vector3[] deltaTangents;
+    }
+
+    public static void Dump()
+    {
+        var observation = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath), SourcePath);
+        File.WriteAllText("deformation.json", JsonUtility.ToJson(observation, true));
+    }
+
+    public static void VerifyAll()
+    {
+        FbxProbe.Verify();
+        Verify();
+    }
+
+    public static void Verify()
+    {
+        var expected = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath), SourcePath);
+        using var stream = File.OpenRead(PackagePath);
+        using var exported = UnityScene.Export(ScenePackage.Read(stream));
+        if (exported.Roots.Count != 1)
+            throw new InvalidDataException($"Expected one root in {PackagePath}.");
+        var actual = Observe(exported.Roots[0], PackagePath);
+        Compare(expected, actual);
+        Debug.Log("DEFORMATION_OK");
+    }
+
+    private static Observation Observe(GameObject root, string path)
+    {
+        if (!root) throw new InvalidDataException($"Could not load {path}.");
+        var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        if (renderers.Length != 1 || !renderers[0].sharedMesh)
+            throw new InvalidDataException($"Expected one skinned mesh in {path}.");
+
+        var renderer = renderers[0];
+        var mesh = renderer.sharedMesh;
+        var bones = renderer.bones;
+        var bindposes = mesh.bindposes;
+        var weights = mesh.boneWeights;
+        if (bones.Length != 2 || bones.Any(bone => !bone) || bindposes.Length != bones.Length ||
+            weights.Length != mesh.vertexCount || weights.Any(weight => weight.weight0 <= 0))
+            throw new InvalidDataException($"Expected two bones and weights for each vertex in {path}.");
+        if (mesh.blendShapeCount == 0)
+            throw new InvalidDataException($"Expected a blend shape in {path}.");
+
+        var shapes = new Shape[mesh.blendShapeCount];
+        for (int shape = 0; shape < shapes.Length; shape++)
+        {
+            var frames = new Frame[mesh.GetBlendShapeFrameCount(shape)];
+            if (frames.Length == 0) throw new InvalidDataException($"Expected a blend shape frame in {path}.");
+            for (int frame = 0; frame < frames.Length; frame++)
+            {
+                var value = new Frame
+                {
+                    weight = mesh.GetBlendShapeFrameWeight(shape, frame),
+                    deltaVertices = new Vector3[mesh.vertexCount],
+                    deltaNormals = new Vector3[mesh.vertexCount],
+                    deltaTangents = new Vector3[mesh.vertexCount],
+                };
+                mesh.GetBlendShapeFrameVertices(shape, frame, value.deltaVertices, value.deltaNormals, value.deltaTangents);
+                frames[frame] = value;
+            }
+            shapes[shape] = new Shape
+            {
+                name = mesh.GetBlendShapeName(shape),
+                initialWeight = renderer.GetBlendShapeWeight(shape),
+                frames = frames,
+            };
+        }
+
+        return new Observation
+        {
+            rootName = root.name,
+            rendererName = renderer.name,
+            rootBoneName = renderer.rootBone ? renderer.rootBone.name : "",
+            boneNames = bones.Select(bone => bone.name).ToArray(),
+            bindposes = bindposes.Select(matrix => new BindPose(matrix)).ToArray(),
+            boneWeights = weights.Select(weight => new VertexWeight(weight)).ToArray(),
+            positions = mesh.vertices,
+            blendShapes = shapes,
+        };
+    }
+
+    private static void Compare(Observation expected, Observation actual)
+    {
+        CheckText(expected.rootName, actual.rootName, "root name");
+        CheckText(expected.rendererName, actual.rendererName, "renderer name");
+        CheckText(expected.rootBoneName, actual.rootBoneName, "root bone name");
+
+        var actualBoneIndices = actual.boneNames.Select((name, index) => (name, index))
+            .ToDictionary(bone => bone.name, bone => bone.index, StringComparer.Ordinal);
+        var boneMap = new int[expected.boneNames.Length];
+        if (expected.boneNames.Distinct(StringComparer.Ordinal).Count() != boneMap.Length)
+            throw new InvalidDataException($"Bone names in {SourcePath} must be unique.");
+        for (int bone = 0; bone < boneMap.Length; bone++)
+        {
+            string name = expected.boneNames[bone];
+            if (!actualBoneIndices.TryGetValue(name, out int actualIndex))
+                throw new InvalidDataException($"Missing bone '{name}' in {PackagePath}.");
+            boneMap[bone] = actualIndex;
+            var expectedPose = expected.bindposes[bone].values;
+            var actualPose = actual.bindposes[actualIndex].values;
+            for (int element = 0; element < expectedPose.Length; element++)
+                CheckNumber(expectedPose[element], actualPose[element], $"bone '{name}' bind pose element {element}");
+        }
+
+        if (expected.positions.Length != actual.positions.Length)
+            throw new InvalidDataException($"Expected {expected.positions.Length} vertices, got {actual.positions.Length}.");
+        var vertexMap = new int[expected.positions.Length];
+        var used = new HashSet<int>();
+        for (int vertex = 0; vertex < vertexMap.Length; vertex++)
+        {
+            var position = expected.positions[vertex];
+            var matches = Enumerable.Range(0, actual.positions.Length)
+                .Where(index => Vector3.Distance(position, actual.positions[index]) <= Tolerance).ToArray();
+            if (matches.Length != 1 || !used.Add(matches[0]))
+                throw new InvalidDataException($"No unique matching vertex for base position {position}.");
+            int actualIndex = vertexMap[vertex] = matches[0];
+            for (int bone = 0; bone < boneMap.Length; bone++)
+                CheckNumber(WeightForBone(expected.boneWeights[vertex], bone, boneMap.Length),
+                    WeightForBone(actual.boneWeights[actualIndex], boneMap[bone], boneMap.Length),
+                    $"vertex {vertex} influence from bone '{expected.boneNames[bone]}'");
+        }
+
+        if (expected.blendShapes.Length != actual.blendShapes.Length)
+            throw new InvalidDataException($"Expected {expected.blendShapes.Length} blend shapes, got {actual.blendShapes.Length}.");
+        var actualShapes = actual.blendShapes.ToDictionary(shape => shape.name, StringComparer.Ordinal);
+        var expectedShapes = expected.blendShapes.ToDictionary(shape => shape.name, StringComparer.Ordinal);
+        foreach (var shape in expectedShapes.Values)
+        {
+            if (!actualShapes.TryGetValue(shape.name, out var actualShape))
+                throw new InvalidDataException($"Missing blend shape '{shape.name}' in {PackagePath}.");
+            CheckNumber(shape.initialWeight, actualShape.initialWeight, $"blend shape '{shape.name}' initial weight");
+            if (shape.frames.Length != actualShape.frames.Length)
+                throw new InvalidDataException($"Blend shape '{shape.name}' frame count differs.");
+            for (int frame = 0; frame < shape.frames.Length; frame++)
+            {
+                var expectedFrame = shape.frames[frame];
+                var actualFrame = actualShape.frames[frame];
+                string description = $"blend shape '{shape.name}' frame {frame}";
+                CheckNumber(expectedFrame.weight, actualFrame.weight, description + " weight");
+                for (int vertex = 0; vertex < vertexMap.Length; vertex++)
+                {
+                    int actualIndex = vertexMap[vertex];
+                    string location = $"{description}, vertex {vertex}";
+                    CheckVector(expectedFrame.deltaVertices[vertex], actualFrame.deltaVertices[actualIndex], location + " position delta");
+                    CheckVector(expectedFrame.deltaNormals[vertex], actualFrame.deltaNormals[actualIndex], location + " normal delta");
+                    CheckVector(expectedFrame.deltaTangents[vertex], actualFrame.deltaTangents[actualIndex], location + " tangent delta");
+                }
+            }
+        }
+    }
+
+    private static float WeightForBone(VertexWeight weights, int bone, int boneCount)
+    {
+        float total = 0;
+        for (int i = 0; i < weights.weights.Length; i++)
+        {
+            float weight = weights.weights[i];
+            int index = weights.indices[i];
+            if (!(weight >= 0 && weight <= 1) || (weight > 0 && (uint)index >= (uint)boneCount))
+                throw new InvalidDataException($"Invalid influence with bone index {index} and weight {weight}.");
+            if (index == bone) total += weight;
+        }
+        return total;
+    }
+
+    private static void CheckText(string expected, string actual, string field)
+    {
+        if (!string.Equals(expected, actual, StringComparison.Ordinal))
+            throw new InvalidDataException($"Mismatched {field}: expected '{expected}', got '{actual}'.");
+    }
+
+    private static void CheckNumber(float expected, float actual, string field)
+    {
+        if (!(Mathf.Abs(expected - actual) <= Tolerance))
+            throw new InvalidDataException($"Mismatched {field}: expected {expected}, got {actual}.");
+    }
+
+    private static void CheckVector(Vector3 expected, Vector3 actual, string field)
+    {
+        if (!(Vector3.Distance(expected, actual) <= Tolerance))
+            throw new InvalidDataException($"Mismatched {field}: expected {expected}, got {actual}.");
+    }
+}

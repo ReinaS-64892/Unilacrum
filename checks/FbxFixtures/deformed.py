@@ -1,0 +1,137 @@
+"""Add a two-bone skin and one sparse blend shape to the synthetic Sample FBX."""
+from pathlib import Path
+import sys
+
+
+def matrix(y):
+    return f"1,0,0,0,0,1,0,0,0,0,1,0,0,{y},0,1"
+
+
+def cluster(object_id, name, bone_y, indices, weights):
+    return f'''    Deformer: {object_id}, "SubDeformer::{name}", "Cluster" {{
+        Version: 100
+        UserData: "", ""
+        Indexes: *2 {{
+            a: {indices}
+        }}
+        Weights: *2 {{
+            a: {weights}
+        }}
+        Transform: *16 {{
+            a: {matrix(500)}
+        }}
+        TransformLink: *16 {{
+            a: {matrix(bone_y)}
+        }}
+        Mode: "Normalize"
+    }}
+'''
+
+
+def pose_node(node_id, y):
+    return f'''        PoseNode:  {{
+            Node: {node_id}
+            Matrix: *16 {{
+                a: {matrix(y)}
+            }}
+        }}
+'''
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"Expected one occurrence of {old!r} in the synthetic Sample FBX")
+    return text.replace(old, new, 1)
+
+
+source, output = map(Path, sys.argv[1:])
+text = source.read_text(encoding="utf-8")
+definitions_start = text.index("Definitions:  {")
+objects_start = text.index("Objects:  {", definitions_start)
+text = text[:definitions_start] + '''Definitions:  {
+    Version: 100
+    Count: 15
+    ObjectType: "GlobalSettings" {
+        Count: 1
+    }
+    ObjectType: "Geometry" {
+        Count: 2
+    }
+    ObjectType: "Model" {
+        Count: 4
+    }
+    ObjectType: "NodeAttribute" {
+        Count: 2
+    }
+    ObjectType: "Deformer" {
+        Count: 5
+    }
+    ObjectType: "Pose" {
+        Count: 1
+    }
+}
+''' + text[objects_start:]
+
+for bone_id, name in [(2, "Arm"), (3, "Tip")]:
+    text = replace_once(text, f'Model: {bone_id}, "Model::{name}", "Null"',
+                        f'Model: {bone_id}, "Model::{name}", "LimbNode"')
+
+objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
+        TypeFlags: "Skeleton"
+    }
+    NodeAttribute: 902, "NodeAttribute::Tip", "LimbNode" {
+        TypeFlags: "Skeleton"
+    }
+    Deformer: 910, "Deformer::Body", "Skin" {
+        Version: 101
+        Link_DeformAcuracy: 50
+        SkinningType: "Linear"
+    }
+'''
+# Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
+# Arm and Body are children of Rig, and Tip is a child of Arm.
+objects += cluster(911, "Arm", 300, "0,1", "1,0.5")
+objects += cluster(912, "Tip", 600, "1,2", "0.5,1")
+objects += '''    Pose: 920, "Pose::BindPose", "BindPose" {
+        Type: "BindPose"
+        Version: 100
+        NbPoseNodes: 4
+'''
+for node_id, y in [(1, 100), (2, 300), (3, 600), (4, 500)]:
+    objects += pose_node(node_id, y)
+objects += '''    }
+    Geometry: 930, "Geometry::Raise", "Shape" {
+        Version: 100
+        Indexes: *1 {
+            a: 2
+        }
+        Vertices: *3 {
+            a: 0,0,50
+        }
+        Normals: *3 {
+            a: 0,0,0
+        }
+    }
+    Deformer: 931, "Deformer::BodyShapes", "BlendShape" {
+        Version: 100
+    }
+    Deformer: 932, "SubDeformer::Raise", "BlendShapeChannel" {
+        Version: 100
+        DeformPercent: 0
+        FullWeights: *1 {
+            a: 100
+        }
+    }
+'''
+text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\n" + '''    C: "OO",901,2
+    C: "OO",902,3
+    C: "OO",910,98765
+    C: "OO",911,910
+    C: "OO",912,910
+    C: "OO",2,911
+    C: "OO",3,912
+    C: "OO",931,98765
+    C: "OO",932,931
+    C: "OO",930,932
+''')
+output.write_text(text, encoding="utf-8")
