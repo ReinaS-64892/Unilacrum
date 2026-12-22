@@ -75,6 +75,35 @@ public static class DeformedProbe
         File.WriteAllText("deformation.json", JsonUtility.ToJson(observation, true));
     }
 
+    private static void VerifyLights()
+    {
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Lamp.fbx");
+        using var stream = File.OpenRead("Lamp.ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var root = result.Roots.Single();
+        var lights = source.GetComponentsInChildren<Light>(true);
+        var unbound = root.transform.Find("Lamp5");
+        if (!unbound || unbound.GetComponent<Light>() || source.transform.Find("Lamp5").GetComponent<Light>() ||
+            NumericChecks.Differs(Quaternion.Angle(unbound.localRotation, source.transform.Find("Lamp5").localRotation), .01f))
+            throw new InvalidDataException("Unexpected light without DefaultAttributeIndex.");
+        if (lights.Length != 5 || root.GetComponentsInChildren<Light>(true).Length != lights.Length)
+            throw new InvalidDataException("Expected five imported lights.");
+        foreach (var a in lights)
+        {
+            var b = root.transform.Find(a.name).GetComponent<Light>();
+            if (!b || a.type != b.type || a.enabled != b.enabled || a.shadows != b.shadows ||
+                NumericChecks.Differs(Quaternion.Angle(a.transform.localRotation, b.transform.localRotation), .01f) ||
+                NumericChecks.Differs(Vector4.Distance(a.color, b.color), Tolerance) ||
+                NumericChecks.Differs(Mathf.Abs(a.intensity - b.intensity), Tolerance) ||
+                NumericChecks.Differs(Mathf.Abs(a.range - b.range), Tolerance) ||
+                NumericChecks.Differs(Mathf.Abs(a.spotAngle - b.spotAngle), Tolerance) ||
+                NumericChecks.Differs(Mathf.Abs(a.innerSpotAngle - b.innerSpotAngle), Tolerance))
+                throw new InvalidDataException($"Light mismatch at {a.name}.");
+        }
+        NumericChecks.Report("lights");
+        Debug.Log("LIGHTS_OK");
+    }
+
     public static void VerifyAll()
     {
         FbxProbe.Verify();
@@ -82,6 +111,7 @@ public static class DeformedProbe
         NumericChecks.Report("layers");
         Verify();
         VerifyVisibility();
+        VerifyLights();
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);
         VerifyWeights("Weights6_0.001", 6);

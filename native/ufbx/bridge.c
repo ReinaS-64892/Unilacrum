@@ -492,3 +492,20 @@ UL_API int UL_CALL ul_texture_binding(void *handle, int material, int slot,
     matrix[5] = (float)m->m13;
     return to_int(t->typed_id);
 }
+
+// Returns zero for a node without a light. Positive values encode FBX LightType + 1.
+UL_API int UL_CALL ul_light(void *handle, int index, float *values)
+{
+    const ufbx_node *node = get_node(handle, index);
+    if (!node) return -1;
+    const ufbx_light *light = node->light;
+    if (!light) return 0;
+    // Without a default attribute Unity keeps the transform only.
+    if (ufbx_find_int(&node->props, "DefaultAttributeIndex", -1) < 0) return 0;
+    write_vec3(values, light->color);
+    values[3] = (float)light->intensity;
+    values[4] = (float)ufbx_find_real(&light->props, "FarAttenuationEnd", -1);
+    values[5] = (float)ufbx_find_real(&light->props, "OuterAngle", 45);
+    values[6] = ufbx_find_bool(&light->props, "CastShadows", false);
+    return (int)light->type + 1;
+}

@@ -84,6 +84,7 @@ message Node {
   repeated string extra_material_ids = 18; // 1.8. Slots after material_id, in submesh order.
   Deformation deformation = 19; // 1.9. Skinning and blend shapes for the embedded mesh.
   optional bool renderer_enabled = 20; // 1.15. Embedded renderer, absent means enabled.
+  Light light = 21; // 1.17. Embedded static light.
 }
 
 message Deformation {
@@ -162,4 +163,15 @@ message TextureBinding {
   bool clamp_u = 6;
   bool clamp_v = 7;
   bool embedded = 8;
+}
+
+message Light {
+  uint32 kind = 1;
+  float red = 2;
+  float green = 3;
+  float blue = 4;
+  float intensity = 5;
+  float range = 6;
+  float spot_angle = 7;
+  bool hard_shadows = 8;
 }

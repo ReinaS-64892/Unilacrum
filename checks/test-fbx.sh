@@ -35,6 +35,7 @@ python3 checks/FbxFixtures/swap_uvs.py "$p/Assets"
 python3 checks/FbxFixtures/disabled_components.py "$p/Assets"
 # Enabling either component must not silently discard it.
 for kind in Camera Light; do
+    if [[ $kind == Light && $backend == ufbx ]]; then continue; fi
     model="$work/$kind.fbx"
     cp "$p/Assets/Disabled.fbx" "$model"
     sed "s/import${kind}s: 0/import${kind}s: 1/" "$p/Assets/Disabled.fbx.meta" > "$model.meta"
@@ -98,6 +99,8 @@ ModelImporter:
 META
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
+    python3 checks/FbxFixtures/lights.py "$p/Assets"
+    import_model "$p/Assets/Lamp.fbx" "$p/Lamp.ulac"
     python3 checks/FbxFixtures/visibility.py "$p/Assets"
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
@@ -149,6 +152,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"
+    grep -F LIGHTS_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"

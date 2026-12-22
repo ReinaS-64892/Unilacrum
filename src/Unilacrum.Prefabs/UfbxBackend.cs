@@ -50,6 +50,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
         readonly Node[] nodes;
+        readonly Dictionary<int, SceneLight> lights = new();
         readonly Dictionary<string, FbxModel.MaterialLink> links;
 
         static string Id(int index) => $"node-{index}";
@@ -63,7 +64,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
             rotate = ul_setting(scene, 3) < 0;
             var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
-            FbxModel.CheckCameraAndLightImport(settings, ul_count(scene, 4), ul_count(scene, 5));
+            FbxModel.CheckCameraAndLightImport(settings, ul_count(scene, 4), 0);
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
@@ -94,12 +95,31 @@ public sealed class UfbxBackend : IModelImportBackend
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
             mikk = tangents && tangentMode == "3";
+            bool importLights = Setting("importLights") != "0" && ul_count(scene, 5) > 0;
             nodes = new Node[ul_count(scene, 0)];
             for (int i = 0; i < nodes.Length; i++)
             {
                 var info = new int[4];
                 var trs = new float[10];
                 string label = Text(ul_node(scene, i, info, trs));
+                if (importLights)
+                {
+                    var values = new float[7];
+                    int type = ul_light(scene, i, values);
+                    if (type != 0)
+                    {
+                        var kind = type switch
+                        {
+                            1 => SceneLightKind.Point,
+                            2 or 5 => SceneLightKind.Directional,
+                            3 => SceneLightKind.Spot,
+                            4 => SceneLightKind.Rectangle,
+                            _ => throw new NotSupportedException("Unknown FBX light type.")
+                        };
+                        lights.Add(i, new SceneLight(kind, new Vector3(values[0], values[1], values[2]),
+                            values[3], values[4] > 0 ? values[4] * scale : 10, values[5], values[6] != 0));
+                    }
+                }
                 nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);
             }
         }
@@ -120,6 +140,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (visibility[n.Index] < 0) throw new InvalidDataException("Invalid FBX visibility node.");
                 var item = result.AddNode(Id(n.Index), n == root ? name : n.Name, n == root ? null : Id(n.Parent));
                 var local = Local(n, synthetic, n.Trs);
+                item.Light = lights.GetValueOrDefault(n.Index);
                 item.LocalPosition = local.Position;
                 item.LocalRotation = local.Rotation;
                 item.LocalScale = local.Scale;
@@ -188,6 +209,8 @@ public sealed class UfbxBackend : IModelImportBackend
         SceneTransformSample Local(Node node, Node synthetic, float[] t)
         {
             var rotation = new Quaternion(t[3], -t[4], -t[5], t[6]);
+            if (lights.ContainsKey(node.Index))
+                rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
             if (node.Parent == synthetic.Index && rotate)
                 rotation = new Quaternion(0, 0, 1, 0) * rotation;
             return new SceneTransformSample(new Vector3(-t[0], t[1], t[2]) * scale,

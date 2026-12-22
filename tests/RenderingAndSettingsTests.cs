@@ -23,6 +23,28 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void EmbeddedLightRoundTripsAndRejectsLossyExports()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("lamp", "Lamp");
+        var color = new System.Numerics.Vector3(.25f, .5f, .75f);
+        node.Light = new SceneLight(SceneLightKind.Spot, color, 1.75f, 3.5f, 48, true);
+        var copy = Package(scene, 17);
+        var light = Assert.IsType<SceneLight>(copy.Nodes.Single().Light);
+        Assert.Equal(SceneLightKind.Spot, light.Kind);
+        Assert.Equal(color, light.Color);
+        Assert.Equal(1.75f, light.Intensity);
+        Assert.Equal(3.5f, light.Range);
+        Assert.Equal(48, light.SpotAngle);
+        Assert.True(light.HardShadows);
+        Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Lamp.prefab").ToArray());
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(copy,
+            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        Assert.Throws<InvalidDataException>(() => new SceneLight(SceneLightKind.Point, color, 1, float.NaN, 45, false));
+        Assert.Throws<InvalidDataException>(() => new SceneLight((SceneLightKind)99, color, 1, 10, 45, false));
+    }
+
+    [Fact]
     public void EmbeddedVisibilityIsIndependentOfGameObjectActivity()
     {
         var scene = new SceneDocument();

@@ -315,6 +315,24 @@ namespace Unilacrum.Unity
                     t.localPosition = new Vector3(p.X, p.Y, p.Z);
                     t.localRotation = new Quaternion(q.X, q.Y, q.Z, q.W);
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
+                    if (node.Light is { } sourceLight)
+                    {
+                        var light = obj.AddComponent<Light>();
+                        light.type = sourceLight.Kind switch
+                        {
+                            SceneLightKind.Point => LightType.Point,
+                            SceneLightKind.Directional => LightType.Directional,
+                            SceneLightKind.Spot => LightType.Spot,
+                            SceneLightKind.Rectangle => LightType.Rectangle,
+                            _ => throw new InvalidOperationException("Unknown light type.")
+                        };
+                        var rgb = sourceLight.Color;
+                        light.color = new Color(rgb.X, rgb.Y, rgb.Z);
+                        light.intensity = sourceLight.Intensity;
+                        light.range = sourceLight.Range;
+                        light.spotAngle = sourceLight.SpotAngle;
+                        light.shadows = sourceLight.HardShadows ? LightShadows.Hard : LightShadows.None;
+                    }
                     if (node.MeshId.Length != 0)
                     {
                         if (node.Deformation == null)
