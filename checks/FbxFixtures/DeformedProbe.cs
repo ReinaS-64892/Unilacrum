@@ -125,6 +125,9 @@ public static class DeformedProbe
                 Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance &&
                 Vector4.Distance(copy.tangents[k], source.tangents[i]) < Tolerance);
             map[i] = j;
+            NumericChecks.Differs(Vector3.Distance(copy.vertices[j], source.vertices[i]), Tolerance);
+            NumericChecks.Differs(Vector2.Distance(copy.uv[j], source.uv[i]), Tolerance);
+            NumericChecks.Differs(Vector3.Distance(copy.normals[j], source.normals[i]), Tolerance);
             NumericChecks.Differs(Vector4.Distance(copy.tangents[j], source.tangents[i]), Tolerance);
         }
         // Canonicalize cyclic rotations but preserve triangle winding and multiplicity.
