@@ -46,6 +46,9 @@ message Animation {
   HumanMotion human_motion = 19; // 1.33. Portable Humanoid poses on the clip grid.
   message HumanMotion {
     repeated string muscle_names = 1;
+    // 1.34. Optional body-relative XYZ + XYZW per goal, in frame order.
+    // Each frame contains LeftFoot, RightFoot, LeftHand, RightHand in that order.
+    repeated float goals = 3;
     repeated float samples = 2; // Each frame: normalized body XYZ, rotation XYZW, then one value per name.
   }
   message AdditiveReference {

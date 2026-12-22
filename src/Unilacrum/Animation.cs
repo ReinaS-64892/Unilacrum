@@ -227,12 +227,16 @@ namespace Unilacrum
             var b = motion.Samples[second];
             var muscles = new float[a.Muscles.Count];
             for (int i = 0; i < muscles.Length; i++) muscles[i] = Lerp(a.Muscles[i], b.Muscles[i], amount);
+            var goals = new SceneHumanGoal[a.Goals.Count];
+            for (int i = 0; i < goals.Length; i++)
+                goals[i] = new SceneHumanGoal(Lerp(a.Goals[i].Position, b.Goals[i].Position, amount),
+                    Quaternion.Slerp(a.Goals[i].Rotation, b.Goals[i].Rotation, (float)amount));
             return new SceneHumanPose(Lerp(a.BodyPosition, b.BodyPosition, amount),
-                Quaternion.Slerp(a.BodyRotation, b.BodyRotation, (float)amount), muscles);
+                Quaternion.Slerp(a.BodyRotation, b.BodyRotation, (float)amount), muscles, goals);
         }
 
         internal uint RequiredMinor =>
-            HumanMotion != null ? 33u :
+            HumanMotion != null ? (HumanMotion.Samples[0].Goals.Count != 0 ? 34u : 33u) :
             AdditiveReference != null ? 32u :
             LoopPose || CycleOffset != 0 ? 31u :
             !RootSettings.IsDefault ? 30u :
@@ -681,6 +685,7 @@ namespace Unilacrum
                 if (reference.UsesPreview && !previewIds.TryGetValue(reference.Source, out id))
                 {
                     Data.AnimationPreviews.Add(reference.Source.ToWire());
+                    Manifest.Minor = Math.Max(Manifest.Minor, reference.Source.RequiredMinor);
                     id = (uint)Data.AnimationPreviews.Count;
                     previewIds.Add(reference.Source, id);
                 }

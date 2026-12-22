@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
+using System.Runtime.CompilerServices;
 using N = System.Numerics;
 
 namespace Unilacrum.Unity
@@ -19,15 +21,111 @@ namespace Unilacrum.Unity
             return animator;
         }
 
+        // Animator IK goal axes differ from the axes of the imported Animator curves.
+        private static Quaternion CurveAxes(HumanGoal goal) => goal switch
+        {
+            HumanGoal.LeftHand => Quaternion.AngleAxis(90, Vector3.up) * new Quaternion(0, 0, 1, 0),
+            HumanGoal.RightHand => Quaternion.AngleAxis(-90, Vector3.up),
+            HumanGoal.LeftFoot or HumanGoal.RightFoot => new Quaternion(-.5f, .5f, -.5f, .5f),
+            _ => throw new ArgumentOutOfRangeException(nameof(goal))
+        };
+
+        private static readonly HumanBodyBones[] GoalBones =
+        {
+            HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftHand, HumanBodyBones.RightHand
+        };
+
+        private sealed class GoalBindings
+        {
+            private readonly Avatar avatar;
+            private readonly Transform[] Bones = new Transform[4];
+            private readonly Quaternion[] Offsets = new Quaternion[4];
+            private readonly float[] Heights;
+
+            public bool Matches(Animator animator)
+            {
+                if (avatar != animator.avatar) return false;
+                for (int i = 0; i < Bones.Length; i++)
+                    if (!Bones[i] || Bones[i] != animator.GetBoneTransform(GoalBones[i])) return false;
+                return true;
+            }
+
+            public GoalBindings(Animator animator)
+            {
+                avatar = animator.avatar;
+                Heights = new[] { animator.leftFeetBottomHeight, animator.rightFeetBottomHeight, 0f, 0f };
+                var handles = new TransformStreamHandle[4];
+                for (int i = 0; i < Bones.Length; i++)
+                {
+                    Bones[i] = animator.GetBoneTransform(GoalBones[i]);
+                    handles[i] = animator.BindStreamTransform(Bones[i]);
+                }
+                AnimationStream stream = default;
+                if (!animator.OpenAnimationStream(ref stream))
+                    throw new InvalidOperationException("Cannot open the Humanoid animation stream.");
+                try
+                {
+                    var human = stream.AsHuman();
+                    for (int i = 0; i < Bones.Length; i++)
+                    {
+                        var goal = human.GetGoalRotationFromPose((AvatarIKGoal)i);
+                        Offsets[i] = Quaternion.Inverse(handles[i].GetRotation(stream)) * goal;
+                    }
+                }
+                finally { animator.CloseAnimationStream(ref stream); }
+            }
+
+            public void Read(HumanPose body, float scale, SceneHumanGoal[] goals)
+            {
+                var inverse = Quaternion.Inverse(body.bodyRotation);
+                for (int i = 0; i < goals.Length; i++)
+                {
+                    var orientation = Bones[i].rotation * Offsets[i];
+                    var point = Bones[i].position + orientation * (Vector3.down * Heights[i]);
+                    var p = inverse * (point / scale - body.bodyPosition);
+                    var q = (inverse * orientation * CurveAxes((HumanGoal)i)).normalized;
+                    goals[i] = new SceneHumanGoal(new N.Vector3(p.x, p.y, p.z), new N.Quaternion(q.x, q.y, q.z, q.w));
+                }
+            }
+        }
+
+        /// <summary>Converts a saved goal into world-space Animator IK coordinates for the given body pose.</summary>
+        public static Pose GetIKGoal(SceneHumanPose body, HumanGoal goal, float humanScale)
+        {
+            if (body == null) throw new ArgumentNullException(nameof(body));
+            if (!float.IsFinite(humanScale) || humanScale <= 0) throw new ArgumentOutOfRangeException(nameof(humanScale));
+            var target = body.GetGoal(goal);
+            var v = target.Position;
+            var r = target.Rotation;
+            var p = body.BodyPosition;
+            var q = body.BodyRotation;
+            var rotation = new Quaternion(q.X, q.Y, q.Z, q.W);
+            return new Pose((new Vector3(p.X, p.Y, p.Z) + rotation * new Vector3(v.X, v.Y, v.Z)) * humanScale,
+                rotation * new Quaternion(r.X, r.Y, r.Z, r.W) * Quaternion.Inverse(CurveAxes(goal)));
+        }
+
+        private static readonly ConditionalWeakTable<Animator, GoalBindings> Bindings = new();
+
         /// <summary>Samples local bone tracks on the exported skeleton and restores each animated transform.</summary>
         public static SceneHumanMotion Capture(ExportResult source, string rootId, SceneAnimation clip)
+            => Capture(source, rootId, clip, true);
+
+        public static SceneHumanMotion Capture(ExportResult source, string rootId, SceneAnimation clip, bool includeGoals)
         {
             if (clip == null) throw new ArgumentNullException(nameof(clip));
             var animator = GetAnimator(source, rootId);
             var names = HumanTrait.MuscleName;
-            if ((long)clip.SampleCount * (7 + names.Length) * sizeof(float) > 16 * 1024 * 1024)
+            if ((long)clip.SampleCount * (7 + names.Length + (includeGoals ? 28 : 0)) * sizeof(float) > 16 * 1024 * 1024)
                 throw new InvalidOperationException("Human motion samples exceed 16 MiB.");
             using var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+            GoalBindings bindings = null;
+            if (includeGoals)
+            {
+                if (Bindings.TryGetValue(animator, out var cached) && !cached.Matches(animator))
+                    Bindings.Remove(animator);
+                bindings = Bindings.GetValue(animator, a => new GoalBindings(a));
+            }
+            var goals = includeGoals ? new SceneHumanGoal[4] : Array.Empty<SceneHumanGoal>();
             var pose = new HumanPose();
             var samples = new SceneHumanPose[clip.SampleCount];
             var tracks = new List<(TransformTrack Track, Transform Target, Vector3 Position, Quaternion Rotation, Vector3 Scale)>();
@@ -53,10 +151,11 @@ namespace Unilacrum.Unity
                         entry.Target.localScale = new Vector3(s.X, s.Y, s.Z);
                     }
                     handler.GetHumanPose(ref pose);
+                    bindings?.Read(pose, animator.humanScale, goals);
                     var p = pose.bodyPosition;
                     var q = pose.bodyRotation;
                     samples[i] = new SceneHumanPose(new N.Vector3(p.x, p.y, p.z),
-                        new N.Quaternion(q.x, q.y, q.z, q.w), pose.muscles);
+                        new N.Quaternion(q.x, q.y, q.z, q.w), pose.muscles, goals);
                 }
             }
             finally

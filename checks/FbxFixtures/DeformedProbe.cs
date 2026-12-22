@@ -351,7 +351,22 @@ public static class DeformedProbe
         {
             var tracked = animation.Transforms.Select(t => source.IdMap[t.NodeId].transform).ToArray();
             var original = tracked.Select(t => t.localRotation).ToArray();
-            scene.SetHumanMotion(0, HumanMotion.Capture(source, scene.Roots.Single().Id, animation));
+            var root = scene.Roots.Single().Id;
+            var motion = HumanMotion.Capture(source, root, animation);
+            if (model == "Wave")
+            {
+                if (HumanMotion.Capture(source, root, animation, includeGoals: false).Samples.Any(s => s.Goals.Count != 0))
+                    throw new InvalidDataException("Unexpected IK goals.");
+                var rig = source.Roots.Single().GetComponent<Animator>();
+                foreach (HumanGoal goal in Enum.GetValues(typeof(HumanGoal)))
+                {
+                    float yaw = goal == HumanGoal.LeftHand ? -90 : goal == HumanGoal.RightHand ? 90 : 0;
+                    var bone = rig.GetBoneTransform((HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), goal.ToString()));
+                    CheckBoneRotation(bone.rotation * Quaternion.AngleAxis(yaw, Vector3.up),
+                        HumanMotion.GetIKGoal(motion.Samples[0], goal, rig.humanScale).rotation, "T-pose IK " + goal);
+                }
+            }
+            scene.SetHumanMotion(0, motion);
             for (int i = 0; i < tracked.Length; i++)
                 CheckBoneRotation(original[i], tracked[i].localRotation, "restored source pose");
         }
@@ -390,6 +405,17 @@ public static class DeformedProbe
                 CheckBoneRotation(pose.bodyRotation, new Quaternion(q.X, q.Y, q.Z, q.W), label + " orientation");
                 for (int i = 0; i < names.Length; i++)
                     CheckNumber(pose.muscles[i], sample.Muscles[i], label + " " + names[i]);
+                foreach (HumanGoal goal in Enum.GetValues(typeof(HumanGoal)))
+                {
+                    var g = sample.GetGoal(goal);
+                    var position = new Vector3(V(goal + "T.x"), V(goal + "T.y"), V(goal + "T.z"));
+                    var rotation = new Quaternion(V(goal + "Q.x"), V(goal + "Q.y"), V(goal + "Q.z"), V(goal + "Q.w"));
+                    CheckVector(position, new Vector3(g.Position.X, g.Position.Y, g.Position.Z), label + " " + goal);
+                    CheckBoneRotation(rotation.normalized, new Quaternion(g.Rotation.X, g.Rotation.Y, g.Rotation.Z, g.Rotation.W), label + " " + goal);
+                    var world = HumanMotion.GetIKGoal(sample, goal, animator.humanScale);
+                    CheckVector((pose.bodyPosition + pose.bodyRotation * position) * animator.humanScale,
+                        world.position, label + " world " + goal);
+                }
                 handler.SetHumanPose(ref pose);
                 HumanMotion.Apply(target, targetScene.Roots.Single().Id, saved, frame / saved.FrameRate);
                 foreach (var bone in reference)
@@ -417,6 +443,8 @@ public static class DeformedProbe
         VerifyHumanoid("TallHuman");
         VerifyHumanMotion("Wave");
         VerifyHumanMotion("Stride");
+        VerifyHumanMotion("Reach");
+        VerifyHumanMotion("OffsetGoals");
         VerifyHumanoid("PrefixHuman");
         VerifyHumanoid("SideHuman");
         VerifyHumanoid("NestedHuman");

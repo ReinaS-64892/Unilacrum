@@ -6,6 +6,41 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void HumanGoalsRoundTripAndInterpolateThePartialFinalFrame()
+    {
+        var a = new SceneHumanGoal(Vector3.Zero, Quaternion.Identity);
+        var b = new SceneHumanGoal(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitX, 1));
+        SceneHumanPose Pose(params SceneHumanGoal[] goals) => new(Vector3.Zero, Quaternion.Identity, [0f], goals);
+        var start = Pose(a, a, a, a);
+        var end = Pose(a, a, b, a);
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddAnimation(new SceneAnimation("Reach", 0, .75, 2, []));
+        scene.SetHumanMotion(0, new SceneHumanMotion(["Spine Front-Back"], [start, start, end]));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 34 }, prefix);
+        }
+        bytes.Position = 0;
+        var sample = ScenePackage.Read(bytes).Animations.Single().SampleHumanPose(.625);
+        Assert.Equal(.5f, sample.GetGoal(HumanGoal.LeftHand).Position.Y);
+        Assert.Equal(MathF.Sin(.25f), sample.GetGoal(HumanGoal.LeftHand).Rotation.X, 6);
+        Assert.Equal(Vector3.Zero, sample.GetGoal(HumanGoal.RightHand).Position);
+        Assert.Throws<ArgumentOutOfRangeException>(() => sample.GetGoal((HumanGoal)4));
+        Assert.Throws<InvalidOperationException>(() => Pose().GetGoal(HumanGoal.LeftFoot));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanGoal(Vector3.Zero, default));
+        Assert.Throws<InvalidDataException>(() => Pose(a, a, a, default));
+        Assert.Throws<InvalidDataException>(() => Pose(a, a));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Spine Front-Back"], [start, Pose()]));
+    }
+
+    [Fact]
     public void HumanMotionRoundTripsNamedMusclesAndSamplesPartialFinalFrame()
     {
         var scene = new SceneDocument();

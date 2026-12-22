@@ -515,8 +515,14 @@ ModelImporter:
 for i, (model, rotations) in enumerate([
     ("Wave", [(12, "Z", 35), (13, "Y", 40), (6, "Y", 25), (3, "X", 12)]),
     ("Stride", [(7, "X", 26), (8, "X", -40), (15, "X", -12), (4, "Y", 15)]),
+    ("OffsetGoals", [(12, "Z", 25), (20, "X", 30), (8, "X", 25), (16, "Z", 12)]),
+    ("Reach", [(14, "Z", 25), (22, "X", 30), (9, "X", 25), (17, "Z", 12)]),
 ]):
-    rig = (directory / "AutoHuman.fbx").read_text()
+    rig = (directory / ("TallHuman.fbx" if model == "Reach" else "AutoHuman.fbx")).read_text()
+    if model == "OffsetGoals":
+        for bone in (9, 14, 17, 22):
+            start = rig.index('            P: "Lcl Translation"', rig.index(f'    Model: {bone},'))
+            rig = rig[:start] + '            P: "Lcl Rotation", "Lcl Rotation", "", "A",15,30,-50\n' + rig[start:]
     data = animate(rig, 46, [
         ("R", {"X": 0, "Y": 0, "Z": 0}, axis, angle, target, "Lcl Rotation")
         for target, axis, angle in rotations
