@@ -93,25 +93,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        YamlMapping? settings = null;
-        YamlMapping? tangentSpace = null;
-        UnityYamlFile? metadata;
-        try { metadata = ReadMetadata(file); }
-        catch (FileNotFoundException) { metadata = null; }
-        if (metadata != null)
-        {
-            if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
-                meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
-                throw new InvalidDataException("Expected ModelImporter metadata.");
-            if (importer.Values("externalObjects").SingleOrDefault() is
-                YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
-                throw new NotSupportedException("Remapped model assets are unsupported.");
-            settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
-            tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
-            if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
-                throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
-        }
-
+        var (settings, tangentSpace) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -295,6 +277,30 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return new Vector3(color.X, color.Y, color.Z);
     }
 
+    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace) ImportSettings(string file)
+    {
+        YamlMapping? settings = null;
+        YamlMapping? tangentSpace = null;
+        UnityYamlFile? metadata;
+        try { metadata = ReadMetadata(file); }
+        catch (FileNotFoundException) { metadata = null; }
+        if (metadata != null)
+        {
+            if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
+                meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
+                throw new InvalidDataException("Expected ModelImporter metadata.");
+            if (importer.Values("externalObjects").SingleOrDefault() is
+                YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
+                throw new NotSupportedException("Remapped model assets are unsupported.");
+            settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
+            tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
+            if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
+                throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
+        }
+
+        return (settings, tangentSpace);
+    }
+
     private static void ValidateExtension(string file)
     {
         if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
@@ -320,7 +326,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             throw new NotSupportedException("This projection supports static FBX hierarchies only.");
     }
 
-    private static string? GetSetting(YamlMapping? settings, string key) =>
+    internal static string? GetSetting(YamlMapping? settings, string key) =>
         (settings?.Values(key).SingleOrDefault() as YamlScalar)?.Value;
 
     private static double Metadata(Scene source, string key, double fallback) => source.Metadata.TryGetValue(key, out var entry)

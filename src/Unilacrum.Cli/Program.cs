@@ -13,7 +13,7 @@ if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-pref
 {
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
-    Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend NAME]");
+    Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend assimp|ufbx]");
     Console.Error.WriteLine("       unilacrum-cli fbx-to-scene INPUT.fbx OUTPUT.ulac");
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");

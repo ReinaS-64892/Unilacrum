@@ -1,0 +1,57 @@
+using System.Runtime.InteropServices;
+
+namespace Unilacrum.Prefabs;
+
+internal static class UfbxNative
+{
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr ul_load(byte[] bytes, nuint length, [Out] byte[] error, nuint errorCapacity);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void ul_free(IntPtr scene);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_count(IntPtr scene, int kind);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern double ul_setting(IntPtr scene, int kind);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr ul_node(IntPtr scene, int index, [Out] int[] info, [Out] float[] trs);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_slot(IntPtr scene, int index, int slot);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_material(IntPtr scene, int index, [Out] float[] rgba);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_mesh(IntPtr scene, int index, [Out] int[] info);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_corner(IntPtr scene, int meshIndex, int index, [Out] float[] data);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_triangles(IntPtr scene, int meshIndex, [Out] int[] output, int triangleCapacity);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_bones(IntPtr scene, int mesh);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_bone(IntPtr scene, int mesh, int bone, [Out] float[] matrix);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_weights(IntPtr scene, int mesh, int vertex, int capacity,
+        [Out] int[]? bones, [Out] float[]? weights);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_shapes(IntPtr scene, int mesh, int deformer);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr ul_shape(IntPtr scene, int mesh, int deformer, int shape,
+        out int frames, out float weight);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_frame(IntPtr scene, int mesh, int deformer, int shape, int frame,
+        out float weight, int count, int[] vertices, [Out] float[] xyz);
+}

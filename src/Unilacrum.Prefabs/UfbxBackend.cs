@@ -1,0 +1,308 @@
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using static Unilacrum.Prefabs.UfbxNative;
+
+namespace Unilacrum.Prefabs;
+
+/// <summary>Optional, explicitly selected FBX backend. Native scene memory never leaves Import.</summary>
+public sealed class UfbxBackend : IModelImportBackend
+{
+    public string Name => "ufbx";
+    public IReadOnlyCollection<string> Extensions { get; } = Array.AsReadOnly(new[] { ".fbx" });
+
+    public SceneDocument Import(string file)
+    {
+        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected .fbx.");
+        var bytes = File.ReadAllBytes(file);
+        var error = new byte[1024];
+        IntPtr handle;
+        try { handle = ul_load(bytes, (nuint)bytes.Length, error, (nuint)error.Length); }
+        catch (DllNotFoundException e)
+        {
+            throw new NotSupportedException("Build native/ufbx/build.sh and add native/ufbx/bin to LD_LIBRARY_PATH.", e);
+        }
+        if (handle == IntPtr.Zero)
+            throw new InvalidDataException(Encoding.UTF8.GetString(error).TrimEnd('\0'));
+        try { return new Projection(handle, file).Read(); }
+        finally { ul_free(handle); }
+    }
+
+    private sealed record Node(int Index, string Name, int Parent, int Mesh, int Slots, bool Synthetic, float[] Trs);
+
+    private sealed class Projection
+    {
+        readonly IntPtr scene;
+        readonly string name;
+        readonly float scale;
+        readonly bool sort, preserve, normals, tangents, rotate;
+        readonly SceneDocument result = new();
+        readonly Dictionary<int, Geometry> meshes = new();
+        readonly Dictionary<int, string> materials = new();
+        readonly Node[] nodes;
+
+        static string Id(int index) => $"node-{index}";
+        static string Text(IntPtr str) => Marshal.PtrToStringUTF8(str) ?? throw new InvalidDataException("Missing FBX name.");
+
+        public Projection(IntPtr scene, string file)
+        {
+            this.scene = scene;
+            name = Path.GetFileNameWithoutExtension(file);
+            if (ul_setting(scene, 1) != 2 || ul_setting(scene, 2) != 1 || Math.Abs(ul_setting(scene, 3)) != 3)
+                throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
+            rotate = ul_setting(scene, 3) < 0;
+            if (Enumerable.Range(3, 4).Any(i => ul_count(scene, i) != 0))
+                throw new NotSupportedException("Animation stacks, cameras, lights and textures are unsupported.");
+            var (settings, basis) = FbxModel.ImportSettings(file);
+            string? Setting(string key) => FbxModel.GetSetting(settings, key);
+            scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
+            if (Setting("useFileScale") != "0") scale *= (float)ul_setting(scene, 0);
+            if (!(scale > 0) || !float.IsFinite(scale)) throw new InvalidDataException("Invalid FBX scale.");
+            sort = Setting("sortHierarchyByName") != "0";
+            preserve = Setting("preserveHierarchy") == "1";
+            normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
+            tangents = normals && FbxModel.GetSetting(basis, "tangentImportMode") != "2";
+            nodes = new Node[ul_count(scene, 0)];
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var info = new int[4];
+                var trs = new float[10];
+                string label = Text(ul_node(scene, i, info, trs));
+                nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);
+            }
+        }
+
+        public SceneDocument Read()
+        {
+            var synthetic = nodes.Single(n => n.Synthetic);
+            var children = nodes.ToLookup(n => n.Parent);
+            var top = children[synthetic.Index].ToArray();
+            var root = !preserve && top.Length == 1 ? top[0] : synthetic;
+            var queue = new Queue<Node>();
+            queue.Enqueue(root);
+            while (queue.TryDequeue(out var n))
+            {
+                var item = result.AddNode(Id(n.Index), n == root ? name : n.Name, n == root ? null : Id(n.Parent));
+                float[] t = n.Trs;
+                item.LocalPosition = new Vector3(-t[0], t[1], t[2]) * scale;
+                item.LocalRotation = new Quaternion(t[3], -t[4], -t[5], t[6]);
+                item.LocalScale = new Vector3(t[7], t[8], t[9]);
+                if (n.Parent == synthetic.Index && rotate)
+                    item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
+                if (n.Mesh >= 0)
+                {
+                    if (!meshes.TryGetValue(n.Mesh, out var geometry))
+                        meshes.Add(n.Mesh, geometry = ReadGeometry(n.Mesh));
+                    item.MeshId = geometry.Mesh.Id;
+                    item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
+                    if (geometry.Skin || geometry.Blends > 0)
+                        Deform(item, n.Mesh, geometry);
+                }
+                var ordered = children[n.Index];
+                if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
+                foreach (var child in ordered) queue.Enqueue(child);
+            }
+            result.Validate();
+            return result;
+        }
+
+        string Material(Node n, int slot)
+        {
+            int index = n.Slots == 0 ? -1 : ul_slot(scene, n.Index, slot);
+            if (n.Slots > 0 && index < 0) throw new InvalidDataException("Invalid material slot.");
+            if (materials.TryGetValue(index, out var previous)) return previous;
+            var color = Vector3.One;
+            if (index >= 0)
+            {
+                var rgba = new float[4];
+                if (ul_material(scene, index, rgba) != 1 || rgba[3] != 1)
+                    throw new NotSupportedException("Expected opaque diffuse material.");
+                color = new Vector3(rgba[0], rgba[1], rgba[2]);
+            }
+            string id = result.AddMaterial($"material-{index}", color).Id;
+            materials.Add(index, id);
+            return id;
+        }
+
+        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);
+
+        Geometry ReadGeometry(int m)
+        {
+            var info = new int[8];
+            if (ul_mesh(scene, m, info) == 0 || info[0] < 3 || info[1] < 1)
+                throw new InvalidDataException("Missing FBX triangles.");
+            if (info[2] > 8 || info[3] > 1 || info[4] > 1 || info[6] == 0)
+                throw new NotSupportedException("Expected up to eight UV sets, one color set and one skin.");
+            var corners = new int[info[0]];
+            var positions = new Vector3[corners.Length];
+            var ns = new Vector3[corners.Length];
+            var ts = tangents ? new Vector4[corners.Length] : null;
+            var colors = info[3] > 0 ? new Vector4[corners.Length] : null;
+            var uv = Enumerable.Range(0, info[2]).Select(_ => new Vector2[corners.Length]).ToArray();
+            var data = new float[32];
+            Vector3 Direction(int k) => new(-data[k], data[k+1], data[k+2]);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                corners[i] = ul_corner(scene, m, i, data);
+                if (corners[i] < 0) throw new InvalidDataException("Invalid control vertex.");
+                positions[i] = Direction(0) * scale;
+                ns[i] = Direction(3);
+                if (ts != null && info[7] != 0) ts[i] = Tangent(ns[i], Direction(6), Direction(9));
+                if (colors != null) colors[i] = new(data[12], data[13], data[14], data[15]);
+                for (int j = 0; j < uv.Length; j++) uv[j][i] = new(data[16 + j*2], data[17 + j*2]);
+            }
+
+            var raw = new int[checked(info[1] * 4)];
+            if (ul_triangles(scene, m, raw, info[1]) != info[1])
+                throw new InvalidDataException("Could not triangulate FBX polygons.");
+            // Unity orders slots by first use in the polygon stream.
+            var groups = Enumerable.Range(0, info[1]).GroupBy(i => raw[i*4]).ToArray();
+            var indices = new List<int>();
+            foreach (var group in groups)
+                foreach (int k in group)
+                {
+                    indices.Add(raw[k*4+1]);
+                    indices.Add(raw[k*4+3]);
+                    indices.Add(raw[k*4+2]);
+                }
+            if (ts != null && info[7] == 0)
+                GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
+            var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
+                .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
+            var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
+                uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
+            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5]);
+        }
+
+        static Vector4 Tangent(Vector3 n, Vector3 u, Vector3 v)
+        {
+            u -= n * Vector3.Dot(n, u);
+            if (u.LengthSquared() < 1e-12f)
+                u = Vector3.Cross(MathF.Abs(n.Y) < .999f ? Vector3.UnitY : Vector3.UnitX, n);
+            u = Vector3.Normalize(u);
+            return new Vector4(u, Vector3.Dot(Vector3.Cross(n, u), v) > 0 ? 1 : -1);
+        }
+
+        static void GenerateTangents(Vector3[] p, Vector3[] n, Vector2[]? uv, List<int> indices, Vector4[] result)
+        {
+            var u = new Vector3[p.Length];
+            var v = new Vector3[p.Length];
+            if (uv != null)
+                for (int i = 0; i < indices.Count; i += 3)
+                {
+                    int a = indices[i], b = indices[i+1], c = indices[i+2];
+                    var st = uv[b] - uv[a];
+                    var pq = uv[c] - uv[a];
+                    float det = st.X * pq.Y - st.Y * pq.X;
+                    if (MathF.Abs(det) < 1e-12f) continue;
+                    var du = ((p[b]-p[a])*pq.Y - (p[c]-p[a])*st.Y) / det;
+                    var dv = ((p[c]-p[a])*st.X - (p[b]-p[a])*pq.X) / det;
+                    for (int j = i; j < i+3; j++) { u[indices[j]] += du; v[indices[j]] += dv; }
+                }
+            for (int i = 0; i < p.Length; i++) result[i] = Tangent(n[i], u[i], v[i]);
+        }
+
+        void Deform(SceneNode item, int m, Geometry geometry)
+        {
+            var bones = new List<SceneBone>();
+            var weights = new List<SceneInfluence>();
+            var frames = new List<SceneBlendFrame>();
+            int root = -1;
+            if (geometry.Skin)
+            {
+                int count = ul_bones(scene, m);
+                if (count <= 0) throw new NotSupportedException("Expected a linear skin with bones.");
+                var matrix = new float[12];
+                for (int i = 0; i < count; i++)
+                {
+                    int index = ul_bone(scene, m, i, matrix);
+                    if (index < 0) throw new InvalidDataException("Missing skin bone.");
+                    // ufbx columns become Numerics rows. Conjugate by the X reflection.
+                    var pose = new Matrix4x4(
+                        matrix[0], -matrix[1], -matrix[2], 0,
+                        -matrix[3], matrix[4], matrix[5], 0,
+                        -matrix[6], matrix[7], matrix[8], 0,
+                        -matrix[9]*scale, matrix[10]*scale, matrix[11]*scale, 1);
+                    bones.Add(new SceneBone(Id(index), pose));
+                    root = i == 0 ? index : CommonAncestor(root, index);
+                }
+
+                int[] indices = [];
+                float[] values = [];
+                for (int i = 0; i < geometry.Vertices.Length; i++)
+                {
+                    int vertex = geometry.Vertices[i];
+                    int size = ul_weights(scene, m, vertex, indices.Length, indices, values);
+                    if (size < 0) throw new InvalidDataException("Invalid skin control vertex.");
+                    if (size > indices.Length)
+                    {
+                        indices = new int[size];
+                        values = new float[size];
+                        if (ul_weights(scene, m, vertex, size, indices, values) != size)
+                            throw new InvalidDataException("Invalid influence count.");
+                    }
+                    float sum = 0;
+                    for (int j = 0; j < size; j++)
+                    {
+                        if (!float.IsFinite(values[j]) || values[j] < 0) throw new InvalidDataException("Invalid bone weight.");
+                        sum += values[j];
+                    }
+                    for (int j = 0; j < size; j++)
+                        if (values[j] > 0) weights.Add(new SceneInfluence(i, indices[j], values[j]/sum));
+                }
+            }
+            for (int d = 0; d < geometry.Blends; d++)
+            {
+                int channels = ul_shapes(scene, m, d);
+                if (channels < 0) throw new InvalidDataException("Invalid blend deformer.");
+                for (int c = 0; c < channels; c++)
+                {
+                    string label = Text(ul_shape(scene, m, d, c, out int count, out float current));
+                    if (count <= 0) throw new InvalidDataException("Missing blend shape frame.");
+                    for (int i = 0; i < count; i++)
+                    {
+                        int length = geometry.Vertices.Length;
+                        var xyz = new float[checked(length * 3)];
+                        if (ul_frame(scene, m, d, c, i, out float target, length, geometry.Vertices, xyz) != 1)
+                            throw new InvalidDataException("Invalid blend frame.");
+                        var deltas = new Vector3[length];
+                        for (int j = 0; j < length; j++)
+                            deltas[j] = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]) * scale;
+                        frames.Add(new SceneBlendFrame(label, target, deltas, NormalDeltas(geometry.Mesh, deltas), weight: current));
+                    }
+                }
+            }
+            item.SetDeformation(bones, weights, frames, root < 0 || nodes[root].Synthetic ? null : Id(root));
+        }
+
+        int CommonAncestor(int a, int b)
+        {
+            var ancestors = new HashSet<int>();
+            for (int i = a; i >= 0; i = nodes[i].Parent) ancestors.Add(i);
+            for (int i = b; i >= 0; i = nodes[i].Parent)
+                if (ancestors.Contains(i)) return i;
+            return -1;
+        }
+
+        static Vector3[]? NormalDeltas(SceneMesh mesh, Vector3[] deltas)
+        {
+            if (mesh.Normals.Count == 0) return null;
+            var result = new Vector3[deltas.Length];
+            Vector3 Point(int i) => mesh.Vertices[i] + deltas[i];
+            var indices = mesh.Triangles;
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                int a = indices[i], b = indices[i+1], c = indices[i+2];
+                var normal = Vector3.Cross(Point(b) - Point(a), Point(c) - Point(a));
+                result[a] += normal;
+                result[b] += normal;
+                result[c] += normal;
+            }
+            for (int i = 0; i < result.Length; i++)
+                if (result[i].LengthSquared() > 0) result[i] = Vector3.Normalize(result[i]) - mesh.Normals[i];
+            return result;
+        }
+    }
+}

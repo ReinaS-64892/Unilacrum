@@ -1,0 +1,244 @@
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ufbx.h"
+
+#if defined(_WIN32)
+#define UL_API __declspec(dllexport)
+#define UL_CALL __cdecl
+#else
+#define UL_API __attribute__((visibility("default")))
+#define UL_CALL
+#endif
+
+static int to_int(size_t value)
+{
+    return value <= INT_MAX ? (int)value : -1;
+}
+
+static bool valid_index(int index, size_t count)
+{
+    return index >= 0 && (size_t)index < count;
+}
+
+static const ufbx_node *get_node(const ufbx_scene *scene, int index)
+{
+    return scene && valid_index(index, scene->nodes.count) ? scene->nodes.data[index] : NULL;
+}
+
+static const ufbx_mesh *get_mesh(const ufbx_scene *scene, int index)
+{
+    return scene && valid_index(index, scene->meshes.count) ? scene->meshes.data[index] : NULL;
+}
+
+static void write_vec3(float *out, ufbx_vec3 value)
+{
+    out[0] = (float)value.x;
+    out[1] = (float)value.y;
+    out[2] = (float)value.z;
+}
+
+UL_API void *UL_CALL ul_load(const void *bytes, size_t length, char *error, size_t errorCapacity)
+{
+    if (error && errorCapacity) error[0] = '\0';
+    if (!bytes || !length) {
+        if (error && errorCapacity) snprintf(error, errorCapacity, "Empty FBX input.");
+        return NULL;
+    }
+    ufbx_load_opts opts = {0};
+    opts.file_format = UFBX_FILE_FORMAT_FBX;
+    opts.load_external_files = false;
+    opts.generate_missing_normals = true;
+    opts.geometry_transform_handling = UFBX_GEOMETRY_TRANSFORM_HANDLING_HELPER_NODES;
+    ufbx_error detail;
+    ufbx_scene *scene = ufbx_load_memory(bytes, length, &opts, &detail);
+    if (!scene && error && errorCapacity) {
+        ufbx_format_error(error, errorCapacity, &detail);
+        error[errorCapacity - 1] = '\0';
+    }
+    return scene;
+}
+
+UL_API void UL_CALL ul_free(void *handle)
+{
+    if (handle) ufbx_free_scene(handle);
+}
+
+UL_API int UL_CALL ul_count(void *handle, int kind)
+{
+    const ufbx_scene *scene = handle;
+    if (!scene) return -1;
+    switch (kind) {
+    case 0: return to_int(scene->nodes.count);
+    case 1: return to_int(scene->meshes.count);
+    case 2: return to_int(scene->materials.count);
+    case 3: return to_int(scene->anim_stacks.count);
+    case 4: return to_int(scene->cameras.count);
+    case 5: return to_int(scene->lights.count);
+    case 6: return to_int(scene->textures.count);
+    default: return -1;
+    }
+}
+
+static int axis_code(ufbx_coordinate_axis axis)
+{
+    switch (axis) {
+    case UFBX_COORDINATE_AXIS_POSITIVE_X: return 1;
+    case UFBX_COORDINATE_AXIS_NEGATIVE_X: return -1;
+    case UFBX_COORDINATE_AXIS_POSITIVE_Y: return 2;
+    case UFBX_COORDINATE_AXIS_NEGATIVE_Y: return -2;
+    case UFBX_COORDINATE_AXIS_POSITIVE_Z: return 3;
+    case UFBX_COORDINATE_AXIS_NEGATIVE_Z: return -3;
+    default: return 0;
+    }
+}
+
+UL_API double UL_CALL ul_setting(void *handle, int kind)
+{
+    const ufbx_scene *scene = handle;
+    if (!scene) return 0;
+    const ufbx_scene_settings *settings = &scene->settings;
+    switch (kind) {
+    case 0: return settings->unit_meters;
+    case 1: return axis_code(settings->axes.up);
+    case 2: return axis_code(settings->axes.right);
+    case 3: return axis_code(settings->axes.front);
+    default: return 0;
+    }
+}
+
+UL_API const char *UL_CALL ul_node(void *handle, int index, int *info, float *trs)
+{
+    const ufbx_node *node = get_node(handle, index);
+    if (!node || !info || !trs) return NULL;
+    int slots = to_int(node->materials.count);
+    if (slots < 0) return NULL;
+    info[0] = node->parent ? to_int(node->parent->typed_id) : -1;
+    info[1] = node->mesh ? to_int(node->mesh->typed_id) : -1;
+    info[2] = slots;
+    info[3] = node->is_root;
+
+    const ufbx_transform *transform = &node->local_transform;
+    write_vec3(trs, transform->translation);
+    trs[3] = (float)transform->rotation.x;
+    trs[4] = (float)transform->rotation.y;
+    trs[5] = (float)transform->rotation.z;
+    trs[6] = (float)transform->rotation.w;
+    write_vec3(trs + 7, transform->scale);
+    return node->name.data;
+}
+
+UL_API int UL_CALL ul_slot(void *handle, int index, int slot)
+{
+    const ufbx_node *node = get_node(handle, index);
+    if (!node || !valid_index(slot, node->materials.count)) return -1;
+    const ufbx_material *material = node->materials.data[slot];
+    return material ? to_int(material->typed_id) : -1;
+}
+
+UL_API int UL_CALL ul_material(void *handle, int index, float *rgba)
+{
+    const ufbx_scene *scene = handle;
+    if (!scene || !valid_index(index, scene->materials.count) || !rgba) return 0;
+    const ufbx_material *material = scene->materials.data[index];
+    if (material->textures.count || !material->fbx.diffuse_color.has_value) return 0;
+
+    ufbx_vec3 color = material->fbx.diffuse_color.value_vec3;
+    ufbx_real factor = material->fbx.diffuse_factor.value_real;
+    ufbx_real opacity = material->pbr.opacity.has_value ? material->pbr.opacity.value_real :
+        1 - material->fbx.transparency_factor.value_real;
+    opacity = ufbx_find_real(&material->props, "Opacity", opacity);
+    rgba[0] = (float)(color.x * factor);
+    rgba[1] = (float)(color.y * factor);
+    rgba[2] = (float)(color.z * factor);
+    rgba[3] = (float)opacity;
+    return 1;
+}
+
+UL_API int UL_CALL ul_mesh(void *handle, int index, int *info)
+{
+    const ufbx_mesh *mesh = get_mesh(handle, index);
+    if (!mesh || !info) return 0;
+    info[0] = to_int(mesh->num_indices);
+    info[1] = to_int(mesh->num_triangles);
+    info[2] = to_int(mesh->uv_sets.count);
+    info[3] = to_int(mesh->color_sets.count);
+    info[4] = to_int(mesh->skin_deformers.count);
+    info[5] = to_int(mesh->blend_deformers.count);
+    info[6] = mesh->vertex_normal.exists;
+    info[7] = mesh->vertex_tangent.exists && mesh->vertex_bitangent.exists;
+    for (int i = 0; i < 6; ++i)
+        if (info[i] < 0) return 0;
+    return 1;
+}
+
+UL_API int UL_CALL ul_corner(void *handle, int mesh_index, int index, float *data)
+{
+    const ufbx_mesh *mesh = get_mesh(handle, mesh_index);
+    if (!mesh || !data || !valid_index(index, mesh->num_indices) ||
+        !valid_index(index, mesh->vertex_indices.count) || !mesh->vertex_position.exists) return -1;
+    int vertex = to_int(mesh->vertex_indices.data[index]);
+    if (!valid_index(vertex, mesh->num_vertices)) return -1;
+
+    memset(data, 0, 32 * sizeof(*data));
+    write_vec3(data, ufbx_get_vertex_vec3(&mesh->vertex_position, index));
+    if (mesh->vertex_normal.exists)
+        write_vec3(data + 3, ufbx_get_vertex_vec3(&mesh->vertex_normal, index));
+    if (mesh->vertex_tangent.exists)
+        write_vec3(data + 6, ufbx_get_vertex_vec3(&mesh->vertex_tangent, index));
+    if (mesh->vertex_bitangent.exists)
+        write_vec3(data + 9, ufbx_get_vertex_vec3(&mesh->vertex_bitangent, index));
+    if (mesh->vertex_color.exists) {
+        ufbx_vec4 color = ufbx_get_vertex_vec4(&mesh->vertex_color, index);
+        data[12] = (float)color.x;
+        data[13] = (float)color.y;
+        data[14] = (float)color.z;
+        data[15] = (float)color.w;
+    }
+    for (size_t channel = 0; channel < mesh->uv_sets.count && channel < 8; ++channel) {
+        const ufbx_vertex_vec2 *attribute = &mesh->uv_sets.data[channel].vertex_uv;
+        if (!attribute->exists) continue;
+        ufbx_vec2 uv = ufbx_get_vertex_vec2(attribute, index);
+        data[16 + channel * 2] = (float)uv.x;
+        data[17 + channel * 2] = (float)uv.y;
+    }
+    return vertex;
+}
+
+UL_API int UL_CALL ul_triangles(void *handle, int mesh_index, int *out, int triangleCapacity)
+{
+    const ufbx_mesh *mesh = get_mesh(handle, mesh_index);
+    if (!mesh || triangleCapacity < 0 || mesh->num_triangles > (size_t)triangleCapacity ||
+        mesh->num_triangles > SIZE_MAX / (4 * sizeof(*out)) || mesh->num_indices > INT_MAX) return -1;
+    if (!mesh->num_triangles) return 0;
+    if (!out || !mesh->max_face_triangles ||
+        mesh->max_face_triangles > SIZE_MAX / (3 * sizeof(uint32_t))) return -1;
+
+    size_t scratch_count = mesh->max_face_triangles * 3;
+    uint32_t *scratch = malloc(scratch_count * sizeof(*scratch));
+    if (!scratch) return -1;
+    size_t written = 0;
+    for (size_t i = 0; i < mesh->faces.count; ++i) {
+        ufbx_face face = mesh->faces.data[i];
+        if (face.num_indices < 3) continue;
+        int slot = i < mesh->face_material.count ? to_int(mesh->face_material.data[i]) : 0;
+        size_t count = ufbx_triangulate_face(scratch, scratch_count, mesh, face);
+        if (slot < 0 || count != face.num_indices - 2 || count > mesh->num_triangles - written) {
+            free(scratch);
+            return -1;
+        }
+        for (size_t j = 0; j < count; ++j) {
+            int *triangle = out + written * 4;
+            triangle[0] = slot;
+            triangle[1] = (int)scratch[j * 3];
+            triangle[2] = (int)scratch[j * 3 + 1];
+            triangle[3] = (int)scratch[j * 3 + 2];
+            ++written;
+        }
+    }
+    free(scratch);
+    return written == mesh->num_triangles ? (int)written : -1;
+}

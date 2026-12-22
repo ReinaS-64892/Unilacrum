@@ -17,7 +17,7 @@ public sealed class ModelImporter
 
     public ModelImporter(params IModelImportBackend[] backends)
     {
-        this.backends = backends.Length == 0 ? [new AssimpModelBackend()] : backends.ToArray();
+        this.backends = backends.Length == 0 ? [new AssimpModelBackend(), new UfbxBackend()] : backends.ToArray();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var backend in this.backends)
             if (backend == null || string.IsNullOrWhiteSpace(backend.Name) || !names.Add(backend.Name))
