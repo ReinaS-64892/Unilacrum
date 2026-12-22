@@ -26,38 +26,27 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 {
     public static FbxModel Read(string file)
     {
-        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected .fbx");
+        ValidateExtension(file);
         using var input = File.OpenRead(file);
-        using var meta = File.OpenRead(file + ".meta");
-        var asset = new UnityAsset(file, null, UnityYamlFile.Read(meta));
+        var asset = new UnityAsset(file, null, ReadMetadata(file));
         var importer = (YamlMapping)((YamlMapping)asset.Metadata!.Documents.Single().Root).Values("ModelImporter").Single();
         var settings = (YamlMapping)importer.Values("meshes").Single();
-        string? Setting(string key) => (settings.Values(key).SingleOrDefault() as YamlScalar)?.Value;
+        string? Setting(string key) => GetSetting(settings, key);
         if (Setting("fileIdsGeneration") != "2" || Setting("addColliders") == "1" ||
             Setting("bakeAxisConversion") == "1" || Setting("nodeNameCollisionStrategy") == "0" ||
             importer.Values("internalIDToNameTable").SingleOrDefault() is YamlSequence { Items.Count: > 0 })
             throw new NotSupportedException("Unsupported ModelImporter identity or conversion settings.");
 
-        using var context = new AssimpContext();
-        context.SetConfig(new FBXPreservePivotsConfig(false));
-        var source = context.ImportFileFromStream(input, PostProcessSteps.None, "fbx");
-        if (source.Cameras.Count != 0 || source.Lights.Count != 0 || source.Meshes.Any(m => m.HasBones))
-            throw new NotSupportedException("This projection supports static FBX hierarchies only.");
+        var source = ReadSource(input, PostProcessSteps.None);
+        CheckStaticHierarchy(source);
         if (source.Animations.Count != 0 || source.Materials.Any(m => m.Name != "DefaultMaterial") ||
             importer.Values("externalObjects").SingleOrDefault() is YamlMapping { Entries.Count: > 0 })
             throw new NotSupportedException("Animated models and imported or remapped materials are unsupported.");
         var result = new SceneDocument { AssetGuid = asset.Guid! };
         var objects = new List<ModelObject>();
         var meshNames = new HashSet<string>();
-        double Metadata(string key, double fallback) => source.Metadata.TryGetValue(key, out var entry)
-            ? Convert.ToDouble(entry.Data, CultureInfo.InvariantCulture) : fallback;
-        if (Metadata("UpAxis", 1) != 1 || Metadata("UpAxisSign", 1) != 1 || Metadata("CoordAxis", 0) != 0)
-            throw new NotSupportedException("Expected a Y-up model.");
-        float units = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
-        if (Setting("useFileScale") != "0") units *= (float)Metadata("UnitScaleFactor", 1) / 100;
-        var root = source.RootNode;
-        if (root.ChildCount == 1 && Setting("preserveHierarchy") != "1") root = root.Children[0];
+        float units = Units(source, settings);
+        var root = ModelRoot(source, settings);
 
         void Visit(Node node, string name, string path, string? parent)
         {
@@ -66,15 +55,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             objects.Add(new(path, "GameObject", go));
             objects.Add(new(path, "Transform", tr));
             var item = result.AddNode(FormattableString.Invariant($"unity:{go}:{tr}"), name, parent);
-            var matrix = Matrix4x4.Transpose(node.Transform);
-            if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
-                throw new NotSupportedException("Non-decomposable FBX transform.");
-            item.LocalPosition = new Vector3(-position.X, position.Y, position.Z) * units;
-            item.LocalScale = scale;
-            item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
-            // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
-            if (node.Parent == source.RootNode && Metadata("FrontAxisSign", 1) == -1)
-                item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
+            SetTransform(item, node, source, units);
             if (node.MeshCount > 0)
             {
                 if (node.MeshCount != 1 || !meshNames.Add(node.Name))
@@ -106,5 +87,240 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             throw new InvalidDataException("Model fileID collision.");
         result.Validate();
         return new(result, objects);
+    }
+
+    public static SceneDocument ImportStatic(string file)
+    {
+        ValidateExtension(file);
+        using var input = File.OpenRead(file);
+        YamlMapping? settings = null;
+        YamlMapping? tangentSpace = null;
+        UnityYamlFile? metadata;
+        try { metadata = ReadMetadata(file); }
+        catch (FileNotFoundException) { metadata = null; }
+        if (metadata != null)
+        {
+            if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
+                meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
+                throw new InvalidDataException("Expected ModelImporter metadata.");
+            if (importer.Values("externalObjects").SingleOrDefault() is
+                YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
+                throw new NotSupportedException("Remapped model assets are unsupported.");
+            settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
+            tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
+            if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
+                throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
+        }
+
+        bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
+        bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
+        var steps = PostProcessSteps.Triangulate;
+        if (importNormals) steps |= PostProcessSteps.GenerateNormals;
+        var source = ReadSource(input, steps);
+        CheckStaticHierarchy(source);
+        if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
+            throw new NotSupportedException("Animated or morphed models are unsupported.");
+        if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
+        if (Metadata(source, "FrontAxis", 2) != 2 || Metadata(source, "CoordAxisSign", 1) != 1 ||
+            Metadata(source, "FrontAxisSign", 1) is not (1 or -1))
+            throw new NotSupportedException("Unsupported FBX axis convention.");
+        float units = Units(source, settings);
+        if (!(units > 0) || !float.IsFinite(units)) throw new InvalidDataException("Invalid FBX scale.");
+        var colors = source.Materials.Select(DiffuseColor).ToArray();
+        var result = new SceneDocument();
+        var meshes = new HashSet<string>();
+        var materials = new HashSet<int>();
+        bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
+
+        void Visit(Node node, string name, string? parent)
+        {
+            var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
+            SetTransform(item, node, source, units);
+            if (node.HasMeshes)
+            {
+                var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
+                var nodeMeshes = node.MeshIndices.Select(index => source.Meshes[index]).ToArray();
+                int materialIndex = nodeMeshes[0].MaterialIndex;
+                if (nodeMeshes.Any(mesh => mesh.MaterialIndex != materialIndex))
+                    throw new NotSupportedException("Multiple materials on one FBX node are unsupported.");
+                if (meshes.Add(meshId))
+                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents);
+                var materialId = FormattableString.Invariant($"material-{materialIndex}");
+                if (materials.Add(materialIndex)) result.AddMaterial(materialId, colors[materialIndex]);
+                item.MeshId = meshId;
+                item.MaterialId = materialId;
+            }
+            IEnumerable<Node> children = node.Children;
+            if (sortChildren) children = children.OrderBy(child => child.Name, StringComparer.Ordinal);
+            foreach (var child in children) Visit(child, child.Name, item.Id);
+        }
+
+        Visit(ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file), null);
+        result.Validate();
+        return result;
+    }
+
+    private static void AddMesh(SceneDocument scene, string id, IReadOnlyList<Mesh> meshes, float units,
+        bool importNormals, bool importTangents)
+    {
+        var vertices = new List<Vector3>();
+        var triangles = new List<int>();
+        var normals = importNormals ? new List<Vector3>() : null;
+        var tangents = importTangents ? new List<Vector4>() : null;
+        var colors = meshes[0].HasVertexColors(0) ? new List<Vector4>() : null;
+        var uv0 = meshes[0].HasTextureCoords(0) ? new List<Vector2>() : null;
+        foreach (var mesh in meshes)
+        {
+            if (mesh.VertexColorChannelCount > 1 || mesh.TextureCoordinateChannelCount > 1 ||
+                (mesh.HasTextureCoords(0) && mesh.UVComponentCount[0] != 2))
+                throw new NotSupportedException("Only one color channel and 2D UV0 are supported.");
+            if (mesh.HasVertexColors(0) != (colors != null) || mesh.HasTextureCoords(0) != (uv0 != null))
+                throw new NotSupportedException("Merged FBX meshes must have matching vertex channels.");
+            if (normals != null && mesh.Normals.Count != mesh.VertexCount ||
+                mesh.HasTangentBasis && (mesh.Tangents.Count != mesh.VertexCount || mesh.BiTangents.Count != mesh.VertexCount) ||
+                colors != null && mesh.VertexColorChannels[0].Count != mesh.VertexCount ||
+                uv0 != null && mesh.TextureCoordinateChannels[0].Count != mesh.VertexCount)
+                throw new InvalidDataException("Expected one FBX channel entry per vertex.");
+
+            int start = vertices.Count;
+            vertices.AddRange(mesh.Vertices.Select(vertex => ReflectX(vertex) * units));
+            normals?.AddRange(mesh.Normals.Select(ReflectX));
+            colors?.AddRange(mesh.VertexColorChannels[0]);
+            uv0?.AddRange(mesh.TextureCoordinateChannels[0].Select(uv => new Vector2(uv.X, uv.Y)));
+
+            foreach (var face in mesh.Faces)
+            {
+                if (face.IndexCount != 3)
+                    throw new NotSupportedException("Only triangle mesh geometry is supported.");
+                foreach (int index in face.Indices)
+                    if (index < 0 || index >= mesh.VertexCount)
+                        throw new InvalidDataException("Invalid FBX face index.");
+                triangles.Add(start + face.Indices[0]);
+                triangles.Add(start + face.Indices[2]);
+                triangles.Add(start + face.Indices[1]);
+            }
+            if (tangents != null) AddTangents(mesh, tangents);
+        }
+        scene.AddMesh(id, vertices, triangles, normals, tangents, colors, uv0);
+    }
+
+    private static void AddTangents(Mesh mesh, List<Vector4> output)
+    {
+        var u = new Vector3[mesh.VertexCount];
+        var v = new Vector3[mesh.VertexCount];
+        if (mesh.HasTangentBasis)
+        {
+            mesh.Tangents.CopyTo(u);
+            mesh.BiTangents.CopyTo(v);
+        }
+        else if (mesh.HasTextureCoords(0))
+        {
+            // Derive both axes from the same UVs we export, before reflecting X.
+            var uv = mesh.TextureCoordinateChannels[0];
+            foreach (var face in mesh.Faces)
+            {
+                int a = face.Indices[0], b = face.Indices[1], c = face.Indices[2];
+                var ab = mesh.Vertices[b] - mesh.Vertices[a];
+                var ac = mesh.Vertices[c] - mesh.Vertices[a];
+                var st = uv[b] - uv[a];
+                var pq = uv[c] - uv[a];
+                float det = st.X * pq.Y - st.Y * pq.X;
+                if (MathF.Abs(det) < 1e-12f) continue;
+                var du = (ab * pq.Y - ac * st.Y) / det;
+                var dv = (ac * st.X - ab * pq.X) / det;
+                foreach (int i in face.Indices)
+                {
+                    u[i] += du;
+                    v[i] += dv;
+                }
+            }
+        }
+        for (int i = 0; i < mesh.VertexCount; i++)
+        {
+            var normal = Vector3.Normalize(ReflectX(mesh.Normals[i]));
+            var tangent = ReflectX(u[i]);
+            tangent -= normal * Vector3.Dot(normal, tangent);
+            if (tangent.LengthSquared() < 1e-12f)
+            {
+                var axis = MathF.Abs(normal.Y) < .999f ? Vector3.UnitY : Vector3.UnitX;
+                tangent = Vector3.Cross(axis, normal);
+            }
+            tangent = Vector3.Normalize(tangent);
+            float orientation = Vector3.Dot(Vector3.Cross(normal, tangent), ReflectX(v[i]));
+            output.Add(new Vector4(tangent, orientation > 0 ? 1 : -1));
+        }
+    }
+
+    private static Vector3 ReflectX(Vector3 value) => new(-value.X, value.Y, value.Z);
+
+    private static Vector3 DiffuseColor(Material material)
+    {
+        if (material.GetAllMaterialTextures().Any())
+            throw new NotSupportedException("Textured materials are unsupported.");
+        var color = material.ColorDiffuse;
+        if (material.Opacity != 1 || material.TransparencyFactor != 0 || color.W != 1 || material.BlendMode != BlendMode.Default)
+            throw new NotSupportedException("Transparent materials are unsupported.");
+        if (material.Name == "DefaultMaterial") return Vector3.One;
+        if (!material.HasColorDiffuse) throw new NotSupportedException("Expected a diffuse material color.");
+        return new Vector3(color.X, color.Y, color.Z);
+    }
+
+    private static void ValidateExtension(string file)
+    {
+        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected .fbx");
+    }
+
+    private static UnityYamlFile ReadMetadata(string file)
+    {
+        using var meta = File.OpenRead(file + ".meta");
+        return UnityYamlFile.Read(meta);
+    }
+
+    private static Scene ReadSource(Stream input, PostProcessSteps steps)
+    {
+        using var context = new AssimpContext();
+        context.SetConfig(new FBXPreservePivotsConfig(false));
+        return context.ImportFileFromStream(input, steps, "fbx");
+    }
+
+    private static void CheckStaticHierarchy(Scene source)
+    {
+        if (source.Cameras.Count != 0 || source.Lights.Count != 0 || source.Meshes.Any(m => m.HasBones))
+            throw new NotSupportedException("This projection supports static FBX hierarchies only.");
+    }
+
+    private static string? GetSetting(YamlMapping? settings, string key) =>
+        (settings?.Values(key).SingleOrDefault() as YamlScalar)?.Value;
+
+    private static double Metadata(Scene source, string key, double fallback) => source.Metadata.TryGetValue(key, out var entry)
+        ? Convert.ToDouble(entry.Data, CultureInfo.InvariantCulture) : fallback;
+
+    private static float Units(Scene source, YamlMapping? settings)
+    {
+        if (Metadata(source, "UpAxis", 1) != 1 || Metadata(source, "UpAxisSign", 1) != 1 || Metadata(source, "CoordAxis", 0) != 0)
+            throw new NotSupportedException("Expected a Y-up model.");
+        float units = float.Parse(GetSetting(settings, "globalScale") ?? "1", CultureInfo.InvariantCulture);
+        if (GetSetting(settings, "useFileScale") != "0") units *= (float)Metadata(source, "UnitScaleFactor", 1) / 100;
+        return units;
+    }
+
+    private static Node ModelRoot(Scene source, YamlMapping? settings)
+    {
+        var root = source.RootNode;
+        return root.ChildCount == 1 && GetSetting(settings, "preserveHierarchy") != "1" ? root.Children[0] : root;
+    }
+
+    private static void SetTransform(SceneNode item, Node node, Scene source, float units)
+    {
+        var matrix = Matrix4x4.Transpose(node.Transform);
+        if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
+            throw new NotSupportedException("Non-decomposable FBX transform.");
+        item.LocalPosition = new Vector3(-position.X, position.Y, position.Z) * units;
+        item.LocalScale = scale;
+        item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
+        // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
+        if (node.Parent == source.RootNode && Metadata(source, "FrontAxisSign", 1) == -1)
+            item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
     }
 }

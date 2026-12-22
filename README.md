@@ -153,7 +153,7 @@ SceneDocument restored = imported.Document;
 
 - Export は先頭に主ファイル、以降にリソースを持つ UnityAsset 一覧を返す。Content と Metadata が各ファイルの構文モデル。既存プロジェクトを読む場合は UnityProject.Scan の結果を Import に渡せる。CLI では MeshFilter があれば Assets 以下を検索し、プロジェクト外では入力と同じディレクトリだけを検索する。
 - 名前、親子関係、兄弟順、ローカル位置・回転・スケールを変換する。SceneRoots がない旧形式は m_RootOrder と文書順を使う。親子リンクの矛盾や循環は拒否する。ノード ID は `unity:<GameObject fileID>:<Transform fileID>` とし、再出力時に可能な限り両 ID を再利用する。任意の外部 ID は再採番する。
-- リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置のみの float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
+- リソースは GUID と fileID の組で識別する。圧縮なしの単一三角形サブメッシュ（位置・任意の法線・接線・頂点色・UV0 を単一ストリームに隙間なく並べた float32、16/32 ビットのインデックス）と Built-in の Unlit/Color（不透明 RGB）を対象とする。出力では新しい GUID を割り当て、同じリソースを参照するノード間の共有を維持する。外部から元アセットへの参照は書き換えない。
 - 未接続文書などの省略を許す場合は CLI の `--allow-loss` または Import の `allowLoss: true` を指定し、標準エラーまたは Diagnostics を確認する。
 
 ### 描画リソースの参照とシーン設定
@@ -228,6 +228,34 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/A
 ```
 
 `bash checks/test-prefab.sh` は Unity で作った元 Prefab、Variant、入れ子の Prefab、Scene を別プロジェクトへ往復し、接続先、子とコンポーネントの追加・削除、兄弟順、値とオブジェクト参照を確認する。Unity で完全に展開した後の参照も検査する。対応範囲を限定した階層の展開には次の `PrefabResolver` を使う。`UnityScene.Export` はインスタンスを黙って省略しないよう生成前に拒否するため、Prefab の接続維持には `SceneYaml.Export` を使う。
+
+### 静的 FBX からメッシュと色を .ulac に取り込む（実験版）
+
+```sh
+dotnet run -c Release --project src/Unilacrum.Cli -- fbx-to-scene Model.fbx Model.ulac
+dotnet run -c Release --project src/Unilacrum.Cli -- scene-to-yaml Model.ulac Model.prefab
+```
+
+C# では `Unilacrum.Prefabs.FbxModel.ImportStatic("Model.fbx")` が SceneDocument を返す。
+Unity 未導入の環境でも使える。入力は Y-up の静的モデル。隣に .meta があれば
+globalScale、useFileScale、preserveHierarchy、sortHierarchyByName、法線・接線の無効化設定を参照する。
+変換後の .ulac は元の FBX を参照せず、Prefab 出力時に .asset と .mat を生成する。
+
+| Unity の取り込み結果 | 抽象表現での扱い |
+| --- | --- |
+| 階層・名前・ローカル変換 | SceneNode に収録。軸と単位を変換する |
+| 三角形・頂点位置 | SceneMesh に収録。X 軸の反転と同時に面の頂点順を反転する |
+| 法線・接線・頂点色・UV0 | Normals、Tangents、Colors、UV0。接線の W は従法線の向き |
+| 単色マテリアル | SceneMaterial.BaseColor に不透明な拡散色を収録。既定色は白、YAML 出力は Unlit/Color |
+| 元の FBX の Mesh と外部 .mat の参照 | 下記の flatten-prefab 経路で GUID・fileID を維持する |
+| 複数マテリアル、追加 UV、テクスチャ、スキン、BlendShape、アニメーション | 静的取り込みの対象外 |
+| Shader 固有の設定、物理ベースの材質、インポーター全設定 | 復元しない |
+
+不足する法線は面から、接線は UV と法線から補う。UV がない場合は法線に直交する方向を使う。
+複雑な面の分割、法線の平滑化、ピボット、接線生成が Unity と常に一致する保証はない。
+`bash checks/test-fbx.sh` は自作の ASCII・バイナリ FBX と色付き三角形で、Unity が直接インポートした
+モデルと .ulac 経由で生成した Prefab の階層、変換、面の向き、頂点属性、拡散色を比較する。
+独自 AssetBundle 出力はまだ Mesh を含むモデルに対応していない。
 
 ### FBX と Variant を通常 Prefab に展開する（実験版）
 
@@ -451,7 +479,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（最大 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

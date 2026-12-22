@@ -59,6 +59,63 @@ public static class FbxProbe
                 if (obj is Mesh) Record(obj, obj.name);
         }
     }
+    static void VerifyEmbedded(string name)
+    {
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+        var folder = $"Assets/Embedded{name}/";
+        var result = AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}{name}.prefab");
+        void CompareNode(Transform a, Transform b)
+        {
+            if (a.name != b.name || a.childCount != b.childCount ||
+                Vector3.Distance(a.localPosition, b.localPosition) > .0001f ||
+                Quaternion.Angle(a.localRotation, b.localRotation) > .01f ||
+                Vector3.Distance(a.localScale, b.localScale) > .0001f)
+                throw new InvalidDataException($"Embedded transform mismatch at {a.name} vs {b.name}");
+            for (int i = 0; i < a.childCount; i++) CompareNode(a.GetChild(i), b.GetChild(i));
+        }
+        CompareNode(source.transform, result.transform);
+        var original = source.GetComponentInChildren<MeshFilter>();
+        var copy = result.GetComponentInChildren<MeshFilter>();
+        var mesh = copy.sharedMesh;
+        var material = copy.GetComponent<MeshRenderer>().sharedMaterial;
+        if (!mesh || !material || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
+            !AssetDatabase.GetAssetPath(material).StartsWith(folder))
+            throw new InvalidDataException($"Expected standalone resources for {name}.");
+
+        // A cyclic shift of the first corner is harmless. Reversing winding is not.
+        Vector3[] Corners(MeshFilter filter)
+        {
+            var vertices = filter.sharedMesh.vertices;
+            return filter.sharedMesh.triangles.Select(i => filter.transform.TransformPoint(vertices[i])).ToArray();
+        }
+        var a = Corners(original);
+        var b = Corners(copy);
+        int shift = Enumerable.Range(0, 3).FirstOrDefault(start => a.Length == 3 && b.Length == 3 &&
+            Enumerable.Range(0, 3).All(i => Vector3.Distance(a[i], b[(start + i) % 3]) < .0001f));
+        var reference = original.sharedMesh;
+        if (a.Length != 3 || b.Length != 3 || mesh.subMeshCount != reference.subMeshCount ||
+            mesh.normals.Length != 3 || mesh.tangents.Length != 3 ||
+            mesh.colors.Length != reference.colors.Length || mesh.uv.Length != reference.uv.Length)
+            throw new InvalidDataException($"{name} vertex channel count mismatch.");
+        for (int i = 0; i < 3; i++)
+        {
+            int j = (shift + i) % 3;
+            int src = reference.triangles[i], dst = mesh.triangles[j];
+            if (Vector3.Distance(a[i], b[j]) > .0001f ||
+                Vector3.Distance(reference.normals[src], mesh.normals[dst]) > .0001f ||
+                Vector4.Distance(reference.tangents[src], mesh.tangents[dst]) > .0001f ||
+                (mesh.uv.Length != 0 && Vector2.Distance(reference.uv[src], mesh.uv[dst]) > .0001f) ||
+                (mesh.colors.Length != 0 && Vector4.Distance(reference.colors[src], mesh.colors[dst]) > .0001f))
+                throw new InvalidDataException($"{name} corner {i} geometry, winding or attributes differ.");
+        }
+        if (name == "Colored" && (mesh.colors.Length != 3 || mesh.uv.Length != 3))
+            throw new InvalidDataException("The colored fixture must exercise UV and vertex color.");
+        var color = original.GetComponent<MeshRenderer>().sharedMaterial.color;
+        Debug.Log($"FBX_COMPARE {name} positions={b.Length} normals={mesh.normals.Length} tangents={mesh.tangents.Length} uv0={mesh.uv.Length} colors={mesh.colors.Length} rgb={material.color}");
+        if (Vector4.Distance(color, material.color) > .0001f)
+            throw new InvalidDataException($"{name} diffuse mismatch: {color} vs {material.color}");
+    }
+
     public static void Verify()
     {
         var original = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Container.prefab");
@@ -96,6 +153,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
+        foreach (var name in new[] { "Sample", "Binary", "Colored" }) VerifyEmbedded(name);
         Debug.Log($"probe verified {count} objects");
     }
 }

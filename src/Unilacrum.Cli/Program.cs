@@ -7,11 +7,12 @@ var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
 var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
     ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4"];
-if (!sceneImport && !bundleExport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
+if (!sceneImport && !bundleExport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["fbx-to-scene", _, _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
+    Console.Error.WriteLine("       unilacrum-cli fbx-to-scene INPUT.fbx OUTPUT.ulac");
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings]");
@@ -35,6 +36,7 @@ try
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(FbxModel.Read(args[1]).Objects));
         return 0;
     }
+    if (args[0] == "fbx-to-scene") { SceneCommands.ImportFbx(args[1], args[2]); return 0; }
     if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4); return 0; }
     if (bundleExport)
     {

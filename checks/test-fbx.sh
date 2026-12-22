@@ -18,8 +18,15 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
 dotnet build src/Unilacrum.Cli -c Release
 cli=src/Unilacrum.Cli/bin/Release/net10.0/unilacrum-cli.dll
 python3 checks/FbxFixtures/check.py "$p" "$cli"
+# Import both with Unity metadata and directly from a fresh FBX.
+python3 checks/FbxFixtures/colored.py "$p/Assets/Sample.fbx" "$p/Assets/Colored.fbx"
+for name in Sample Binary Colored; do
+    mkdir "$p/Assets/Embedded$name"
+    dotnet "$cli" fbx-to-scene "$p/Assets/$name.fbx" "$work/$name.ulac"
+    dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
+done
 dotnet "$cli" flatten-prefab "$p" Assets/Container.prefab "$p/Assets/Flat.prefab"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/verify.log" -executeMethod FbxProbe.Verify
-grep 'probe verified' "$work/verify.log"
+grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"

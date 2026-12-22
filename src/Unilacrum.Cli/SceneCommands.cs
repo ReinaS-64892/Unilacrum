@@ -1,10 +1,18 @@
 using System.Text;
 using Unilacrum;
 using Unilacrum.AssetBundle;
+using Unilacrum.Prefabs;
 using Unilacrum.Yaml;
 
 static class SceneCommands
 {
+    internal static void ImportFbx(string input, string output)
+    {
+        if (!string.Equals(Path.GetExtension(output), ".ulac", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .ulac output.");
+        WritePackage(output, FbxModel.ImportStatic(input));
+    }
+
     internal static void ExportBundle(string input, string output, BundleTarget target, BundleCompression compression)
     {
         if (!string.Equals(Path.GetExtension(input), ".ulac", StringComparison.OrdinalIgnoreCase))
@@ -76,8 +84,13 @@ static class SceneCommands
         if (result.LinkedRenderers.Count > 0)
             Console.Error.WriteLine($"Rendering nodes with retained references: {result.LinkedRenderers.Count}. Supply the referenced assets in the destination project.");
         foreach (string warning in result.Diagnostics) Console.Error.WriteLine(warning);
+        WritePackage(output, result.Document);
+    }
+
+    private static void WritePackage(string output, SceneDocument scene)
+    {
         using var data = new MemoryStream();
-        ScenePackage.Write(data, result.Document);
+        ScenePackage.Write(data, scene);
         using var dest = File.Open(output, FileMode.CreateNew, FileAccess.Write);
         data.WriteTo(dest);
     }
