@@ -1,10 +1,12 @@
+using Unilacrum.AssetBundle;
 using System.Numerics;
 using System.Text.Json;
 using BundleCompatibility;
 using Unilacrum;
 using Unilacrum.Yaml;
 
-var work = args.Single();
+var work = args[0];
+var target = Enum.Parse<BundleTarget>(args[1]);
 using var stream = File.OpenRead(Path.Combine(work, "sample.ulac"));
 var hierarchy = new SceneDocument();
 var parent = hierarchy.CreateGameObject("Hierarchy");
@@ -23,6 +25,9 @@ foreach (var scene in new[] { minimal, hierarchy, ScenePackage.Read(stream) })
 {
     var name = scene.Roots.Single().Name;
     var snapshot = Expected(scene);
+    var plan = new PrefabPlan(scene, target);
+    File.WriteAllText(Path.Combine(work, name + ".plan.json"),
+        JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
     using (var output = File.Open(Path.Combine(work, name + ".ulac"), FileMode.CreateNew))
         ScenePackage.Write(output, scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),

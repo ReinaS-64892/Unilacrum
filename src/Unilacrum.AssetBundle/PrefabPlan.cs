@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Unilacrum.AssetBundle
+{
+    public enum BundleTarget { StandaloneLinux64, StandaloneWindows64 }
+    public enum BundleCompression { None, Lz4 }
+
+    // IDs are local to this build. Zero denotes null; one is reserved for the bundle.
+    public sealed class NodeReferences
+    {
+        public long GameObject { get; }
+        public long Transform { get; }
+        public long ParentTransform { get; }
+        public long MeshFilter { get; }
+        public long MeshRenderer { get; }
+        public long Mesh { get; }
+        public long Material { get; }
+
+        internal NodeReferences(long gameObject, long parent, long mesh, long material)
+        {
+            GameObject = gameObject;
+            Transform = gameObject + 1;
+            ParentTransform = parent;
+            if (mesh != 0)
+            {
+                MeshFilter = gameObject + 2;
+                MeshRenderer = gameObject + 3;
+                Mesh = mesh;
+                Material = material;
+            }
+        }
+    }
+
+    // Allocation only. SerializedFile encoding is a separate, as yet unsupported step.
+    public sealed class PrefabPlan
+    {
+        public string UnityVersion => "6000.0.67f1";
+        public BundleTarget Target { get; }
+        public long BundleId => 1;
+        public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
+        public IReadOnlyDictionary<string, long> Meshes { get; }
+        public IReadOnlyDictionary<string, long> Materials { get; }
+
+        public PrefabPlan(SceneDocument scene, BundleTarget target)
+        {
+            if (!Enum.IsDefined(typeof(BundleTarget), target))
+                throw new ArgumentOutOfRangeException(nameof(target));
+            Target = target;
+            var ordered = scene.Validate();
+            if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)
+                throw new NotSupportedException("Scene settings and prefab instances are not supported.");
+            if (ordered.Count(n => n.ParentId == null) != 1)
+                throw new InvalidDataException("Expected exactly one prefab root.");
+
+            var nodes = new Dictionary<string, NodeReferences>();
+            var meshes = new Dictionary<string, long>();
+            var materials = new Dictionary<string, long>();
+            long next = BundleId + 1;
+            long Resource(Dictionary<string, long> table, string id)
+            {
+                if (id.Length == 0) return 0;
+                if (!table.TryGetValue(id, out var value)) table.Add(id, value = next++);
+                return value;
+            }
+
+            foreach (var node in ordered)
+            {
+                if (node.LinkedRendering != null || node.Components.Count != 0)
+                    throw new NotSupportedException($"Unsupported component on '{node.Id}'.");
+                long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
+                long gameObject = next;
+                next += node.MeshId.Length == 0 ? 2 : 4;
+                nodes.Add(node.Id, new NodeReferences(gameObject, parent,
+                    Resource(meshes, node.MeshId), Resource(materials, node.MaterialId)));
+            }
+            Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
+            Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);
+            Materials = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(materials);
+        }
+    }
+}

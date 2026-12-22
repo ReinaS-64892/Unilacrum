@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Unilacrum/Unilacrum.csproj" />
+    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
+    <InternalsVisibleTo Include="Tests" />
+  </ItemGroup>
+</Project>

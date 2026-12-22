@@ -12,6 +12,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Unilacrum.Analysis/Unilacrum.Analysis.csproj" />
+    <Project Path="src/Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
     <Project Path="src/Unilacrum.Cli/Unilacrum.Cli.csproj" />
     <Project Path="src/Unilacrum.Prefabs/Unilacrum.Prefabs.csproj" />
     <Project Path="src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />

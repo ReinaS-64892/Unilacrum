@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Unilacrum.Analysis/Unilacrum.Analysis.csproj" />
+    <ProjectReference Include="../src/Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
     <ProjectReference Include="../src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <ProjectReference Include="../src/Unilacrum.Prefabs/Unilacrum.Prefabs.csproj" />
     <ProjectReference Include="../src/Unilacrum/Unilacrum.csproj" />

@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
+    <ProjectReference Include="../../src/Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
   </ItemGroup>
 </Project>

@@ -17,7 +17,7 @@ cp editor/BundleBuilder.cs checks/{RoomFixture,BundleSmoke,BundleCapture}.cs che
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
 echo '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0"}}' > "$p/Packages/manifest.json"
 dotnet run -c Release --project samples -- "$work/sample.ulac"
-dotnet run -c Release --project checks/BundleCompatibility -- "$work"
+dotnet run -c Release --project checks/BundleCompatibility -- "$work" "$expected"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -buildTarget "$target" -logFile "$work/editor.log" -executeMethod BundleSmoke.Run
