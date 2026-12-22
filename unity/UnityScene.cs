@@ -125,12 +125,29 @@ namespace Unilacrum.Unity
                 var pose = clip.Sample(motion.Node ?? rootTrack, time);
                 var p = pose.Position;
                 var q = pose.Rotation;
-                var position = new Vector3(p.X, motion.Node != null ? p.Y : p.Y - rootTrack.Samples[0].Position.Y, p.Z);
-                // Generic root motion applies heading, leaving tilt in the animated pose.
-                var forward = new Quaternion(q.X, q.Y, q.Z, q.W) * Vector3.forward;
-                forward.y = 0;
-                var heading = motion.Node != null ? new Quaternion(q.X, q.Y, q.Z, q.W) :
-                    forward.sqrMagnitude < 1e-10f ? Quaternion.identity : Quaternion.LookRotation(forward);
+                var position = new Vector3(p.X, p.Y, p.Z);
+                var heading = new Quaternion(q.X, q.Y, q.Z, q.W);
+                if (motion.Node == null)
+                {
+                    // Project heading only. Bake Into Pose holds the selected axes at the clip start.
+                    Quaternion Heading(N.Quaternion value)
+                    {
+                        // Extract the twist around Y even when the forward axis points vertically.
+                        var twist = new Quaternion(0, value.Y, 0, value.W);
+                        return Quaternion.Dot(twist, twist) < 1e-10f ? Quaternion.identity : twist.normalized;
+                    }
+                    var settings = clip.RootSettings;
+                    var first = rootTrack.Samples[0];
+                    var start = new Vector3(first.Position.X, first.Position.Y, first.Position.Z);
+                    if (settings.LockRootPositionXZ) (position.x, position.z) = (start.x, start.z);
+                    if (settings.LockRootHeightY) position.y = start.y;
+                    if (settings.KeepOriginalPositionXZ) (position.x, position.z) = (position.x - start.x, position.z - start.z);
+                    if (settings.KeepOriginalPositionY) position.y -= start.y;
+                    position.y += settings.HeightOffset;
+                    heading = Heading(settings.LockRootRotation ? first.Rotation : q);
+                    if (settings.KeepOriginalOrientation) heading = Quaternion.Inverse(Heading(first.Rotation)) * heading;
+                    heading = Quaternion.AngleAxis(settings.RotationOffset, Vector3.up) * heading;
+                }
                 var inverse = Quaternion.Inverse(heading);
                 for (int i = transforms.Count - 1; i >= 0; i--)
                 {

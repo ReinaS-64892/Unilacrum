@@ -310,19 +310,32 @@ public static class AnimatedProbe
 
     private static void VerifyMotion()
     {
-        foreach (string model in new[] { "Travel", "Heading", "Lift", "ChildTravel", "PathTravel", "SoloTravel", "StillTravel", "StartTravel", "DefaultTravel" })
+        foreach (string model in new[] { "Travel", "Heading", "Lift", "ChildTravel", "PathTravel", "SoloTravel", "StillTravel", "StartTravel", "DefaultTravel", "MixedTravel" })
         {
             string path = $"Assets/{model}.fbx";
             var clips = Clips(path);
             using var input = File.OpenRead(model + ".ulac");
             var scene = ScenePackage.Read(input);
             using var result = UnityScene.Export(scene);
-            if (clips.Length != 2 || result.Animations.Count != clips.Length)
+            var settings = ((ModelImporter)AssetImporter.GetAtPath(path)).clipAnimations;
+            int expectedCount = model == "Heading" || model == "Lift" || model == "Travel" || model == "MixedTravel" ? 6 : 2;
+            if (clips.Length != expectedCount || result.Animations.Count != clips.Length)
                 throw new InvalidDataException("Missing motion clips.");
             foreach (var animation in result.Animations)
             {
                 var clip = clips.Single(c => c.name == animation.Name);
                 string label = model + "/" + clip.name;
+                var config = settings.Single(c => c.name == clip.name);
+                var options = animation.RootSettings;
+                if (config.lockRootRotation != options.LockRootRotation ||
+                    config.lockRootHeightY != options.LockRootHeightY ||
+                    config.lockRootPositionXZ != options.LockRootPositionXZ ||
+                    config.keepOriginalOrientation != options.KeepOriginalOrientation ||
+                    config.keepOriginalPositionY != options.KeepOriginalPositionY ||
+                    config.keepOriginalPositionXZ != options.KeepOriginalPositionXZ)
+                    throw new InvalidDataException(label + " root settings");
+                Check(options.HeightOffset, config.heightOffset, TransformTolerance, label + " height offset");
+                Check(options.RotationOffset, config.rotationOffset, TransformTolerance, label + " rotation offset");
                 var motion = animation.Motion;
                 if (motion == null || (motion.Root != null) != clip.hasRootCurves)
                     throw new InvalidDataException(label + " motion type");

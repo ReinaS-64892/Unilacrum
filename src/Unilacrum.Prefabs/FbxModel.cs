@@ -295,7 +295,23 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
-        IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves);
+        IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves,
+        RootMotionSettings RootSettings);
+
+    static RootMotionSettings ReadRootSettings(YamlMapping clip)
+    {
+        bool Flag(string key, bool fallback = false) => GetSetting(clip, key) switch
+        {
+            null => fallback, "0" => false, "1" => true,
+            _ => throw new InvalidDataException($"Invalid clip {key}.")
+        };
+        float Offset(string key) =>
+            float.TryParse(GetSetting(clip, key) ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+                ? value : throw new InvalidDataException($"Invalid clip {key}.");
+        return new RootMotionSettings(Flag("loopBlendOrientation"), Flag("loopBlendPositionY"),
+            Flag("loopBlendPositionXZ"), Flag("keepOriginalOrientation"), Flag("keepOriginalPositionY", true),
+            Flag("keepOriginalPositionXZ"), Offset("orientationOffsetY"), Offset("level"));
+    }
 
     internal sealed record ClipEvent(double NormalizedTime, string Function, string Text, float Number, int Integer,
         bool Optional, long FileId, string? Guid, int Type)
@@ -443,7 +459,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !double.IsFinite(first) || !double.IsFinite(last) || first > last)
                     throw new InvalidDataException("Invalid ModelImporter clip range.");
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
-                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray()));
+                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray(),
+                    ReadRootSettings(clip)));
             }
         }
         string motion = GetSetting(settings, "motionNodeName") ?? "";

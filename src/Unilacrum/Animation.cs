@@ -192,7 +192,9 @@ namespace Unilacrum
         public SceneAnimationMask? Mask { get; }
         public IReadOnlyList<AnimatorCurve> AnimatorCurves { get; }
         public SceneMotion? Motion { get; }
+        public RootMotionSettings RootSettings { get; }
         internal uint RequiredMinor =>
+            !RootSettings.IsDefault ? 30u :
             Motion != null ? 29u :
             AnimatorCurves.Count != 0 ? 28u :
             Mask != null ? 27u :
@@ -246,7 +248,16 @@ namespace Unilacrum
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
             IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
             IEnumerable<AnimatorCurve>? animatorCurves, SceneMotion? motion)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility,
+                properties, events, mask, animatorCurves, motion, null) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
+            IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
+            IEnumerable<AnimatorCurve>? animatorCurves, SceneMotion? motion, RootMotionSettings? rootSettings)
         {
+            RootSettings = rootSettings ?? RootMotionSettings.Default;
             Motion = motion;
             AnimatorCurves = animatorCurves == null ? Array.Empty<AnimatorCurve>() : Array.AsReadOnly(animatorCurves.ToArray());
             if (AnimatorCurves.Any(c => c.Keys.Count != 0 && c.Keys[c.Keys.Count - 1].Time > duration))
@@ -407,7 +418,8 @@ namespace Unilacrum
                 data.Mask == null ? null : SceneAnimationMask.FromWire(data.Mask),
                 data.AnimatorCurves.Select(AnimatorCurve.FromWire),
                 data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
-                    ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)));
+                    ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
+                RootMotionSettings.FromWire(data.RootSettings));
 
         private static TransformTrack? ReadTrack(Wire.Animation.Types.TransformTrack? track) =>
             track == null ? null : new TransformTrack(track.NodeId, ReadTransforms(track.Samples));
@@ -427,6 +439,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                RootSettings = RootSettings.ToWire(),
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };

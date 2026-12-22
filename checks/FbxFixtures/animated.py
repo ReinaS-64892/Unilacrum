@@ -386,6 +386,14 @@ for name, first, last in [("Interval", 3, 21), ("Point", 12, 12), ("Short", 12, 
 # Preserve full-rate Animator curves to isolate motion extraction from key reduction.
 yaw = replace_once(animated, '945,944,"d|Z"', '945,944,"d|Y"')
 lift = replace_once(animated, '943,942,"d|X"', '943,942,"d|Y"')
+# Combined pitch, yaw and roll distinguish vertical-axis twist from projected forward.
+mixed = replace_once(yaw, '    Count: 25\n', '    Count: 27\n')
+mixed = replace_once(mixed, 'ObjectType: "AnimationCurve" {\n        Count: 4',
+                     'ObjectType: "AnimationCurve" {\n        Count: 6')
+mixed = replace_once(mixed, linear_curve(945, 0, 30),
+                     linear_curve(945, 0, 30) + linear_curve(971, 0, 45) + linear_curve(972, 0, 60))
+mixed = replace_once(mixed, '    C: "OP",945,944,"d|Y"',
+                     '    C: "OP",945,944,"d|Y"\n    C: "OP",971,944,"d|X"\n    C: "OP",972,944,"d|Z"')
 for i, (model, data, bone, path, setup) in enumerate([
     ("Travel", animated, "Arm", "Arm/Tip", 1),
     ("Heading", yaw, "Arm", "", 1),
@@ -396,6 +404,7 @@ for i, (model, data, bone, path, setup) in enumerate([
     ("StillTravel", animated, "Body", "", 1),
     ("StartTravel", replace_once(animated, "a: 0,30\n", "a: 20,50\n"), "Arm", "", 1),
     ("DefaultTravel", animated, "Arm", "", 1),
+    ("MixedTravel", mixed, "Arm", "", 1),
 ]):
     (directory / f"{model}.fbx").write_text(data)
     (directory / f"{model}.fbx.meta").write_text(f"""fileFormatVersion: 2
@@ -421,3 +430,20 @@ ModelImporter:
       firstFrame: 12
       lastFrame: 24
 """)
+    if model in ("Heading", "Lift", "Travel", "MixedTravel"):
+        with (directory / f"{model}.fbx.meta").open("a") as f:
+            for name, flags in [
+                ("Baked", {"loopBlendOrientation": 1, "loopBlendPositionY": 1, "loopBlendPositionXZ": 1}),
+                ("Offsets", {"orientationOffsetY": 30, "level": 0.25}),
+                ("Original", {"keepOriginalPositionY": 0, "keepOriginalPositionXZ": 1,
+                              "keepOriginalOrientation": 1, "orientationOffsetY": -15, "level": -0.5}),
+                ("FreezeYaw", {"loopBlendOrientation": 1, "orientationOffsetY": 15}),
+            ]:
+                f.write(f"""    - serializedVersion: 16
+      name: {name}
+      takeName: Motion
+      firstFrame: 12
+      lastFrame: 24
+""")
+                for key, value in flags.items():
+                    f.write(f"      {key}: {value}\n")

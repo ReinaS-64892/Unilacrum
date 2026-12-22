@@ -6,6 +6,32 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void RootSettingsDistinguishAbsentFromExplicitlyClearedHeightReference()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddAnimation(new SceneAnimation("Default", 0, 1, 1, []));
+        scene.AddAnimation(new SceneAnimation("Absolute", 0, 1, 1, [], null, "Take", false,
+            null, null, null, null, null, null, new RootMotionSettings(keepOriginalPositionY: false)));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 30 }, prefix);
+        }
+        bytes.Position = 0;
+        var clips = ScenePackage.Read(bytes).Animations;
+        Assert.True(clips[0].RootSettings.KeepOriginalPositionY);
+        Assert.False(clips[1].RootSettings.KeepOriginalPositionY);
+        Assert.Throws<InvalidDataException>(() => new RootMotionSettings(heightOffset: float.NaN));
+        Assert.Throws<InvalidDataException>(() => new RootMotionSettings(rotationOffset: float.PositiveInfinity));
+    }
+
+    [Fact]
     public void MotionCurvesKeepSeparateSourcesAndValidateTheModelHierarchy()
     {
         var scene = new SceneDocument();

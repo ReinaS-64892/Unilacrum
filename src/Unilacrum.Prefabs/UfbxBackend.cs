@@ -257,7 +257,8 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
-            double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, double TakeStart, SceneAnimationMask? Mask = null);
+            double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, double TakeStart,
+            SceneAnimationMask? Mask = null, RootMotionSettings? RootSettings = null);
 
         IEnumerable<Clip> Clips()
         {
@@ -292,7 +293,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     c.Keys.Select(k => new AnimatorKey(k.Time * span, k.Value, (float)(k.InSlope / span),
                         (float)(k.OutSlope / span), k.TangentMode, k.Weights, k.InWeight, k.OutWeight)),
                     c.PreWrap, c.PostWrap)).ToArray();
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start, range.Mask);
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start, range.Mask, range.RootSettings);
             }
         }
 
@@ -562,7 +563,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         rootBone == null ? null : ReadMotion(clip, root, synthetic, rootBone, true, count, ref remaining),
                         motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves, motion));
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves, motion, clip.RootSettings));
             }
         }
 

@@ -38,6 +38,17 @@ message Animation {
   Mask mask = 12; // 1.27. Imported tracks already reflect Transform exclusions.
   repeated AnimatorCurve animator_curves = 13; // 1.28. Custom root Animator bindings.
   Motion motion = 14; // 1.29. Model-space Animator translation and orientation.
+  RootSettings root_settings = 15; // 1.30. When absent only keep_original_position_y is true.
+  message RootSettings {
+    bool lock_root_rotation = 1;
+    bool lock_root_height_y = 2;
+    bool lock_root_position_xz = 3;
+    bool keep_original_orientation = 4;
+    bool keep_original_position_y = 5;
+    bool keep_original_position_xz = 6;
+    float rotation_offset = 7;
+    float height_offset = 8;
+  }
   message Motion {
     string root_id = 1;
     TransformTrack root = 2; // RootT/RootQ. node_id identifies the source bone.

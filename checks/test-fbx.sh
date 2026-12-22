@@ -208,7 +208,7 @@ META
     import_model "$p/Assets/Parametric.fbx" "$p/Parametric.ulac"
     import_model "$p/Assets/Masked.fbx" "$p/Masked.ulac"
     import_model "$p/Assets/MaskOnly.fbx" "$p/MaskOnly.ulac"
-    for name in Travel Heading Lift ChildTravel PathTravel SoloTravel StillTravel StartTravel DefaultTravel ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
+    for name in Travel Heading Lift ChildTravel PathTravel SoloTravel StillTravel StartTravel DefaultTravel MixedTravel ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
