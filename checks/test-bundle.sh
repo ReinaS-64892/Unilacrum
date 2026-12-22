@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+target=${1:-Linux64}
+case "$target" in
+    Linux64) expected=StandaloneLinux64 ;;
+    Win64) expected=StandaloneWindows64 ;;
+    *) echo "Usage: $0 [Linux64|Win64]" >&2; exit 2 ;;
+esac
 version=${UnityVersion:-6000.0.67f1}
 data=${UnityData:-"$HOME/Unity/Hub/Editor/$version/Editor/Data"}
 work=$(mktemp -d "${TMPDIR:-/tmp}/ulac-bundle.XXXXXXXX")
@@ -14,6 +20,7 @@ dotnet run -c Release --project samples -- "$work/sample.ulac"
 dotnet run -c Release --project checks/BundleCompatibility -- "$work"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
-    -buildTarget Linux64 -logFile "$work/editor.log" -executeMethod BundleSmoke.Run
+    -buildTarget "$target" -logFile "$work/editor.log" -executeMethod BundleSmoke.Run
 grep -F "UNILACRUM_BUNDLE_OK $version" "$work/editor.log"
+grep -F "\"target\": \"$expected\"" "$work/compatibility.json"
 echo "Report: $work/compatibility.json"

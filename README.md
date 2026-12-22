@@ -575,9 +575,10 @@ Prefab と依存アセットを Assets 以下に用意する。AssetBundle モ�
 
 ```sh
 bash checks/test-bundle.sh
+bash checks/test-bundle.sh Win64
 ```
 
-Linux の一時プロジェクトで、自作の SceneDocument から期待値と Prefab を別々に作る。
+Linux Editor の一時プロジェクトで、既定の Linux64 または Win64 を対象に自作の SceneDocument から期待値と Prefab を別々に作る。
 Unity Editor がロードしたオブジェクトを公開 API で観測し、次の4種類のスナップショットを全組み合わせで比較する。
 
 - `source` は SceneDocument の期待値（ファイル名は `*.expected.json`）

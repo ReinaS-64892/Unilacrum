@@ -19,7 +19,7 @@ sealed class EditorBuilder : IFixtureBuilder
     public string Name => "unity-" + compression;
     public string Build(string sourceUlac, string asset, string output) =>
         BundleBuilder.Build(asset, Path.GetFileNameWithoutExtension(sourceUlac).ToLowerInvariant(),
-            output, BuildTarget.StandaloneLinux64, compression);
+            output, EditorUserBuildSettings.activeBuildTarget, compression);
 }
 
 public static class BundleSmoke
