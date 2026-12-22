@@ -6,6 +6,41 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void ClipMaskPreservesWeightsBodyAndSource()
+    {
+        const string guid = "abcde67890abcdef1234567890abcdef";
+        var body = Enumerable.Repeat(true, 13).ToArray();
+        body[5] = false;
+        var mask = new SceneAnimationMask(AnimationMaskMode.CopyFromOther, body,
+            [("", 1), ("Arm", .001f), ("Arm/Tip", 0)], 31900000, guid);
+        body[5] = true;
+        var scene = new SceneDocument();
+        scene.AddNode("body", "Body");
+        scene.AddAnimation(new SceneAnimation("Clip", 0, 1, 30, [], null, "Motion", false, null, null, null, mask));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 27 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = Assert.Single(ScenePackage.Read(bytes).Animations).Mask;
+        Assert.Equal(AnimationMaskMode.CopyFromOther, copy.Mode);
+        Assert.False(copy.Body[5]);
+        Assert.Equal(mask.Transforms.ToArray(), copy.Transforms.ToArray());
+        Assert.Equal(guid, copy.Source.Guid);
+        Assert.Equal(31900000, copy.Source.FileId);
+        Assert.Equal(2, copy.Source.Type);
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationMask(mask.Mode, [], []));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationMask(mask.Mode, body, [("Arm", float.NaN)]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationMask((AnimationMaskMode)42, body, []));
+    }
+
+    [Fact]
     public void EventsKeepOrderedPayloadsAndReferencesThroughPackage()
     {
         const string guid = "abcde67890abcdef1234567890abcdef";

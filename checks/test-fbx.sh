@@ -205,6 +205,8 @@ META
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
     import_model "$p/Assets/NoKeys.fbx" "$p/NoKeys.ulac"
     import_model "$p/Assets/Signals.fbx" "$p/Signals.ulac"
+    import_model "$p/Assets/Masked.fbx" "$p/Masked.ulac"
+    import_model "$p/Assets/MaskOnly.fbx" "$p/MaskOnly.ulac"
     for name in ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
@@ -232,6 +234,7 @@ if [[ $backend == ufbx ]]; then
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F EVENTS_OK "$work/verify.log"
+    grep -F MASKS_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"
     grep -F TEXTURE_OK "$work/verify.log"
     grep -F WELD_OK "$work/verify.log"

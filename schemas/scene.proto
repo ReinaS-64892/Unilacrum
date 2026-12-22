@@ -35,6 +35,19 @@ message Animation {
   repeated PropertyTrack properties = 10; // 1.19. Light and camera channels.
 
   repeated Event events = 11; // 1.26. Stable time order, relative to the clip start.
+  Mask mask = 12; // 1.27. Imported tracks already reflect Transform exclusions.
+  message Mask {
+    int32 mode = 1;
+    repeated bool body = 2;
+    repeated Entry transforms = 3;
+    int64 source_file_id = 4;
+    string source_guid = 5;
+    int32 source_type = 6;
+    message Entry {
+      string path = 1;
+      float weight = 2;
+    }
+  }
   message Event {
     double time = 1;
     string function_name = 2;

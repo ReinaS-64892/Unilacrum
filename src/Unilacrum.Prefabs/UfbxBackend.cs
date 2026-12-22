@@ -257,7 +257,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
-            double Rate, bool LoopTime, SceneAnimationEvent[] Events);
+            double Rate, bool LoopTime, SceneAnimationEvent[] Events, SceneAnimationMask? Mask = null);
 
         IEnumerable<Clip> Clips()
         {
@@ -286,7 +286,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Event time is normalized against the requested slice, even when its tail is clipped.
                 double requested = (range.Last - range.First) / take.Rate;
                 var events = range.Events.Select(e => e.AtDuration(requested)).ToArray();
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events);
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, range.Mask);
             }
         }
 
@@ -354,8 +354,22 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             // Bound aggregate sample storage before allocating arrays for untrusted timelines.
             long remaining = 16 * 1024 * 1024;
+            Dictionary<string, SceneNode>? hierarchy = null;
+            bool Included(string id, HashSet<string> active)
+            {
+                hierarchy ??= result.Nodes.ToDictionary(n => n.Id);
+                var path = new Stack<string>();
+                for (var n = hierarchy[id]; n.ParentId != null; n = hierarchy[n.ParentId])
+                    path.Push(n.Name);
+                return active.Contains(string.Join("/", path));
+            }
+
             foreach (var clip in Clips())
             {
+                var active = clip.Mask is { Transforms.Count: > 0 } mask
+                    ? mask.Transforms.Where(t => t.Weight > 0).Select(t => t.Path).ToHashSet(StringComparer.Ordinal)
+                    : null;
+                bool masked = false;
                 int i = clip.Stack;
                 double start = clip.Start, duration = clip.End - start, rate = clip.Rate;
                 bool emptyRange = duration == 0;
@@ -372,6 +386,11 @@ public sealed class UfbxBackend : IModelImportBackend
                     int keyed = ul_sample_v4(scene, i, target, d, c, start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
+                    if (d == -1 && active != null && !Included(Id(target), active))
+                    {
+                        masked = true;
+                        return null;
+                    }
                     remaining -= (long)count * (d == -1 ? 40 : d == -3 && c >= 15 ? 12 : 4);
                     if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
                     var samples = new T[count];
@@ -438,7 +457,12 @@ public sealed class UfbxBackend : IModelImportBackend
                     }
                 }
                 // Even an explicit event list does not cause an unkeyed take to be imported.
-                if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0) continue;
+                if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0)
+                {
+                    if (!masked) continue;
+                    emptyRange = true;
+                    duration = clip.Events.Length == 0 ? 0 : Math.Max(0, clip.Events.Max(e => e.Time));
+                }
                 // A zero-frame slice has a one-second fallback only without events.
                 if (emptyRange)
                 {
@@ -449,7 +473,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     properties.Clear();
                 }
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties, clip.Events));
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask));
             }
         }
 

@@ -347,7 +347,7 @@ namespace Unilacrum.Unity
             foreach (var material in materials.Values) Release(material);
         }
 
-        private static void Release(UnityEngine.Object obj)
+        internal static void Release(UnityEngine.Object obj)
         {
             if (!obj) return;
             if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
@@ -378,6 +378,30 @@ namespace Unilacrum.Unity
     // Call from the Unity main thread during play. Dispose the result when removing the scene.
     public static class UnityScene
     {
+        /// <summary>Creates a caller-owned mask from the imported clip settings.</summary>
+        public static AvatarMask CreateAvatarMask(SceneAnimationMask mask)
+        {
+            if (mask == null) throw new ArgumentNullException(nameof(mask));
+            var result = new AvatarMask();
+            try
+            {
+                for (int i = 0; i < mask.Body.Count; i++)
+                    result.SetHumanoidBodyPartActive((AvatarMaskBodyPart)i, mask.Body[i]);
+                result.transformCount = mask.Transforms.Count;
+                for (int i = 0; i < result.transformCount; i++)
+                {
+                    result.SetTransformPath(i, mask.Transforms[i].Path);
+                    result.SetTransformActive(i, mask.Transforms[i].Weight > 0);
+                }
+                return result;
+            }
+            catch
+            {
+                ExportResult.Release(result);
+                throw;
+            }
+        }
+
         public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null) =>
             Export(scene, parent, shader, null);
 

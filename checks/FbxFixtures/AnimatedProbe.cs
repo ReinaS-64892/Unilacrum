@@ -66,6 +66,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyMasks();
         VerifyEvents();
         foreach (string asset in new[] { "BlinkThree", "BlinkRise", "BlinkFraction", "BlinkDark", "BlinkSkin", "BlinkParent" })
             VerifyVisibility(asset, true);
@@ -303,6 +304,68 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyMasks()
+    {
+        foreach (string asset in new[] { "Masked", "MaskOnly" })
+        {
+            string path = $"Assets/{asset}.fbx";
+            var clips = Clips(path);
+            var settings = ((ModelImporter)AssetImporter.GetAtPath(path)).clipAnimations;
+            using var input = File.OpenRead(asset + ".ulac");
+            var scene = ScenePackage.Read(input);
+            if (clips.Length != 5 || scene.Animations.Count != clips.Length)
+                throw new InvalidDataException("Missing masked clips.");
+            foreach (var animation in scene.Animations)
+            {
+                var clip = clips.Single(c => c.name == animation.Name);
+                var config = settings.Single(c => c.name == clip.name);
+                var bindings = AnimationUtility.GetCurveBindings(clip);
+                if (animation.Events.Count != clip.events.Length ||
+                    animation.Transforms.Count != bindings.Where(b => b.type == typeof(Transform)).Select(b => b.path).Distinct().Count() ||
+                    animation.BlendShapes.Count != bindings.Count(b => b.propertyName.StartsWith("blendShape.")) ||
+                    (int)animation.Mask.Mode != (int)config.maskType)
+                    throw new InvalidDataException($"Mask binding mismatch in {asset}/{clip.name}.");
+                Check(animation.Duration, clip.length, TransformTolerance, clip.name + " mask duration");
+                using var result = UnityScene.Export(scene);
+                var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+                var expected = new AvatarMask();
+                var actual = UnityScene.CreateAvatarMask(animation.Mask);
+                try
+                {
+                    config.ConfigureMaskFromClip(ref expected);
+                    if (expected.transformCount != actual.transformCount) throw new InvalidDataException("Mask path count.");
+                    for (int i = 0; i < expected.transformCount; i++)
+                        if (expected.GetTransformPath(i) != actual.GetTransformPath(i) ||
+                            expected.GetTransformActive(i) != actual.GetTransformActive(i))
+                            throw new InvalidDataException($"Mask path mismatch in {clip.name}.");
+                    for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
+                        if (expected.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i) !=
+                            actual.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i))
+                            throw new InvalidDataException("Body mask mismatch.");
+                    var (arm, skin, shape) = FindTargets(source);
+                    var (restored, renderer, index) = FindTargets(result.Roots.Single());
+                    foreach (float time in new[] { .1f, .35f, .55f })
+                    {
+                        clip.SampleAnimation(source, time);
+                        result.SampleAnimation(animation, time);
+                        Check(Vector3.Distance(arm.localPosition, restored.localPosition), 0, TransformTolerance, clip.name + " position");
+                        Check(Quaternion.Angle(arm.localRotation, restored.localRotation), 0, RotationTolerance, clip.name + " rotation");
+                        Check(Vector3.Distance(arm.localScale, restored.localScale), 0, TransformTolerance, clip.name + " scale");
+                        Check(skin.GetBlendShapeWeight(shape), renderer.GetBlendShapeWeight(index), WeightTolerance, clip.name + " weight");
+                    }
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(source);
+                    UnityEngine.Object.DestroyImmediate(expected);
+                    UnityEngine.Object.DestroyImmediate(actual);
+                }
+            }
+        }
+        NumericChecks.Report("masks");
+        Debug.Log("MASKS_OK");
     }
 
     private static void VerifyEvents()

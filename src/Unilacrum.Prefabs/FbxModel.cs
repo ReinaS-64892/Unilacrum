@@ -295,13 +295,60 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
-        IReadOnlyList<ClipEvent> Events);
+        IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask);
 
     internal sealed record ClipEvent(double NormalizedTime, string Function, string Text, float Number, int Integer,
         bool Optional, long FileId, string? Guid, int Type)
     {
         public SceneAnimationEvent AtDuration(double duration) => new(NormalizedTime * duration, Function, Text,
             Number, Integer, Optional, FileId, Guid, Type);
+    }
+
+    static (long Id, string? Guid, int Type) ReadClipReference(YamlMapping entry, string key)
+    {
+        if (entry.Values(key).SingleOrDefault() is not { } value) return default;
+        if (value is not YamlMapping link) throw new InvalidDataException($"Expected {key} reference.");
+        if (GetSetting(link, "instanceID") == "0") return default;
+        if (!long.TryParse(GetSetting(link, "fileID"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ||
+            !int.TryParse(GetSetting(link, "type") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int type))
+            throw new InvalidDataException($"Invalid {key} reference.");
+        return (id, GetSetting(link, "guid"), type);
+    }
+
+    static SceneAnimationMask? ReadMask(YamlMapping clip)
+    {
+        var mode = GetSetting(clip, "maskType") switch
+        {
+            null or "3" => AnimationMaskMode.None,
+            "0" or "2" => AnimationMaskMode.CreateFromThisModel,
+            "1" => AnimationMaskMode.CopyFromOther,
+            _ => throw new InvalidDataException("Invalid clip mask mode.")
+        };
+        var body = Enumerable.Repeat(true, SceneAnimationMask.BodyPartCount).ToArray();
+        if (GetSetting(clip, "bodyMask") is { Length: > 0 } hex)
+        {
+            if (hex.Length != body.Length * 8 || !hex.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Invalid clip body mask.");
+            var bytes = Convert.FromHexString(hex);
+            for (int i = 0; i < body.Length; i++)
+                body[i] = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(i * 4)) != 0;
+        }
+        var paths = new List<(string, float)>();
+        if (clip.Values("transformMask").SingleOrDefault() is { } entries)
+        {
+            if (entries is not YamlSequence list) throw new InvalidDataException("Expected transform mask list.");
+            foreach (var item in list.Items)
+            {
+                if (item is not YamlMapping entry ||
+                    !float.TryParse(GetSetting(entry, "weight"), NumberStyles.Float, CultureInfo.InvariantCulture, out float weight))
+                    throw new InvalidDataException("Invalid transform mask entry.");
+                paths.Add((GetSetting(entry, "path") ?? "", weight));
+            }
+        }
+        var (id, guid, type) = ReadClipReference(clip, "maskSource");
+        if (mode == AnimationMaskMode.None && paths.Count == 0 && body.All(active => active) && id == 0 && guid == null)
+            return null;
+        return new SceneAnimationMask(mode, body, paths, id, guid, type);
     }
 
     static IEnumerable<ClipEvent> ReadEvents(YamlMapping clip)
@@ -321,20 +368,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 null or "0" => false, "1" => true, _ => throw new InvalidDataException("Invalid event message options.")
             };
-            long id = 0;
-            int type = 0;
-            string? guid = null;
-            if (entry.Values("objectReferenceParameter").SingleOrDefault() is { } value)
-            {
-                if (value is not YamlMapping link) throw new InvalidDataException("Expected event object reference.");
-                if (GetSetting(link, "instanceID") != "0")
-                {
-                    guid = GetSetting(link, "guid");
-                    if (!long.TryParse(GetSetting(link, "fileID"), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) ||
-                        !int.TryParse(GetSetting(link, "type") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out type))
-                        throw new InvalidDataException("Invalid event object reference.");
-                }
-            }
+            var (id, guid, type) = ReadClipReference(entry, "objectReferenceParameter");
             yield return new ClipEvent(time, GetSetting(entry, "functionName") ?? "", GetSetting(entry, "data") ?? "",
                 number, integer, optional, id, guid, type);
         }
@@ -375,7 +409,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !double.IsFinite(first) || !double.IsFinite(last) || first > last)
                     throw new InvalidDataException("Invalid ModelImporter clip range.");
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
-                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray()));
+                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip)));
             }
         }
         if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0);

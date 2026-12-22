@@ -291,3 +291,40 @@ meta = (directory / "Split.fbx.meta").read_text().replace(
 (directory / "NoKeys.fbx").write_bytes((directory / "EmptyTake.fbx").read_bytes())
 (directory / "NoKeys.fbx.meta").write_text(
     (directory / "Signals.fbx.meta").read_text().replace("bcde1234", "afcd1234"))
+
+# Compare path selection independently of BlendShape animation.
+animated = (directory / "Animated.fbx").read_text()
+body_mask = "01000000" * 5 + "00000000" + "01000000" * 7
+for asset, guid, data in [
+    ("Masked", "a74c9f4b2815441485cadc910b1c232a", animated),
+    ("MaskOnly", "51c0bf89c94145899d66fd84fbc3f790",
+     replace_once(animated, '    C: "OP",949,948,"d|DeformPercent"', '')),
+]:
+    (directory / f"{asset}.fbx").write_text(data)
+    meta = f"""fileFormatVersion: 2
+guid: {guid}
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    clipAnimations:
+"""
+    for name, paths in [
+        ("SkipArm", [("", 1), ("Arm", 0), ("Arm/Tip", 1), ("Body", 1)]),
+        ("SkipBody", [("", 1), ("Arm", 1), ("Body", 0)]),
+        ("Fraction", [("Arm", 0.001)]),
+        ("Case", [("arm", 1)]),
+        ("NoPaths", []),
+    ]:
+        marker = "      events:\n      - time: 0.5\n        functionName: Marker\n" if name == "Case" else ""
+        meta += f"""    - serializedVersion: 16
+      name: {name}
+{marker}      takeName: Motion
+      firstFrame: 0
+      lastFrame: 18
+      maskType: 0
+      bodyMask: {body_mask}
+      transformMask:"""
+        meta += "\n" if paths else " []\n"
+        for path, weight in paths:
+            meta += f"      - path: {path}\n        weight: {weight}\n"
+    (directory / f"{asset}.fbx.meta").write_text(meta)
