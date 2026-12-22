@@ -296,7 +296,7 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 corners[i] = ul_corner(scene, m, i, data);
                 if (corners[i] < 0) throw new InvalidDataException("Invalid control vertex.");
-                positions[i] = Direction(0) * scale;
+                positions[i] = Direction(0);
                 ns[i] = Direction(3);
                 if (ts != null && !calculateMikk && info[7] != 0)
                     ts[i] = Tangent(ns[i].LengthSquared() > 0 ? Vector3.Normalize(ns[i]) : ns[i], Direction(6), Direction(9));
@@ -337,6 +337,8 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < ns.Length; i++)
                 if (ns[i].LengthSquared() > 0) ns[i] = Vector3.Normalize(ns[i]);
 
+            // Compute tangent directions before rounding coordinates to Unity units.
+            for (int i = 0; i < positions.Length; i++) positions[i] *= scale;
             if (weld || perCorner != null)
             {
                 // Skin and shape data remain indexed by the original control point.
