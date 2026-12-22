@@ -225,12 +225,19 @@ static int earlier(ufbx_vec3 a, ufbx_vec3 b, int axis, int reverse)
     return reverse ? a.v[next] < b.v[next] : a.v[next] > b.v[next];
 }
 
-// Sweep the polygon in projected coordinate order. If neither
-// endpoint is a valid ear, let ufbx triangulate the entire face instead.
+static ufbx_vec3 polygon_point(const ufbx_mesh *mesh, ufbx_face face, size_t i)
+{
+    return ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i % face.num_indices);
+}
+
+// Sweep both ends of the remaining chain in projected coordinate order.
+// For a simple polygon the emitted triangles and remaining polygon have
+// the same signed coverage as the input. Accept only if every triangle
+// has positive orientation, including the last one. Otherwise discard the
+// entire strip and let ufbx triangulate the original face.
 static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
 {
-    ufbx_vec3 p[256];
-    if (face.num_indices > 256 || !mesh->vertex_position.exists ||
+    if (!mesh->vertex_position.exists ||
         (size_t)face.index_begin + face.num_indices > mesh->num_indices) return 0;
     ufbx_vec3 normal = ufbx_get_weighted_face_normal(&mesh->vertex_position, face);
     int dominant = 0;
@@ -238,35 +245,36 @@ static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
         if (fabs(normal.v[i]) > fabs(normal.v[dominant])) dominant = i;
     int axis = (dominant + 1) % 3;
     int reverse = (axis != 0) != (normal.v[dominant] < 0);
-    int n = (int)face.num_indices, start = 0;
-    for (int i = 0; i < n; ++i) {
-        p[i] = ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i);
-        if (earlier(p[i], p[start], axis, reverse)) start = i;
-    }
-    int lo = start, hi = start + n - 1;
-    while (hi - lo >= 2) {
-        int left = earlier(p[lo % n], p[hi % n], axis, reverse);
-        int accepted = 0;
-        for (int attempt = 0; attempt < 2; ++attempt, left = !left) {
-            int a = hi % n, b = lo % n, c = (left ? lo + 1 : hi - 1) % n;
-            if (!(turn(p[a], p[b], p[c], normal) > 0)) continue;
-            int inside = 0;
-            for (int j = lo + 1; j < hi; ++j) {
-                if (j % n != c && turn(p[a], p[b], p[j % n], normal) >= 0 &&
-                    turn(p[b], p[c], p[j % n], normal) >= 0 && turn(p[c], p[a], p[j % n], normal) >= 0) {
-                    inside = 1;
-                    break;
-                }
-            }
-            if (inside) continue;
-            *out++ = face.index_begin + a;
-            *out++ = face.index_begin + b;
-            *out++ = face.index_begin + c;
-            if (left) ++lo; else --hi;
-            accepted = 1;
-            break;
+    size_t n = face.num_indices, lo = 0;
+    ufbx_vec3 first = polygon_point(mesh, face, 0);
+    for (size_t i = 1; i < n; ++i) {
+        ufbx_vec3 p = polygon_point(mesh, face, i);
+        if (earlier(p, first, axis, reverse)) {
+            lo = i;
+            first = p;
         }
-        if (!accepted) return 0;
+    }
+    size_t hi = lo + n - 1;
+    while (hi - lo >= 2) {
+        ufbx_vec3 last = polygon_point(mesh, face, hi);
+        int left = earlier(first, last, axis, reverse);
+        size_t next = left ? lo + 1 : hi - 1;
+        ufbx_vec3 p = polygon_point(mesh, face, next);
+        if (!(turn(last, first, p, normal) > 0)) {
+            left = !left;
+            next = left ? lo + 1 : hi - 1;
+            p = polygon_point(mesh, face, next);
+            if (!(turn(last, first, p, normal) > 0)) return 0;
+        }
+        *out++ = face.index_begin + (uint32_t)(hi % n);
+        *out++ = face.index_begin + (uint32_t)(lo % n);
+        *out++ = face.index_begin + (uint32_t)(next % n);
+        if (left) {
+            ++lo;
+            first = p;
+        } else {
+            --hi;
+        }
     }
     return 1;
 }
@@ -304,7 +312,8 @@ UL_API int UL_CALL ul_mesh_triangles(void *handle, int mesh_index, int *out, uin
             scratch[4] = base + 1;
             scratch[5] = base + 2;
             count = 2;
-        } else if (face.num_indices > 4 && strip_polygon(scratch, mesh, face)) {
+        } else if (face.num_indices > 4 && face.num_indices - 2 <= mesh->max_face_triangles &&
+                   strip_polygon(scratch, mesh, face)) {
             count = face.num_indices - 2;
         } else {
             count = ufbx_triangulate_face(scratch, scratch_count, mesh, face);

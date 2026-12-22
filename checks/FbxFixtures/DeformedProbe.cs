@@ -110,6 +110,7 @@ public static class DeformedProbe
         for (int axis = 0; axis < 3; axis++)
             for (int reverse = 0; reverse < 2; reverse++)
                 VerifyWeld($"NgonAxis{axis}_{reverse}", 7, 5);
+        VerifyWeld("NgonLarge", 384, 382);
         NumericChecks.Report("ngons");
     }
 
@@ -123,21 +124,29 @@ public static class DeformedProbe
         if (source.vertexCount != expected || copy.vertexCount != expected ||
             source.triangles.Length != triangles * 3 || copy.triangles.Length != triangles * 3)
             throw new InvalidDataException($"{name} vertex counts {source.vertexCount} vs {copy.vertexCount}.");
-        if (source.uv.Length != copy.uv.Length || source.tangents.Length != copy.tangents.Length)
+        var sourceVertices = source.vertices;
+        var sourceUv = source.uv;
+        var sourceNormals = source.normals;
+        var sourceTangents = source.tangents;
+        var copyVertices = copy.vertices;
+        var copyUv = copy.uv;
+        var copyNormals = copy.normals;
+        var copyTangents = copy.tangents;
+        if (sourceUv.Length != copyUv.Length || sourceTangents.Length != copyTangents.Length)
             throw new InvalidDataException($"{name} UV or tangent channel length differs.");
         var map = new int[expected];
         for (int i = 0; i < expected; i++)
         {
             int j = Enumerable.Range(0, expected).Single(k =>
-                Vector3.Distance(copy.vertices[k], source.vertices[i]) < Tolerance &&
-                (source.uv.Length == 0 || Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance) &&
-                Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance &&
-                Vector4.Distance(copy.tangents[k], source.tangents[i]) < Tolerance);
+                Vector3.Distance(copyVertices[k], sourceVertices[i]) < Tolerance &&
+                (sourceUv.Length == 0 || Vector2.Distance(copyUv[k], sourceUv[i]) < Tolerance) &&
+                Vector3.Distance(copyNormals[k], sourceNormals[i]) < Tolerance &&
+                Vector4.Distance(copyTangents[k], sourceTangents[i]) < Tolerance);
             map[i] = j;
-            NumericChecks.Differs(Vector3.Distance(copy.vertices[j], source.vertices[i]), Tolerance);
-            if (source.uv.Length > 0) NumericChecks.Differs(Vector2.Distance(copy.uv[j], source.uv[i]), Tolerance);
-            NumericChecks.Differs(Vector3.Distance(copy.normals[j], source.normals[i]), Tolerance);
-            NumericChecks.Differs(Vector4.Distance(copy.tangents[j], source.tangents[i]), Tolerance);
+            NumericChecks.Differs(Vector3.Distance(copyVertices[j], sourceVertices[i]), Tolerance);
+            if (sourceUv.Length > 0) NumericChecks.Differs(Vector2.Distance(copyUv[j], sourceUv[i]), Tolerance);
+            NumericChecks.Differs(Vector3.Distance(copyNormals[j], sourceNormals[i]), Tolerance);
+            NumericChecks.Differs(Vector4.Distance(copyTangents[j], sourceTangents[i]), Tolerance);
         }
         // Canonicalize cyclic rotations but preserve triangle winding and multiplicity.
         static IEnumerable<(int, int, int)> Faces(int[] indices)

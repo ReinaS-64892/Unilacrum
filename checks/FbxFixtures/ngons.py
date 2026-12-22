@@ -32,3 +32,5 @@ for n in range(5, 10):
 for axis in range(3):
     for rev in range(2):
         polygon(f"Axis{axis}_{rev}", 7, axis=axis, reverse=rev)
+
+polygon("Large", 384)
