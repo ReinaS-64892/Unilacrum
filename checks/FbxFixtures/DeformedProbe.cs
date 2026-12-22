@@ -81,6 +81,7 @@ public static class DeformedProbe
         Verify();
         AnimatedProbe.Verify();
         VerifyRemap();
+        TextureProbe.Verify();
         VerifyWeld("Weld", 4);
         VerifyWeld("Seam", 5);
     }

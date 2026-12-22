@@ -125,9 +125,23 @@ message Material {
   repeated float base_color = 2; // opaque RGB, each channel in [0, 1]
   // 1.11. An external material replaces the embedded RGB.
   External external = 3;
+  repeated TextureBinding textures = 4;
+  optional float opacity = 5;
   message External {
     string guid = 1;
     sint64 file_id = 2;
     int32 type = 3;
   }
+}
+
+// 1.12. A host-resolved texture. No filesystem path or image payload.
+message TextureBinding {
+  string id = 1;
+  string property = 2;
+  string file_name = 3;
+  string uv_set = 4;
+  repeated float uv_to_texture = 5; // Matrix3x2, row vectors
+  bool clamp_u = 6;
+  bool clamp_v = 7;
+  bool embedded = 8;
 }

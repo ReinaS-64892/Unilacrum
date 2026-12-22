@@ -189,6 +189,8 @@ namespace Unilacrum.Unity
 
         internal Func<ResourceReference, UnityEngine.Object> ResolveMaterial { private get; set; }
 
+        internal Action<Material, SceneTextureBinding> BindTexture { private get; set; }
+
         private Material GetMaterial(SceneMaterial color, Shader shader)
         {
             if (color.External is { } link)
@@ -206,7 +208,8 @@ namespace Unilacrum.Unity
                 if (!material.HasProperty(property))
                     throw new NotSupportedException("Shader requires _BaseColor or _Color.");
                 var rgb = color.BaseColor;
-                material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, 1));
+                material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, color.Opacity));
+                foreach (var binding in color.Textures) BindTexture(material, binding);
             }
             return material;
         }
@@ -262,9 +265,16 @@ namespace Unilacrum.Unity
 
         // Borrow linked resources from the host. Only generated resources belong to ExportResult.
         public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
-            Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve)
+            Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve) =>
+            Export(scene, parent, shader, writeStaticFlags, resolve, null);
+
+        public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
+            Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve,
+            Action<Material, SceneTextureBinding> bindTexture)
         {
             var ordered = scene.Validate();
+            if (scene.Materials.Values.Any(m => m.Textures.Count != 0) && (bindTexture == null || !shader))
+                throw new NotSupportedException("Provide a shader and texture binding callback for textured materials.");
             if (scene.Settings.Count != 0)
                 throw new NotSupportedException("Use SceneYaml.Export with a .unity file to preserve scene settings.");
             if (scene.PrefabInstances.Count != 0)
@@ -279,7 +289,7 @@ namespace Unilacrum.Unity
             }
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
-            var result = new ExportResult(roots, map, scene.Animations) { ResolveMaterial = resolve };
+            var result = new ExportResult(roots, map, scene.Animations) { ResolveMaterial = resolve, BindTexture = bindTexture };
             var meshes = scene.Meshes;
             var materials = scene.Materials;
             if (!shader && meshes.Count != 0)

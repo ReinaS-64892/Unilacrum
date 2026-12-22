@@ -5,6 +5,13 @@ namespace Unilacrum.Prefabs;
 internal static class UfbxNative
 {
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_texture_count(IntPtr scene, int material);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_texture_binding(IntPtr scene, int material, int slot,
+        out IntPtr property, out IntPtr file, out IntPtr uv, out int flags, [Out] float[] matrix);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr ul_material_name(IntPtr scene, int index);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

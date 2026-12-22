@@ -54,6 +54,8 @@ namespace Unilacrum.AssetBundle
             var ordered = scene.Validate();
             if (scene.Materials.Values.Any(m => m.External != null))
                 throw new NotSupportedException("External materials require a resolver.");
+            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1))
+                throw new NotSupportedException("Texture and opacity export is unsupported.");
             if (scene.Animations.Count != 0)
                 throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)

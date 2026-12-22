@@ -8,6 +8,30 @@ public class ResourceTests
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
     [Fact]
+    public void TextureBindingsAndOpacitySurviveExchange()
+    {
+        var scene = new SceneDocument();
+        var matrix = Matrix3x2.CreateRotation(.3f) * Matrix3x2.CreateTranslation(1, 2);
+        var binding = new SceneTextureBinding("a", "DiffuseColor", "image.png", "uv", matrix, true, false, true);
+        scene.AddMaterial("mat", Vector3.One, [binding], .25f);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        var material = copy.Materials["mat"];
+        Assert.Equal(.25f, material.Opacity);
+        var texture = Assert.Single(material.Textures);
+        Assert.Equal(("a", "DiffuseColor", "image.png", "uv"),
+            (texture.Id, texture.Property, texture.FileName, texture.UVSet));
+        Assert.Equal(matrix, texture.UVToTexture);
+        Assert.True(texture.ClampU && !texture.ClampV && texture.Embedded);
+        Assert.Throws<NotSupportedException>(() => Unilacrum.Yaml.SceneYaml.Export(copy, "Image.prefab"));
+        Assert.Throws<InvalidDataException>(() => scene.AddMaterial("bad", Vector3.One, [], float.NaN));
+        Assert.Throws<InvalidDataException>(() => new SceneTextureBinding("a", "p", "../image.png", "", matrix));
+        Assert.Throws<InvalidDataException>(() => new SceneTextureBinding("a", "p", "a.png", "", Matrix3x2.CreateScale(float.NaN)));
+    }
+
+    [Fact]
     public void ExternalMaterialSurvivesPackageAndYamlWithoutCreatingMaterialAsset()
     {
         const string guid = "1234567890abcdef1234567890abcdef";

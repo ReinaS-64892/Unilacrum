@@ -37,6 +37,8 @@ for name in Sample Binary Colored Multi; do
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
 if [[ $backend == ufbx ]]; then
+    python3 checks/FbxFixtures/textured.py "$p/Assets"
+    import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
     for name in Weld Seam; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
@@ -61,7 +63,7 @@ META
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
     out=unity/bin/Release/netstandard2.1
     cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
-    cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe}.cs "$p/Assets/Editor/"
+    cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe,TextureProbe}.cs "$p/Assets/Editor/"
     verify=DeformedProbe.VerifyAll
 else
     verify=FbxProbe.Verify
@@ -74,6 +76,7 @@ if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"
+    grep -F TEXTURE_OK "$work/verify.log"
     grep -F WELD_OK "$work/verify.log"
 fi
 grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"

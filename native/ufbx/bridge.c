@@ -144,7 +144,7 @@ UL_API int UL_CALL ul_material(void *handle, int index, float *rgba)
     const ufbx_scene *scene = handle;
     if (!scene || !valid_index(index, scene->materials.count) || !rgba) return 0;
     const ufbx_material *material = scene->materials.data[index];
-    if (material->textures.count || !material->fbx.diffuse_color.has_value) return 0;
+    if (!material->fbx.diffuse_color.has_value && !material->textures.count) return 0;
 
     ufbx_vec3 color = material->fbx.diffuse_color.value_vec3;
     ufbx_real factor = material->fbx.diffuse_factor.value_real;
@@ -248,4 +248,39 @@ UL_API const char *UL_CALL ul_material_name(void *handle, int index)
     const ufbx_scene *scene = handle;
     if (!scene || !valid_index(index, scene->materials.count)) return NULL;
     return scene->materials.data[index]->name.data;
+}
+
+UL_API int UL_CALL ul_texture_count(void *handle, int material)
+{
+    const ufbx_scene *s = handle;
+    if (!s || !valid_index(material, s->materials.count)) return -1;
+    return to_int(s->materials.data[material]->textures.count);
+}
+
+// Borrowed strings stay valid until ul_free. Never resolve or open an FBX path.
+UL_API int UL_CALL ul_texture_binding(void *handle, int material, int slot,
+    const char **property, const char **file, const char **uv, int *flags, float *matrix)
+{
+    const ufbx_scene *s = handle;
+    if (!s || !valid_index(material, s->materials.count) ||
+        !property || !file || !uv || !flags || !matrix) return -1;
+    ufbx_material_texture_list list = s->materials.data[material]->textures;
+    if (!valid_index(slot, list.count)) return -1;
+    const ufbx_material_texture *link = &list.data[slot];
+    const ufbx_texture *t = link->texture;
+    if (!t || t->type != UFBX_TEXTURE_FILE) return -1;
+    *property = link->material_prop.data;
+    *file = t->relative_filename.length ? t->relative_filename.data : t->absolute_filename.data;
+    *uv = t->uv_set.data;
+    *flags = (t->wrap_u == UFBX_WRAP_CLAMP ? 1 : 0) |
+             (t->wrap_v == UFBX_WRAP_CLAMP ? 2 : 0) |
+             (t->content.size ? 4 : 0);
+    const ufbx_matrix *m = &t->uv_to_texture;
+    matrix[0] = (float)m->m00;
+    matrix[1] = (float)m->m10;
+    matrix[2] = (float)m->m01;
+    matrix[3] = (float)m->m11;
+    matrix[4] = (float)m->m03;
+    matrix[5] = (float)m->m13;
+    return to_int(t->typed_id);
 }

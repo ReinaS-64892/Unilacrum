@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Numerics;
+using System.Linq;
 using Google.Protobuf.Collections;
 
 namespace Unilacrum
@@ -105,15 +106,21 @@ namespace Unilacrum
     {
         public string Id { get; }
         public Vector3 BaseColor { get; }
+        public IReadOnlyList<SceneTextureBinding> Textures { get; }
+        public float Opacity { get; }
         public ResourceReference? External { get; }
 
         internal SceneMaterial(Wire.Material data)
         {
             Id = data.Id;
+            Textures = Array.AsReadOnly(data.Textures.Select(SceneTextureBinding.FromWire).ToArray());
+            Opacity = data.HasOpacity ? data.Opacity : 1;
+            if (!(Opacity >= 0 && Opacity <= 1)) throw new InvalidDataException("Invalid opacity.");
             if (data.External is { } link)
             {
                 External = new ResourceReference(ComponentValue.Reference(link.FileId, link.Guid, link.Type));
-                if (External.IsNull || External.IsLocal || link.Type < 0 || data.BaseColor.Count != 0)
+                if (External.IsNull || External.IsLocal || link.Type < 0 || data.BaseColor.Count != 0 ||
+                    data.HasOpacity || Textures.Count != 0)
                     throw new InvalidDataException("Invalid external material.");
                 return;
             }
@@ -151,6 +158,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat));
+                if ((mat.Textures.Count != 0 || mat.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
                 if (mat.External != null && Manifest.Minor < 11) Manifest.Minor = 11;
             }
         }
@@ -222,10 +230,17 @@ namespace Unilacrum
             }
         }
 
-        public SceneMaterial AddMaterial(string id, Vector3 baseColor)
+        public SceneMaterial AddMaterial(string id, Vector3 baseColor) =>
+            AddMaterial(id, baseColor, Array.Empty<SceneTextureBinding>());
+
+        public SceneMaterial AddMaterial(string id, Vector3 baseColor,
+            IEnumerable<SceneTextureBinding> textures, float opacity = 1)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
+            if (opacity != 1) data.Opacity = opacity;
+            foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data));
+            if ((data.Textures.Count != 0 || data.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
             Data.Materials.Add(data);
             if (Manifest.Minor < 1) Manifest.Minor = 1;
             return mat;

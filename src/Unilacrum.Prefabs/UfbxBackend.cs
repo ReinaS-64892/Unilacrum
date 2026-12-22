@@ -117,6 +117,8 @@ public sealed class UfbxBackend : IModelImportBackend
             if (n.Slots > 0 && index < 0) throw new InvalidDataException("Invalid material slot.");
             if (materials.TryGetValue(index, out var previous)) return previous;
             var color = Vector3.One;
+            float opacity = 1;
+            var bindings = new List<SceneTextureBinding>();
             if (index >= 0)
             {
                 if (links.TryGetValue(Text(ul_material_name(scene, index)), out var link))
@@ -126,11 +128,26 @@ public sealed class UfbxBackend : IModelImportBackend
                     return external.Id;
                 }
                 var rgba = new float[4];
-                if (ul_material(scene, index, rgba) != 1 || rgba[3] != 1)
-                    throw new NotSupportedException("Expected opaque diffuse material without textures.");
+                if (ul_material(scene, index, rgba) != 1)
+                    throw new NotSupportedException("Missing FBX diffuse material.");
+                opacity = rgba[3];
+                int count = ul_texture_count(scene, index);
+                if (count < 0) throw new InvalidDataException("Invalid FBX texture count.");
+                for (int i = 0; i < count; i++)
+                {
+                    var m = new float[6];
+                    int texture = ul_texture_binding(scene, index, i, out var property, out var file,
+                        out var uv, out var flags, m);
+                    if (texture < 0) throw new NotSupportedException("Expected a file texture.");
+                    string path = Marshal.PtrToStringUTF8(file) ?? "";
+                    string name = Path.GetFileName(path.Replace('\\', '/'));
+                    bindings.Add(new SceneTextureBinding($"texture-{texture}", Text(property), name,
+                        Marshal.PtrToStringUTF8(uv) ?? "", new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]),
+                        (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
+                }
                 color = new Vector3(rgba[0], rgba[1], rgba[2]);
             }
-            string id = result.AddMaterial($"material-{index}", color).Id;
+            string id = result.AddMaterial($"material-{index}", color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;
         }
