@@ -1,5 +1,6 @@
 #include "ufbx.h"
 #include <limits.h>
+#include <string.h>
 
 #ifdef _WIN32
 #define UL_API __declspec(dllexport)
@@ -100,6 +101,25 @@ UL_API const char *ul_clip(ufbx_scene *s, int i, double *info) {
     return stack->name.data;
 }
 
+// A curve node can contain defaults without a single key. Custom properties
+// on a model also do not imply a transform track.
+static bool keyed_property(const ufbx_anim_prop *prop, bool transform) {
+    const char *name = prop->prop_name.data;
+    if (!prop->anim_value || !name) return false;
+    if (transform) {
+        if (strcmp(name, UFBX_Lcl_Translation) && strcmp(name, UFBX_Lcl_Rotation) &&
+            strcmp(name, UFBX_Lcl_Scaling) && strcmp(name, UFBX_PreRotation) &&
+            strcmp(name, UFBX_PostRotation) && strcmp(name, UFBX_RotationPivot) &&
+            strcmp(name, UFBX_ScalingPivot) && strcmp(name, UFBX_RotationOffset) &&
+            strcmp(name, UFBX_ScalingOffset)) return false;
+    } else if (strcmp(name, UFBX_DeformPercent)) return false;
+    for (size_t k = 0; k < 3; k++) {
+        const ufbx_anim_curve *curve = prop->anim_value->curves[k];
+        if (curve && curve->keyframes.count) return true;
+    }
+    return false;
+}
+
 // For d < 0 the target is a node, otherwise a mesh and channel.
 // A null output queries whether any layer keys this target.
 UL_API int ul_sample(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
@@ -110,8 +130,11 @@ UL_API int ul_sample(ufbx_scene *s, int i, int target, int d, int c, double time
     if (!node && !channel) return -1;
     if (!out) {
         const ufbx_element *element = node ? &node->element : &channel->element;
-        for (size_t j = 0; j < stack->layers.count; j++)
-            if (ufbx_find_anim_props(stack->layers.data[j], element).count) return 1;
+        for (size_t j = 0; j < stack->layers.count; j++) {
+            ufbx_anim_prop_list props = ufbx_find_anim_props(stack->layers.data[j], element);
+            for (size_t k = 0; k < props.count; k++)
+                if (keyed_property(&props.data[k], node != NULL)) return 1;
+        }
         return 0;
     }
     if (node) {

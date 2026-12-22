@@ -279,12 +279,40 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
-    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, bool Animation,
-        Dictionary<string, MaterialLink> Links) ImportSettings(string file, bool allowMaterials = false)
+    internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime);
+    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips);
+
+    private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
+    {
+        if (GetSetting(importer, "importAnimation") == "0" || GetSetting(importer, "animationType") == "0")
+            return new(false, Array.Empty<ClipRange>());
+        var settings = importer.Values("animations").SingleOrDefault() as YamlMapping;
+        var clips = new List<ClipRange>();
+        var ranges = settings?.Values("clipAnimations").SingleOrDefault();
+        if (ranges != null && ranges is not YamlSequence)
+            throw new InvalidDataException("Expected ModelImporter clip list.");
+        if (ranges is YamlSequence list)
+        {
+            foreach (var item in list.Items)
+            {
+                if (item is not YamlMapping clip || GetSetting(clip, "name") is not string name ||
+                    !double.TryParse(GetSetting(clip, "firstFrame"), NumberStyles.Float, CultureInfo.InvariantCulture, out var first) ||
+                    !double.TryParse(GetSetting(clip, "lastFrame"), NumberStyles.Float, CultureInfo.InvariantCulture, out var last) ||
+                    !double.IsFinite(first) || !double.IsFinite(last) || first > last)
+                    throw new InvalidDataException("Invalid ModelImporter clip range.");
+                clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
+                    GetSetting(clip, "loopTime") == "1"));
+            }
+        }
+        return new(true, clips);
+    }
+
+    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
+        Dictionary<string, MaterialLink> Links) ImportSettings(string file, bool readModelExtras = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
-        bool animation = true;
+        var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
         var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
         UnityYamlFile? metadata;
         try { metadata = ReadMetadata(file); }
@@ -295,7 +323,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
                 throw new InvalidDataException("Expected ModelImporter metadata.");
             var remaps = importer.Values("externalObjects").SingleOrDefault();
-            if (remaps is YamlSequence list && allowMaterials)
+            if (remaps is YamlSequence list && readModelExtras)
             {
                 foreach (var entry in list.Items)
                 {
@@ -314,7 +342,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             else if (remaps is YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
-            animation = GetSetting(importer, "importAnimation") != "0";
+            if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
             if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
                 throw new NotSupportedException("Unsupported ModelImporter conversion settings.");

@@ -64,6 +64,9 @@ META
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
+    for name in EmptyTake Constant Split; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
     out=unity/bin/Release/netstandard2.1
     cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
@@ -79,6 +82,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
+    grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"
     grep -F TEXTURE_OK "$work/verify.log"
     grep -F WELD_OK "$work/verify.log"

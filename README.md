@@ -285,15 +285,25 @@ Unity では `UnityScene.Export` にシェーダーと `bindTexture` コール�
 
 ufbx は FBX の各 AnimationStack をファイルのフレームレートで評価し、
 ノードのローカル位置・回転・スケールと BlendShape の重みを
-`SceneDocument.Animations` に保存する。対象トラックがないスタックは省略し、
-.meta の `importAnimation: 0` を尊重する。サンプルの合計は最大 16 MiB。
+`SceneDocument.Animations` に保存する。対象のキーがないスタックは省略し、
+値が一定でもキーがあれば取り込む。.meta の `importAnimation: 0` または
+`animationType: 0` で取り込みを無効化できる。サンプルの合計は最大 16 MiB。
+
+`animations.clipAnimations` がある場合は指定順にテイクを選び、絶対フレーム番号
+`firstFrame` と `lastFrame` で切り出す。名前、元のテイク名、開始時刻、
+長さ、フレームレート、`loopTime` を保持する。テイク開始前の区間も評価し、
+末尾を超えた部分は切り詰める。キーのあるテイクで長さゼロまたは範囲外の区間を
+指定すると 1 秒の空クリップになる。テイクを一意に特定できない場合はエラーにする。
+`LoopTime` は再生用の設定で、単一時刻のサンプリングは範囲の端で止まる。
+
 Unity では `UnityScene.Export` の戻り値を使い、
 `result.SampleAnimation(result.Animations[0], 0.25)` で先頭クリップの開始から
 0.25 秒後の姿勢を反映できる。フレーム間では回転に球面線形補間、他の値に線形補間を使う。
 検証では 1 秒・30 fps の自作 FBX を Unity が直接読み込んだ AnimationClip と
-0、0.25、0.5、0.75、1 秒で比較する。
+0、0.25、0.5、0.75、1 秒で比較する。さらに開始が 1 秒のテイクを分割し、
+前後が範囲外にかかる区間の姿勢、シェイプの重み、空クリップの長さを比較する。
 
-元のカーブや接線、.meta のクリップ分割、ルートモーション、Humanoid のリターゲット、
+元のカーブや接線、クリップのイベントとマスク、ルートモーション、Humanoid のリターゲット、
 Unity の AnimationClip アセット生成には未対応。アニメーションを含むシーンの YAML 出力と
 独自 Bundle 出力はデータの欠落を防ぐため拒否する。
 
@@ -578,7 +588,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

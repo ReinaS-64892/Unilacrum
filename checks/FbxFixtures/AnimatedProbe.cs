@@ -62,8 +62,71 @@ public static class AnimatedProbe
         {
             UnityEngine.Object.DestroyImmediate(clone);
         }
+        VerifyTrackSelection("EmptyTake", 0);
+        VerifyTrackSelection("Constant", 1);
+        VerifySplit();
         NumericChecks.Report("animation");
         Debug.Log("ANIMATION_OK");
+    }
+
+    private static AnimationClip[] Clips(string path) => AssetDatabase.LoadAllAssetsAtPath(path)
+        .OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal)).ToArray();
+
+    private static void VerifyTrackSelection(string asset, int count)
+    {
+        using var input = File.OpenRead(asset + ".ulac");
+        var scene = ScenePackage.Read(input);
+        var clips = Clips($"Assets/{asset}.fbx");
+        if (scene.Animations.Count != count || clips.Length != count)
+            throw new InvalidDataException($"{asset} expected {count} clips, got {clips.Length} and {scene.Animations.Count}.");
+        if (count == 0) return;
+        var animation = scene.Animations.Single();
+        var track = animation.Transforms.Single();
+        if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
+            throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifySplit()
+    {
+        const string path = "Assets/Split.fbx";
+        var clips = Clips(path);
+        using var input = File.OpenRead("Split.ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(input));
+        if (clips.Length != 4 || !result.Animations.Select(c => c.Name).SequenceEqual(new[] { "Early", "Late", "Still", "Outside" }))
+            throw new InvalidDataException("Expected four slices in metadata order.");
+        var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        try
+        {
+            var (arm, skin, shape) = FindTargets(clone);
+            var (restored, renderer, index) = FindTargets(result.Roots.Single());
+            foreach (var animation in result.Animations)
+            {
+                var clip = clips.Single(c => c.name == animation.Name);
+                if (animation.TakeName != "Motion" || animation.LoopTime != clip.isLooping ||
+                    animation.LoopTime != (animation.Name == "Early"))
+                    throw new InvalidDataException("Wrong source take or loop setting.");
+                Check(animation.Duration, clip.length, TransformTolerance, "duration");
+                if (animation.Name is "Still" or "Outside")
+                {
+                    Check(animation.StartTime, animation.Name == "Still" ? 1.4 : 65d / 30, TransformTolerance, "empty start");
+                    if (!clip.empty || animation.Transforms.Count != 0 || animation.BlendShapes.Count != 0)
+                        throw new InvalidDataException("Zero-frame slice should be empty.");
+                    continue;
+                }
+                Check(animation.StartTime, animation.Name == "Early" ? 25d / 30 : 1.6, TransformTolerance, "start");
+                foreach (float time in new[] { 0, clip.length / 2, clip.length })
+                {
+                    clip.SampleAnimation(clone, time);
+                    result.SampleAnimation(animation, time);
+                    Check(Vector3.Distance(arm.localPosition, restored.localPosition), 0, TransformTolerance, "split position");
+                    Check(Quaternion.Angle(arm.localRotation, restored.localRotation), 0, RotationTolerance, "split rotation");
+                    Check(Vector3.Distance(arm.localScale, restored.localScale), 0, TransformTolerance, "split scale");
+                    Check(skin.GetBlendShapeWeight(shape), renderer.GetBlendShapeWeight(index), WeightTolerance, "split weight");
+                }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(clone); }
+        Debug.Log("CLIP_SELECTION_OK");
     }
 
     private static (Transform Arm, SkinnedMeshRenderer Skin, int Shape) FindTargets(GameObject root)

@@ -105,3 +105,51 @@ text += f'''Takes:  {{
 }}
 '''
 (directory / "Animated.fbx").write_text(text, encoding="utf-8")
+
+# An unkeyed node is not a track. Equal-valued keys still define a clip.
+empty = "".join(line for line in text.splitlines(keepends=True) if ',"d|' not in line)
+(directory / "EmptyTake.fbx").write_text(empty)
+constant = text
+for _, defaults, channel, endpoint, _, _ in channels:
+    pair = f"a: {defaults[channel]},{endpoint}\n        }}\n        KeyAttrFlags"
+    constant = constant.replace(pair, f"a: {defaults[channel]},{defaults[channel]}\n        }}\n        KeyAttrFlags")
+(directory / "Constant.fbx").write_text(constant)
+
+# Place the source take at seconds 1..2. The clip frame numbers are absolute.
+shifted = text.replace(f"0,{FBX_SECOND}", f"{FBX_SECOND},{2*FBX_SECOND}")
+shifted = shifted.replace(f'"KTime", "Time", "",{FBX_SECOND}\n', f'"KTime", "Time", "",{2*FBX_SECOND}\n')
+shifted = shifted.replace('"KTime", "Time", "",0\n', f'"KTime", "Time", "",{FBX_SECOND}\n')
+(directory / "Split.fbx").write_text(shifted)
+(directory / "Split.fbx.meta").write_text("""fileFormatVersion: 2
+guid: 1234567890abcdef1234567890abcdef
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    clipAnimations:
+    - serializedVersion: 16
+      name: Early
+      takeName: Motion
+      firstFrame: 25
+      lastFrame: 42
+      loopTime: 1
+    - serializedVersion: 16
+      name: Late
+      takeName: Motion
+      firstFrame: 48
+      lastFrame: 65
+      loopTime: 0
+    - serializedVersion: 16
+      name: Still
+      takeName: Motion
+      firstFrame: 42
+      lastFrame: 42
+      loopTime: 0
+    - serializedVersion: 16
+      name: Outside
+      takeName: Motion
+      firstFrame: 65
+      lastFrame: 70
+      loopTime: 0
+  importAnimation: 1
+  animationType: 2
+""")

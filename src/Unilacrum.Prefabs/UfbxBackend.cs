@@ -37,7 +37,8 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
-        readonly bool sort, preserve, normals, tangents, rotate, animation, weld;
+        readonly bool sort, preserve, normals, tangents, rotate, weld;
+        readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
@@ -56,7 +57,7 @@ public sealed class UfbxBackend : IModelImportBackend
             rotate = ul_setting(scene, 3) < 0;
             if (Enumerable.Range(4, 2).Any(i => ul_count(scene, i) != 0))
                 throw new NotSupportedException("Cameras and lights are unsupported.");
-            var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, allowMaterials: true);
+            var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
@@ -106,7 +107,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
                 foreach (var child in ordered) queue.Enqueue(child);
             }
-            if (animation) ReadAnimations(synthetic);
+            if (animation.Enabled) ReadAnimations(synthetic);
             result.Validate();
             return result;
         }
@@ -161,16 +162,45 @@ public sealed class UfbxBackend : IModelImportBackend
                 rotation, new Vector3(t[7], t[8], t[9]));
         }
 
+        readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
+            double Rate, bool LoopTime);
+
+        IEnumerable<Clip> Clips()
+        {
+            var takes = new Dictionary<string, Clip?>(StringComparer.Ordinal);
+            int count = ul_count(scene, 3);
+            for (int i = 0; i < count; i++)
+            {
+                var info = new double[3];
+                string name = Text(ul_clip(scene, i, info));
+                var clip = new Clip(i, name, "", info[0], info[1], info[2], false);
+                if (animation.Clips.Count == 0) yield return clip;
+                else if (!takes.TryAdd(name, clip)) takes[name] = null;
+            }
+
+            // The importer list selects and orders slices, including multiple slices of one take.
+            foreach (var range in animation.Clips)
+            {
+                var key = range.Take.Length == 0 && count == 1 ? takes.Keys.Single() : range.Take;
+                if (!takes.TryGetValue(key, out var match) || match is not Clip take)
+                    throw new InvalidDataException("Missing or ambiguous FBX animation take.");
+                // Frames are absolute, including for takes with nonzero local start.
+                double start = range.First / take.Rate, end = range.Last / take.Rate;
+                // Unity preserves pre-roll, clips the tail, and emits an empty clip
+                // for a requested interval entirely outside the take.
+                end = end <= take.Start ? start : Math.Max(start, Math.Min(end, take.End));
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime);
+            }
+        }
+
         void ReadAnimations(Node synthetic)
         {
             // Bound aggregate sample storage before allocating arrays for untrusted timelines.
             long remaining = 16 * 1024 * 1024;
-            int clips = ul_count(scene, 3);
-            for (int i = 0; i < clips; i++)
+            foreach (var clip in Clips())
             {
-                var info = new double[3];
-                string label = Text(ul_clip(scene, i, info));
-                double start = info[0], duration = info[1] - start, rate = info[2];
+                int i = clip.Stack;
+                double start = clip.Start, duration = clip.End - start, rate = clip.Rate;
                 int count = SceneAnimation.GetSampleCount(duration, rate);
                 var transforms = new List<TransformTrack>();
                 var shapes = new List<BlendShapeTrack>();
@@ -186,7 +216,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     var samples = new T[count];
                     for (int k = 0; k < count; k++)
                     {
-                        double time = k == count - 1 ? info[1] : start + k / rate;
+                        double time = k == count - 1 ? clip.End : start + k / rate;
                         if (ul_sample(scene, i, target, d, c, time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
@@ -213,8 +243,16 @@ public sealed class UfbxBackend : IModelImportBackend
                         }
                     }
                 }
-                if (transforms.Count + shapes.Count > 0)
-                    result.AddAnimation(new SceneAnimation(label, start, duration, rate, transforms, shapes));
+                if (transforms.Count + shapes.Count == 0) continue;
+                // A zero-frame slice of a keyed take imports as a one-second empty clip.
+                if (duration == 0)
+                {
+                    duration = 1;
+                    transforms.Clear();
+                    shapes.Clear();
+                }
+                result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
+                    clip.Take, clip.LoopTime));
             }
         }
 
