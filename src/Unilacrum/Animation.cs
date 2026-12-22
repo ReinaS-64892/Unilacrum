@@ -58,10 +58,20 @@ namespace Unilacrum
         public IReadOnlyList<TransformTrack> Transforms { get; }
         public IReadOnlyList<BlendShapeTrack> BlendShapes { get; }
         public int SampleCount { get; }
+        public string TakeName { get; }
+        public bool LoopTime { get; }
+        internal uint RequiredMinor => TakeName.Length != 0 || LoopTime ? 14u : 10u;
 
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes = null)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, "", false) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime)
         {
+            TakeName = takeName ?? throw new ArgumentNullException(nameof(takeName));
+            LoopTime = loopTime;
             if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(startTime))
                 throw new InvalidDataException("An animation must have a name and a finite start time.");
             Name = name;
@@ -145,7 +155,8 @@ namespace Unilacrum
         internal static SceneAnimation FromWire(Wire.Animation data) =>
             new SceneAnimation(data.Name, data.StartTime, data.Duration, data.FrameRate,
                 data.Transforms.Select(track => new TransformTrack(track.NodeId, ReadTransforms(track.Samples))),
-                data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)));
+                data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
+                data.TakeName, data.LoopTime);
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -159,7 +170,11 @@ namespace Unilacrum
 
         internal Wire.Animation ToWire()
         {
-            var data = new Wire.Animation { Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate };
+            var data = new Wire.Animation
+            {
+                Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                TakeName = TakeName, LoopTime = LoopTime
+            };
             foreach (var track in Transforms)
             {
                 var entry = new Wire.Animation.Types.TransformTrack { NodeId = track.NodeId };
@@ -201,7 +216,7 @@ namespace Unilacrum
             if (clip == null) throw new ArgumentNullException(nameof(clip));
             Data.Animations.Add(clip.ToWire());
             animations.Add(clip);
-            if (Manifest.Minor < 10) Manifest.Minor = 10;
+            if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
         }
 
         private void ValidateAnimations()
@@ -210,6 +225,7 @@ namespace Unilacrum
             var targets = nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
             foreach (var clip in animations)
             {
+                if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
                 foreach (var track in clip.Transforms)
                     if (!targets.ContainsKey(track.NodeId))
                         throw new InvalidDataException($"Unresolved transform target '{track.NodeId}' in animation '{clip.Name}'.");
@@ -218,7 +234,6 @@ namespace Unilacrum
                         !node.Deformation.Frames.Any(frame => frame.Name == track.ShapeName))
                         throw new InvalidDataException($"Unresolved blend shape '{track.ShapeName}' on '{track.NodeId}' in animation '{clip.Name}'.");
             }
-            if (Manifest.Minor < 10) Manifest.Minor = 10;
         }
     }
 }

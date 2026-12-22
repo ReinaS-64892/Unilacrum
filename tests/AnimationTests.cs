@@ -40,6 +40,32 @@ public class AnimationTests
     }
 
     [Fact]
+    public void ExplicitClipPreservesSourceTakeAndLoopFlagWithoutWrappingSamples()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("node", "Node");
+        var track = new TransformTrack("node", [Pose(0), Pose(1)]);
+        scene.AddAnimation(new SceneAnimation("Slice", 1.1, .1, 10, [track], null, "Motion", true));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 14 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = Assert.Single(ScenePackage.Read(bytes).Animations);
+        Assert.Equal("Slice", clip.Name);
+        Assert.Equal("Motion", clip.TakeName);
+        Assert.True(clip.LoopTime);
+        Assert.Equal(1.1, clip.StartTime);
+        Assert.Equal(Pose(1).Position, clip.Sample(Assert.Single(clip.Transforms), .15).Position);
+    }
+
+    [Fact]
     public void ProtobufPreservesClipsAndDuplicateNames()
     {
         var scene = new SceneDocument();
