@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
@@ -47,9 +46,9 @@ namespace Unilacrum
         {
             Name = name ?? throw new ArgumentNullException(nameof(name));
             FrameWeight = frameWeight;
-            DeltaVertices = Array.AsReadOnly(deltaVertices.ToArray());
-            DeltaNormals = deltaNormals == null ? Array.Empty<Vector3>() : Array.AsReadOnly(deltaNormals.ToArray());
-            DeltaTangents = deltaTangents == null ? Array.Empty<Vector3>() : Array.AsReadOnly(deltaTangents.ToArray());
+            DeltaVertices = BlendDeltas.Freeze(deltaVertices);
+            DeltaNormals = deltaNormals == null ? Array.Empty<Vector3>() : BlendDeltas.Freeze(deltaNormals);
+            DeltaTangents = deltaTangents == null ? Array.Empty<Vector3>() : BlendDeltas.Freeze(deltaTangents);
             Weight = weight;
         }
     }
@@ -77,8 +76,8 @@ namespace Unilacrum
             if (data == null) return null;
             var deformation = new SceneDeformation(data.Bones.Select(ReadBone),
                 data.Influences.Select(i => new SceneInfluence(i.Vertex, i.Bone, i.Weight)),
-                data.Frames.Select(f => new SceneBlendFrame(f.Name, f.FrameWeight, ReadDeltas(f.DeltaVertices),
-                    ReadDeltas(f.DeltaNormals), ReadDeltas(f.DeltaTangents), f.Weight)), data.RootBoneId);
+                data.Frames.Select(f => new SceneBlendFrame(f.Name, f.FrameWeight, BlendDeltas.Read(f.DeltaVertices, f.SparseVertices),
+                    BlendDeltas.Read(f.DeltaNormals, f.SparseNormals), BlendDeltas.Read(f.DeltaTangents, f.SparseTangents), f.Weight)), data.RootBoneId);
             return deformation.IsEmpty ? null : deformation;
         }
 
@@ -107,9 +106,9 @@ namespace Unilacrum
                 {
                     Name = frame.Name, FrameWeight = frame.FrameWeight, Weight = frame.Weight
                 };
-                WriteDeltas(entry.DeltaVertices, frame.DeltaVertices);
-                WriteDeltas(entry.DeltaNormals, frame.DeltaNormals);
-                WriteDeltas(entry.DeltaTangents, frame.DeltaTangents);
+                entry.SparseVertices = BlendDeltas.Write(entry.DeltaVertices, frame.DeltaVertices);
+                entry.SparseNormals = BlendDeltas.Write(entry.DeltaNormals, frame.DeltaNormals);
+                entry.SparseTangents = BlendDeltas.Write(entry.DeltaTangents, frame.DeltaTangents);
                 data.Frames.Add(entry);
             }
             return data;
@@ -122,23 +121,6 @@ namespace Unilacrum
             return new SceneBone(bone.NodeId, new Matrix4x4(
                 m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
                 m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]));
-        }
-
-        private static IEnumerable<Vector3> ReadDeltas(RepeatedField<float> values)
-        {
-            if (values.Count % 3 != 0) throw new InvalidDataException("Expected xyz blend frame deltas.");
-            for (int i = 0; i < values.Count; i += 3)
-                yield return new Vector3(values[i], values[i + 1], values[i + 2]);
-        }
-
-        private static void WriteDeltas(RepeatedField<float> values, IReadOnlyList<Vector3> deltas)
-        {
-            foreach (var delta in deltas)
-            {
-                values.Add(delta.X);
-                values.Add(delta.Y);
-                values.Add(delta.Z);
-            }
         }
     }
 
@@ -176,6 +158,9 @@ namespace Unilacrum
                 }
                 ValidateInfluences(node.Id, deformation, mesh.Vertices.Count);
                 ValidateFrames(node.Id, deformation.Frames, mesh.Vertices.Count);
+                if (Manifest.Minor < 13 && node.Data.Deformation.Frames.Any(f =>
+                    f.SparseVertices != null || f.SparseNormals != null || f.SparseTangents != null))
+                    Manifest.Minor = 13;
                 if (Manifest.Minor < 9) Manifest.Minor = 9;
             }
         }
@@ -218,7 +203,7 @@ namespace Unilacrum
         }
 
         private static bool ValidDeltas(IReadOnlyList<Vector3> deltas, int vertexCount, bool optional) =>
-            (deltas.Count == vertexCount || optional && deltas.Count == 0) && deltas.All(Finite);
+            (deltas.Count == vertexCount || optional && deltas.Count == 0) && (deltas is BlendDeltas || deltas.All(Finite));
 
         private static bool Finite(Matrix4x4 m) =>
             float.IsFinite(m.M11) && float.IsFinite(m.M12) && float.IsFinite(m.M13) && float.IsFinite(m.M14) &&

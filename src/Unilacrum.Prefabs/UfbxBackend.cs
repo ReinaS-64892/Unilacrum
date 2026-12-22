@@ -427,18 +427,23 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             if (mesh.Normals.Count == 0) return null;
             var result = new Vector3[deltas.Length];
+            var affected = new bool[deltas.Length];
             Vector3 Point(int i) => mesh.Vertices[i] + deltas[i];
             var indices = mesh.Triangles;
             for (int i = 0; i < indices.Count; i += 3)
             {
                 int a = indices[i], b = indices[i+1], c = indices[i+2];
+                // Preserve authored normals outside the moved vertices' one-ring.
+                if (deltas[a] != Vector3.Zero || deltas[b] != Vector3.Zero || deltas[c] != Vector3.Zero)
+                    affected[a] = affected[b] = affected[c] = true;
                 var normal = Vector3.Cross(Point(b) - Point(a), Point(c) - Point(a));
                 result[a] += normal;
                 result[b] += normal;
                 result[c] += normal;
             }
             for (int i = 0; i < result.Length; i++)
-                if (result[i].LengthSquared() > 0) result[i] = Vector3.Normalize(result[i]) - mesh.Normals[i];
+                result[i] = affected[i] && result[i].LengthSquared() > 0
+                    ? Vector3.Normalize(result[i]) - mesh.Normals[i] : Vector3.Zero;
             return result;
         }
     }

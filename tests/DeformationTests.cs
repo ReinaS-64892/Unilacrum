@@ -15,6 +15,74 @@ public class DeformationTests
     }
 
     [Fact]
+    public void SparseFramesPreserveTinyDeltasEmptyChannelsAndRandomAccess()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("model", "Model");
+        var points = Enumerable.Range(0, 4096).Select(i => new Vector3(i, i % 2, 0)).ToArray();
+        node.MeshId = scene.AddMesh("mesh", points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("mat", Vector3.One).Id;
+        var values = new Vector3[points.Length];
+        values[0] = Vector3.UnitX;
+        values[18] = new Vector3(float.Epsilon, -1e-17f, 0);
+        values[^1] = Vector3.UnitZ;
+        var zeros = new Vector3[points.Length];
+        node.SetDeformation([], [], [new("shape", 100, values, zeros)]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        {
+            Assert.True(zip.GetEntry("scene.pb").Length < points.Length * 12 + 512);
+            using var manifest = zip.GetEntry("manifest.pb").Open();
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 13 }, prefix);
+        }
+        bytes.Position = 0;
+        var frame = ScenePackage.Read(bytes).Nodes.Single().Deformation.Frames.Single();
+        Assert.Equal(values, frame.DeltaVertices);
+        Assert.Equal(values[18], frame.DeltaVertices[18]);
+        Assert.Equal(Vector3.Zero, frame.DeltaVertices[19]);
+        Assert.Equal(values[^1], frame.DeltaVertices[^1]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => frame.DeltaVertices[points.Length]);
+        Assert.Equal(zeros, frame.DeltaNormals);
+        Assert.Empty(frame.DeltaTangents);
+    }
+
+    [Theory]
+    [InlineData(1)] // duplicate
+    [InlineData(0)] // out of order
+    [InlineData(64)] // past last vertex
+    public void RejectsMalformedSparseIndices(byte lastIndex)
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("model", "Model");
+        node.MeshId = scene.AddMesh("mesh", new Vector3[64], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("mat", Vector3.One).Id;
+        var deltas = new Vector3[64];
+        deltas[1] = deltas[63] = Vector3.UnitX;
+        node.SetDeformation([], [], [new("frame", 100, deltas)]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Update, true))
+        using (var entry = zip.GetEntry("scene.pb").Open())
+        {
+            var data = new byte[entry.Length];
+            entry.ReadExactly(data);
+            // SparseDeltas count=64, packed indices=[1,63], then six packed floats.
+            int offset = data.AsSpan().IndexOf(new byte[] { 8, 64, 18, 2, 1, 63, 26, 24 });
+            Assert.True(offset >= 0);
+            entry.Position = offset + 5;
+            entry.WriteByte(lastIndex);
+        }
+        bytes.Position = 0;
+        var error = Assert.Throws<InvalidDataException>(() => ScenePackage.Read(bytes));
+        Assert.Contains("sparse blend shape index", error.Message);
+    }
+
+    [Fact]
     public void SkinAndBlendFramesSurviveExchange()
     {
         var scene = CreateScene(out var node);

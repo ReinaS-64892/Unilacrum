@@ -92,12 +92,21 @@ message Deformation {
     int32 bone = 2;
     float weight = 3;
   }
+  // 1.13. One sparse channel replaces its dense counterpart. Missing entries are zero.
+  message SparseDeltas {
+    int32 count = 1;
+    repeated int32 indices = 2; // Strictly increasing vertex indices.
+    repeated float values = 3; // xyz per index.
+  }
   message BlendFrame {
     string name = 1;
     float frame_weight = 2;
     repeated float delta_vertices = 3; // xyz per vertex in mesh order.
     repeated float delta_normals = 4; // optional xyz per vertex.
     repeated float delta_tangents = 5; // optional xyz per vertex.
+    SparseDeltas sparse_vertices = 7;
+    SparseDeltas sparse_normals = 8;
+    SparseDeltas sparse_tangents = 9;
     float weight = 6; // Current renderer weight in percent, shared by frames of a shape.
   }
 }
