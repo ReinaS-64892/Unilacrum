@@ -205,7 +205,34 @@ namespace Unilacrum
             return copy;
         }
 
+        public SceneHumanMotion? HumanMotion { get; private set; }
+
+        public SceneAnimation WithHumanMotion(SceneHumanMotion motion)
+        {
+            if (motion == null) throw new ArgumentNullException(nameof(motion));
+            if (motion.Samples.Count != SampleCount) throw new InvalidDataException("Human motion does not match the clip grid.");
+            var copy = (SceneAnimation)MemberwiseClone();
+            copy.HumanMotion = motion;
+            if (AdditiveReference is { UsesPreview: false } reference)
+                copy.AdditiveReference = new AdditiveReferencePose(reference.Frame, copy, null);
+            return copy;
+        }
+
+        public SceneHumanPose SampleHumanPose(double time)
+        {
+            var motion = HumanMotion ?? throw new InvalidOperationException("The clip has no human motion.");
+            var (first, second, amount) = SampleInterval(time, motion.Samples.Count);
+            var a = motion.Samples[first];
+            if (amount == 0 || first == second) return a;
+            var b = motion.Samples[second];
+            var muscles = new float[a.Muscles.Count];
+            for (int i = 0; i < muscles.Length; i++) muscles[i] = Lerp(a.Muscles[i], b.Muscles[i], amount);
+            return new SceneHumanPose(Lerp(a.BodyPosition, b.BodyPosition, amount),
+                Quaternion.Slerp(a.BodyRotation, b.BodyRotation, (float)amount), muscles);
+        }
+
         internal uint RequiredMinor =>
+            HumanMotion != null ? 33u :
             AdditiveReference != null ? 32u :
             LoopPose || CycleOffset != 0 ? 31u :
             !RootSettings.IsDefault ? 30u :
@@ -506,8 +533,9 @@ namespace Unilacrum
 
         private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
-        internal static SceneAnimation FromWire(Wire.Animation data) =>
-            new SceneAnimation(data.Name, data.StartTime, data.Duration, data.FrameRate,
+        internal static SceneAnimation FromWire(Wire.Animation data)
+        {
+            var clip = new SceneAnimation(data.Name, data.StartTime, data.Duration, data.FrameRate,
                 data.Transforms.Select(track => new TransformTrack(track.NodeId, ReadTransforms(track.Samples))),
                 data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
                 data.TakeName, data.LoopTime,
@@ -521,6 +549,9 @@ namespace Unilacrum
                 data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
                     ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
                 RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
+            if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
+            return clip;
+        }
 
         private static TransformTrack? ReadTrack(Wire.Animation.Types.TransformTrack? track) =>
             track == null ? null : new TransformTrack(track.NodeId, ReadTransforms(track.Samples));
@@ -540,6 +571,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                HumanMotion = HumanMotion?.ToWire(),
                 RootSettings = RootSettings.ToWire(), LoopPose = LoopPose, CycleOffset = CycleOffset,
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
@@ -630,6 +662,14 @@ namespace Unilacrum
         }
 
         public IReadOnlyList<SceneAnimation> Animations { get; }
+
+        public void SetHumanMotion(int animationIndex, SceneHumanMotion motion)
+        {
+            var clip = animations[animationIndex].WithHumanMotion(motion);
+            Data.Animations[animationIndex].HumanMotion = motion.ToWire();
+            animations[animationIndex] = clip;
+            if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
+        }
 
         public void AddAnimation(SceneAnimation clip)
         {

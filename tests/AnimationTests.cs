@@ -6,6 +6,48 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void HumanMotionRoundTripsNamedMusclesAndSamplesPartialFinalFrame()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        var clip = new SceneAnimation("Move", 0, .75, 2, []).WithAdditiveReference(0);
+        scene.AddAnimation(clip);
+        var muscles = new[] { -1.5f, 0f };
+        var first = new SceneHumanPose(Vector3.Zero, Quaternion.Identity, muscles);
+        muscles[0] = 1.5f;
+        var last = new SceneHumanPose(Vector3.UnitY, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1), muscles);
+        scene.SetHumanMotion(0, new SceneHumanMotion(["Spine Front-Back", "Head Turn Left-Right"], [first, first, last]));
+        Assert.Null(clip.HumanMotion);
+        Assert.Same(scene.Animations[0], scene.Animations[0].AdditiveReference.Source);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 33 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = Assert.Single(ScenePackage.Read(bytes).Animations);
+        Assert.Same(copy, copy.AdditiveReference.Source);
+        Assert.Equal("Spine Front-Back", copy.HumanMotion.MuscleNames[0]);
+        Assert.Equal(-1.5f, copy.SampleHumanPose(-1).Muscles[0]);
+        Assert.Equal(1.5f, copy.SampleHumanPose(2).Muscles[0]);
+        var middle = copy.SampleHumanPose(.625);
+        Assert.Equal(.5f, middle.BodyPosition.Y);
+        Assert.Equal(MathF.Sin(.25f), middle.BodyRotation.Y, 6);
+        Assert.Equal(0, middle.Muscles[0]);
+        Assert.Throws<InvalidOperationException>(() => clip.SampleHumanPose(0));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanPose(Vector3.Zero, Quaternion.Identity, [float.NaN]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanPose(Vector3.Zero, default, [0]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["a", "a"], [first]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["a"], [first]));
+        Assert.Throws<InvalidDataException>(() => clip.WithHumanMotion(new SceneHumanMotion(["a", "b"], [first])));
+    }
+
+    [Fact]
     public void AdditiveClipsShareTheirSourceTakeAcrossPackageRoundTrips()
     {
         var scene = new SceneDocument();

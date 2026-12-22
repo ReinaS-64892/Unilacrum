@@ -510,3 +510,24 @@ ModelImporter:
       additiveReferencePoseFrame: {origin + frame}
 """
     (directory / f"{name}.fbx.meta").write_text(meta)
+
+# Four keyed channels on a mapped human skeleton. The target rig has longer legs.
+for i, (model, rotations) in enumerate([
+    ("Wave", [(12, "Z", 35), (13, "Y", 40), (6, "Y", 25), (3, "X", 12)]),
+    ("Stride", [(7, "X", 26), (8, "X", -40), (15, "X", -12), (4, "Y", 15)]),
+]):
+    rig = (directory / "AutoHuman.fbx").read_text()
+    data = animate(rig, 46, [
+        ("R", {"X": 0, "Y": 0, "Z": 0}, axis, angle, target, "Lcl Rotation")
+        for target, axis, angle in rotations
+    ])
+    (directory / f"{model}.fbx").write_text(data)
+    (directory / f"{model}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 548a97de153e4cff9734d10d1b88716{i}
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 3
+  avatarSetup: 1
+  animations:
+    animationCompression: 0
+""")

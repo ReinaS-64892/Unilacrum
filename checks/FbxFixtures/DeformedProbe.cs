@@ -336,6 +336,76 @@ public static class DeformedProbe
         Debug.Log("HUMANOID_OK");
     }
 
+    private static void VerifyHumanMotion(string model)
+    {
+        var clip = AssetDatabase.LoadAllAssetsAtPath($"Assets/{model}.fbx").OfType<AnimationClip>()
+            .Single(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal));
+        var curves = AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator) && b.path == "")
+            .ToDictionary(b => b.propertyName, b => AnimationUtility.GetEditorCurve(clip, b));
+        using var input = File.OpenRead(model + ".ulac");
+        var scene = ScenePackage.Read(input);
+        var animation = scene.Animations.Single();
+        if (!clip.humanMotion || animation.Transforms.Count != 4 || animation.SampleCount != 31)
+            throw new InvalidDataException("Missing animated Humanoid fixture.");
+        using (var source = UnityScene.Export(scene))
+        {
+            var tracked = animation.Transforms.Select(t => source.IdMap[t.NodeId].transform).ToArray();
+            var original = tracked.Select(t => t.localRotation).ToArray();
+            scene.SetHumanMotion(0, HumanMotion.Capture(source, scene.Roots.Single().Id, animation));
+            for (int i = 0; i < tracked.Length; i++)
+                CheckBoneRotation(original[i], tracked[i].localRotation, "restored source pose");
+        }
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var saved = ScenePackage.Read(bytes).Animations.Single();
+        var names = HumanTrait.MuscleName;
+        if (!saved.HumanMotion.MuscleNames.SequenceEqual(names)) throw new InvalidDataException("Muscle names changed.");
+
+        using var targetInput = File.OpenRead("TallHuman.ulac");
+        var targetScene = ScenePackage.Read(targetInput);
+        using var target = UnityScene.Export(targetScene);
+        var expected = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/TallHuman.fbx"));
+        try
+        {
+            var animator = expected.GetComponent<Animator>();
+            using var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+            var bones = target.Roots.Single().GetComponentsInChildren<Transform>(true).ToDictionary(t => t.name);
+            var reference = expected.GetComponentsInChildren<Transform>(true);
+            for (int frame = 0; frame < saved.SampleCount; frame++)
+            {
+                float t = frame / clip.frameRate;
+                float V(string property) => curves[property].Evaluate(t);
+                var pose = new HumanPose
+                {
+                    bodyPosition = new Vector3(V("RootT.x"), V("RootT.y"), V("RootT.z")),
+                    bodyRotation = new Quaternion(V("RootQ.x"), V("RootQ.y"), V("RootQ.z"), V("RootQ.w")).normalized,
+                    muscles = names.Select(n => curves.TryGetValue(n, out var curve) ? curve.Evaluate(t) : 0f).ToArray()
+                };
+                var sample = saved.HumanMotion.Samples[frame];
+                var p = sample.BodyPosition;
+                var q = sample.BodyRotation;
+                string label = model + " frame " + frame;
+                CheckVector(pose.bodyPosition, new Vector3(p.X, p.Y, p.Z), label + " body");
+                CheckBoneRotation(pose.bodyRotation, new Quaternion(q.X, q.Y, q.Z, q.W), label + " orientation");
+                for (int i = 0; i < names.Length; i++)
+                    CheckNumber(pose.muscles[i], sample.Muscles[i], label + " " + names[i]);
+                handler.SetHumanPose(ref pose);
+                HumanMotion.Apply(target, targetScene.Roots.Single().Id, saved, frame / saved.FrameRate);
+                foreach (var bone in reference)
+                {
+                    if (bone == expected.transform) continue;
+                    var actual = bones[bone.name];
+                    CheckVector(bone.position, actual.position, label + " " + bone.name + " position");
+                    CheckBoneRotation(bone.rotation, actual.rotation, label + " " + bone.name + " rotation");
+                }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(expected); }
+        NumericChecks.Report("human-motion-" + model);
+        Debug.Log("HUMAN_MOTION_OK " + model);
+    }
+
     public static void VerifyAll()
     {
         FbxProbe.Verify();
@@ -345,6 +415,8 @@ public static class DeformedProbe
         VerifyHumanoid("Human");
         VerifyHumanoid("AutoHuman");
         VerifyHumanoid("TallHuman");
+        VerifyHumanMotion("Wave");
+        VerifyHumanMotion("Stride");
         VerifyHumanoid("PrefixHuman");
         VerifyHumanoid("SideHuman");
         VerifyHumanoid("NestedHuman");

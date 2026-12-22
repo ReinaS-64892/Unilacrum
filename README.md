@@ -422,7 +422,7 @@ Unity ラッパーには時刻指定の方法が 2 つある。
 Unity のキー削減後の複雑な軌道、Animator Controller の遷移やレイヤー合成、
 Humanoid のルートモーションには未対応。
 
-FBX 本体の元のカーブや接線、Humanoid のリターゲット、
+FBX 本体の元のカーブや接線、
 Unity の AnimationClip アセット生成には未対応。アニメーションを含むシーンの YAML 出力と
 独自 Bundle 出力はデータの欠落を防ぐため拒否する。
 
@@ -521,6 +521,34 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 `(Clone)` は比較時に取り除く。独自の命名、極端な腕の向きや
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
 Prefab YAML と独自 AssetBundle への Humanoid Avatar 出力には未対応。
+
+**Humanoid の姿勢を体格の異なるリグに適用する**
+
+ufbx で取り込んだローカル Transform から、Unity ラッパーで `HumanPoseHandler` を使って
+体の位置・向きと筋肉の値を求められる。筋肉名は `HumanTrait.MuscleName` に従い、
+値が ±1 を超えてもそのまま保持する。変換には Unity が必要で、CLI の FBX インポートだけでは
+筋肉値は生成しない。保存した `SceneAnimation.HumanMotion` は Unity に依存せず、
+`clip.SampleHumanPose(seconds)` でフレーム間の姿勢も評価できる。
+
+```csharp
+// scene と targetScene はそれぞれ Humanoid Avatar を持つ単一ルートの SceneDocument。
+using (var source = UnityScene.Export(scene))
+{
+    var root = scene.Roots.Single().Id;
+    var motion = HumanMotion.Capture(source, root, scene.Animations[0]);
+    scene.SetHumanMotion(0, motion);
+}
+ScenePackage.Write(output, scene);
+using var target = UnityScene.Export(targetScene);
+HumanMotion.Apply(target, targetScene.Roots.Single().Id, scene.Animations[0], 0.5);
+```
+
+`Capture` はクリップの各フレームでボーンの姿勢を評価し、終了時に元の Transform を復元する。
+`SetHumanMotion` は指定したクリップを置き換え、元のローカルカーブも保持する。
+`Apply` は保存した名前を対象の筋肉に対応付け、対象 Avatar の体格と関節制限を使う。
+省略された筋肉の入力はゼロ。検証では上半身と脚の自作モーションを使い、Unity が生成した
+RootT・RootQ と筋肉カーブの値、さらにそれらを脚の長い別の Avatar に適用した姿勢を比較する。
+手足の IK 目標カーブ、足接地の補正、Animator 全体の再生結果はこの比較に含めない。
 
 Humanoid で外部 Avatar を指定した場合（`avatarSetup: 2`）は、
 `SceneNode.HumanoidAvatarSource` に GUID・fileID・type を保持する。
@@ -835,7 +863,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は Humanoid の筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

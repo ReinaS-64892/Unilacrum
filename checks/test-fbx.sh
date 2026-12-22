@@ -169,9 +169,9 @@ META
             "$guid" "$setting" > "$p/Assets/Flex$mode.fbx.meta"
         import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
     done
-    python3 checks/FbxFixtures/animated.py "$p/Assets"
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
-    for model in Human AutoHuman TallHuman PrefixHuman SideHuman NestedHuman ScaledHuman AposeHuman OffsetHuman BentHuman MildHuman FingerHuman JointHuman PartialHuman CurlHuman SingleSpine ShortChest UpperTorso NumberedTorso LowShoulders Torso{4..11} SourceSnapshot; do
+    python3 checks/FbxFixtures/animated.py "$p/Assets"
+    for model in Wave Stride Human AutoHuman TallHuman PrefixHuman SideHuman NestedHuman ScaledHuman AposeHuman OffsetHuman BentHuman MildHuman FingerHuman JointHuman PartialHuman CurlHuman SingleSpine ShortChest UpperTorso NumberedTorso LowShoulders Torso{4..11} SourceSnapshot; do
         import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
     done
     for model in Sample Deformed Animated VisibilityOnlyShape VisibilityOnlySkin; do
@@ -226,6 +226,8 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F HUMAN_SOURCE_OK "$work/verify.log"
+    grep -F "HUMAN_MOTION_OK Wave" "$work/verify.log"
+    grep -F "HUMAN_MOTION_OK Stride" "$work/verify.log"
     grep -F HUMANOID_OK "$work/verify.log"
     grep -F AVATARS_OK "$work/verify.log"
     grep -F COLLIDERS_OK "$work/verify.log"

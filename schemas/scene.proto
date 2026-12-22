@@ -43,6 +43,11 @@ message Animation {
   bool loop_pose = 16; // 1.31. Apply pose correction during looping playback.
   float cycle_offset = 17; // Normalized phase, in cycles.
   AdditiveReference additive_reference = 18; // 1.32. Absent when Additive Reference Pose is disabled.
+  HumanMotion human_motion = 19; // 1.33. Portable Humanoid poses on the clip grid.
+  message HumanMotion {
+    repeated string muscle_names = 1;
+    repeated float samples = 2; // Each frame: normalized body XYZ, rotation XYZW, then one value per name.
+  }
   message AdditiveReference {
     double frame = 1; // Absolute source frame.
     uint32 preview = 2; // Zero selects this clip, otherwise one-based index into animation_previews.
