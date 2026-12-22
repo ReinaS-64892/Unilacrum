@@ -1,4 +1,5 @@
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,6 +209,68 @@ UL_API int UL_CALL ul_corner(void *handle, int mesh_index, int index, float *dat
     return vertex;
 }
 
+static double turn(ufbx_vec3 a, ufbx_vec3 b, ufbx_vec3 c, ufbx_vec3 normal)
+{
+    double x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+    double u = c.x - a.x, v = c.y - a.y, w = c.z - a.z;
+    return (y*w - z*v)*normal.x + (z*u - x*w)*normal.y + (x*v - y*u)*normal.z;
+}
+
+// ModelImporter fixtures sweep toward smaller source X (mirrored in Unity)
+// or larger Y/Z. Equal coordinates are ordered according to winding.
+static int earlier(ufbx_vec3 a, ufbx_vec3 b, int axis, int reverse)
+{
+    int next = (axis + 1) % 3;
+    if (a.v[axis] != b.v[axis]) return axis == 0 ? a.v[axis] > b.v[axis] : a.v[axis] < b.v[axis];
+    return reverse ? a.v[next] < b.v[next] : a.v[next] > b.v[next];
+}
+
+// Sweep the polygon in projected coordinate order. If neither
+// endpoint is a valid ear, let ufbx triangulate the entire face instead.
+static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
+{
+    ufbx_vec3 p[256];
+    if (face.num_indices > 256 || !mesh->vertex_position.exists ||
+        (size_t)face.index_begin + face.num_indices > mesh->num_indices) return 0;
+    ufbx_vec3 normal = ufbx_get_weighted_face_normal(&mesh->vertex_position, face);
+    int dominant = 0;
+    for (int i = 1; i < 3; ++i)
+        if (fabs(normal.v[i]) > fabs(normal.v[dominant])) dominant = i;
+    int axis = (dominant + 1) % 3;
+    int reverse = (axis != 0) != (normal.v[dominant] < 0);
+    int n = (int)face.num_indices, start = 0;
+    for (int i = 0; i < n; ++i) {
+        p[i] = ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i);
+        if (earlier(p[i], p[start], axis, reverse)) start = i;
+    }
+    int lo = start, hi = start + n - 1;
+    while (hi - lo >= 2) {
+        int left = earlier(p[lo % n], p[hi % n], axis, reverse);
+        int accepted = 0;
+        for (int attempt = 0; attempt < 2; ++attempt, left = !left) {
+            int a = hi % n, b = lo % n, c = (left ? lo + 1 : hi - 1) % n;
+            if (!(turn(p[a], p[b], p[c], normal) > 0)) continue;
+            int inside = 0;
+            for (int j = lo + 1; j < hi; ++j) {
+                if (j % n != c && turn(p[a], p[b], p[j % n], normal) >= 0 &&
+                    turn(p[b], p[c], p[j % n], normal) >= 0 && turn(p[c], p[a], p[j % n], normal) >= 0) {
+                    inside = 1;
+                    break;
+                }
+            }
+            if (inside) continue;
+            *out++ = face.index_begin + a;
+            *out++ = face.index_begin + b;
+            *out++ = face.index_begin + c;
+            if (left) ++lo; else --hi;
+            accepted = 1;
+            break;
+        }
+        if (!accepted) return 0;
+    }
+    return 1;
+}
+
 UL_API int UL_CALL ul_mesh_triangles(void *handle, int mesh_index, int *out, uint8_t *quad_start, int triangleCapacity)
 {
     const ufbx_mesh *mesh = get_mesh(handle, mesh_index);
@@ -241,6 +304,8 @@ UL_API int UL_CALL ul_mesh_triangles(void *handle, int mesh_index, int *out, uin
             scratch[4] = base + 1;
             scratch[5] = base + 2;
             count = 2;
+        } else if (face.num_indices > 4 && strip_polygon(scratch, mesh, face)) {
+            count = face.num_indices - 2;
         } else {
             count = ufbx_triangulate_face(scratch, scratch_count, mesh, face);
         }

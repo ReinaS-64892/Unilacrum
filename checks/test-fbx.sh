@@ -45,8 +45,9 @@ if [[ $backend == ufbx ]]; then
     import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
     python3 checks/FbxFixtures/quads.py "$p/Assets"
-    for quad in "$p"/Assets/Quad*.fbx; do
-        import_model "$quad" "$p/$(basename "$quad" .fbx).ulac"
+    python3 checks/FbxFixtures/ngons.py "$p/Assets"
+    for polygon in "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
+        import_model "$polygon" "$p/$(basename "$polygon" .fbx).ulac"
     done
     for name in Weld Seam NearUV FarUV NearNormal FarNormal Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"

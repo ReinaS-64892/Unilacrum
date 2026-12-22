@@ -104,9 +104,16 @@ public static class DeformedProbe
             VerifyWeld("Quad" + shape + "Rotated", 4);
         }
         NumericChecks.Report("quads");
+        for (int n = 5; n <= 9; n++)
+            foreach (var kind in new[] { "Round", "Notch" })
+                VerifyWeld($"Ngon{n}{kind}", n, n - 2);
+        for (int axis = 0; axis < 3; axis++)
+            for (int reverse = 0; reverse < 2; reverse++)
+                VerifyWeld($"NgonAxis{axis}_{reverse}", 7, 5);
+        NumericChecks.Report("ngons");
     }
 
-    private static void VerifyWeld(string name, int expected)
+    private static void VerifyWeld(string name, int expected, int triangles = 2)
     {
         var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
         var source = asset.GetComponentInChildren<MeshFilter>().sharedMesh;
@@ -114,19 +121,21 @@ public static class DeformedProbe
         using var result = UnityScene.Export(ScenePackage.Read(input));
         var copy = result.Roots.Single().GetComponentInChildren<MeshFilter>().sharedMesh;
         if (source.vertexCount != expected || copy.vertexCount != expected ||
-            source.triangles.Length != 6 || copy.triangles.Length != 6)
+            source.triangles.Length != triangles * 3 || copy.triangles.Length != triangles * 3)
             throw new InvalidDataException($"{name} vertex counts {source.vertexCount} vs {copy.vertexCount}.");
+        if (source.uv.Length != copy.uv.Length || source.tangents.Length != copy.tangents.Length)
+            throw new InvalidDataException($"{name} UV or tangent channel length differs.");
         var map = new int[expected];
         for (int i = 0; i < expected; i++)
         {
             int j = Enumerable.Range(0, expected).Single(k =>
                 Vector3.Distance(copy.vertices[k], source.vertices[i]) < Tolerance &&
-                Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance &&
+                (source.uv.Length == 0 || Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance) &&
                 Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance &&
                 Vector4.Distance(copy.tangents[k], source.tangents[i]) < Tolerance);
             map[i] = j;
             NumericChecks.Differs(Vector3.Distance(copy.vertices[j], source.vertices[i]), Tolerance);
-            NumericChecks.Differs(Vector2.Distance(copy.uv[j], source.uv[i]), Tolerance);
+            if (source.uv.Length > 0) NumericChecks.Differs(Vector2.Distance(copy.uv[j], source.uv[i]), Tolerance);
             NumericChecks.Differs(Vector3.Distance(copy.normals[j], source.normals[i]), Tolerance);
             NumericChecks.Differs(Vector4.Distance(copy.tangents[j], source.tangents[i]), Tolerance);
         }

@@ -379,7 +379,10 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (colors != null) colors = Compact(colors);
                 for (int i = 0; i < uv.Length; i++) uv[i] = Compact(uv[i]);
             }
-            if (ts != null && !calculateMikk && info[7] == 0)
+            // With no UV or authored tangent, the default importer uses the same value on every axis.
+            if (ts != null && mikk && uv.Length == 0 && info[7] == 0)
+                Array.Fill(ts, new Vector4(1, 0, 0, -1));
+            else if (ts != null && !calculateMikk && info[7] == 0)
                 GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
             var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
                 .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
