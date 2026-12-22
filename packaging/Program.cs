@@ -17,6 +17,8 @@ if (File.Exists(Path.Combine(repo, "LICENSE")))
     Add("LICENSE.md", "LICENSE");
 Add("Third Party Notices.md", "packaging/ThirdPartyNotices.md");
 Add("README.md", "packaging/README.md");
+Add("Editor/HumanMotionImporter.cs", "editor/HumanMotionImporter.cs");
+Add("Editor/Unilacrum.Editor.asmdef", "packaging/Unilacrum.Editor.asmdef");
 Add("Runtime/UnilacrumLoader.cs", "checks/UnilacrumLoader.cs");
 Add("Runtime/Unilacrum.Loader.asmdef", "packaging/Unilacrum.Loader.asmdef");
 foreach (var dll in new[] { "Unilacrum", "Unilacrum.Unity.Runtime", "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe" })
@@ -32,10 +34,10 @@ var tgzPath = Path.Combine(output, stem + ".tgz");
 static string Hex(byte[] bytes) => Convert.ToHexStringLower(bytes);
 
 // Keep Unity asset references stable across versions and package managers.
-foreach (var path in files.Keys.Append("Runtime").ToArray())
+foreach (var path in files.Keys.Append("Runtime").Append("Editor").ToArray())
 {
     var guid = Hex(SHA256.HashData(Encoding.UTF8.GetBytes(id + "/" + path)))[..32];
-    var folder = path == "Runtime" ? "folderAsset: yes\n" : "";
+    var folder = path is "Runtime" or "Editor" ? "folderAsset: yes\n" : "";
     files.Add(path + ".meta", Encoding.UTF8.GetBytes($"fileFormatVersion: 2\nguid: {guid}\n{folder}"));
 }
 

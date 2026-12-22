@@ -522,6 +522,33 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
 Prefab YAML と独自 AssetBundle への Humanoid Avatar 出力には未対応。
 
+**Unity Editor でインポート済みの Humanoid クリップから姿勢を取り込む**
+
+Animation モジュールが有効なプロジェクトでは、配布パッケージの
+`Unilacrum.Editor.HumanMotionImporter` を Editor スクリプトから利用できる。
+FBX のサブアセットとして Unity が生成した `AnimationClip` を渡す。
+元のリグやシーンを生成せず、公開 API で見える Animator カーブを直接評価する。
+
+```csharp
+// clip は対象の AnimationClip。新規のシーンに姿勢だけを追加する例。
+var scene = new SceneDocument();
+scene.AddNode("rig", "Rig");
+scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clip));
+ScenePackage.Write(output, scene);
+
+// 既存の FBX 変換結果に追加する場合。対象クリップの長さを合わせておく。
+var motion = Unilacrum.Editor.HumanMotionImporter.Read(clip, existing.Animations[index]);
+existing.SetHumanMotion(index, motion);
+```
+
+`Import` はクリップ名、長さ、フレームレート、ループの有無と姿勢を取り込む。
+`Read` は既存クリップの時刻列に合わせ、端数のある最終フレームも含める。
+指のカーブ名（例 `LeftHand.Index.1 Stretched`）は筋肉名（`Left Index 1 Stretched`）に対応付ける。
+カーブのない筋肉はゼロ。RootT・RootQ は必須で、手足の IK 目標は全組または省略に対応する。
+圧縮後の評価値を保存するため、元のキー、接線、フレーム間の厳密な曲線は保持しない。
+この API の対象外となるボーンのローカルカーブ、イベント、メッシュなどを残すには
+既存の FBX 変換結果に `SetHumanMotion` で姿勢を追加する。
+
 **Humanoid の姿勢を体格の異なるリグに適用する**
 
 ufbx で取り込んだローカル Transform から、Unity ラッパーで `HumanPoseHandler` を使って

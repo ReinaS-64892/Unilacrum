@@ -336,6 +336,51 @@ public static class DeformedProbe
         Debug.Log("HUMANOID_OK");
     }
 
+    private static void VerifyReducedGrip()
+    {
+        const string path = "Assets/GripReduced.fbx";
+        var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+        if (importer.animationCompression != ModelImporterAnimationCompression.KeyframeReduction)
+            throw new InvalidDataException("Expected keyframe reduction.");
+        var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+            .Single(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal));
+        var channels = AnimationUtility.GetCurveBindings(clip)
+            .Where(b => b.type == typeof(Animator) && b.path == "")
+            .ToDictionary(b => b.propertyName, b => AnimationUtility.GetEditorCurve(clip, b));
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        var grid = new SceneAnimation("Resampled", 0, 1, 23.5, Array.Empty<TransformTrack>());
+        scene.AddAnimation(grid);
+        scene.SetHumanMotion(0, Unilacrum.Editor.HumanMotionImporter.Read(clip, grid));
+        scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clip));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var saved = ScenePackage.Read(bytes);
+        if (saved.Animations[0].SampleCount != 25 || saved.Animations[1].SampleCount != 31)
+            throw new InvalidDataException("Unexpected Humanoid frame count.");
+        foreach (var animation in saved.Animations)
+        {
+            var motion = animation.HumanMotion;
+            for (int i = 0; i < animation.SampleCount; i++)
+            {
+                float time = (float)Math.Min(i / animation.FrameRate, 1);
+                var pose = motion.Samples[i];
+                CheckNumber(channels["RootT.y"].Evaluate(time), pose.BodyPosition.Y, "reduced body");
+                CheckNumber(channels["LeftHandT.x"].Evaluate(time), pose.GetGoal(HumanGoal.LeftHand).Position.X, "reduced hand");
+                foreach (var key in new[] { "LeftHand.Index.1 Stretched", "LeftHand.Index.2 Stretched",
+                    "RightHand.Ring.Spread", "RightHand.Thumb.3 Stretched" })
+                {
+                    string muscle = key.Replace("Hand.", " ").Replace(".", " ");
+                    int index = Array.IndexOf(HumanTrait.MuscleName, muscle);
+                    CheckNumber(channels[key].Evaluate(time), pose.Muscles[index], key);
+                }
+            }
+        }
+        NumericChecks.Report("reduced-grip");
+        Debug.Log("REDUCED_GRIP_OK");
+    }
+
     private static void VerifyHumanMotion(string model)
     {
         var clip = AssetDatabase.LoadAllAssetsAtPath($"Assets/{model}.fbx").OfType<AnimationClip>()
@@ -375,12 +420,19 @@ public static class DeformedProbe
         bytes.Position = 0;
         var saved = ScenePackage.Read(bytes).Animations.Single();
         var names = HumanTrait.MuscleName;
+        foreach (var pair in curves.ToArray())
+            if (pair.Key.StartsWith("LeftHand.") || pair.Key.StartsWith("RightHand."))
+                curves.Add(pair.Key.Replace("Hand.", " ").Replace(".", " "), pair.Value);
         if (!saved.HumanMotion.MuscleNames.SequenceEqual(names)) throw new InvalidDataException("Muscle names changed.");
 
-        using var targetInput = File.OpenRead("TallHuman.ulac");
+        var direct = Unilacrum.Editor.HumanMotionImporter.Import(clip);
+        if (direct.SampleCount != saved.SampleCount || !direct.HumanMotion.MuscleNames.SequenceEqual(names))
+            throw new InvalidDataException("Imported Humanoid grid differs.");
+        string targetName = model == "Grip" ? "FingerHuman" : "TallHuman";
+        using var targetInput = File.OpenRead(targetName + ".ulac");
         var targetScene = ScenePackage.Read(targetInput);
         using var target = UnityScene.Export(targetScene);
-        var expected = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/TallHuman.fbx"));
+        var expected = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + targetName + ".fbx"));
         try
         {
             var animator = expected.GetComponent<Animator>();
@@ -397,7 +449,16 @@ public static class DeformedProbe
                     bodyRotation = new Quaternion(V("RootQ.x"), V("RootQ.y"), V("RootQ.z"), V("RootQ.w")).normalized,
                     muscles = names.Select(n => curves.TryGetValue(n, out var curve) ? curve.Evaluate(t) : 0f).ToArray()
                 };
+                var imported = direct.HumanMotion.Samples[frame];
                 var sample = saved.HumanMotion.Samples[frame];
+                if (!imported.Muscles.SequenceEqual(pose.muscles))
+                    throw new InvalidDataException("Imported muscle curve mismatch " + model);
+                if (model == "Grip" && frame == 30 &&
+                    Math.Abs(imported.Muscles[Array.IndexOf(names, "Right Ring Spread")]) < .01f)
+                    throw new InvalidDataException("Finger spread missing.");
+                CheckVector(pose.bodyPosition, new Vector3(imported.BodyPosition.X, imported.BodyPosition.Y, imported.BodyPosition.Z), "imported body");
+                var orientation = imported.BodyRotation;
+                CheckBoneRotation(pose.bodyRotation, new Quaternion(orientation.X, orientation.Y, orientation.Z, orientation.W), "imported orientation");
                 var p = sample.BodyPosition;
                 var q = sample.BodyRotation;
                 string label = model + " frame " + frame;
@@ -410,6 +471,9 @@ public static class DeformedProbe
                     var g = sample.GetGoal(goal);
                     var position = new Vector3(V(goal + "T.x"), V(goal + "T.y"), V(goal + "T.z"));
                     var rotation = new Quaternion(V(goal + "Q.x"), V(goal + "Q.y"), V(goal + "Q.z"), V(goal + "Q.w"));
+                    var read = imported.GetGoal(goal);
+                    CheckVector(position, new Vector3(read.Position.X, read.Position.Y, read.Position.Z), "imported " + goal);
+                    CheckBoneRotation(rotation.normalized, new Quaternion(read.Rotation.X, read.Rotation.Y, read.Rotation.Z, read.Rotation.W), "imported " + goal);
                     CheckVector(position, new Vector3(g.Position.X, g.Position.Y, g.Position.Z), label + " " + goal);
                     CheckBoneRotation(rotation.normalized, new Quaternion(g.Rotation.X, g.Rotation.Y, g.Rotation.Z, g.Rotation.W), label + " " + goal);
                     var world = HumanMotion.GetIKGoal(sample, goal, animator.humanScale);
@@ -444,6 +508,8 @@ public static class DeformedProbe
         VerifyHumanMotion("Wave");
         VerifyHumanMotion("Stride");
         VerifyHumanMotion("Reach");
+        VerifyHumanMotion("Grip");
+        VerifyReducedGrip();
         VerifyHumanMotion("OffsetGoals");
         VerifyHumanoid("PrefixHuman");
         VerifyHumanoid("SideHuman");

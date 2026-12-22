@@ -517,13 +517,15 @@ for i, (model, rotations) in enumerate([
     ("Stride", [(7, "X", 26), (8, "X", -40), (15, "X", -12), (4, "Y", 15)]),
     ("OffsetGoals", [(12, "Z", 25), (20, "X", 30), (8, "X", 25), (16, "Z", 12)]),
     ("Reach", [(14, "Z", 25), (22, "X", 30), (9, "X", 25), (17, "Z", 12)]),
+    ("Grip", [(35, "Z", -42), (36, "Z", -30), (47, "Y", 13), (61, "Z", 24)]),
 ]):
-    rig = (directory / ("TallHuman.fbx" if model == "Reach" else "AutoHuman.fbx")).read_text()
+    source = {"Reach": "TallHuman", "Grip": "FingerHuman"}.get(model, "AutoHuman")
+    rig = (directory / f"{source}.fbx").read_text()
     if model == "OffsetGoals":
         for bone in (9, 14, 17, 22):
             start = rig.index('            P: "Lcl Translation"', rig.index(f'    Model: {bone},'))
             rig = rig[:start] + '            P: "Lcl Rotation", "Lcl Rotation", "", "A",15,30,-50\n' + rig[start:]
-    data = animate(rig, 46, [
+    data = animate(rig, 128 if model == "Grip" else 46, [
         ("R", {"X": 0, "Y": 0, "Z": 0}, axis, angle, target, "Lcl Rotation")
         for target, axis, angle in rotations
     ])
@@ -537,3 +539,10 @@ ModelImporter:
   animations:
     animationCompression: 0
 """)
+
+# Use Unity's keyframe reduction on the same fingers and resample the imported clip.
+(directory / "GripReduced.fbx").write_bytes((directory / "Grip.fbx").read_bytes())
+(directory / "GripReduced.fbx.meta").write_text(
+    (directory / "Grip.fbx.meta").read_text()
+    .replace("548a97de", "648a97de")
+    .replace("animationCompression: 0", "animationCompression: 1"))

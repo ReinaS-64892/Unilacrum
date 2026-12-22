@@ -171,7 +171,7 @@ META
     done
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
-    for model in Wave Stride Reach OffsetGoals Human AutoHuman TallHuman PrefixHuman SideHuman NestedHuman ScaledHuman AposeHuman OffsetHuman BentHuman MildHuman FingerHuman JointHuman PartialHuman CurlHuman SingleSpine ShortChest UpperTorso NumberedTorso LowShoulders Torso{4..11} SourceSnapshot; do
+    for model in Wave Stride Reach OffsetGoals Grip Human AutoHuman TallHuman PrefixHuman SideHuman NestedHuman ScaledHuman AposeHuman OffsetHuman BentHuman MildHuman FingerHuman JointHuman PartialHuman CurlHuman SingleSpine ShortChest UpperTorso NumberedTorso LowShoulders Torso{4..11} SourceSnapshot; do
         import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
     done
     for model in Sample Deformed Animated VisibilityOnlyShape VisibilityOnlySkin; do
@@ -214,6 +214,8 @@ META
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
     out=unity/bin/Release/netstandard2.1
     cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
+    mkdir -p "$p/Assets/Editor/Importer"
+    cp editor/HumanMotionImporter.cs packaging/Unilacrum.Editor.asmdef "$p/Assets/Editor/Importer/"
     cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe,TextureProbe}.cs "$p/Assets/Editor/"
     verify=DeformedProbe.VerifyAll
 else
@@ -230,6 +232,8 @@ if [[ $backend == ufbx ]]; then
     grep -F "HUMAN_MOTION_OK Stride" "$work/verify.log"
     grep -F "HUMAN_MOTION_OK Reach" "$work/verify.log"
     grep -F "HUMAN_MOTION_OK OffsetGoals" "$work/verify.log"
+    grep -F "HUMAN_MOTION_OK Grip" "$work/verify.log"
+    grep -F "REDUCED_GRIP_OK" "$work/verify.log"
     grep -F HUMANOID_OK "$work/verify.log"
     grep -F AVATARS_OK "$work/verify.log"
     grep -F COLLIDERS_OK "$work/verify.log"

@@ -1,0 +1,14 @@
+{
+  "name": "Unilacrum.Editor",
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["Unilacrum.dll"],
+  "versionDefines": [
+    {
+      "name": "com.unity.modules.animation",
+      "expression": "",
+      "define": "UNILACRUM_HAS_ANIMATION"
+    }
+  ],
+  "defineConstraints": ["UNILACRUM_HAS_ANIMATION"]
+}
