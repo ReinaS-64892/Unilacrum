@@ -130,7 +130,8 @@ namespace Unilacrum.Yaml
                 Line("  m_GameObject: " + Ref(go));
                 Line("  m_Enabled: 1");
                 Line("  m_Materials:");
-                Line("  - " + External(materials[node.MaterialId]));
+                foreach (string id in node.MaterialIds)
+                    Line("  - " + External(materials[id]));
             }
             if (ext == ".unity")
             {

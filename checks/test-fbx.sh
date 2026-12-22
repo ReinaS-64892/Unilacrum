@@ -20,7 +20,8 @@ cli=src/Unilacrum.Cli/bin/Release/net10.0/unilacrum-cli.dll
 python3 checks/FbxFixtures/check.py "$p" "$cli"
 # Import both with Unity metadata and directly from a fresh FBX.
 python3 checks/FbxFixtures/colored.py "$p/Assets/Sample.fbx" "$p/Assets/Colored.fbx"
-for name in Sample Binary Colored; do
+python3 checks/FbxFixtures/multi.py "$p/Assets/Colored.fbx" "$p/Assets/Multi.fbx"
+for name in Sample Binary Colored Multi; do
     mkdir "$p/Assets/Embedded$name"
     dotnet "$cli" fbx-to-scene "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"

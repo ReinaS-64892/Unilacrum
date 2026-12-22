@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -77,43 +78,53 @@ public static class FbxProbe
         var original = source.GetComponentInChildren<MeshFilter>();
         var copy = result.GetComponentInChildren<MeshFilter>();
         var mesh = copy.sharedMesh;
-        var material = copy.GetComponent<MeshRenderer>().sharedMaterial;
-        if (!mesh || !material || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
-            !AssetDatabase.GetAssetPath(material).StartsWith(folder))
-            throw new InvalidDataException($"Expected standalone resources for {name}.");
-
-        // A cyclic shift of the first corner is harmless. Reversing winding is not.
-        Vector3[] Corners(MeshFilter filter)
-        {
-            var vertices = filter.sharedMesh.vertices;
-            return filter.sharedMesh.triangles.Select(i => filter.transform.TransformPoint(vertices[i])).ToArray();
-        }
-        var a = Corners(original);
-        var b = Corners(copy);
-        int shift = Enumerable.Range(0, 3).FirstOrDefault(start => a.Length == 3 && b.Length == 3 &&
-            Enumerable.Range(0, 3).All(i => Vector3.Distance(a[i], b[(start + i) % 3]) < .0001f));
         var reference = original.sharedMesh;
-        if (a.Length != 3 || b.Length != 3 || mesh.subMeshCount != reference.subMeshCount ||
-            mesh.normals.Length != 3 || mesh.tangents.Length != 3 ||
-            mesh.colors.Length != reference.colors.Length || mesh.uv.Length != reference.uv.Length)
+        var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
+        var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
+        int slots = name == "Multi" ? 2 : 1;
+        if (!mesh || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
+            materials.Any(m => !m || !AssetDatabase.GetAssetPath(m).StartsWith(folder)) ||
+            mesh.subMeshCount != slots || reference.subMeshCount != slots ||
+            materials.Length != slots || colors.Length != slots)
+            throw new InvalidDataException($"Unexpected resources or slot count for {name}.");
+
+        int count = slots * 3;
+        int uvCount = name == "Multi" ? 8 : name == "Colored" ? 1 : 0;
+        if (mesh.vertexCount != count || mesh.normals.Length != count || mesh.tangents.Length != count ||
+            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (name == "Colored" ? count : 0))
             throw new InvalidDataException($"{name} vertex channel count mismatch.");
-        for (int i = 0; i < 3; i++)
+
+        for (int slot = 0; slot < slots; slot++)
         {
-            int j = (shift + i) % 3;
-            int src = reference.triangles[i], dst = mesh.triangles[j];
-            if (Vector3.Distance(a[i], b[j]) > .0001f ||
-                Vector3.Distance(reference.normals[src], mesh.normals[dst]) > .0001f ||
-                Vector4.Distance(reference.tangents[src], mesh.tangents[dst]) > .0001f ||
-                (mesh.uv.Length != 0 && Vector2.Distance(reference.uv[src], mesh.uv[dst]) > .0001f) ||
-                (mesh.colors.Length != 0 && Vector4.Distance(reference.colors[src], mesh.colors[dst]) > .0001f))
-                throw new InvalidDataException($"{name} corner {i} geometry, winding or attributes differ.");
+            if (Vector4.Distance(colors[slot].color, materials[slot].color) > .0001f)
+                throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {materials[slot].color}");
+            int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
+            if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");
+            // A cyclic shift of the first corner is harmless. Reversing winding is not.
+            int shift = System.Array.FindIndex(b, index =>
+                Vector3.Distance(reference.vertices[a[0]], mesh.vertices[index]) < .0001f);
+            if (shift < 0) throw new InvalidDataException($"{name} slot {slot} missing first corner.");
+            for (int i = 0; i < 3; i++)
+            {
+                int src = a[i], dst = b[(shift + i) % 3];
+                if (Vector3.Distance(reference.vertices[src], mesh.vertices[dst]) > .0001f ||
+                    Vector3.Distance(reference.normals[src], mesh.normals[dst]) > .0001f ||
+                    Vector4.Distance(reference.tangents[src], mesh.tangents[dst]) > .0001f ||
+                    (mesh.colors.Length != 0 && Vector4.Distance(reference.colors[src], mesh.colors[dst]) > .0001f))
+                    throw new InvalidDataException($"{name} slot {slot} corner {i} geometry, winding or attributes differ.");
+                for (int channel = 0; channel < 8; channel++)
+                {
+                    var left = new List<Vector2>();
+                    var right = new List<Vector2>();
+                    reference.GetUVs(channel, left);
+                    mesh.GetUVs(channel, right);
+                    if (left.Count != right.Count || left.Count != (channel < uvCount ? count : 0) ||
+                        (left.Count > 0 && Vector2.Distance(left[src], right[dst]) > .0001f))
+                        throw new InvalidDataException($"{name} slot {slot} corner {i} UV{channel} mismatch.");
+                }
+            }
         }
-        if (name == "Colored" && (mesh.colors.Length != 3 || mesh.uv.Length != 3))
-            throw new InvalidDataException("The colored fixture must exercise UV and vertex color.");
-        var color = original.GetComponent<MeshRenderer>().sharedMaterial.color;
-        Debug.Log($"FBX_COMPARE {name} positions={b.Length} normals={mesh.normals.Length} tangents={mesh.tangents.Length} uv0={mesh.uv.Length} colors={mesh.colors.Length} rgb={material.color}");
-        if (Vector4.Distance(color, material.color) > .0001f)
-            throw new InvalidDataException($"{name} diffuse mismatch: {color} vs {material.color}");
+        Debug.Log($"FBX_COMPARE {name} vertices={count} submeshes={slots} uvSets={uvCount} colors={mesh.colors.Length}");
     }
 
     public static void Verify()
@@ -153,7 +164,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
-        foreach (var name in new[] { "Sample", "Binary", "Colored" }) VerifyEmbedded(name);
+        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi" }) VerifyEmbedded(name);
         Debug.Log($"probe verified {count} objects");
     }
 }

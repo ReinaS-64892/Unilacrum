@@ -140,15 +140,19 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
                 var nodeMeshes = node.MeshIndices.Select(index => source.Meshes[index]).ToArray();
-                int materialIndex = nodeMeshes[0].MaterialIndex;
-                if (nodeMeshes.Any(mesh => mesh.MaterialIndex != materialIndex))
-                    throw new NotSupportedException("Multiple materials on one FBX node are unsupported.");
                 if (meshes.Add(meshId))
                     AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents);
-                var materialId = FormattableString.Invariant($"material-{materialIndex}");
-                if (materials.Add(materialIndex)) result.AddMaterial(materialId, colors[materialIndex]);
+                var materialIds = new List<string>(nodeMeshes.Length);
+                foreach (var mesh in nodeMeshes)
+                {
+                    int index = mesh.MaterialIndex;
+                    if ((uint)index >= (uint)colors.Length) throw new InvalidDataException("Invalid FBX material index.");
+                    var materialId = FormattableString.Invariant($"material-{index}");
+                    if (materials.Add(index)) result.AddMaterial(materialId, colors[index]);
+                    materialIds.Add(materialId);
+                }
                 item.MeshId = meshId;
-                item.MaterialId = materialId;
+                item.SetMaterials(materialIds);
             }
             IEnumerable<Node> children = node.Children;
             if (sortChildren) children = children.OrderBy(child => child.Name, StringComparer.Ordinal);
@@ -165,29 +169,43 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
+        var indexCounts = new List<int>(meshes.Count);
         var normals = importNormals ? new List<Vector3>() : null;
         var tangents = importTangents ? new List<Vector4>() : null;
         var colors = meshes[0].HasVertexColors(0) ? new List<Vector4>() : null;
-        var uv0 = meshes[0].HasTextureCoords(0) ? new List<Vector2>() : null;
+        var uvs = new Dictionary<int, List<Vector2>>();
+        for (int channel = 0; channel < 8; channel++)
+            if (meshes[0].HasTextureCoords(channel)) uvs.Add(channel, new List<Vector2>());
         foreach (var mesh in meshes)
         {
-            if (mesh.VertexColorChannelCount > 1 || mesh.TextureCoordinateChannelCount > 1 ||
-                (mesh.HasTextureCoords(0) && mesh.UVComponentCount[0] != 2))
-                throw new NotSupportedException("Only one color channel and 2D UV0 are supported.");
-            if (mesh.HasVertexColors(0) != (colors != null) || mesh.HasTextureCoords(0) != (uv0 != null))
+            if (mesh.VertexColorChannelCount > 1)
+                throw new NotSupportedException("Only one vertex color channel is supported.");
+            if (mesh.HasVertexColors(0) != (colors != null))
                 throw new NotSupportedException("Merged FBX meshes must have matching vertex channels.");
             if (normals != null && mesh.Normals.Count != mesh.VertexCount ||
                 mesh.HasTangentBasis && (mesh.Tangents.Count != mesh.VertexCount || mesh.BiTangents.Count != mesh.VertexCount) ||
-                colors != null && mesh.VertexColorChannels[0].Count != mesh.VertexCount ||
-                uv0 != null && mesh.TextureCoordinateChannels[0].Count != mesh.VertexCount)
+                colors != null && mesh.VertexColorChannels[0].Count != mesh.VertexCount)
                 throw new InvalidDataException("Expected one FBX channel entry per vertex.");
+            for (int channel = 0; channel < 8; channel++)
+            {
+                uvs.TryGetValue(channel, out var output);
+                if (mesh.HasTextureCoords(channel) != (output != null))
+                    throw new NotSupportedException("Merged FBX meshes must have matching UV channels.");
+                if (output == null) continue;
+                if (mesh.UVComponentCount[channel] != 2)
+                    throw new NotSupportedException("Only 2D UV coordinates are supported.");
+                var coordinates = mesh.TextureCoordinateChannels[channel];
+                if (coordinates.Count != mesh.VertexCount)
+                    throw new InvalidDataException("Expected one FBX UV entry per vertex.");
+                output.AddRange(coordinates.Select(uv => new Vector2(uv.X, uv.Y)));
+            }
 
             int start = vertices.Count;
             vertices.AddRange(mesh.Vertices.Select(vertex => ReflectX(vertex) * units));
             normals?.AddRange(mesh.Normals.Select(ReflectX));
             colors?.AddRange(mesh.VertexColorChannels[0]);
-            uv0?.AddRange(mesh.TextureCoordinateChannels[0].Select(uv => new Vector2(uv.X, uv.Y)));
 
+            int firstIndex = triangles.Count;
             foreach (var face in mesh.Faces)
             {
                 if (face.IndexCount != 3)
@@ -199,9 +217,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 triangles.Add(start + face.Indices[2]);
                 triangles.Add(start + face.Indices[1]);
             }
+            indexCounts.Add(triangles.Count - firstIndex);
             if (tangents != null) AddTangents(mesh, tangents);
         }
-        scene.AddMesh(id, vertices, triangles, normals, tangents, colors, uv0);
+        uvs.Remove(0, out var uv0);
+        var additionalUVs = uvs.Count == 0 ? null :
+            uvs.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<Vector2>)pair.Value);
+        scene.AddMesh(id, vertices, triangles, normals, tangents, colors, uv0,
+            indexCounts.Count == 1 ? null : indexCounts, additionalUVs);
     }
 
     private static void AddTangents(Mesh mesh, List<Vector4> output)

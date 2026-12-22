@@ -132,7 +132,10 @@ namespace Unilacrum.Yaml
             if (filter == null && renderer == null) return null;
             if (filter == null || renderer == null) return LinkReason.PartialPair;
             var slots = Items(renderer, "m_Materials");
-            if (slots.Count != 1) return LinkReason.MultipleOrNoMaterials;
+            if (slots.Count == 0 || slots.Any(slot => slot is YamlMapping reference &&
+                Optional(reference, "fileID") is YamlScalar fileId &&
+                long.TryParse(fileId.Value, NumberStyles.Integer, Invariant, out long id) && id == 0))
+                return LinkReason.MultipleOrNoMaterials;
             if (Optional(renderer, "m_Enabled") != null && Int(renderer, "m_Enabled") != 1)
                 return LinkReason.Disabled;
 
@@ -141,19 +144,33 @@ namespace Unilacrum.Yaml
             try
             {
                 var mesh = Resolve(Field(filter, "m_Mesh"), resources, 43, "Mesh");
-                reason = LinkReason.MaterialReference;
-                var mat = Resolve(slots[0], resources, 21, "Material");
-                reason = LinkReason.MaterialFormat;
-                var color = ReadColor(mat.Body);
-                if (!scene.Meshes.ContainsKey(mesh.Id))
+                reason = LinkReason.MeshFormat;
+                scene.Meshes.TryGetValue(mesh.Id, out var registeredMesh);
+                int subMeshCount = registeredMesh?.SubMeshIndexCounts.Count ?? Items(mesh.Body, "m_SubMeshes").Count;
+                if (subMeshCount == 0) return LinkReason.MeshFormat;
+                if (slots.Count != subMeshCount) return LinkReason.MultipleOrNoMaterials;
+
+                var materialIds = new string[slots.Count];
+                var pendingMaterials = new Dictionary<string, Vector3>();
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    reason = LinkReason.MaterialReference;
+                    var mat = Resolve(slots[i], resources, 21, "Material");
+                    materialIds[i] = mat.Id;
+                    reason = LinkReason.MaterialFormat;
+                    if (!scene.Materials.ContainsKey(mat.Id) && !pendingMaterials.ContainsKey(mat.Id))
+                        pendingMaterials.Add(mat.Id, ReadColor(mat.Body));
+                }
+                if (registeredMesh == null)
                 {
                     reason = LinkReason.MeshFormat;
-                    var (vertices, indices, normals, tangents, colors, uv0) = ReadMesh(mesh.Body);
-                    scene.AddMesh(mesh.Id, vertices, indices, normals, tangents, colors, uv0);
+                    var (vertices, indices, normals, tangents, colors, uv0, subMeshes, additionalUvs) = ReadMesh(mesh.Body);
+                    scene.AddMesh(mesh.Id, vertices, indices, normals, tangents, colors, uv0,
+                        subMeshes.Length == 1 ? null : subMeshes, additionalUvs);
                 }
-                if (!scene.Materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
+                foreach (var mat in pendingMaterials) scene.AddMaterial(mat.Key, mat.Value);
                 node.MeshId = mesh.Id;
-                node.MaterialId = mat.Id;
+                node.SetMaterials(materialIds);
                 return null;
             }
             catch (NotSupportedException)

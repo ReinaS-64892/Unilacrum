@@ -1,3 +1,4 @@
+#nullable enable annotations
 using System.Numerics;
 using Unilacrum;
 using Unilacrum.Yaml;
@@ -100,6 +101,81 @@ public class SceneYamlTests
         Assert.Empty(result.Document.Meshes);
         Assert.Equal(2, result.LinkedRenderers.Count);
         Assert.All(result.LinkedRenderers.Values, reason => Assert.Equal(LinkReason.MeshFormat, reason));
+    }
+
+    private static SceneDocument ExampleSubMeshes()
+    {
+        var scene = Example();
+        var mesh = scene.AddMesh("parts",
+            [Vector3.Zero, Vector3.UnitX, Vector3.UnitY, new(10, 0, 0), new(12, 0, 0), new(10, 2, 0), new(50, 50, 50)],
+            [0, 1, 2, 3, 4, 5, 3, 5, 4], normals: null, tangents: null, colors: null, uv0: null,
+            subMeshIndexCounts: [3, 0, 6], additionalUVs: new Dictionary<int, IReadOnlyList<Vector2>>
+            {
+                [1] = [new(1, 0), new(2, 0), new(3, 0), new(4, 0), new(5, 0), new(6, 0), new(7, 0)],
+                [7] = [new(0, -1), new(0, -2), new(0, -3), new(0, -4), new(0, -5), new(0, -6), new(0, -7)]
+            });
+        var red = scene.AddMaterial("red", Vector3.UnitX);
+        var green = scene.AddMaterial("green", Vector3.UnitY);
+        var child = scene.Nodes.Single(node => node.Id == "c");
+        var second = scene.Nodes.Single(node => node.Id == "d");
+        child.MeshId = second.MeshId = mesh.Id;
+        child.SetMaterials([red.Id, green.Id, red.Id]);
+        second.SetMaterials([green.Id, red.Id, green.Id]);
+        return scene;
+    }
+
+    [Fact]
+    public void ImportExportWithSubMeshesOrderedMaterialsAndSparseUvs()
+    {
+        var scene = ExampleSubMeshes();
+        var assets = SceneYaml.Export(scene, "Root.prefab");
+        Assert.Equal(4, assets.Count);
+        var meshYaml = assets[1].Content!.Source;
+        Assert.Contains("firstByte: 6\n    indexCount: 0\n    topology: 0\n    baseVertex: 0\n    firstVertex: 0\n    vertexCount: 0\n" +
+            "    localAABB:\n      m_Center: {x: 0, y: 0, z: 0}\n      m_Extent: {x: 0, y: 0, z: 0}", meshYaml);
+        Assert.Contains("firstByte: 6\n    indexCount: 6\n    topology: 0\n    baseVertex: 0\n    firstVertex: 3\n    vertexCount: 3\n" +
+            "    localAABB:\n      m_Center: {x: 11, y: 1, z: 0}\n      m_Extent: {x: 1, y: 1, z: 0}", meshYaml);
+        Assert.Contains("m_DataSize: 196\n", meshYaml);
+
+        var result = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));
+        Assert.Empty(result.LinkedRenderers);
+        var output = result.Document;
+        var originalMesh = scene.Meshes["parts"];
+        var restored = Assert.Single(output.Meshes).Value;
+        Assert.Equal(originalMesh.Vertices, restored.Vertices);
+        Assert.Equal(originalMesh.Triangles, restored.Triangles);
+        Assert.Equal(originalMesh.SubMeshIndexCounts, restored.SubMeshIndexCounts);
+        for (int channel = 0; channel < 8; channel++)
+            Assert.Equal(originalMesh.GetUVs(channel), restored.GetUVs(channel));
+        Assert.Equal(2, output.Materials.Count);
+        Assert.Equal(new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitX },
+            output.Nodes[1].MaterialIds.Select(id => output.Materials[id].BaseColor));
+        Assert.Equal(new[] { Vector3.UnitY, Vector3.UnitX, Vector3.UnitY },
+            output.Nodes[2].MaterialIds.Select(id => output.Materials[id].BaseColor));
+        Assert.Equal(restored.Id, output.Nodes[1].MeshId);
+        Assert.Equal(restored.Id, output.Nodes[2].MeshId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  - {fileID: 0}\n")]
+    public void UnsupportedMaterialSlotsKeepRendererLinks(string replacement)
+    {
+        var assets = SceneYaml.Export(ExampleSubMeshes(), "Root.prefab");
+        var source = assets[0].Content!.Source;
+        var slot = source.Split('\n').First(line => line.StartsWith("  - {fileID: 2100000,", StringComparison.Ordinal));
+        var file = UnityYamlFile.Parse(source.Replace(slot + "\n", replacement));
+        var result = SceneYaml.Import(file, new ReferenceIndex(assets));
+        Assert.Equal(2, result.LinkedRenderers.Count);
+        Assert.All(result.LinkedRenderers.Values, reason => Assert.Equal(LinkReason.MultipleOrNoMaterials, reason));
+        Assert.Empty(result.Document.Meshes);
+        Assert.Empty(result.Document.Materials);
+        var output = SceneYaml.Export(result.Document, "Root.prefab")[0].Content!;
+        foreach (var renderer in file.Documents.Where(doc => doc.ClassId == 23))
+        {
+            var restored = output.Documents.Single(doc => doc.FileId == renderer.FileId);
+            Assert.True(YamlProtobuf.SameStructure(YamlProtobuf.ToDocument(renderer), YamlProtobuf.ToDocument(restored)));
+        }
     }
 
     [Fact]
