@@ -37,7 +37,8 @@ namespace Unilacrum.AssetBundle
     // Allocation only. SerializedFile encoding is a separate, as yet unsupported step.
     public sealed class PrefabPlan
     {
-        public string UnityVersion => "6000.0.67f1";
+        internal const string Version = "6000.0.67f1";
+        public string UnityVersion => Version;
         public BundleTarget Target { get; }
         public long BundleId => 1;
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
