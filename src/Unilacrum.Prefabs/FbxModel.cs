@@ -93,7 +93,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace) = ImportSettings(file);
+        var (settings, tangentSpace, _) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -277,10 +277,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return new Vector3(color.X, color.Y, color.Z);
     }
 
-    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace) ImportSettings(string file)
+    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, bool Animation) ImportSettings(string file)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
+        bool animation = true;
         UnityYamlFile? metadata;
         try { metadata = ReadMetadata(file); }
         catch (FileNotFoundException) { metadata = null; }
@@ -293,12 +294,13 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
+            animation = GetSetting(importer, "importAnimation") != "0";
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
             if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
                 throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
         }
 
-        return (settings, tangentSpace);
+        return (settings, tangentSpace, animation);
     }
 
     private static void ValidateExtension(string file)

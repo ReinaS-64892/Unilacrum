@@ -79,6 +79,7 @@ public static class DeformedProbe
     {
         FbxProbe.Verify();
         Verify();
+        AnimatedProbe.Verify();
     }
 
     public static void Verify()

@@ -86,3 +86,43 @@ UL_API int ul_frame(ufbx_scene *s, int m, int d, int shape, int frame, float *we
     }
     return 1;
 }
+
+static ufbx_anim_stack *stack_at(ufbx_scene *s, int i) {
+    return s && (size_t)i < s->anim_stacks.count ? s->anim_stacks.data[i] : NULL;
+}
+
+UL_API const char *ul_clip(ufbx_scene *s, int i, double *info) {
+    ufbx_anim_stack *stack = stack_at(s, i);
+    if (!stack || !info) return NULL;
+    info[0] = stack->time_begin;
+    info[1] = stack->time_end;
+    info[2] = s->settings.frames_per_second;
+    return stack->name.data;
+}
+
+// For d < 0 the target is a node, otherwise a mesh and channel.
+// A null output queries whether any layer keys this target.
+UL_API int ul_sample(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
+    ufbx_anim_stack *stack = stack_at(s, i);
+    if (!stack) return -1;
+    ufbx_node *node = d < 0 && (size_t)target < s->nodes.count ? s->nodes.data[target] : NULL;
+    ufbx_blend_channel *channel = d >= 0 ? shape_at(s, target, d, c) : NULL;
+    if (!node && !channel) return -1;
+    if (!out) {
+        const ufbx_element *element = node ? &node->element : &channel->element;
+        for (size_t j = 0; j < stack->layers.count; j++)
+            if (ufbx_find_anim_props(stack->layers.data[j], element).count) return 1;
+        return 0;
+    }
+    if (node) {
+        ufbx_transform t = ufbx_evaluate_transform(stack->anim, node, time);
+        for (int j = 0; j < 3; j++) {
+            out[j] = (float)t.translation.v[j];
+            out[j+7] = (float)t.scale.v[j];
+        }
+        for (int j = 0; j < 4; j++) out[j+3] = (float)t.rotation.v[j];
+    } else {
+        out[0] = (float)(100.0 * ufbx_evaluate_blend_weight(stack->anim, channel, time));
+    }
+    return 1;
+}

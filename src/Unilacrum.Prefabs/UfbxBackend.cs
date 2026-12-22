@@ -37,7 +37,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
-        readonly bool sort, preserve, normals, tangents, rotate;
+        readonly bool sort, preserve, normals, tangents, rotate, animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
@@ -53,9 +53,10 @@ public sealed class UfbxBackend : IModelImportBackend
             if (ul_setting(scene, 1) != 2 || ul_setting(scene, 2) != 1 || Math.Abs(ul_setting(scene, 3)) != 3)
                 throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
             rotate = ul_setting(scene, 3) < 0;
-            if (Enumerable.Range(3, 4).Any(i => ul_count(scene, i) != 0))
-                throw new NotSupportedException("Animation stacks, cameras, lights and textures are unsupported.");
-            var (settings, basis) = FbxModel.ImportSettings(file);
+            if (Enumerable.Range(4, 3).Any(i => ul_count(scene, i) != 0))
+                throw new NotSupportedException("Cameras, lights and textures are unsupported.");
+            var (settings, basis, importAnimation) = FbxModel.ImportSettings(file);
+            animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
             scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
             if (Setting("useFileScale") != "0") scale *= (float)ul_setting(scene, 0);
@@ -85,12 +86,10 @@ public sealed class UfbxBackend : IModelImportBackend
             while (queue.TryDequeue(out var n))
             {
                 var item = result.AddNode(Id(n.Index), n == root ? name : n.Name, n == root ? null : Id(n.Parent));
-                float[] t = n.Trs;
-                item.LocalPosition = new Vector3(-t[0], t[1], t[2]) * scale;
-                item.LocalRotation = new Quaternion(t[3], -t[4], -t[5], t[6]);
-                item.LocalScale = new Vector3(t[7], t[8], t[9]);
-                if (n.Parent == synthetic.Index && rotate)
-                    item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
+                var local = Local(n, synthetic, n.Trs);
+                item.LocalPosition = local.Position;
+                item.LocalRotation = local.Rotation;
+                item.LocalScale = local.Scale;
                 if (n.Mesh >= 0)
                 {
                     if (!meshes.TryGetValue(n.Mesh, out var geometry))
@@ -104,6 +103,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
                 foreach (var child in ordered) queue.Enqueue(child);
             }
+            if (animation) ReadAnimations(synthetic);
             result.Validate();
             return result;
         }
@@ -124,6 +124,72 @@ public sealed class UfbxBackend : IModelImportBackend
             string id = result.AddMaterial($"material-{index}", color).Id;
             materials.Add(index, id);
             return id;
+        }
+
+        SceneTransformSample Local(Node node, Node synthetic, float[] t)
+        {
+            var rotation = new Quaternion(t[3], -t[4], -t[5], t[6]);
+            if (node.Parent == synthetic.Index && rotate)
+                rotation = new Quaternion(0, 0, 1, 0) * rotation;
+            return new SceneTransformSample(new Vector3(-t[0], t[1], t[2]) * scale,
+                rotation, new Vector3(t[7], t[8], t[9]));
+        }
+
+        void ReadAnimations(Node synthetic)
+        {
+            // Bound aggregate sample storage before allocating arrays for untrusted timelines.
+            long remaining = 16 * 1024 * 1024;
+            int clips = ul_count(scene, 3);
+            for (int i = 0; i < clips; i++)
+            {
+                var info = new double[3];
+                string label = Text(ul_clip(scene, i, info));
+                double start = info[0], duration = info[1] - start, rate = info[2];
+                int count = SceneAnimation.GetSampleCount(duration, rate);
+                var transforms = new List<TransformTrack>();
+                var shapes = new List<BlendShapeTrack>();
+                var buffer = new float[10];
+
+                T[]? Read<T>(int target, int d, int c, Func<T> value)
+                {
+                    int keyed = ul_sample(scene, i, target, d, c, start, null);
+                    if (keyed == 0) return null;
+                    if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
+                    remaining -= (long)count * (d < 0 ? 40 : 4);
+                    if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+                    var samples = new T[count];
+                    for (int k = 0; k < count; k++)
+                    {
+                        double time = k == count - 1 ? info[1] : start + k / rate;
+                        if (ul_sample(scene, i, target, d, c, time, buffer) != 1)
+                            throw new InvalidDataException("Failed to evaluate FBX animation.");
+                        samples[k] = value();
+                    }
+                    return samples;
+                }
+
+                foreach (var node in nodes)
+                {
+                    if (node.Synthetic) continue;
+                    var track = Read(node.Index, -1, -1, () => Local(node, synthetic, buffer));
+                    if (track != null) transforms.Add(new TransformTrack(Id(node.Index), track));
+                    int m = node.Mesh;
+                    if (m < 0) continue;
+                    for (int d = 0; d < meshes[m].Blends; d++)
+                    {
+                        int channels = ul_shapes(scene, m, d);
+                        for (int c = 0; c < channels; c++)
+                        {
+                            var weights = Read(m, d, c, () => buffer[0]);
+                            if (weights == null) continue;
+                            string shape = Text(ul_shape(scene, m, d, c, out _, out _));
+                            shapes.Add(new BlendShapeTrack(Id(node.Index), shape, weights));
+                        }
+                    }
+                }
+                if (transforms.Count + shapes.Count > 0)
+                    result.AddAnimation(new SceneAnimation(label, start, duration, rate, transforms, shapes));
+            }
         }
 
         sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);

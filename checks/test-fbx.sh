@@ -39,10 +39,12 @@ done
 if [[ $backend == ufbx ]]; then
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
+    python3 checks/FbxFixtures/animated.py "$p/Assets"
+    import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
     out=unity/bin/Release/netstandard2.1
     cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
-    cp checks/FbxFixtures/DeformedProbe.cs "$p/Assets/Editor/"
+    cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe}.cs "$p/Assets/Editor/"
     verify=DeformedProbe.VerifyAll
 else
     verify=FbxProbe.Verify
@@ -51,5 +53,8 @@ dotnet "$cli" flatten-prefab "$p" Assets/Container.prefab "$p/Assets/Flat.prefab
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/verify.log" -executeMethod "$verify"
-if [[ $backend == ufbx ]]; then grep -F DEFORMATION_OK "$work/verify.log"; fi
+if [[ $backend == ufbx ]]; then
+    grep -F DEFORMATION_OK "$work/verify.log"
+    grep -F ANIMATION_OK "$work/verify.log"
+fi
 grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"
