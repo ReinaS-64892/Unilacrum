@@ -208,7 +208,7 @@ META
     import_model "$p/Assets/Parametric.fbx" "$p/Parametric.ulac"
     import_model "$p/Assets/Masked.fbx" "$p/Masked.ulac"
     import_model "$p/Assets/MaskOnly.fbx" "$p/MaskOnly.ulac"
-    for name in Travel Heading Lift ChildTravel PathTravel SoloTravel StillTravel StartTravel DefaultTravel MixedTravel ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
+    for name in LoopArm LoopTurn LoopTilt LoopHeight LoopFree LoopLamp LoopPath LoopVisible Travel Heading Lift ChildTravel PathTravel SoloTravel StillTravel StartTravel DefaultTravel MixedTravel ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
@@ -236,6 +236,7 @@ if [[ $backend == ufbx ]]; then
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F EVENTS_OK "$work/verify.log"
     grep -F MOTION_OK "$work/verify.log"
+    grep -F LOOP_OK "$work/verify.log"
     grep -F CURVES_OK "$work/verify.log"
     grep -F MASKS_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"

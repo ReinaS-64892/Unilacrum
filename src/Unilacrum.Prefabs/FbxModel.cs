@@ -296,7 +296,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
         IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves,
-        RootMotionSettings RootSettings);
+        RootMotionSettings RootSettings, bool LoopPose, float CycleOffset);
 
     static RootMotionSettings ReadRootSettings(YamlMapping clip)
     {
@@ -458,9 +458,16 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !double.TryParse(GetSetting(clip, "lastFrame"), NumberStyles.Float, CultureInfo.InvariantCulture, out var last) ||
                     !double.IsFinite(first) || !double.IsFinite(last) || first > last)
                     throw new InvalidDataException("Invalid ModelImporter clip range.");
+                if (!float.TryParse(GetSetting(clip, "cycleOffset") ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture,
+                    out float offset) || !float.IsFinite(offset))
+                    throw new InvalidDataException("Invalid clip cycle offset.");
+                bool loopPose = GetSetting(clip, "loopBlend") switch
+                {
+                    null or "0" => false, "1" => true, _ => throw new InvalidDataException("Invalid Loop Pose flag.")
+                };
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
                     GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray(),
-                    ReadRootSettings(clip)));
+                    ReadRootSettings(clip), loopPose, offset));
             }
         }
         string motion = GetSetting(settings, "motionNodeName") ?? "";

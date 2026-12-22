@@ -447,3 +447,39 @@ ModelImporter:
 """)
                 for key, value in flags.items():
                     f.write(f"      {key}: {value}\n")
+
+# Compare raw sampling and PlayableGraph evaluation of the same sliced take.
+for i, (model, data, bone) in enumerate([
+    ("LoopArm", animated, "Arm"), ("LoopTurn", yaw, "Arm"), ("LoopTilt", mixed, "Arm"),
+    ("LoopHeight", lift, "Arm"), ("LoopFree", animated, ""),
+    ("LoopLamp", (directory / "MotionLamp.fbx").read_text(), ""), ("LoopPath", animated, "Arm"),
+    ("LoopVisible", (directory / "BlinkRise.fbx").read_text(), ""),
+]):
+    (directory / f"{model}.fbx").write_text(data)
+    meta = f"""fileFormatVersion: 2
+guid: 74abf38bcc49480796caf77c1b80049{i}
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 2
+  avatarSetup: 1
+  humanDescription:
+    rootMotionBoneName: {bone}
+  animations:
+    motionNodeName: {"Arm/Tip" if model == "LoopPath" else ""}
+    animationCompression: 0
+    clipAnimations:
+"""
+    for name, loop, blend, offset in [
+        ("Once", 0, 1, 0.25), ("Wrap", 1, 0, 0), ("Blend", 1, 1, 0),
+        ("Shift", 1, 0, 0.25), ("Both", 1, 1, 0.25), ("Negative", 1, 1, -0.25),
+    ]:
+        meta += f"""    - serializedVersion: 16
+      name: {name}
+      takeName: Motion
+      firstFrame: {0 if model == "LoopVisible" else 6}
+      lastFrame: {30 if model == "LoopVisible" else 24}
+      loopTime: {loop}
+      loopBlend: {blend}
+      cycleOffset: {offset}
+"""
+    (directory / f"{model}.fbx.meta").write_text(meta)

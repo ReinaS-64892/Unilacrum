@@ -6,6 +6,62 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void MotionInterpolationUsesNeighbouringKeysWithoutChangingLocalTracks()
+    {
+        var keys = Enumerable.Range(0, 4).Select(i =>
+        {
+            var q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, i * .2f);
+            return new SceneTransformSample(Vector3.UnitX * (i * i), i % 2 == 0 ? q : -q, Vector3.One);
+        }).ToArray();
+        var local = new TransformTrack("arm", keys);
+        var root = new TransformTrack("arm", keys);
+        var clip = new SceneAnimation("Move", 0, 3, 1, [local], null, "Take", true, null, null,
+            null, null, null, new SceneMotion("rig", root, null));
+        Assert.Equal(2.5f, clip.Sample(local, 1.5).Position.X);
+        Assert.Equal(2.25f, clip.Sample(root, 1.5).Position.X);
+        Assert.Equal(.5f, clip.Sample(root, .5).Position.X);
+        Assert.Equal(6.5f, clip.Sample(root, 2.5).Position.X);
+        var expected = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .3f);
+        var actual = clip.Sample(root, 1.5).Rotation;
+        Assert.Equal(1f, actual.Length(), 6);
+        Assert.Equal(1f, Math.Abs(Quaternion.Dot(expected, actual)), 6);
+    }
+
+    [Fact]
+    public void LoopPlaybackPreservesFlagsAndSeeksAcrossCycleBoundaries()
+    {
+        SceneAnimation Clip(bool loop, float offset, double duration = 2) =>
+            new SceneAnimation("Cycle", 3, duration, 30, [], null, "Take", loop, null, null,
+                null, null, null, null, null, true, offset);
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddAnimation(Clip(true, -.25f));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 31 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = Assert.Single(ScenePackage.Read(bytes).Animations);
+        Assert.True(clip.LoopTime);
+        Assert.True(clip.LoopPose);
+        Assert.Equal(-.25f, clip.CycleOffset);
+        Assert.Equal((1.5, 0L), clip.PlaybackTime(0));
+        Assert.Equal((0d, 1L), clip.PlaybackTime(.5));
+        Assert.Equal((1.5, -1L), clip.PlaybackTime(-2));
+        Assert.Equal((.5, 3L), clip.PlaybackTime(5));
+        Assert.Equal((2d, 0L), Clip(false, .25f).PlaybackTime(5));
+        Assert.Equal((0d, 0L), Clip(true, .25f, 0).PlaybackTime(5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => clip.PlaybackTime(double.NaN));
+        Assert.Throws<InvalidDataException>(() => Clip(true, float.PositiveInfinity));
+    }
+
+    [Fact]
     public void RootSettingsDistinguishAbsentFromExplicitlyClearedHeightReference()
     {
         var scene = new SceneDocument();

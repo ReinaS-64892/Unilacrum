@@ -39,6 +39,8 @@ message Animation {
   repeated AnimatorCurve animator_curves = 13; // 1.28. Custom root Animator bindings.
   Motion motion = 14; // 1.29. Model-space Animator translation and orientation.
   RootSettings root_settings = 15; // 1.30. When absent only keep_original_position_y is true.
+  bool loop_pose = 16; // 1.31. Apply pose correction during looping playback.
+  float cycle_offset = 17; // Normalized phase, in cycles.
   message RootSettings {
     bool lock_root_rotation = 1;
     bool lock_root_height_y = 2;

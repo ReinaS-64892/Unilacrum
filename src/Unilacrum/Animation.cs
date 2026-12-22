@@ -188,12 +188,15 @@ namespace Unilacrum
         public int SampleCount { get; }
         public string TakeName { get; }
         public bool LoopTime { get; }
+        public bool LoopPose { get; }
+        public float CycleOffset { get; }
         public IReadOnlyList<SceneAnimationEvent> Events { get; }
         public SceneAnimationMask? Mask { get; }
         public IReadOnlyList<AnimatorCurve> AnimatorCurves { get; }
         public SceneMotion? Motion { get; }
         public RootMotionSettings RootSettings { get; }
         internal uint RequiredMinor =>
+            LoopPose || CycleOffset != 0 ? 31u :
             !RootSettings.IsDefault ? 30u :
             Motion != null ? 29u :
             AnimatorCurves.Count != 0 ? 28u :
@@ -256,7 +259,19 @@ namespace Unilacrum
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
             IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
             IEnumerable<AnimatorCurve>? animatorCurves, SceneMotion? motion, RootMotionSettings? rootSettings)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility,
+                properties, events, mask, animatorCurves, motion, rootSettings, false, 0) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
+            IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
+            IEnumerable<AnimatorCurve>? animatorCurves, SceneMotion? motion, RootMotionSettings? rootSettings,
+            bool loopPose, float cycleOffset)
         {
+            if (!float.IsFinite(cycleOffset)) throw new InvalidDataException("Invalid cycle offset.");
+            LoopPose = loopPose;
+            CycleOffset = cycleOffset;
             RootSettings = rootSettings ?? RootMotionSettings.Default;
             Motion = motion;
             AnimatorCurves = animatorCurves == null ? Array.Empty<AnimatorCurve>() : Array.AsReadOnly(animatorCurves.ToArray());
@@ -292,6 +307,18 @@ namespace Unilacrum
             return (int)intervals + 1;
         }
 
+        /// <summary>Maps absolute playback time to a clip time and signed cycles since playback began.</summary>
+        public (double Time, long Cycles) PlaybackTime(double elapsed)
+        {
+            if (!double.IsFinite(elapsed)) throw new ArgumentOutOfRangeException(nameof(elapsed));
+            if (!LoopTime || Duration == 0) return (Math.Clamp(elapsed, 0, Duration), 0);
+            double offset = CycleOffset - Math.Floor(CycleOffset);
+            double phase = elapsed / Duration + offset;
+            double cycles = Math.Floor(phase);
+            if (Math.Abs(cycles) >= 9007199254740992d) throw new ArgumentOutOfRangeException(nameof(elapsed));
+            return ((phase - cycles) * Duration, (long)cycles);
+        }
+
         public SceneTransformSample Sample(TransformTrack track, double time)
         {
             var (first, second, amount) = SampleInterval(time, track.Samples.Count);
@@ -299,8 +326,29 @@ namespace Unilacrum
             if (first == second || amount == 0) return start;
             var end = track.Samples[second];
             if (amount == 1) return end;
-            return new SceneTransformSample(Lerp(start.Position, end.Position, amount),
-                Quaternion.Slerp(start.Rotation, end.Rotation, (float)amount), Lerp(start.Scale, end.Scale, amount));
+            var position = Lerp(start.Position, end.Position, amount);
+            var rotation = Quaternion.Slerp(start.Rotation, end.Rotation, (float)amount);
+            if ((track == Motion?.Root || track == Motion?.Node) && first > 0 && second + 1 < SampleCount)
+            {
+                // Animator motion components use cubic curves. Estimate their tangents from
+                // adjacent keys on the uniform part of the grid, matching quaternion signs.
+                Quaternion Align(Quaternion q) => Quaternion.Dot(start.Rotation, q) < 0 ? -q : q;
+                var a = start.Rotation;
+                var b = Align(end.Rotation);
+                var prev = Align(track.Samples[first - 1].Rotation);
+                var next = Align(track.Samples[second + 1].Rotation);
+                float t = (float)amount;
+                float span = second + 1 == SampleCount - 1 ? (float)(Duration * FrameRate - first) : 2;
+                float weight = t * t * (3 - 2 * t);
+                float left = .5f * t * (1 - t) * (1 - t);
+                float right = t * t * (1 - t) / span;
+                position = start.Position + (end.Position - start.Position) * weight +
+                    (end.Position - track.Samples[first - 1].Position) * left -
+                    (track.Samples[second + 1].Position - start.Position) * right;
+                var cubic = a + (b - a) * weight + (b - prev) * left - (next - a) * right;
+                if (cubic.LengthSquared() > 1e-10f) rotation = Quaternion.Normalize(cubic);
+            }
+            return new SceneTransformSample(position, rotation, Lerp(start.Scale, end.Scale, amount));
         }
 
         public float Sample(BlendShapeTrack track, double time)
@@ -419,7 +467,7 @@ namespace Unilacrum
                 data.AnimatorCurves.Select(AnimatorCurve.FromWire),
                 data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
                     ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
-                RootMotionSettings.FromWire(data.RootSettings));
+                RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
 
         private static TransformTrack? ReadTrack(Wire.Animation.Types.TransformTrack? track) =>
             track == null ? null : new TransformTrack(track.NodeId, ReadTransforms(track.Samples));
@@ -439,7 +487,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
-                RootSettings = RootSettings.ToWire(),
+                RootSettings = RootSettings.ToWire(), LoopPose = LoopPose, CycleOffset = CycleOffset,
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };

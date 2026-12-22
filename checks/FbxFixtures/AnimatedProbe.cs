@@ -5,6 +5,8 @@ using Unilacrum;
 using Unilacrum.Unity;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 public static class AnimatedProbe
 {
@@ -66,6 +68,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyPlayback();
         VerifyMotion();
         VerifyCurves();
         VerifyMasks();
@@ -306,6 +309,86 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyPlayback()
+    {
+        foreach (string model in new[] { "LoopArm", "LoopTurn", "LoopTilt", "LoopHeight", "LoopFree", "LoopLamp", "LoopPath", "LoopVisible" })
+        {
+            string path = $"Assets/{model}.fbx";
+            var clips = Clips(path);
+            var settings = ((ModelImporter)AssetImporter.GetAtPath(path)).clipAnimations;
+            using var input = File.OpenRead(model + ".ulac");
+            var scene = ScenePackage.Read(input);
+            using var result = UnityScene.Export(scene);
+            if (clips.Length != 6 || result.Animations.Count != clips.Length)
+                throw new InvalidDataException("Missing loop clips.");
+            var actual = result.Roots.Single();
+            bool light = model == "LoopLamp";
+            bool visibility = model == "LoopVisible";
+            var (arm, skin, shape) = light || visibility ? default : FindTargets(actual);
+            foreach (var animation in result.Animations)
+            {
+                var clip = clips.Single(c => c.name == animation.Name);
+                var config = settings.Single(c => c.name == clip.name);
+                string label = model + "/" + clip.name;
+                if (animation.LoopTime != clip.isLooping || animation.LoopPose != config.loopPose)
+                    throw new InvalidDataException(label + " loop flags");
+                Check(animation.CycleOffset, config.cycleOffset, TransformTolerance, label + " offset");
+                var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+                var graph = PlayableGraph.Create();
+                try
+                {
+                    var (expected, renderer, index) = light || visibility ? default : FindTargets(source);
+                    var animator = source.GetComponent<Animator>();
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    var playable = AnimationClipPlayable.Create(graph, clip);
+                    AnimationPlayableOutput.Create(graph, "Test", animator).SetSourcePlayable(playable);
+                    graph.Play();
+                    foreach (double phase in new[] { 0, .25, .5, .75, 1, 1.25, -.25, 2.5, 0 })
+                    {
+                        playable.SetTime(phase * clip.length);
+                        graph.Evaluate(0);
+                        result.SamplePlayback(animation, phase * animation.Duration);
+                        string field = label + " phase " + phase;
+                        Check(Vector3.Distance(source.transform.localPosition, actual.transform.localPosition), 0, TransformTolerance, field + " root position");
+                        Check(Quaternion.Angle(source.transform.localRotation, actual.transform.localRotation), 0, RotationTolerance, field + " root rotation");
+                        if (visibility)
+                        {
+                            if (actual.GetComponentInChildren<Renderer>(true).enabled != source.GetComponentInChildren<Renderer>(true).enabled)
+                                throw new InvalidDataException(field + " visibility");
+                            continue;
+                        }
+                        if (light)
+                        {
+                            var a = actual.transform.Find("Lamp2").GetComponent<Light>();
+                            var b = source.transform.Find("Lamp2").GetComponent<Light>();
+                            Check(a.intensity, b.intensity, TransformTolerance, field + " intensity");
+                            Check(a.range, b.range, TransformTolerance, field + " range");
+                            Check(a.spotAngle, b.spotAngle, TransformTolerance, field + " angle");
+                            Check(Vector4.Distance(a.color, b.color), 0, TransformTolerance, field + " color");
+                            continue;
+                        }
+                        Check(Vector3.Distance(expected.localPosition, arm.localPosition), 0, TransformTolerance, field + " arm position");
+                        Check(Quaternion.Angle(expected.localRotation, arm.localRotation), 0, RotationTolerance, field + " arm rotation");
+                        Check(Vector3.Distance(expected.localScale, arm.localScale), 0, TransformTolerance, field + " scale");
+                        Check(skin.GetBlendShapeWeight(shape), renderer.GetBlendShapeWeight(index), WeightTolerance, field + " shape");
+                    }
+                    if (light || visibility) continue;
+                    clip.SampleAnimation(source, clip.length * 1.25f);
+                    result.SampleAnimation(animation, animation.Duration * 1.25);
+                    Check(Vector3.Distance(expected.localPosition, arm.localPosition), 0, TransformTolerance, label + " raw position");
+                    Check(skin.GetBlendShapeWeight(shape), renderer.GetBlendShapeWeight(index), WeightTolerance, label + " raw shape");
+                }
+                finally
+                {
+                    graph.Destroy();
+                    UnityEngine.Object.DestroyImmediate(source);
+                }
+            }
+        }
+        NumericChecks.Report("loop");
+        Debug.Log("LOOP_OK");
     }
 
     private static void VerifyMotion()

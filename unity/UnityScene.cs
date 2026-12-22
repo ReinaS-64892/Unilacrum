@@ -93,11 +93,90 @@ namespace Unilacrum.Unity
             }).ToArray();
         }
 
-        public void SampleAnimation(SceneAnimation clip, double time)
+        private readonly Dictionary<string, Pose> motionOrigins = new();
+
+        internal void CaptureMotionOrigins()
+        {
+            foreach (var clip in Animations)
+                if (clip.Motion is { Root: { } } motion && !motionOrigins.ContainsKey(motion.RootId))
+                {
+                    var root = IdMap[motion.RootId].transform;
+                    motionOrigins.Add(motion.RootId, new Pose(root.localPosition, root.localRotation));
+                }
+        }
+
+        private static Pose Compose(Pose a, Pose b) =>
+            new Pose(a.position + a.rotation * b.position, (a.rotation * b.rotation).normalized);
+
+        private static Pose Invert(Pose pose)
+        {
+            var inverse = Quaternion.Inverse(pose.rotation);
+            return new Pose(inverse * -pose.position, inverse);
+        }
+
+        // Compose whole cycles by squaring so a seek never iterates over elapsed frames.
+        private static Pose Repeat(Pose delta, long count)
+        {
+            if (count < 0) delta = Invert(delta);
+            var result = Pose.identity;
+            for (long n = Math.Abs(count); n > 0; n >>= 1)
+            {
+                if ((n & 1) != 0) result = Compose(result, delta);
+                if (n > 1) delta = Compose(delta, delta);
+            }
+            return result;
+        }
+
+        private static Pose ProjectRoot(SceneAnimation clip, double time)
+        {
+            var motion = clip.Motion;
+            var rootTrack = motion.Root;
+            var pose = clip.Sample(motion.Node ?? rootTrack, time);
+            var p = pose.Position;
+            var q = pose.Rotation;
+            var position = new Vector3(p.X, p.Y, p.Z);
+            var heading = new Quaternion(q.X, q.Y, q.Z, q.W);
+            if (motion.Node == null)
+            {
+                // Project heading only. Bake Into Pose holds the selected axes at the clip start.
+                Quaternion Heading(N.Quaternion value)
+                {
+                    // Extract the twist around Y even when the forward axis points vertically.
+                    var twist = new Quaternion(0, value.Y, 0, value.W);
+                    return Quaternion.Dot(twist, twist) < 1e-10f ? Quaternion.identity : twist.normalized;
+                }
+                var settings = clip.RootSettings;
+                var first = rootTrack.Samples[0];
+                var start = new Vector3(first.Position.X, first.Position.Y, first.Position.Z);
+                if (settings.LockRootPositionXZ) (position.x, position.z) = (start.x, start.z);
+                if (settings.LockRootHeightY) position.y = start.y;
+                if (settings.KeepOriginalPositionXZ) (position.x, position.z) = (position.x - start.x, position.z - start.z);
+                if (settings.KeepOriginalPositionY) position.y -= start.y;
+                position.y += settings.HeightOffset;
+                heading = Heading(settings.LockRootRotation ? first.Rotation : q);
+                if (settings.KeepOriginalOrientation) heading = Quaternion.Inverse(Heading(first.Rotation)) * heading;
+                heading = Quaternion.AngleAxis(settings.RotationOffset, Vector3.up) * heading;
+            }
+            return new Pose(position, heading);
+        }
+
+        /// <summary>Samples an absolute time like AnimationClip.SampleAnimation, clamped to the clip.</summary>
+        public void SampleAnimation(SceneAnimation clip, double time) => SamplePose(clip, time, false);
+
+        /// <summary>Seeks a single clip from its exported pose, including loops and cumulative root motion.</summary>
+        public void SamplePlayback(SceneAnimation clip, double elapsed) => SamplePose(clip, elapsed, true);
+
+        private void SamplePose(SceneAnimation clip, double time, bool playback)
         {
             if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
             if (clip == null) throw new ArgumentNullException(nameof(clip));
             if (!double.IsFinite(time)) throw new ArgumentOutOfRangeException(nameof(time));
+            long cycles = 0;
+            if (playback) (time, cycles) = clip.PlaybackTime(time);
+            bool blend = playback && clip.LoopTime && clip.LoopPose && clip.Duration > 0;
+            float fraction = blend ? (float)(time / clip.Duration) : 0;
+            float Correct(float value, IReadOnlyList<float> samples) =>
+                blend ? value + fraction * (samples[0] - samples[samples.Count - 1]) : value;
 
             GameObject Resolve(string id)
             {
@@ -105,59 +184,64 @@ namespace Unilacrum.Unity
                 throw new InvalidOperationException($"Animation target '{id}' is missing from the exported scene.");
             }
 
+            Transform root = null, bone = null;
+            var current = Pose.identity;
+            var start = Pose.identity;
+            var end = Pose.identity;
+            if (clip.Motion is { Root: { } rootTrack } motion)
+            {
+                root = Resolve(motion.RootId).transform;
+                bone = Resolve(rootTrack.NodeId).transform;
+                if (!bone.IsChildOf(root)) throw new InvalidOperationException("Motion bone is outside its model.");
+                current = ProjectRoot(clip, time);
+                if (playback)
+                {
+                    start = ProjectRoot(clip, 0);
+                    end = ProjectRoot(clip, clip.Duration);
+                }
+            }
+
             var transforms = new List<(Transform Target, Vector3 Position, Quaternion Rotation, Vector3 Scale)>();
             foreach (var track in clip.Transforms)
             {
                 var target = Resolve(track.NodeId).transform;
+                if (root && target != bone && bone.IsChildOf(target) && target.IsChildOf(root)) continue;
+                Pose Local(SceneTransformSample sample, Pose projected)
+                {
+                    var p = sample.Position;
+                    var q = sample.Rotation;
+                    var local = new Pose(new Vector3(p.X, p.Y, p.Z), new Quaternion(q.X, q.Y, q.Z, q.W));
+                    return target == bone ? Compose(Invert(projected), local) : local;
+                }
                 var sample = clip.Sample(track, time);
-                var p = sample.Position;
-                var q = sample.Rotation;
-                var s = sample.Scale;
-                transforms.Add((target, new Vector3(p.X, p.Y, p.Z),
-                    new Quaternion(q.X, q.Y, q.Z, q.W), new Vector3(s.X, s.Y, s.Z)));
+                var pose = Local(sample, current);
+                var scale = sample.Scale;
+                if (blend && fraction > 0)
+                {
+                    var first = track.Samples[0];
+                    var last = track.Samples[track.Samples.Count - 1];
+                    var a = Local(first, start);
+                    var b = Local(last, end);
+                    pose.position += fraction * (a.position - b.position);
+                    scale += fraction * (first.Scale - last.Scale);
+                    // The correction interpolates the vector part of the relative quaternion at fixed w.
+                    var d = Quaternion.Inverse(b.rotation) * a.rotation;
+                    var correction = new Quaternion(fraction * d.x, fraction * d.y, fraction * d.z, d.w);
+                    pose.rotation = (pose.rotation * correction.normalized).normalized;
+                }
+                transforms.Add((target, pose.position, pose.rotation, new Vector3(scale.X, scale.Y, scale.Z)));
             }
-
-            if (clip.Motion is { Root: { } rootTrack } motion)
+            if (root)
             {
-                var root = Resolve(motion.RootId).transform;
-                var bone = Resolve(rootTrack.NodeId).transform;
-                if (!bone.IsChildOf(root)) throw new InvalidOperationException("Motion bone is outside its model.");
-                var pose = clip.Sample(motion.Node ?? rootTrack, time);
-                var p = pose.Position;
-                var q = pose.Rotation;
-                var position = new Vector3(p.X, p.Y, p.Z);
-                var heading = new Quaternion(q.X, q.Y, q.Z, q.W);
-                if (motion.Node == null)
+                if (playback)
                 {
-                    // Project heading only. Bake Into Pose holds the selected axes at the clip start.
-                    Quaternion Heading(N.Quaternion value)
-                    {
-                        // Extract the twist around Y even when the forward axis points vertically.
-                        var twist = new Quaternion(0, value.Y, 0, value.W);
-                        return Quaternion.Dot(twist, twist) < 1e-10f ? Quaternion.identity : twist.normalized;
-                    }
-                    var settings = clip.RootSettings;
-                    var first = rootTrack.Samples[0];
-                    var start = new Vector3(first.Position.X, first.Position.Y, first.Position.Z);
-                    if (settings.LockRootPositionXZ) (position.x, position.z) = (start.x, start.z);
-                    if (settings.LockRootHeightY) position.y = start.y;
-                    if (settings.KeepOriginalPositionXZ) (position.x, position.z) = (position.x - start.x, position.z - start.z);
-                    if (settings.KeepOriginalPositionY) position.y -= start.y;
-                    position.y += settings.HeightOffset;
-                    heading = Heading(settings.LockRootRotation ? first.Rotation : q);
-                    if (settings.KeepOriginalOrientation) heading = Quaternion.Inverse(Heading(first.Rotation)) * heading;
-                    heading = Quaternion.AngleAxis(settings.RotationOffset, Vector3.up) * heading;
+                    var origin = motionOrigins[clip.Motion.RootId];
+                    var initial = ProjectRoot(clip, clip.PlaybackTime(0).Time);
+                    var step = Compose(end, Invert(start));
+                    var path = Compose(Repeat(step, cycles), current);
+                    current = Compose(origin, Compose(Invert(initial), path));
                 }
-                var inverse = Quaternion.Inverse(heading);
-                for (int i = transforms.Count - 1; i >= 0; i--)
-                {
-                    var local = transforms[i];
-                    if (local.Target == bone)
-                        transforms[i] = (bone, inverse * (local.Position - position), inverse * local.Rotation, local.Scale);
-                    else if (local.Target == root || (bone.IsChildOf(local.Target) && local.Target.IsChildOf(root)))
-                        transforms.RemoveAt(i);
-                }
-                transforms.Add((root, position, heading, root.localScale));
+                transforms.Add((root, current.position, current.rotation, root.localScale));
             }
 
             var weights = new List<(SkinnedMeshRenderer Renderer, int Index, float Weight)>();
@@ -168,7 +252,8 @@ namespace Unilacrum.Unity
                 int index = mesh ? mesh.GetBlendShapeIndex(track.ShapeName) : -1;
                 if (index < 0)
                     throw new InvalidOperationException($"Blend shape '{track.ShapeName}' is missing on animation target '{track.NodeId}'.");
-                weights.Add((renderer, index, clip.Sample(track, time)));
+                float value = Correct(clip.Sample(track, time), track.Samples);
+                weights.Add((renderer, index, value));
             }
 
             var visibility = new List<(Renderer Target, bool Enabled)>();
@@ -176,7 +261,7 @@ namespace Unilacrum.Unity
             {
                 var renderer = Resolve(track.NodeId).GetComponent<Renderer>();
                 if (!renderer) throw new InvalidOperationException($"Missing renderer on animation target '{track.NodeId}'.");
-                visibility.Add((renderer, clip.Sample(track, time) != 0));
+                visibility.Add((renderer, Correct(clip.Sample(track, time), track.Samples) != 0));
             }
 
             var channels = new List<(Component Target, AnimatedProperty Property, float Value)>();
@@ -185,7 +270,8 @@ namespace Unilacrum.Unity
                 var obj = Resolve(track.NodeId);
                 Component target = track.TargetsLight ? (Component)obj.GetComponent<Light>() : obj.GetComponent<Camera>();
                 if (!target) throw new InvalidOperationException($"Missing {track.Property} target '{track.NodeId}'.");
-                channels.Add((target, track.Property, clip.Sample(track, time)));
+                float value = Correct(clip.Sample(track, time), track.Samples);
+                channels.Add((target, track.Property, value));
             }
 
             foreach (var (target, position, rotation, scale) in transforms)
@@ -571,6 +657,7 @@ namespace Unilacrum.Unity
                     if (node.GenericAvatar is { } rig) result.AttachAvatar(map[node.Id], rig);
                     if (node.HumanoidAvatar is { } human) result.AttachHumanoid(map[node.Id], human);
                 }
+                result.CaptureMotionOrigins();
                 return result;
             }
             catch
