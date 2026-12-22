@@ -16,6 +16,23 @@ namespace Unilacrum.Unity
         public IReadOnlyList<SceneAnimation> Animations { get; }
 
         private readonly Dictionary<string, Mesh> meshes = new();
+        private readonly List<UnityEngine.Object> avatars = new();
+
+        internal void AttachAvatar(GameObject root, SceneGenericAvatar rig)
+        {
+            var avatar = AvatarBuilder.BuildGenericAvatar(root, rig.RootMotionTransform);
+            if (!avatar) throw new InvalidOperationException($"Cannot build avatar '{rig.Name}'.");
+            avatars.Add(avatar);
+            if (!avatar.isValid || avatar.isHuman)
+                throw new InvalidOperationException($"Invalid generic avatar '{rig.Name}'.");
+            avatar.name = rig.Name;
+            var animator = root.AddComponent<Animator>();
+            animator.avatar = avatar;
+            animator.applyRootMotion = rig.RootMotionTransform.Length != 0;
+            animator.cullingMode = rig.CullUpdateTransforms
+                ? AnimatorCullingMode.CullUpdateTransforms : AnimatorCullingMode.AlwaysAnimate;
+        }
+
         private readonly List<Mesh> deformedMeshes = new();
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
@@ -268,6 +285,7 @@ namespace Unilacrum.Unity
             if (disposed) return;
             disposed = true;
             foreach (var obj in IdMap.Values) Release(obj);
+            foreach (var avatar in avatars) Release(avatar);
             foreach (var mesh in deformedMeshes) Release(mesh);
             foreach (var mesh in meshes.Values) Release(mesh);
             foreach (var material in materials.Values) Release(material);
@@ -410,6 +428,8 @@ namespace Unilacrum.Unity
                     if (node.Deformation is { } deformation)
                         result.AttachSkinned(map[node.Id], meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]),
                             shader, deformation, node.RendererEnabled);
+                foreach (var node in ordered)
+                    if (node.GenericAvatar is { } rig) result.AttachAvatar(map[node.Id], rig);
                 return result;
             }
             catch

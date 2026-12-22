@@ -102,7 +102,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace, _, _) = ImportSettings(file);
+        var (settings, tangentSpace, _, _, avatar) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -113,11 +113,12 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
         return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
             units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1",
-            settings: settings);
+            settings: settings, avatar: avatar);
     }
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
-        bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null)
+        bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null,
+        SceneGenericAvatar? avatar = null)
     {
         CheckStaticHierarchy(source, settings);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
@@ -132,6 +133,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         void Visit(Node node, string name, string? parent)
         {
             var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
+            if (parent == null) item.GenericAvatar = avatar;
             SetTransform(item, node, source, units, axes);
             if (node.HasMeshes)
             {
@@ -325,10 +327,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
-        Dictionary<string, MaterialLink> Links) ImportSettings(string file, bool readModelExtras = false)
+        Dictionary<string, MaterialLink> Links, SceneGenericAvatar? Avatar) ImportSettings(string file, bool readModelExtras = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
+        SceneGenericAvatar? avatar = null;
         var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
         var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
         UnityYamlFile? metadata;
@@ -359,11 +362,17 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             else if (remaps is YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
+            if ((GetSetting(importer, "animationType") ?? "2") == "2" && GetSetting(importer, "avatarSetup") == "1")
+            {
+                var description = importer.Values("humanDescription").SingleOrDefault() as YamlMapping;
+                avatar = new SceneGenericAvatar(Path.GetFileNameWithoutExtension(file) + "Avatar",
+                    GetSetting(description, "rootMotionBoneName") ?? "");
+            }
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
         }
 
-        return (settings, tangentSpace, animation, links);
+        return (settings, tangentSpace, animation, links, avatar);
     }
 
     private static void ValidateExtension(string file)

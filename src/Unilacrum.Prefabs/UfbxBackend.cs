@@ -46,6 +46,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, areaAndAngle;
         readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
+        readonly SceneGenericAvatar? avatar;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -63,7 +64,8 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
+            var (settings, basis, importAnimation, remaps, rig) = FbxModel.ImportSettings(file, readModelExtras: true);
+            avatar = rig;
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
@@ -168,6 +170,9 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
                 foreach (var child in ordered) queue.Enqueue(child);
             }
+            if (avatar != null)
+                result.Nodes.Single(n => n.ParentId == null).GenericAvatar = new SceneGenericAvatar(
+                    avatar.Name, avatar.RootMotionTransform, result.Nodes.Any(n => n.Deformation != null));
             if (animation.Enabled) ReadAnimations(synthetic);
             result.Validate();
             return result;

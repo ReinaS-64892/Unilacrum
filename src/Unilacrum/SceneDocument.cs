@@ -7,6 +7,24 @@ using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
+    /// <summary>Generic Animator avatar built from the owning node and its descendants.</summary>
+    public sealed class SceneGenericAvatar
+    {
+        public string Name { get; }
+        public string RootMotionTransform { get; }
+
+        public bool CullUpdateTransforms { get; }
+
+        public SceneGenericAvatar(string name, string rootMotionTransform = "", bool cullUpdateTransforms = false)
+        {
+            if (string.IsNullOrEmpty(name) || name.Contains('\0') || rootMotionTransform == null ||
+                rootMotionTransform.Contains('\0')) throw new InvalidDataException("Invalid generic avatar name or motion node.");
+            Name = name;
+            RootMotionTransform = rootMotionTransform;
+            CullUpdateTransforms = cullUpdateTransforms;
+        }
+    }
+
     public sealed partial class SceneNode
     {
         internal readonly Wire.Node Data;
@@ -31,6 +49,14 @@ namespace Unilacrum
         }
         public int Layer { get => Data.Layer; set => Data.Layer = value; }
         public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
+
+        public SceneGenericAvatar? GenericAvatar
+        {
+            get => Data.GenericAvatar is { } a ? new SceneGenericAvatar(a.Name, a.RootMotionTransform, a.CullUpdateTransforms) : null;
+            set => Data.GenericAvatar = value == null ? null : new Wire.GenericAvatar
+                { Name = value.Name, RootMotionTransform = value.RootMotionTransform,
+                    CullUpdateTransforms = value.CullUpdateTransforms };
+        }
 
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
         /// <summary>Attach a default non-convex MeshCollider using this static mesh.</summary>

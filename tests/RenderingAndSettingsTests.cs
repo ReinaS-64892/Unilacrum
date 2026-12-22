@@ -23,6 +23,24 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void GenericAvatarKeepsMotionNodeAndCullingWithoutClips()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig").GenericAvatar = new SceneGenericAvatar("RigAvatar", "Arm", true);
+        scene.AddNode("arm", "Arm", "rig");
+        var restored = Package(scene, 22);
+        var rig = Assert.IsType<SceneGenericAvatar>(restored.Nodes.Single(n => n.Id == "rig").GenericAvatar);
+        Assert.Equal("RigAvatar", rig.Name);
+        Assert.Equal("Arm", rig.RootMotionTransform);
+        Assert.True(rig.CullUpdateTransforms);
+        Assert.Empty(restored.Animations);
+        Assert.Throws<InvalidDataException>(() => new SceneGenericAvatar(""));
+        Assert.Throws<NotSupportedException>(() => SceneYaml.Export(restored, "Rig.prefab"));
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(restored,
+            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+    }
+
+    [Fact]
     public void StaticColliderSharesMeshAndKeepsIdentityThroughYaml()
     {
         var scene = new SceneDocument();

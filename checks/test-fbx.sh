@@ -170,6 +170,25 @@ META
         import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
+    for model in Sample Deformed Animated VisibilityOnlyShape VisibilityOnlySkin; do
+        for mode in 0 1 2; do
+            name="Generic$model$mode"
+            cp "$p/Assets/$model.fbx" "$p/Assets/$name.fbx"
+            cat > "$p/Assets/$name.fbx.meta" <<META
+fileFormatVersion: 2
+guid: $(printf '%s' "$name" | md5sum | cut -c1-32)
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 2
+  avatarSetup: $((mode > 0))
+  importAnimation: $((mode < 2))
+META
+            if [[ $name == GenericDeformed2 ]]; then
+                printf '  humanDescription:\n    rootMotionBoneName: Arm\n' >> "$p/Assets/$name.fbx.meta"
+            fi
+            import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+        done
+    done
     for name in ZMotion Cam Lamp Deformed; do
         cp "$p/Assets/$name.fbx" "$p/Assets/Bake$name.fbx"
         printf "fileFormatVersion: 2\nguid: %s\nModelImporter:\n  serializedVersion: 22200\n  meshes:\n    bakeAxisConversion: 1\n" "$(printf "Bake%s" "$name" | md5sum | cut -c1-32)" > "$p/Assets/Bake$name.fbx.meta"
@@ -193,6 +212,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     -logFile "$work/verify.log" -executeMethod "$verify"
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
+    grep -F AVATARS_OK "$work/verify.log"
     grep -F COLLIDERS_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"
     grep -F LIGHTS_OK "$work/verify.log"

@@ -97,6 +97,7 @@ message Node {
   Camera camera = 22; // 1.18. Embedded camera.
   bool mesh_collider = 23; // 1.21. Default non-convex collider sharing the embedded mesh.
   sint64 mesh_collider_file_id = 24; // Reserved YAML identity, zero for a new collider.
+  GenericAvatar generic_avatar = 25; // 1.22. Build from this node's transform hierarchy.
 }
 
 message Deformation {
@@ -202,4 +203,10 @@ message Camera {
   float shift_y = 11;
   float focus_distance = 12;
   uint32 gate_fit = 13;
+}
+
+message GenericAvatar {
+  string name = 1;
+  string root_motion_transform = 2;
+  bool cull_update_transforms = 3;
 }

@@ -138,9 +138,48 @@ public static class DeformedProbe
         Debug.Log("LIGHTS_OK");
     }
 
+    private static void VerifyAvatars()
+    {
+        foreach (string model in new[] { "Sample", "Deformed", "Animated", "VisibilityOnlyShape", "VisibilityOnlySkin" })
+        for (int mode = 0; mode < 3; mode++)
+        {
+            string name = $"Generic{model}{mode}";
+            string path = $"Assets/{name}.fbx";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var avatar = AssetDatabase.LoadAssetAtPath<Avatar>(path);
+            var animator = source.GetComponent<Animator>();
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                .Where(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal)).ToArray();
+            if ((bool)avatar != (mode > 0) || (bool)animator != (mode > 0) || scene.Animations.Count != clips.Length)
+                throw new InvalidDataException($"Unexpected Generic import for {name}.");
+            if (name == "GenericDeformed2" && scene.Nodes.Single(n => n.ParentId == null).GenericAvatar?.RootMotionTransform != "Arm")
+                throw new InvalidDataException("Missing generic root motion transform.");
+            Avatar built = null;
+            using (var copy = UnityScene.Export(scene))
+            {
+                var root = copy.Roots.Single();
+                var actual = root.GetComponent<Animator>();
+                if ((bool)actual != (bool)animator || root.GetComponentsInChildren<Animator>(true).Length != (avatar ? 1 : 0))
+                    throw new InvalidDataException($"Animator mismatch for {name}.");
+                if (!avatar) continue;
+                built = actual.avatar;
+                if (animator.avatar != avatar || !built || !built.isValid || built.isHuman ||
+                    built.name != avatar.name || built.isValid != avatar.isValid || avatar.isHuman ||
+                    actual.enabled != animator.enabled || actual.applyRootMotion != animator.applyRootMotion ||
+                    actual.runtimeAnimatorController || actual.cullingMode != animator.cullingMode)
+                    throw new InvalidDataException($"Generic avatar mismatch for {name}, applyRootMotion={animator.applyRootMotion} vs {actual.applyRootMotion}, culling={animator.cullingMode} vs {actual.cullingMode}.");
+            }
+            if (built || !avatar) throw new InvalidDataException($"Avatar ownership mismatch for {name}.");
+        }
+        Debug.Log("AVATARS_OK");
+    }
+
     public static void VerifyAll()
     {
         FbxProbe.Verify();
+        VerifyAvatars();
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";

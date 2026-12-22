@@ -263,6 +263,7 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (node.GenericAvatar != null && Manifest.Minor < 22) Manifest.Minor = 22;
                 if (node.MeshCollider)
                 {
                     if (node.MeshId.Length == 0 || node.Deformation != null)
