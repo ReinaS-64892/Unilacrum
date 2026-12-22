@@ -408,15 +408,17 @@ Humanoid（`animationType: 3`、`avatarSetup: 1`）では、`.meta` の
 `SceneNode.HumanoidAvatar` にボーン対応、関節制限、基準姿勢、ねじり、
 伸縮、足幅、移動自由度を保持する。`UnityScene.Export` は
 `AvatarBuilder.BuildHumanAvatar` で Avatar を構築し、Animator に設定する。
-自作 T ポーズの骨格で Unity との対応と同一の筋肉値を適用した姿勢を照合する。
+自作の T ポーズと A ポーズの骨格で、元の Transform、Avatar の基準姿勢、同じ筋肉値を適用した姿勢を Unity と照合する。
 ボーン対応または基準姿勢を省略した場合、左右の腕・脚が標準の親子関係を持つ
-T ポーズ向けに自動割り当てを試みる。Hips から共通の接頭辞を求め、
+T ポーズと A ポーズ向けに自動割り当てを試みる。Hips から共通の接頭辞を求め、
 `Character:LeftUpperArm` や `UpperArm.L` などを元の名前のまま対応付ける。
 Hips の上に中間ノードがある場合も、親の移動・回転・一様スケールを考慮して
-基準姿勢の腰の位置と向きを求める。元の Transform 階層は変更しない。
+基準姿勢の腰の位置と向きを求める。腕の傾きは関節間の方向から求め、上腕、前腕の順に
+基準姿勢を補正する。補正量は Unity 6000.0 の自作骨格での観測に基づく近似で、
+元の Transform 階層と明示された基準姿勢は変更しない。
 自作モデルで観測した股関節からつま先までの垂直距離の 3% を足元の余白として
 腰の基準位置を補正する。Unity が自動生成した基準姿勢のルート名に付ける
-`(Clone)` は比較時に取り除く。独自の命名、指・胸の自動割り当て、A ポーズや
+`(Clone)` は比較時に取り除く。独自の命名、指・胸の自動割り当て、極端な腕の向きや
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
 外部 Humanoid Avatar、Prefab YAML と独自 AssetBundle への
 Humanoid Avatar 出力には未対応。

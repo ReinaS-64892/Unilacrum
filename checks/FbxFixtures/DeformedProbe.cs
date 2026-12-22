@@ -188,6 +188,15 @@ public static class DeformedProbe
         Debug.Log("AVATARS_OK");
     }
 
+    private static void CheckBoneRotation(Quaternion expected, Quaternion actual, string label)
+    {
+        // q and -q represent the same rotation. Compare chord length directly
+        // so tiny angular deviations are not hidden by a rounded unit dot.
+        var a = new Vector4(expected.x, expected.y, expected.z, expected.w);
+        var b = new Vector4(actual.x, actual.y, actual.z, actual.w);
+        CheckNumber(0, Mathf.Min((a - b).magnitude, (a + b).magnitude), label);
+    }
+
     private static void VerifyHumanoid(string model)
     {
         string path = $"Assets/{model}.fbx";
@@ -201,6 +210,14 @@ public static class DeformedProbe
             actual.avatar.name != original.avatar.name || actual.applyRootMotion != original.applyRootMotion ||
             actual.cullingMode != original.cullingMode)
             throw new InvalidDataException("Humanoid animator mismatch.");
+        var imported = actual.GetComponentsInChildren<Transform>(true).ToDictionary(t => t.name);
+        foreach (var t in original.GetComponentsInChildren<Transform>(true))
+        {
+            var other = imported[t.name];
+            CheckVector(t.localPosition, other.localPosition, t.name + " imported position");
+            CheckBoneRotation(t.localRotation, other.localRotation, t.name + " imported rotation");
+            CheckVector(t.localScale, other.localScale, t.name + " imported scale");
+        }
         var expected = original.avatar.humanDescription;
         var restored = actual.avatar.humanDescription;
         CheckNumber(original.humanScale, actual.humanScale, "human scale");
@@ -233,7 +250,7 @@ public static class DeformedProbe
             var other = restored.skeleton.Single(t => t.name == boneName);
             CheckVector(b.position, other.position, b.name + " position");
             CheckVector(b.scale, other.scale, b.name + " scale");
-            CheckNumber(1, Mathf.Abs(Quaternion.Dot(b.rotation, other.rotation)), b.name + " rotation");
+            CheckBoneRotation(b.rotation, other.rotation, b.name + " rotation");
         }
         if (model == "Human" && (expected.human.Length != 21 || expected.skeleton.Length != 23 ||
             expected.human.Single(h => h.humanName == "Neck").limit.useDefaultValues))
@@ -253,7 +270,7 @@ public static class DeformedProbe
                 if (t == instance.transform) continue;
                 var other = transforms[t.name];
                 CheckVector(t.position, other.position, t.name + " posed position");
-                CheckNumber(1, Mathf.Abs(Quaternion.Dot(t.rotation, other.rotation)), t.name + " posed rotation");
+                CheckBoneRotation(t.rotation, other.rotation, t.name + " posed rotation");
             }
         }
         finally { UnityEngine.Object.DestroyImmediate(instance); }
@@ -272,6 +289,10 @@ public static class DeformedProbe
         VerifyHumanoid("SideHuman");
         VerifyHumanoid("NestedHuman");
         VerifyHumanoid("ScaledHuman");
+        VerifyHumanoid("AposeHuman");
+        VerifyHumanoid("OffsetHuman");
+        VerifyHumanoid("BentHuman");
+        VerifyHumanoid("MildHuman");
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";

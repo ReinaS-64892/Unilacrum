@@ -1,4 +1,5 @@
 """Generate an original T-pose hierarchy in centimetres."""
+import math
 from pathlib import Path
 import sys
 
@@ -154,3 +155,26 @@ for model, prefix, guid in [("PrefixHuman", "Character:", "dd1206b4"),
             P: "Lcl Scaling", "Lcl Scaling", "", "A",2,2,2'''))
 (assets / "ScaledHuman.fbx.meta").write_text(
     (assets / "NestedHuman.fbx.meta").read_text().replace("ff1206b4", "af1206b4"))
+
+# Encode an A-pose both as joint rotations and as sloping bone offsets.
+for i, model in enumerate(("AposeHuman", "OffsetHuman", "BentHuman", "MildHuman")):
+    variant = (assets / "AutoHuman.fbx").read_text()
+    for x in (1, -1):
+        if model == "OffsetHuman":
+            angle = math.radians(45)
+            for length in (29, 26):
+                variant = variant.replace(f'"A",{x*length},0,0',
+                                          f'"A",{x*length*math.cos(angle)},{-length*math.sin(angle)},0')
+        else:
+            upper = 4 if model == "MildHuman" else 35
+            angles = [(13, 0, -x*upper)]
+            if model == "BentHuman":
+                angles += [(29, -x*25, x*12)]
+            for position, y, z in angles:
+                key = f'"A",{x*position},0,0'
+                variant = variant.replace(key, key + f'''
+            P: "RotationActive", "bool", "", "",1
+            P: "Lcl Rotation", "Lcl Rotation", "", "A",0,{y},{z}''')
+    (assets / f"{model}.fbx").write_text(variant)
+    (assets / f"{model}.fbx.meta").write_text(
+        (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"bf1206b{i}"))

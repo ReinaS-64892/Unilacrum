@@ -54,6 +54,22 @@ internal static class FbxHumanoid
         "Neck", "LeftShoulder", "RightShoulder", "LeftToes", "RightToes"
     };
 
+    // The Editor leaves a small residual angle in its inferred arm pose.
+    // Synthetic angle sweeps show a 5 degree band and normalized linear
+    // interpolation for small corrections, spherical interpolation above it.
+    static Quaternion ArmCorrection(Vector3 direction, Vector3 target)
+    {
+        if (direction.LengthSquared() < 1e-12f) return Quaternion.Identity;
+        var from = Vector3.Normalize(direction);
+        float dot = Math.Clamp(Vector3.Dot(from, target), -1, 1);
+        float angle = MathF.Acos(dot) * (180 / MathF.PI);
+        if (angle <= 4.95f || dot <= -.999999f) return Quaternion.Identity;
+        var turn = Quaternion.Normalize(new Quaternion(Vector3.Cross(from, target), 1 + dot));
+        float amount = Math.Min(1, 1.05f - 5 / angle);
+        return turn.W > .95f ? Quaternion.Lerp(Quaternion.Identity, turn, amount)
+            : Quaternion.Slerp(Quaternion.Identity, turn, amount);
+    }
+
     static bool Infer(SceneDocument scene, out SceneHumanBone[] human, out SceneSkeletonBone[] skeleton)
     {
         human = [];
@@ -129,9 +145,33 @@ internal static class FbxHumanoid
         float height = pelvis.Y * Vector3.TransformNormal(Vector3.UnitY, parentWorld).Length();
         float depth = Vector3.Transform(hips.LocalPosition, parentWorld).Z;
         var target = new Vector3(0, height, depth);
+        var rotations = new Dictionary<SceneNode, Quaternion> { [hips] = inverse * hips.LocalRotation };
+        Quaternion Local(SceneNode n) => rotations.GetValueOrDefault(n, n.LocalRotation);
+
+        // Correct the upper arm first so the elbow sees its updated parent pose.
+        // Measure joint-to-joint directions even when twist nodes intervene.
+        void Align(SceneNode bone, SceneNode end, Vector3 axis)
+        {
+            var direction = end.LocalPosition;
+            for (var n = byId[end.ParentId!]; n != bone; n = byId[n.ParentId!])
+                direction = n.LocalPosition + Vector3.Transform(direction * n.LocalScale, Local(n));
+            var parent = Quaternion.Identity;
+            for (var id = bone.ParentId; id != null; id = byId[id].ParentId)
+                parent = Local(byId[id]) * parent;
+            var world = parent * Local(bone);
+            var correction = ArmCorrection(Vector3.Transform(direction * bone.LocalScale, world), axis);
+            if (correction != Quaternion.Identity)
+                rotations[bone] = Quaternion.Normalize(Quaternion.Inverse(parent) * correction * world);
+        }
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            var axis = side == "Left" ? -Vector3.UnitX : Vector3.UnitX;
+            Align(nodes[side+"UpperArm"], nodes[side+"LowerArm"], axis);
+            Align(nodes[side+"LowerArm"], nodes[side+"Hand"], axis);
+        }
         skeleton = scene.Nodes.Select(n => new SceneSkeletonBone(n.Name,
             n == hips ? Vector3.Transform(target, worldToParent) : n.LocalPosition,
-            n == hips ? inverse * n.LocalRotation : n.LocalRotation, n.LocalScale,
+            Local(n), n.LocalScale,
             n.ParentId == null ? "" : byId[n.ParentId].Name)).ToArray();
         return true;
     }
