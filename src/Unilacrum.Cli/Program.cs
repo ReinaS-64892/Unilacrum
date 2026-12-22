@@ -1,7 +1,14 @@
+using Unilacrum;
 using Unilacrum.AssetBundle;
 using Unilacrum.Yaml;
 using Unilacrum.Prefabs;
 
+var sceneLimit = ScenePackage.DefaultSceneLimit;
+if (args is ["model-to-scene" or "scene-to-yaml" or "scene-to-bundle", _, _, .., "--large-scene"])
+{
+    sceneLimit = ScenePackage.LargeSceneLimit;
+    args = args[..^1];
+}
 var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
@@ -13,13 +20,13 @@ if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-pref
 {
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
-    Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend assimp|ufbx]");
+    Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend assimp|ufbx] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli fbx-to-scene INPUT.fbx OUTPUT.ulac");
     Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
-    Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
-    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4] [--large-scene]");
     return 2;
 }
 
@@ -40,16 +47,16 @@ try
     }
     if (modelImport)
     {
-        SceneCommands.ImportModel(args[1], args[2], args.Length == 5 ? args[4] : null);
+        SceneCommands.ImportModel(args[1], args[2], args.Length == 5 ? args[4] : null, sceneLimit);
         return 0;
     }
     if (args[0] == "fbx-to-scene") { SceneCommands.ImportFbx(args[1], args[2]); return 0; }
-    if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4); return 0; }
+    if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4, sceneLimit); return 0; }
     if (bundleExport)
     {
         var target = args[3] == "Linux64" ? BundleTarget.StandaloneLinux64 : BundleTarget.StandaloneWindows64;
         var compression = args.Length == 5 && args[4] == "lz4" ? BundleCompression.Lz4 : BundleCompression.None;
-        SceneCommands.ExportBundle(args[1], args[2], target, compression);
+        SceneCommands.ExportBundle(args[1], args[2], target, compression, sceneLimit);
         return 0;
     }
     if (sceneImport)

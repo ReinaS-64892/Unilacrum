@@ -5,6 +5,23 @@ using Xunit;
 
 public class PackageTests
 {
+    [Fact]
+    public void LargerPackageRequiresExplicitBoundOnBothEnds()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("id", new string('x', ScenePackage.DefaultSceneLimit));
+        using var bytes = new MemoryStream();
+        Assert.Throws<InvalidDataException>(() => ScenePackage.Write(bytes, scene));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Write(bytes, scene, int.MaxValue));
+        ScenePackage.Write(bytes, scene, ScenePackage.LargeSceneLimit);
+        bytes.Position = 0;
+        Assert.Throws<InvalidDataException>(() => ScenePackage.Read(bytes));
+        bytes.Position = 0;
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Read(bytes, 0));
+        var copy = ScenePackage.Read(bytes, ScenePackage.LargeSceneLimit);
+        Assert.Equal(ScenePackage.DefaultSceneLimit, copy.Nodes.Single().Name.Length);
+    }
+
     [Theory]
     [InlineData("2019.4.40f1")]
     [InlineData("6000.0.67f1")]

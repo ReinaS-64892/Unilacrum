@@ -13,31 +13,31 @@ static class SceneCommands
         ImportModel(input, output, "assimp");
     }
 
-    internal static void ImportModel(string input, string output, string? backend)
+    internal static void ImportModel(string input, string output, string? backend, int sceneLimit = ScenePackage.DefaultSceneLimit)
     {
         if (!string.Equals(Path.GetExtension(output), ".ulac", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .ulac output.");
-        WritePackage(output, new ModelImporter().Import(input, backend));
+        WritePackage(output, new ModelImporter().Import(input, backend), sceneLimit);
     }
 
-    internal static void ExportBundle(string input, string output, BundleTarget target, BundleCompression compression)
+    internal static void ExportBundle(string input, string output, BundleTarget target, BundleCompression compression, int sceneLimit)
     {
         if (!string.Equals(Path.GetExtension(input), ".ulac", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .ulac input.");
         using var stream = File.OpenRead(input);
         using var buffer = new MemoryStream();
         var bundleName = Path.GetFileNameWithoutExtension(output).ToLowerInvariant();
-        PrefabBundleWriter.Write(buffer, ScenePackage.Read(stream), bundleName, target, compression);
+        PrefabBundleWriter.Write(buffer, ScenePackage.Read(stream, sceneLimit), bundleName, target, compression);
         using var file = File.Open(output, FileMode.CreateNew, FileAccess.Write);
         buffer.WriteTo(file);
     }
 
-    internal static void Export(string input, string output, bool omitSettings)
+    internal static void Export(string input, string output, bool omitSettings, int sceneLimit)
     {
         if (!input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .ulac input.");
         using var stream = File.OpenRead(input);
-        var assets = SceneYaml.Export(ScenePackage.Read(stream), Path.GetFileName(output), omitSettings);
+        var assets = SceneYaml.Export(ScenePackage.Read(stream, sceneLimit), Path.GetFileName(output), omitSettings);
         string directory = Path.GetDirectoryName(Path.GetFullPath(output))!;
         var files = new Dictionary<string, string>();
         foreach (var asset in assets.Reverse())
@@ -94,10 +94,10 @@ static class SceneCommands
         WritePackage(output, result.Document);
     }
 
-    private static void WritePackage(string output, SceneDocument scene)
+    private static void WritePackage(string output, SceneDocument scene, int sceneLimit = ScenePackage.DefaultSceneLimit)
     {
         using var data = new MemoryStream();
-        ScenePackage.Write(data, scene);
+        ScenePackage.Write(data, scene, sceneLimit);
         using var dest = File.Open(output, FileMode.CreateNew, FileAccess.Write);
         data.WriteTo(dest);
     }

@@ -8,28 +8,41 @@ namespace Unilacrum
     public static class ScenePackage
     {
         private const int ManifestLimit = 64 * 1024;
-        private const int SceneLimit = 16 * 1024 * 1024;
+        public const int DefaultSceneLimit = 16 * 1024 * 1024;
+        public const int LargeSceneLimit = 128 * 1024 * 1024;
+
+        private static void ValidateLimit(int sceneLimit)
+        {
+            if (sceneLimit <= 0 || sceneLimit > LargeSceneLimit)
+                throw new ArgumentOutOfRangeException(nameof(sceneLimit));
+        }
 
         // Write a new archive at the current position. Caller owns the stream.
-        public static void Write(Stream output, SceneDocument scene)
+        public static void Write(Stream output, SceneDocument scene) => Write(output, scene, DefaultSceneLimit);
+
+        public static void Write(Stream output, SceneDocument scene, int sceneLimit)
         {
+            ValidateLimit(sceneLimit);
             scene.Validate();
             CheckSize(scene.Manifest.CalculateSize(), ManifestLimit);
-            CheckSize(scene.Data.CalculateSize(), SceneLimit);
+            CheckSize(scene.Data.CalculateSize(), sceneLimit);
             using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
             using (var stream = zip.CreateEntry("manifest.pb").Open()) scene.Manifest.WriteTo(stream);
             using (var stream = zip.CreateEntry("scene.pb").Open()) scene.Data.WriteTo(stream);
         }
 
-        public static SceneDocument Read(Stream input)
+        public static SceneDocument Read(Stream input) => Read(input, DefaultSceneLimit);
+
+        public static SceneDocument Read(Stream input, int sceneLimit)
         {
+            ValidateLimit(sceneLimit);
             using var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
             if (zip.Entries.Count != 2)
                 throw new InvalidDataException("Expected only manifest.pb and scene.pb.");
             var manifest = Wire.Manifest.Parser.ParseFrom(Bytes(zip, "manifest.pb", ManifestLimit));
             if (manifest.Kind != "scene" || manifest.Major != 1)
                 throw new NotSupportedException($"Unsupported package '{manifest.Kind}' v{manifest.Major}.");
-            var data = Wire.Scene.Parser.ParseFrom(Bytes(zip, "scene.pb", SceneLimit));
+            var data = Wire.Scene.Parser.ParseFrom(Bytes(zip, "scene.pb", sceneLimit));
             var scene = new SceneDocument(manifest, data);
             scene.Validate();
             return scene;
@@ -37,7 +50,7 @@ namespace Unilacrum
 
         private static void CheckSize(long length, int limit)
         {
-            if (length < 0 || length > limit) throw new InvalidDataException("Invalid entry size.");
+            if (length < 0 || length > limit) throw new InvalidDataException($"Invalid entry size ({length} bytes, limit {limit}).");
         }
 
         private static byte[] Bytes(ZipArchive zip, string name, int limit)
