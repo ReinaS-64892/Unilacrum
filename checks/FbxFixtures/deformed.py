@@ -165,6 +165,11 @@ elif flex:
     text = replace_once(text, "a: 2\n", "a: 1\n")
     if flex in ("Slide", "Split", "Authored"):
         text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")
+    if flex in ("Tiny", "Above"):
+        x = "0.000001" if flex == "Tiny" else "0.00000101"
+        text = replace_once(text, "a: 0,0,0\n", f"a: {x},0.000001,0\n")
+    if flex == "Missing":
+        text = replace_once(text, "        Normals: *3 {\n            a: 0,0,0\n        }\n", "")
     if flex == "Authored":
         text = replace_once(text, ",".join(["0,0,1"] * 6), ",".join(["0.6,0,0.8"] * 6))
         text = replace_once(text, "a: 0,0,0\n", "a: 0.6,0,-0.2\n")

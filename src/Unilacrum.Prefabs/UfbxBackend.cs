@@ -586,7 +586,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 positions = Expand(positions, length, copies);
                 corners = Expand(corners, length, copies);
                 ns = Expand(ns, length, copies);
-                ts = Expand(ts!, length, copies);
+                if (ts != null) ts = Expand(ts, length, copies);
                 if (colors != null) colors = Expand(colors, length, copies);
                 for (int i = 0; i < uv.Length; i++) uv[i] = Expand(uv[i], length, copies);
             }
@@ -747,15 +747,15 @@ public sealed class UfbxBackend : IModelImportBackend
             if (blends == 0) return frames;
             int length = vertices.Length;
             var original = shapeNormals ? indices.ToArray() : Array.Empty<int>();
-            Vector4[] Tangents(Vector3[] p, Vector3[] n)
+            Vector4[] Tangents(Vector3[] p, Vector3[] n, int[] corners, Vector2[] texcoords)
             {
                 var result = new Vector4[original.Length];
-                if (ul_mikk_faces(length, original.Length, original, starts.Length - 1,
-                        starts, p, n, uv!, result) != 1)
+                if (ul_mikk_faces(p.Length, corners.Length, corners, starts.Length - 1,
+                        starts, p, n, texcoords, result) != 1)
                     throw new InvalidDataException("Cannot generate blend shape tangents.");
                 return result;
             }
-            var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns);
+            var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns, original, uv);
             for (int d = 0; d < blends; d++)
             {
                 int channels = ul_shapes(scene, m, d);
@@ -775,15 +775,36 @@ public sealed class UfbxBackend : IModelImportBackend
                         int authored = importShapeNormals ? ul_frame_normals(scene, m, d, c, i, length, vertices, xyz) : 0;
                         if (authored < 0) throw new InvalidDataException("Invalid blend frame normals.");
                         Vector3[]? dn = null;
-                        if (authored == 1)
+                        if (importShapeNormals)
                         {
+                            // Import mode keeps untouched vertices fixed. Moved vertices with
+                            // no normal offset use the deformed face normal at each corner.
+                            var fallback = new bool[length];
                             dn = new Vector3[length];
                             for (int j = 0; j < length; j++)
                             {
-                                var offset = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]);
+                                var offset = authored == 0 ? Vector3.Zero : new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]);
+                                // Unity 6000.0 compares each component, including the boundary.
+                                if (Math.Abs(offset.X) <= 1e-6f && Math.Abs(offset.Y) <= 1e-6f &&
+                                    Math.Abs(offset.Z) <= 1e-6f) offset = Vector3.Zero;
                                 var changed = ns[j] + offset;
+                                fallback[j] = offset == Vector3.Zero && deltas[j] != Vector3.Zero;
                                 if (offset != Vector3.Zero && changed.LengthSquared() > 0)
                                     dn[j] = Vector3.Normalize(changed) - ns[j];
+                            }
+                            if (Array.IndexOf(fallback, true) >= 0)
+                            {
+                                Vector3 Point(int v) => positions[v] + deltas[v];
+                                var offsets = dn;
+                                dn = SplitCorners(indices, length, copies, k =>
+                                {
+                                    int v = original[k];
+                                    if (!fallback[v]) return offsets[v];
+                                    int first = k - k % 3;
+                                    var a = Point(original[first]);
+                                    var face = Vector3.Cross(Point(original[first+1]) - a, Point(original[first+2]) - a);
+                                    return face.LengthSquared() > 0 ? Vector3.Normalize(face) - ns[v] : Vector3.Zero;
+                                });
                             }
                         }
                         else if (shapeNormals) dn = NormalDeltas(positions, ns, original, deltas);
@@ -797,7 +818,19 @@ public sealed class UfbxBackend : IModelImportBackend
                                 p[j] = positions[j] + deltas[j];
                                 n[j] = ns[j] + dn[j];
                             }
-                            dt = SplitTangents(indices, length, copies, basis, Tangents(p, n));
+                            Vector4[] shaped;
+                            if (dn.Length > length)
+                            {
+                                n = Expand(ns, length, copies);
+                                for (int j = 0; j < n.Length; j++) n[j] += dn[j];
+                                shaped = Tangents(Expand(p, length, copies), n, indices.ToArray(), Expand(uv!, length, copies));
+                            }
+                            else shaped = Tangents(p, n, original, uv!);
+                            dt = SplitCorners(indices, length, copies, k =>
+                            {
+                                var delta = shaped[k] - basis[k];
+                                return new Vector3(delta.X, delta.Y, delta.Z);
+                            });
                         }
                         frames.Add(new SceneBlendFrame(label, target, deltas, dn, dt, current));
                     }
@@ -809,13 +842,13 @@ public sealed class UfbxBackend : IModelImportBackend
                 var frame = frames[i];
                 frames[i] = new SceneBlendFrame(frame.Name, frame.FrameWeight,
                     Expand(frame.DeltaVertices, length, copies), Expand(frame.DeltaNormals, length, copies),
-                    Expand(frame.DeltaTangents, length, copies), frame.Weight);
+                    frame.DeltaTangents.Count == 0 ? null : Expand(frame.DeltaTangents, length, copies), frame.Weight);
             }
             return frames;
         }
 
-        static Vector3[] SplitTangents(List<int> indices, int length, List<int> copies,
-            Vector4[] basis, Vector4[] shaped)
+        static Vector3[] SplitCorners(List<int> indices, int length, List<int> copies,
+            Func<int, Vector3> cornerDelta)
         {
             // Match the base tangent angular tolerance (about 0.048 chord length).
             const float toleranceSquared = 2 * (1 - .99885f);
@@ -825,8 +858,7 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int k = 0; k < indices.Count; k++)
             {
                 int v = indices[k];
-                var delta = shaped[k] - basis[k];
-                var xyz = new Vector3(delta.X, delta.Y, delta.Z);
+                var xyz = cornerDelta(k);
                 if (!seen[v])
                 {
                     seen[v] = true;

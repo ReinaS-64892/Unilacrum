@@ -130,17 +130,29 @@ META
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
     done
-    for shape in Slide Out Split Authored; do
+    for shape in Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
-        if [[ $shape == Authored ]]; then
-            cat > "$p/Assets/FlexAuthored.fbx.meta" <<'META'
+        case "$shape" in
+            Authored) suffix=5;;
+            Zero) suffix=6;;
+            Missing) suffix=7;;
+            NoTangents) suffix=8;;
+            Tiny) suffix=9;;
+            Above) suffix=a;;
+            *) suffix=;;
+        esac
+        if [[ -n $suffix ]]; then
+            cat > "$p/Assets/Flex$shape.fbx.meta" <<META
 fileFormatVersion: 2
-guid: 55555555555555555555555555555555
+guid: 5555555555555555555555555555555$suffix
 ModelImporter:
   serializedVersion: 22200
   tangentSpace:
     blendShapeNormalImportMode: 0
 META
+            if [[ $shape == NoTangents ]]; then
+                echo '    tangentImportMode: 2' >> "$p/Assets/Flex$shape.fbx.meta"
+            fi
         fi
         import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
     done
