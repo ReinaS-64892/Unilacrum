@@ -106,11 +106,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         if (!(units > 0) || !float.IsFinite(units)) throw new InvalidDataException("Invalid FBX scale.");
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
         return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
-            units, importNormals, importTangents, sortChildren, fbx: true);
+            units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1");
     }
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
-        bool importNormals, bool importTangents, bool sortChildren, bool fbx)
+        bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false)
     {
         CheckStaticHierarchy(source);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
@@ -130,7 +130,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
                 var nodeMeshes = node.MeshIndices.Select(index => source.Meshes[index]).ToArray();
                 if (meshes.Add(meshId))
-                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents);
+                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents, swapUVs);
                 var materialIds = new List<string>(nodeMeshes.Length);
                 foreach (var mesh in nodeMeshes)
                 {
@@ -154,7 +154,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     private static void AddMesh(SceneDocument scene, string id, IReadOnlyList<Mesh> meshes, float units,
-        bool importNormals, bool importTangents)
+        bool importNormals, bool importTangents, bool swapUVs)
     {
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
@@ -165,6 +165,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var uvs = new Dictionary<int, List<Vector2>>();
         for (int channel = 0; channel < 8; channel++)
             if (meshes[0].HasTextureCoords(channel)) uvs.Add(channel, new List<Vector2>());
+        swapUVs = swapUVs && uvs.ContainsKey(0) && uvs.ContainsKey(1);
         foreach (var mesh in meshes)
         {
             if (mesh.VertexColorChannelCount > 1)
@@ -207,8 +208,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 triangles.Add(start + face.Indices[1]);
             }
             indexCounts.Add(triangles.Count - firstIndex);
-            if (tangents != null) AddTangents(mesh, tangents);
+            if (tangents != null) AddTangents(mesh, tangents, swapUVs);
         }
+        if (swapUVs) (uvs[0], uvs[1]) = (uvs[1], uvs[0]);
         uvs.Remove(0, out var uv0);
         var additionalUVs = uvs.Count == 0 ? null :
             uvs.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<Vector2>)pair.Value);
@@ -216,11 +218,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             indexCounts.Count == 1 ? null : indexCounts, additionalUVs);
     }
 
-    private static void AddTangents(Mesh mesh, List<Vector4> output)
+    private static void AddTangents(Mesh mesh, List<Vector4> output, bool swapUVs)
     {
         var u = new Vector3[mesh.VertexCount];
         var v = new Vector3[mesh.VertexCount];
-        if (mesh.HasTangentBasis)
+        if (mesh.HasTangentBasis && !swapUVs)
         {
             mesh.Tangents.CopyTo(u);
             mesh.BiTangents.CopyTo(v);
@@ -228,7 +230,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         else if (mesh.HasTextureCoords(0))
         {
             // Derive both axes from the same UVs we export, before reflecting X.
-            var uv = mesh.TextureCoordinateChannels[0];
+            var uv = mesh.TextureCoordinateChannels[swapUVs ? 1 : 0];
             foreach (var face in mesh.Faces)
             {
                 int a = face.Indices[0], b = face.Indices[1], c = face.Indices[2];

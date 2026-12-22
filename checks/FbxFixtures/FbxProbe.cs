@@ -81,7 +81,9 @@ public static class FbxProbe
         var reference = original.sharedMesh;
         var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
         var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
-        int slots = name == "Multi" ? 2 : 1;
+        bool multi = name is "Multi" or "SwapMulti";
+        bool colored = name is "Colored" or "Layers" or "SwapColored";
+        int slots = multi ? 2 : 1;
         if (!mesh || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
             materials.Any(m => !m || !AssetDatabase.GetAssetPath(m).StartsWith(folder)) ||
             mesh.subMeshCount != slots || reference.subMeshCount != slots ||
@@ -89,9 +91,9 @@ public static class FbxProbe
             throw new InvalidDataException($"Unexpected resources or slot count for {name}.");
 
         int count = slots * 3;
-        int uvCount = name == "Multi" ? 8 : name is "Colored" or "Layers" ? 1 : 0;
+        int uvCount = multi ? 8 : colored ? 1 : 0;
         if (mesh.vertexCount != count || mesh.normals.Length != count || mesh.tangents.Length != count ||
-            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (name is "Colored" or "Layers" ? count : 0))
+            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (colored ? count : 0))
             throw new InvalidDataException($"{name} vertex channel count mismatch.");
 
         for (int slot = 0; slot < slots; slot++)
@@ -164,7 +166,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
-        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi" }) VerifyEmbedded(name);
+        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti" }) VerifyEmbedded(name);
         NumericChecks.Report("static");
         Debug.Log($"probe verified {count} objects");
     }

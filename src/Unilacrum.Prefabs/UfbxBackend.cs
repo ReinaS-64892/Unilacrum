@@ -39,7 +39,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly float scale;
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
-        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, areaAndAngle;
+        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, swapUVs, areaAndAngle;
         readonly bool importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
@@ -77,6 +77,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 // The Editor also drops secondary weights below .001 when the custom minimum is zero.
                 minWeight = Math.Max(.001f, minWeight);
             }
+            swapUVs = Setting("swapUVChannels") == "1";
             weld = Setting("weldVertices") != "0";
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
@@ -322,6 +323,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 for (int j = 0; j < uv.Length; j++) uv[j][i] = new(data[16 + j*2], data[17 + j*2]);
             }
 
+            // The effective UV0 drives MikkTSpace on both the base and deformed mesh.
+            if (swapUVs && uv.Length >= 2) (uv[0], uv[1]) = (uv[1], uv[0]);
             var raw = new int[checked(info[1] * 4)];
             var quadStart = new byte[info[1]];
             if (ul_mesh_triangles(scene, m, raw, quadStart, info[1]) != info[1])

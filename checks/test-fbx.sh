@@ -31,7 +31,8 @@ import_model() {
     LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         dotnet "$cli" model-to-scene "$1" "$2" --backend "$backend"
 }
-for name in Sample Binary Colored Multi; do
+python3 checks/FbxFixtures/swap_uvs.py "$p/Assets"
+for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
