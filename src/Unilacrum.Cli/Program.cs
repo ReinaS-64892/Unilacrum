@@ -1,10 +1,13 @@
+using Unilacrum.AssetBundle;
 using Unilacrum.Yaml;
 using Unilacrum.Prefabs;
 
 var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
-if (!sceneImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
+var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
+    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4"];
+if (!sceneImport && !bundleExport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
@@ -13,6 +16,7 @@ if (!sceneImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] o
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4]");
     return 2;
 }
 
@@ -32,6 +36,13 @@ try
         return 0;
     }
     if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4); return 0; }
+    if (bundleExport)
+    {
+        var target = args[3] == "Linux64" ? BundleTarget.StandaloneLinux64 : BundleTarget.StandaloneWindows64;
+        var compression = args.Length == 5 && args[4] == "lz4" ? BundleCompression.Lz4 : BundleCompression.None;
+        SceneCommands.ExportBundle(args[1], args[2], target, compression);
+        return 0;
+    }
     if (sceneImport)
     {
         var options = args.Skip(3);

@@ -1,8 +1,8 @@
-# Phase 7 — 独自 AssetBundle 出力の基盤
+# Phase 7・8 — 独自 AssetBundle 出力の基盤
 
 対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。
-このライブラリは Unity に依存しない。現時点で Prefab からロード可能な Bundle を作れるのは
-[Editor 経路](../../editor/BundleBuilder.cs)のみ。
+このライブラリは Unity に依存しない。単体の Transform だけを持つ Prefab を
+SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuilder.cs)は比較用に維持する。
 
 ## 公開資料と採用範囲
 
@@ -14,7 +14,7 @@
 - [UnityFS の非公式な公開形式記述](https://reverseengineering.wiki/index.php/Format%3AUnity_asset_bundle_%28UnityFS%29)
   を参考に、ビッグエンディアンのヘッダー、ブロック表、ディレクトリ、データ部の順で書き出す。
   フォーマット版 8、16 バイト境界、非圧縮の表、ゼロのハッシュ欄、ノードフラグ 4 は
-  実験上の選択であり、対象 Editor での受理は未確認。
+  最小構成で対象 Editor が受理した設定。
 - [ContentBuildInterface.WriteSerializedFile](https://docs.unity3d.com/ja/current/ScriptReference/Build.Content.ContentBuildInterface.WriteSerializedFile.html)
   は公式資料で内部用とされており、使用しない。
 
@@ -26,16 +26,20 @@
    複数ルート、汎用コンポーネント、外部描画参照、未展開 Prefab、シーン設定を拒否する。
 2. リポジトリ直下で `bash checks/test-bundle.sh Win64` または `bash checks/test-bundle.sh Linux64`
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
-   compatibility.json は Unity 製の出力を比較する。採番結果はまだビルドに使わない。
-3. 内部の UnityFsWriter は、将来のエンコーダーが生成する単一のデータ領域を受け取る。
-   全ブロックをメモリに保持するため小規模な実験向け。圧縮で縮まないブロックはそのまま格納する。
-   `dotnet test tests` は自作のダミーデータで境界・出力長・入力エラーを確認する。
-   Bundle の読み戻しや解析は行わない。
+   compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
+3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
+   Transform を生成する。型名・フィールド名は各 TypeTree 内で管理する。
+   UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
+   圧縮で縮まないブロックはそのまま格納する。
 
-## Phase 8 に必要な検証
+## 形式確認と制約
 
-今回確認した公式資料だけでは、SerializedFile の型表、オブジェクト表、型ごとのフィールド配置、
-参照形式、プラットフォーム値を確定できていない。各項目の公開仕様と対象バージョンへの適用可否を確認する。
-最初の対象を Root の GameObject、Transform、AssetBundle のアセット登録情報に限定し、
-非圧縮の自作出力を IFixtureBuilder に接続する。Unity Editor の標準 API でロードして
-source と Unity 製の双方に一致した場合に限り、その対象の互換性を確認済みとする。
+空の一時プロジェクトで自作 Root のみを Unity Editor でビルドし、出力側の配置を確認した。
+非公開アセット、VRCSDK、既存の配布 Bundle は使用していない。読み込みや解析を行うライブラリは提供しない。
+型ツリーを省いた出力は Editor が拒否したため、3クラスの型ツリーを独自に組み立てる。
+クラスの旧型ハッシュ欄はゼロとし、アーカイブ識別子は生成ごとに変わる。
+シリアライズ対象のルート名は英数字・ハイフン・アンダースコアに限定する。
+
+Root と Pivot の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player や別バージョン、
+子階層、描画リソースを含む独自出力の互換性は未確認。

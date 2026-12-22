@@ -1,9 +1,22 @@
 using System.Text;
 using Unilacrum;
+using Unilacrum.AssetBundle;
 using Unilacrum.Yaml;
 
 static class SceneCommands
 {
+    internal static void ExportBundle(string input, string output, BundleTarget target, BundleCompression compression)
+    {
+        if (!string.Equals(Path.GetExtension(input), ".ulac", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .ulac input.");
+        using var stream = File.OpenRead(input);
+        using var buffer = new MemoryStream();
+        var bundleName = Path.GetFileNameWithoutExtension(output).ToLowerInvariant();
+        PrefabBundleWriter.Write(buffer, ScenePackage.Read(stream), bundleName, target, compression);
+        using var file = File.Open(output, FileMode.CreateNew, FileAccess.Write);
+        buffer.WriteTo(file);
+    }
+
     internal static void Export(string input, string output, bool omitSettings)
     {
         if (!input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))

@@ -580,16 +580,16 @@ bash checks/test-bundle.sh Win64
 ```
 
 Linux Editor の一時プロジェクトで、既定の Linux64 または Win64 を対象に自作の SceneDocument から期待値と Prefab を別々に作る。
-Unity Editor がロードしたオブジェクトを公開 API で観測し、次の4種類のスナップショットを全組み合わせで比較する。
+Unity Editor がロードしたオブジェクトを公開 API で観測し、次のスナップショットを全組み合わせで比較する。
 
 - `source` は SceneDocument の期待値（ファイル名は `*.expected.json`）
 - `import` はインポート済み Prefab
 - `unity-lz4` と `unity-none` は Unity が今回生成した LZ4 と非圧縮 Bundle のロード結果
+- `unilacrum-lz4` と `unilacrum-none` は .NET で .ulac から直接生成した Bundle のロード結果
 
-対象は単一 Transform の Root、同名の子・非アクティブな親・回転・スケールを含む Hierarchy、
-samples/Exchange.cs の共有メッシュとマテリアルを持つ Room。合計18組を比較する。
-独自生成器は未実装。将来は checks/BundleSmoke.cs の IFixtureBuilder に自作 .ulac から
-生成する経路を追加し、同じ比較に参加させる。
+単一 Transform の Root と、位置・回転・スケール・レイヤー・有効状態を変えた Pivot では
+6種類を各15組比較する。階層を含む Hierarchy と共有 Mesh・Material を持つ Room は
+独自生成の対象外で、先頭4種類を各6組比較する。合計42組のうち18組が独自出力を含む。
 
 階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
@@ -602,9 +602,33 @@ Editor の同名シェーダーを指定して保存色を確認する。描画�
 `comparisons[].differences` で対象フィールドと期待値・実測値を確認できる。
 ビルドやロード時の例外は `error` に記録する。
 
-## Phase 7 — 独自生成の基盤
+## Phase 7・8 — Unity 非依存の最小 AssetBundle 生成
 
-[技術調査と検証範囲](src/Unilacrum.AssetBundle/README.md) に、単一 Prefab の参照採番、実験用 UnityFS 出力、未確定の SerializedFile 仕様をまとめた。
+[Unilacrum.AssetBundle](src/Unilacrum.AssetBundle/README.md) で、単一 GameObject と
+Transform だけの Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
+
+```csharp
+using Unilacrum;
+using Unilacrum.AssetBundle;
+
+var scene = new SceneDocument();
+scene.CreateGameObject("Root");
+using var output = File.Open("root.bundle", FileMode.CreateNew, FileAccess.Write);
+PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneWindows64, BundleCompression.Lz4);
+```
+
+既存の .ulac からは CLI で新規ファイルを作れる。圧縮省略時は非圧縮。
+入力例には上記の結合テスト用一時ディレクトリに生成される Root.ulac と Pivot.ulac が使える。
+
+```sh
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lz4
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Pivot.ulac pivot.bundle Linux64 none
+```
+
+CLI は出力ファイルの拡張子を除いた名前を小文字化して Bundle 名に使う。
+使用できるのは英数字とハイフン、アンダースコアで、先頭は英数字。
+アセットのパスはルート名から決まり、Root なら `Assets/Root.prefab` でロードできる。
+子、追加コンポーネント、描画リソース参照、静的フラグ、Untagged 以外のタグは未対応。
 
 ## 開発順と受け入れテスト（計画）
 
