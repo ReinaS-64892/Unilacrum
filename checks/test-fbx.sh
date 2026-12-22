@@ -37,6 +37,10 @@ for name in Sample Binary Colored Multi; do
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
 if [[ $backend == ufbx ]]; then
+    python3 checks/FbxFixtures/color_layers.py "$p/Assets"
+    mkdir "$p/Assets/EmbeddedLayers"
+    import_model "$p/Assets/Layers.fbx" "$work/Layers.ulac"
+    dotnet "$cli" scene-to-yaml "$work/Layers.ulac" "$p/Assets/EmbeddedLayers/Layers.prefab"
     python3 checks/FbxFixtures/textured.py "$p/Assets"
     import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
@@ -79,4 +83,4 @@ if [[ $backend == ufbx ]]; then
     grep -F TEXTURE_OK "$work/verify.log"
     grep -F WELD_OK "$work/verify.log"
 fi
-grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"
+grep -E 'FBX_COMPARE|FBX_NUMERIC|probe verified' "$work/verify.log"

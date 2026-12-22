@@ -229,12 +229,13 @@ public sealed class UfbxBackend : IModelImportBackend
             var info = new int[8];
             if (ul_mesh(scene, m, info) == 0 || info[0] < 3 || info[1] < 1)
                 throw new InvalidDataException("Missing FBX triangles.");
-            if (info[2] > 8 || info[3] > 1 || info[4] > 1 || info[6] == 0)
-                throw new NotSupportedException("Expected up to eight UV sets, one color set and one skin.");
+            if (info[2] > 8 || info[4] > 1 || info[6] == 0)
+                throw new NotSupportedException("Expected normals, up to eight UV sets and at most one skin.");
             var corners = new int[info[0]];
             var positions = new Vector3[corners.Length];
             var ns = new Vector3[corners.Length];
             var ts = tangents ? new Vector4[corners.Length] : null;
+            // Unity exposes the primary color layer even when the FBX has additional sets.
             var colors = info[3] > 0 ? new Vector4[corners.Length] : null;
             var uv = Enumerable.Range(0, info[2]).Select(_ => new Vector2[corners.Length]).ToArray();
             var data = new float[32];

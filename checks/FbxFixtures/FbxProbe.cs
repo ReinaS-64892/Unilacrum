@@ -60,7 +60,7 @@ public static class FbxProbe
                 if (obj is Mesh) Record(obj, obj.name);
         }
     }
-    static void VerifyEmbedded(string name)
+    public static void VerifyEmbedded(string name)
     {
         var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
         var folder = $"Assets/Embedded{name}/";
@@ -68,9 +68,9 @@ public static class FbxProbe
         void CompareNode(Transform a, Transform b)
         {
             if (a.name != b.name || a.childCount != b.childCount ||
-                Vector3.Distance(a.localPosition, b.localPosition) > .0001f ||
-                Quaternion.Angle(a.localRotation, b.localRotation) > .01f ||
-                Vector3.Distance(a.localScale, b.localScale) > .0001f)
+                NumericChecks.Differs(Vector3.Distance(a.localPosition, b.localPosition), .0001f) ||
+                NumericChecks.Differs(Quaternion.Angle(a.localRotation, b.localRotation), .01f) ||
+                NumericChecks.Differs(Vector3.Distance(a.localScale, b.localScale), .0001f))
                 throw new InvalidDataException($"Embedded transform mismatch at {a.name} vs {b.name}");
             for (int i = 0; i < a.childCount; i++) CompareNode(a.GetChild(i), b.GetChild(i));
         }
@@ -89,14 +89,14 @@ public static class FbxProbe
             throw new InvalidDataException($"Unexpected resources or slot count for {name}.");
 
         int count = slots * 3;
-        int uvCount = name == "Multi" ? 8 : name == "Colored" ? 1 : 0;
+        int uvCount = name == "Multi" ? 8 : name is "Colored" or "Layers" ? 1 : 0;
         if (mesh.vertexCount != count || mesh.normals.Length != count || mesh.tangents.Length != count ||
-            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (name == "Colored" ? count : 0))
+            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (name is "Colored" or "Layers" ? count : 0))
             throw new InvalidDataException($"{name} vertex channel count mismatch.");
 
         for (int slot = 0; slot < slots; slot++)
         {
-            if (Vector4.Distance(colors[slot].color, materials[slot].color) > .0001f)
+            if (NumericChecks.Differs(Vector4.Distance(colors[slot].color, materials[slot].color), .0001f))
                 throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {materials[slot].color}");
             int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
             if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");
@@ -107,10 +107,10 @@ public static class FbxProbe
             for (int i = 0; i < 3; i++)
             {
                 int src = a[i], dst = b[(shift + i) % 3];
-                if (Vector3.Distance(reference.vertices[src], mesh.vertices[dst]) > .0001f ||
-                    Vector3.Distance(reference.normals[src], mesh.normals[dst]) > .0001f ||
-                    Vector4.Distance(reference.tangents[src], mesh.tangents[dst]) > .0001f ||
-                    (mesh.colors.Length != 0 && Vector4.Distance(reference.colors[src], mesh.colors[dst]) > .0001f))
+                if (NumericChecks.Differs(Vector3.Distance(reference.vertices[src], mesh.vertices[dst]), .0001f) ||
+                    NumericChecks.Differs(Vector3.Distance(reference.normals[src], mesh.normals[dst]), .0001f) ||
+                    NumericChecks.Differs(Vector4.Distance(reference.tangents[src], mesh.tangents[dst]), .0001f) ||
+                    (mesh.colors.Length != 0 && NumericChecks.Differs(Vector4.Distance(reference.colors[src], mesh.colors[dst]), .0001f)))
                     throw new InvalidDataException($"{name} slot {slot} corner {i} geometry, winding or attributes differ.");
                 for (int channel = 0; channel < 8; channel++)
                 {
@@ -119,7 +119,7 @@ public static class FbxProbe
                     reference.GetUVs(channel, left);
                     mesh.GetUVs(channel, right);
                     if (left.Count != right.Count || left.Count != (channel < uvCount ? count : 0) ||
-                        (left.Count > 0 && Vector2.Distance(left[src], right[dst]) > .0001f))
+                        (left.Count > 0 && NumericChecks.Differs(Vector2.Distance(left[src], right[dst]), .0001f)))
                         throw new InvalidDataException($"{name} slot {slot} corner {i} UV{channel} mismatch.");
                 }
             }
@@ -143,9 +143,9 @@ public static class FbxProbe
         void Compare(Transform a, Transform b)
         {
             if (PrefabUtility.IsPartOfPrefabInstance(b) || a.childCount != b.childCount ||
-                (a.parent && a.name != b.name) || Vector3.Distance(a.localPosition, b.localPosition) > 0.0001f ||
-                Quaternion.Angle(a.localRotation, b.localRotation) > 0.01f ||
-                Vector3.Distance(a.localScale, b.localScale) > 0.0001f)
+                (a.parent && a.name != b.name) || NumericChecks.Differs(Vector3.Distance(a.localPosition, b.localPosition), 0.0001f) ||
+                NumericChecks.Differs(Quaternion.Angle(a.localRotation, b.localRotation), 0.01f) ||
+                NumericChecks.Differs(Vector3.Distance(a.localScale, b.localScale), 0.0001f))
                 throw new InvalidDataException($"Hierarchy or transform mismatch at {a.name} vs {b.name}");
             Object[] Objects(Transform t) => new Object[] { t.gameObject }.Concat(t.GetComponents<Component>()).ToArray();
             var left = Objects(a);
@@ -165,6 +165,30 @@ public static class FbxProbe
         }
         Compare(original.transform, flat.transform);
         foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi" }) VerifyEmbedded(name);
+        NumericChecks.Report("static");
         Debug.Log($"probe verified {count} objects");
+    }
+}
+
+internal static class NumericChecks
+{
+    static readonly Dictionary<double, (int Count, int Nonzero, double Max)> errors = new();
+
+    public static bool Differs(double error, double limit)
+    {
+        if (!(error >= 0 && error <= limit)) return true;
+        errors.TryGetValue(limit, out var stats);
+        errors[limit] = (stats.Count + 1, stats.Nonzero + (error == 0 ? 0 : 1), System.Math.Max(error, stats.Max));
+        return false;
+    }
+
+    public static void Report(string group)
+    {
+        foreach (var pair in errors)
+        {
+            var s = pair.Value;
+            Debug.Log($"FBX_NUMERIC {group} limit={pair.Key:G7} max={s.Max:G7} exact={s.Count-s.Nonzero} withinTolerance={s.Nonzero}");
+        }
+        errors.Clear();
     }
 }

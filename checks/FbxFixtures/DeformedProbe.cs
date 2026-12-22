@@ -78,6 +78,8 @@ public static class DeformedProbe
     public static void VerifyAll()
     {
         FbxProbe.Verify();
+        FbxProbe.VerifyEmbedded("Layers");
+        NumericChecks.Report("layers");
         Verify();
         AnimatedProbe.Verify();
         VerifyRemap();
@@ -136,6 +138,7 @@ public static class DeformedProbe
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
         var actual = Observe(exported.Roots[0], PackagePath);
         Compare(expected, actual);
+        NumericChecks.Report("deformation");
         Debug.Log("DEFORMATION_OK");
     }
 
@@ -287,13 +290,13 @@ public static class DeformedProbe
 
     private static void CheckNumber(float expected, float actual, string field)
     {
-        if (!(Mathf.Abs(expected - actual) <= Tolerance))
+        if (NumericChecks.Differs(Mathf.Abs(expected - actual), Tolerance))
             throw new InvalidDataException($"Mismatched {field}: expected {expected}, got {actual}.");
     }
 
     private static void CheckVector(Vector3 expected, Vector3 actual, string field)
     {
-        if (!(Vector3.Distance(expected, actual) <= Tolerance))
+        if (NumericChecks.Differs(Vector3.Distance(expected, actual), Tolerance))
             throw new InvalidDataException($"Mismatched {field}: expected {expected}, got {actual}.");
     }
 }

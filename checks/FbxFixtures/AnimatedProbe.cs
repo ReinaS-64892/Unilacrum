@@ -62,6 +62,7 @@ public static class AnimatedProbe
         {
             UnityEngine.Object.DestroyImmediate(clone);
         }
+        NumericChecks.Report("animation");
         Debug.Log("ANIMATION_OK");
     }
 
@@ -77,7 +78,7 @@ public static class AnimatedProbe
 
     private static void Check(double actual, double expected, float tolerance, string field)
     {
-        if (!(Math.Abs(actual - expected) <= tolerance))
+        if (NumericChecks.Differs(Math.Abs(actual - expected), tolerance))
             throw new InvalidDataException($"Mismatched {field}: expected {expected}, got {actual}.");
     }
 }
