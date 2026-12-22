@@ -422,7 +422,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         }
     }
 
-    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005);
+    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005, string MotionNode = "");
 
     private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
     {
@@ -446,11 +446,12 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray()));
             }
         }
-        if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0);
+        string motion = GetSetting(settings, "motionNodeName") ?? "";
+        if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0, motion);
         if (!double.TryParse(GetSetting(settings, "animationPositionError") ?? "0.5", NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double error) || !double.IsFinite(error) || error < 0)
             throw new InvalidDataException("Invalid animation position error.");
-        return new(true, clips, error / 100);
+        return new(true, clips, error / 100, motion);
     }
 
     internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,

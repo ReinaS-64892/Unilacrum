@@ -171,7 +171,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 foreach (var child in ordered) queue.Enqueue(child);
             }
             avatar?.Apply(result);
-            if (animation.Enabled) ReadAnimations(synthetic);
+            if (animation.Enabled) ReadAnimations(synthetic, root);
             result.Validate();
             return result;
         }
@@ -257,7 +257,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
-            double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, SceneAnimationMask? Mask = null);
+            double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, double TakeStart, SceneAnimationMask? Mask = null);
 
         IEnumerable<Clip> Clips()
         {
@@ -267,7 +267,7 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 var info = new double[3];
                 string name = Text(ul_clip(scene, i, info));
-                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], []);
+                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], [], info[0]);
                 if (animation.Clips.Count == 0) yield return clip;
                 else if (!takes.TryAdd(name, clip)) takes[name] = null;
             }
@@ -292,7 +292,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     c.Keys.Select(k => new AnimatorKey(k.Time * span, k.Value, (float)(k.InSlope / span),
                         (float)(k.OutSlope / span), k.TangentMode, k.Weights, k.InWeight, k.OutWeight)),
                     c.PreWrap, c.PostWrap)).ToArray();
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, range.Mask);
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start, range.Mask);
             }
         }
 
@@ -356,8 +356,84 @@ public sealed class UfbxBackend : IModelImportBackend
             return new PropertyTrack(id, property, frames.Select(i => values[i]), frames, frames.Select(i => slopes[i]));
         }
 
-        void ReadAnimations(Node synthetic)
+        Node? FindMotionNode(Node root)
         {
+            if (animation.MotionNode.Length == 0) return null;
+            var children = nodes.ToLookup(n => n.Parent);
+            Node? current = root;
+            foreach (var name in animation.MotionNode.Split('/'))
+            {
+                current = children[current.Index].FirstOrDefault(n => n.Name == name);
+                if (current == null) return null;
+            }
+            return current;
+        }
+
+        TransformTrack ReadMotion(Clip clip, Node root, Node synthetic, Node source, bool isRoot,
+            int count, ref long remaining)
+        {
+            remaining -= (long)count * 40;
+            if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+            var buffer = new float[10];
+            // Collapse runs of static ancestors once, avoiding depth × frame-count work on long rigs.
+            var path = new List<(Node? Animated, Matrix4x4 Matrix, Quaternion Rotation)>();
+            for (var node = source; ; node = nodes[node.Parent])
+            {
+                int keyed = node.Synthetic ? 0 : ul_sample_v4(scene, clip.Stack, node.Index, -1, -1, clip.Start, null);
+                if (keyed < 0) throw new InvalidDataException("Invalid motion source.");
+                if (keyed != 0) path.Add((node, Matrix4x4.Identity, Quaternion.Identity));
+                else
+                {
+                    var local = Local(node, synthetic, node.Trs);
+                    var matrix = Matrix4x4.CreateScale(local.Scale) * Matrix4x4.CreateFromQuaternion(local.Rotation)
+                        * Matrix4x4.CreateTranslation(local.Position);
+                    if (path.Count != 0 && path[^1].Animated == null)
+                        path[^1] = (null, path[^1].Matrix * matrix, local.Rotation * path[^1].Rotation);
+                    else path.Add((null, matrix, local.Rotation));
+                }
+                if (node == root) break;
+            }
+
+            // Compose from the bone upwards, including each ancestor's nonuniform scale.
+            SceneTransformSample Evaluate(double time)
+            {
+                var position = Vector3.Zero;
+                var rotation = Quaternion.Identity;
+                foreach (var (node, matrix, orientation) in path)
+                {
+                    if (node == null)
+                    {
+                        position = Vector3.Transform(position, matrix);
+                        rotation = orientation * rotation;
+                        continue;
+                    }
+                    if (ul_sample_v4(scene, clip.Stack, node.Index, -1, -1, time, buffer) != 1)
+                        throw new InvalidDataException("Failed to sample motion source.");
+                    var local = Local(node, synthetic, buffer);
+                    position = local.Position + Vector3.Transform(position * local.Scale, local.Rotation);
+                    rotation = local.Rotation * rotation;
+                }
+                return new SceneTransformSample(position, Quaternion.Normalize(rotation), Vector3.One);
+            }
+
+            // RootQ is relative to the take's initial orientation, even for a later slice.
+            var inverse = isRoot ? Quaternion.Conjugate(Evaluate(clip.TakeStart).Rotation) : Quaternion.Identity;
+            var samples = new SceneTransformSample[count];
+            for (int k = 0; k < count; k++)
+            {
+                var pose = Evaluate(k == count - 1 ? clip.End : Math.Min(clip.End, clip.Start + k / clip.Rate));
+                var rotation = pose.Rotation * inverse;
+                if (k > 0 && Quaternion.Dot(rotation, samples[k - 1].Rotation) < 0) rotation = -rotation;
+                samples[k] = new SceneTransformSample(pose.Position, rotation, Vector3.One);
+            }
+            return new TransformTrack(Id(source.Index), samples);
+        }
+
+        void ReadAnimations(Node synthetic, Node root)
+        {
+            var rootBone = avatar is { Motion.Length: > 0 }
+                ? nodes.FirstOrDefault(n => n != root && !n.Synthetic && n.Name == avatar.Motion) : null;
+            var motionNode = FindMotionNode(root);
             // Bound aggregate sample storage before allocating arrays for untrusted timelines.
             long remaining = 16 * 1024 * 1024;
             Dictionary<string, SceneNode>? hierarchy = null;
@@ -481,8 +557,12 @@ public sealed class UfbxBackend : IModelImportBackend
                     visibility.Clear();
                     properties.Clear();
                 }
+                var motion = emptyRange || (rootBone == null && motionNode == null) ? null :
+                    new SceneMotion(Id(root.Index),
+                        rootBone == null ? null : ReadMotion(clip, root, synthetic, rootBone, true, count, ref remaining),
+                        motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves));
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves, motion));
             }
         }
 

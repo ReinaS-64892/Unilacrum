@@ -382,3 +382,42 @@ for name, first, last in [("Interval", 3, 21), ("Point", 12, 12), ("Short", 12, 
           rotationOrder: 4
 """
 (directory / "Parametric.fbx.meta").write_text(meta)
+
+# Preserve full-rate Animator curves to isolate motion extraction from key reduction.
+yaw = replace_once(animated, '945,944,"d|Z"', '945,944,"d|Y"')
+lift = replace_once(animated, '943,942,"d|X"', '943,942,"d|Y"')
+for i, (model, data, bone, path, setup) in enumerate([
+    ("Travel", animated, "Arm", "Arm/Tip", 1),
+    ("Heading", yaw, "Arm", "", 1),
+    ("Lift", lift, "Arm", "", 1),
+    ("ChildTravel", animated, "Tip", "", 1),
+    ("PathTravel", animated, "", "Arm/Tip", 1),
+    ("SoloTravel", animated, "", "Arm", 0),
+    ("StillTravel", animated, "Body", "", 1),
+    ("StartTravel", replace_once(animated, "a: 0,30\n", "a: 20,50\n"), "Arm", "", 1),
+    ("DefaultTravel", animated, "Arm", "", 1),
+]):
+    (directory / f"{model}.fbx").write_text(data)
+    (directory / f"{model}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 490bf38bcc49480796caf77c1b80049{i}
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 2
+  avatarSetup: {setup}
+  humanDescription:
+    rootMotionBoneName: {bone}
+  animations:
+    motionNodeName: {path}
+    animationCompression: {3 if model == "DefaultTravel" else 0}
+    clipAnimations:
+    - serializedVersion: 16
+      name: Whole
+      takeName: Motion
+      firstFrame: 0
+      lastFrame: 30
+    - serializedVersion: 16
+      name: Middle
+      takeName: Motion
+      firstFrame: 12
+      lastFrame: 24
+""")

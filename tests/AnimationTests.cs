@@ -6,6 +6,45 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void MotionCurvesKeepSeparateSourcesAndValidateTheModelHierarchy()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddNode("arm", "Arm", "rig");
+        scene.AddNode("tip", "Tip", "arm");
+        var first = new SceneTransformSample(Vector3.UnitX, Quaternion.Identity, Vector3.One);
+        var last = new SceneTransformSample(Vector3.UnitY, Quaternion.Identity, Vector3.One);
+        var root = new TransformTrack("arm", [first, last]);
+        var node = new TransformTrack("tip", [last, first]);
+        SceneAnimation Clip(SceneMotion motion) => new SceneAnimation("Travel", 0, 1, 1, [root], null, "Take",
+            false, null, null, null, null, null, motion);
+        scene.AddAnimation(Clip(new SceneMotion("rig", root, node)));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 29 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = Assert.Single(ScenePackage.Read(bytes).Animations);
+        Assert.Equal("rig", copy.Motion.RootId);
+        Assert.Equal("arm", copy.Motion.Root.NodeId);
+        Assert.Equal("tip", copy.Motion.Node.NodeId);
+        Assert.Equal(new Vector3(.75f, .25f, 0), copy.Sample(copy.Motion.Root, .25).Position);
+        Assert.Equal(new Vector3(.25f, .75f, 0), copy.Sample(copy.Motion.Node, .25).Position);
+        Assert.Throws<InvalidDataException>(() => new SceneMotion("rig", null, null));
+        Assert.Throws<InvalidDataException>(() => Clip(new SceneMotion("rig", new TransformTrack("arm", [first]), null)));
+        var scaled = new SceneTransformSample(Vector3.Zero, Quaternion.Identity, Vector3.One * 2);
+        Assert.Throws<InvalidDataException>(() => Clip(new SceneMotion("rig", null, new TransformTrack("tip", [first, scaled]))));
+        scene.AddAnimation(Clip(new SceneMotion("tip", root, null)));
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
     public void AnimatorCurvePreservesWeightedAndSteppedKeys()
     {
         var curve = new AnimatorCurve("Gain", [

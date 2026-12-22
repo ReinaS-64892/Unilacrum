@@ -117,6 +117,32 @@ namespace Unilacrum.Unity
                     new Quaternion(q.X, q.Y, q.Z, q.W), new Vector3(s.X, s.Y, s.Z)));
             }
 
+            if (clip.Motion is { Root: { } rootTrack } motion)
+            {
+                var root = Resolve(motion.RootId).transform;
+                var bone = Resolve(rootTrack.NodeId).transform;
+                if (!bone.IsChildOf(root)) throw new InvalidOperationException("Motion bone is outside its model.");
+                var pose = clip.Sample(motion.Node ?? rootTrack, time);
+                var p = pose.Position;
+                var q = pose.Rotation;
+                var position = new Vector3(p.X, motion.Node != null ? p.Y : p.Y - rootTrack.Samples[0].Position.Y, p.Z);
+                // Generic root motion applies heading, leaving tilt in the animated pose.
+                var forward = new Quaternion(q.X, q.Y, q.Z, q.W) * Vector3.forward;
+                forward.y = 0;
+                var heading = motion.Node != null ? new Quaternion(q.X, q.Y, q.Z, q.W) :
+                    forward.sqrMagnitude < 1e-10f ? Quaternion.identity : Quaternion.LookRotation(forward);
+                var inverse = Quaternion.Inverse(heading);
+                for (int i = transforms.Count - 1; i >= 0; i--)
+                {
+                    var local = transforms[i];
+                    if (local.Target == bone)
+                        transforms[i] = (bone, inverse * (local.Position - position), inverse * local.Rotation, local.Scale);
+                    else if (local.Target == root || (bone.IsChildOf(local.Target) && local.Target.IsChildOf(root)))
+                        transforms.RemoveAt(i);
+                }
+                transforms.Add((root, position, heading, root.localScale));
+            }
+
             var weights = new List<(SkinnedMeshRenderer Renderer, int Index, float Weight)>();
             foreach (var track in clip.BlendShapes)
             {

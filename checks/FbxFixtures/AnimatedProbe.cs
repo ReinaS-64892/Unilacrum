@@ -66,6 +66,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyMotion();
         VerifyCurves();
         VerifyMasks();
         VerifyEvents();
@@ -305,6 +306,76 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyMotion()
+    {
+        foreach (string model in new[] { "Travel", "Heading", "Lift", "ChildTravel", "PathTravel", "SoloTravel", "StillTravel", "StartTravel", "DefaultTravel" })
+        {
+            string path = $"Assets/{model}.fbx";
+            var clips = Clips(path);
+            using var input = File.OpenRead(model + ".ulac");
+            var scene = ScenePackage.Read(input);
+            using var result = UnityScene.Export(scene);
+            if (clips.Length != 2 || result.Animations.Count != clips.Length)
+                throw new InvalidDataException("Missing motion clips.");
+            foreach (var animation in result.Animations)
+            {
+                var clip = clips.Single(c => c.name == animation.Name);
+                string label = model + "/" + clip.name;
+                var motion = animation.Motion;
+                if (motion == null || (motion.Root != null) != clip.hasRootCurves)
+                    throw new InvalidDataException(label + " motion type");
+                var bindings = AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator)).ToArray();
+                var tracks = new[] { (Prefix: "Root", Track: motion.Root), (Prefix: "Motion", Track: motion.Node) }
+                    .Where(t => t.Track != null).ToArray();
+                if (bindings.Length != 7 * tracks.Length) throw new InvalidDataException(label + " motion binding count");
+                foreach (var (prefix, track) in tracks)
+                {
+                    AnimationCurve Curve(string suffix) => AnimationUtility.GetEditorCurve(clip,
+                        bindings.Single(b => b.path == "" && b.propertyName == prefix + suffix));
+                    var curves = new[] { Curve("T.x"), Curve("T.y"), Curve("T.z"), Curve("Q.x"), Curve("Q.y"), Curve("Q.z"), Curve("Q.w") };
+                    for (int i = 0; i < animation.SampleCount; i++)
+                    {
+                        float time = i / clip.frameRate;
+                        var pose = track.Samples[i];
+                        var p = pose.Position;
+                        var q = pose.Rotation;
+                        float V(int axis) => curves[axis].Evaluate(time);
+                        Check(Vector3.Distance(new Vector3(p.X, p.Y, p.Z), new Vector3(V(0), V(1), V(2))),
+                            0, TransformTolerance, label + " motion translation");
+                        Check(Quaternion.Angle(new Quaternion(q.X, q.Y, q.Z, q.W), new Quaternion(V(3), V(4), V(5), V(6)).normalized),
+                            0, RotationTolerance, label + " motion orientation");
+                    }
+                }
+                var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+                try
+                {
+                    var root = result.Roots.Single().transform;
+                    if (result.IdMap[motion.RootId] != root.gameObject) throw new InvalidDataException(label + " motion root");
+                    Check(animation.Duration, clip.length, TransformTolerance, label + " duration");
+                    for (int i = 0; i < animation.SampleCount; i++)
+                    {
+                        float time = i / clip.frameRate;
+                        clip.SampleAnimation(source, time);
+                        result.SampleAnimation(animation, time);
+                        void Compare(Transform expected, Transform actual)
+                        {
+                            string field = label + " " + expected.name + " at " + time;
+                            Check(Vector3.Distance(expected.localPosition, actual.localPosition), 0, TransformTolerance, field + " position");
+                            Check(Quaternion.Angle(expected.localRotation, actual.localRotation), 0, RotationTolerance, field + " rotation");
+                            Check(Vector3.Distance(expected.localScale, actual.localScale), 0, TransformTolerance, field + " scale");
+                        }
+                        Compare(source.transform, root);
+                        foreach (string child in new[] { "Arm", "Arm/Tip", "Body" })
+                            Compare(source.transform.Find(child), root.Find(child));
+                    }
+                }
+                finally { UnityEngine.Object.DestroyImmediate(source); }
+            }
+        }
+        NumericChecks.Report("motion");
+        Debug.Log("MOTION_OK");
     }
 
     private static void VerifyCurves()

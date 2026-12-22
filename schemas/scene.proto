@@ -37,6 +37,12 @@ message Animation {
   repeated Event events = 11; // 1.26. Stable time order, relative to the clip start.
   Mask mask = 12; // 1.27. Imported tracks already reflect Transform exclusions.
   repeated AnimatorCurve animator_curves = 13; // 1.28. Custom root Animator bindings.
+  Motion motion = 14; // 1.29. Model-space Animator translation and orientation.
+  message Motion {
+    string root_id = 1;
+    TransformTrack root = 2; // RootT/RootQ. node_id identifies the source bone.
+    TransformTrack node = 3; // MotionT/MotionQ. Scale is one in both tracks.
+  }
   message AnimatorCurve {
     string name = 1;
     int32 pre_wrap = 2;

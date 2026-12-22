@@ -33,6 +33,32 @@ namespace Unilacrum
         }
     }
 
+    /// <summary>Model-space Animator curves derived from a source node, separate from its local pose.</summary>
+    public sealed class SceneMotion
+    {
+        public string RootId { get; }
+        public TransformTrack? Root { get; }
+        public TransformTrack? Node { get; }
+
+        internal IEnumerable<TransformTrack> Tracks
+        {
+            get
+            {
+                if (Root != null) yield return Root;
+                if (Node != null) yield return Node;
+            }
+        }
+
+        public SceneMotion(string rootId, TransformTrack? root, TransformTrack? node)
+        {
+            if (string.IsNullOrWhiteSpace(rootId)) throw new InvalidDataException("Missing motion root.");
+            RootId = rootId;
+            if (root == null && node == null) throw new InvalidDataException("Missing motion tracks.");
+            Root = root;
+            Node = node;
+        }
+    }
+
     public sealed class BlendShapeTrack
     {
         public string NodeId { get; }
@@ -165,7 +191,9 @@ namespace Unilacrum
         public IReadOnlyList<SceneAnimationEvent> Events { get; }
         public SceneAnimationMask? Mask { get; }
         public IReadOnlyList<AnimatorCurve> AnimatorCurves { get; }
+        public SceneMotion? Motion { get; }
         internal uint RequiredMinor =>
+            Motion != null ? 29u :
             AnimatorCurves.Count != 0 ? 28u :
             Mask != null ? 27u :
             Events.Count != 0 ? 26u :
@@ -210,7 +238,16 @@ namespace Unilacrum
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
             IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
             IEnumerable<AnimatorCurve>? animatorCurves)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility,
+                properties, events, mask, animatorCurves, null) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
+            IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
+            IEnumerable<AnimatorCurve>? animatorCurves, SceneMotion? motion)
         {
+            Motion = motion;
             AnimatorCurves = animatorCurves == null ? Array.Empty<AnimatorCurve>() : Array.AsReadOnly(animatorCurves.ToArray());
             if (AnimatorCurves.Any(c => c.Keys.Count != 0 && c.Keys[c.Keys.Count - 1].Time > duration))
                 throw new InvalidDataException("Animator key exceeds the clip duration.");
@@ -312,7 +349,23 @@ namespace Unilacrum
             var transformTargets = new HashSet<string>(StringComparer.Ordinal);
             foreach (var track in Transforms)
             {
-                if (string.IsNullOrWhiteSpace(track.NodeId) || !transformTargets.Add(track.NodeId) || track.Samples.Count != SampleCount)
+                if (!transformTargets.Add(track.NodeId))
+                    throw new InvalidDataException($"Duplicate transform track for '{track.NodeId}'.");
+                ValidateTransform(track);
+            }
+            if (Motion != null)
+            {
+                foreach (var track in Motion.Tracks)
+                {
+                    ValidateTransform(track);
+                    if (track.Samples.Any(s => s.Scale != Vector3.One))
+                        throw new InvalidDataException("Motion curves cannot contain scale.");
+                }
+            }
+
+            void ValidateTransform(TransformTrack track)
+            {
+                if (string.IsNullOrWhiteSpace(track.NodeId) || track.Samples.Count != SampleCount)
                     throw new InvalidDataException($"Invalid transform track for '{track.NodeId}' in animation '{Name}'.");
                 foreach (var sample in track.Samples)
                     if (!Finite(sample.Position) || !Finite(sample.Scale) ||
@@ -352,7 +405,12 @@ namespace Unilacrum
                     e.FloatParameter, e.IntParameter, e.DontRequireReceiver, e.ObjectFileId,
                     e.ObjectGuid.Length == 0 ? null : e.ObjectGuid, e.ObjectType)),
                 data.Mask == null ? null : SceneAnimationMask.FromWire(data.Mask),
-                data.AnimatorCurves.Select(AnimatorCurve.FromWire));
+                data.AnimatorCurves.Select(AnimatorCurve.FromWire),
+                data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
+                    ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)));
+
+        private static TransformTrack? ReadTrack(Wire.Animation.Types.TransformTrack? track) =>
+            track == null ? null : new TransformTrack(track.NodeId, ReadTransforms(track.Samples));
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -372,7 +430,16 @@ namespace Unilacrum
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };
-            foreach (var track in Transforms)
+            foreach (var track in Transforms) data.Transforms.Add(WriteTrack(track));
+            if (Motion != null)
+                data.Motion = new Wire.Animation.Types.Motion
+                {
+                    RootId = Motion.RootId,
+                    Root = Motion.Root == null ? null : WriteTrack(Motion.Root),
+                    Node = Motion.Node == null ? null : WriteTrack(Motion.Node)
+                };
+
+            static Wire.Animation.Types.TransformTrack WriteTrack(TransformTrack track)
             {
                 var entry = new Wire.Animation.Types.TransformTrack { NodeId = track.NodeId };
                 foreach (var sample in track.Samples)
@@ -391,7 +458,7 @@ namespace Unilacrum
                     entry.Samples.Add(scale.Y);
                     entry.Samples.Add(scale.Z);
                 }
-                data.Transforms.Add(entry);
+                return entry;
             }
             foreach (var track in BlendShapes)
             {
@@ -437,6 +504,20 @@ namespace Unilacrum
             foreach (var clip in animations)
             {
                 if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
+                if (clip.Motion is { } motion)
+                {
+                    foreach (var track in motion.Tracks)
+                    {
+                        if (!targets.TryGetValue(track.NodeId, out var source))
+                            throw new InvalidDataException("Missing motion source.");
+                        int remaining = targets.Count;
+                        while (source.Id != motion.RootId)
+                        {
+                            if (--remaining == 0 || source.ParentId == null || !targets.TryGetValue(source.ParentId, out source))
+                                throw new InvalidDataException("Motion source is outside its model.");
+                        }
+                    }
+                }
                 foreach (var track in clip.Transforms)
                     if (!targets.ContainsKey(track.NodeId))
                         throw new InvalidDataException($"Unresolved transform target '{track.NodeId}' in animation '{clip.Name}'.");
