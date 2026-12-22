@@ -88,6 +88,28 @@ UL_API int ul_frame(ufbx_scene *s, int m, int d, int shape, int frame, float *we
     return 1;
 }
 
+// Shape offsets are sparse and indexed by FBX control vertex, not by corner.
+UL_API int ul_frame_normals(ufbx_scene *s, int m, int d, int shape, int frame,
+                            int count, const int *vertices, float *xyz) {
+    ufbx_blend_channel *channel = shape_at(s, m, d, shape);
+    if (!channel || (size_t)frame >= channel->keyframes.count || count < 0 ||
+        !vertices || !xyz) return -1;
+    const ufbx_blend_shape *key = channel->keyframes.data[frame].shape;
+    if (!key || !key->normal_offsets.count) return 0;
+    for (int i = 0; i < count; ++i) {
+        uint32_t index = ufbx_get_blend_shape_offset_index(key, vertices[i]);
+        ufbx_vec3 v = {0};
+        if (index != UFBX_NO_INDEX) {
+            if (index >= key->normal_offsets.count) return -1;
+            v = key->normal_offsets.data[index];
+        }
+        *xyz++ = (float)v.x;
+        *xyz++ = (float)v.y;
+        *xyz++ = (float)v.z;
+    }
+    return 1;
+}
+
 static ufbx_anim_stack *stack_at(ufbx_scene *s, int i) {
     return s && (size_t)i < s->anim_stacks.count ? s->anim_stacks.data[i] : NULL;
 }

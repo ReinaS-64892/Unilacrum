@@ -67,8 +67,18 @@ META
     import_model "$work/Remapped.fbx" "$p/Remapped.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
-    for shape in Slide Out Split; do
+    for shape in Slide Out Split Authored; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
+        if [[ $shape == Authored ]]; then
+            cat > "$p/Assets/FlexAuthored.fbx.meta" <<'META'
+fileFormatVersion: 2
+guid: 55555555555555555555555555555555
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    blendShapeNormalImportMode: 0
+META
+        fi
         import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
     done
     for mode in NoNormals NoShapes; do

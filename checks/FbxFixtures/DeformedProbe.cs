@@ -200,7 +200,7 @@ public static class DeformedProbe
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
         var actual = Observe(exported.Roots[0], PackagePath);
         Compare(expected, actual);
-        foreach (var kind in new[] { "Slide", "Out", "Split" })
+        foreach (var kind in new[] { "Slide", "Out", "Split", "Authored" })
         {
             string source = $"Assets/Flex{kind}.fbx";
             var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(source), source);
@@ -209,6 +209,8 @@ public static class DeformedProbe
             var frame = reference.blendShapes.Single().frames.Single();
             if (!frame.deltaTangents.Any(t => t.magnitude > 0.1f))
                 throw new InvalidDataException($"Missing tangent change in {source}.");
+            if (kind == "Authored" && frame.deltaNormals.Count(n => n.magnitude > 0.1f) != 1)
+                throw new InvalidDataException("Expected one authored shape normal offset.");
             Compare(reference, Observe(copy.Roots.Single(), source));
         }
         foreach (var mode in new[] { "NoNormals", "NoShapes" })

@@ -142,8 +142,11 @@ text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\
 ''')
 if flex:
     text = replace_once(text, "a: 2\n", "a: 1\n")
-    if flex in ("Slide", "Split"):
+    if flex in ("Slide", "Split", "Authored"):
         text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")
+    if flex == "Authored":
+        text = replace_once(text, ",".join(["0,0,1"] * 6), ",".join(["0.6,0,0.8"] * 6))
+        text = replace_once(text, "a: 0,0,0\n", "a: 0.6,0,-0.2\n")
     if flex == "Split":
         # Two faces share only their origin. Only one tangent rotates in the shape.
         text = replace_once(text, "Vertices: *12", "Vertices: *15")

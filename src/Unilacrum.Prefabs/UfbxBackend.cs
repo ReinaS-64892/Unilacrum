@@ -38,7 +38,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly string name;
         readonly float scale;
         readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, areaAndAngle;
-        readonly bool importShapes, shapeNormals;
+        readonly bool importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -70,7 +70,9 @@ public sealed class UfbxBackend : IModelImportBackend
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
             importShapes = Setting("importBlendShapes") != "0";
-            shapeNormals = normals && FbxModel.GetSetting(basis, "blendShapeNormalImportMode") != "2";
+            string? shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
+            shapeNormals = normals && shapeMode != "2";
+            importShapeNormals = shapeNormals && shapeMode == "0";
             areaAndAngle = (FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4") == "4";
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
@@ -570,7 +572,21 @@ public sealed class UfbxBackend : IModelImportBackend
                         var deltas = new Vector3[length];
                         for (int j = 0; j < length; j++)
                             deltas[j] = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]) * scale;
-                        var dn = shapeNormals ? NormalDeltas(positions, ns, original, deltas) : null;
+                        int authored = importShapeNormals ? ul_frame_normals(scene, m, d, c, i, length, vertices, xyz) : 0;
+                        if (authored < 0) throw new InvalidDataException("Invalid blend frame normals.");
+                        Vector3[]? dn = null;
+                        if (authored == 1)
+                        {
+                            dn = new Vector3[length];
+                            for (int j = 0; j < length; j++)
+                            {
+                                var offset = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]);
+                                var changed = ns[j] + offset;
+                                if (offset != Vector3.Zero && changed.LengthSquared() > 0)
+                                    dn[j] = Vector3.Normalize(changed) - ns[j];
+                            }
+                        }
+                        else if (shapeNormals) dn = NormalDeltas(positions, ns, original, deltas);
                         Vector3[]? dt = null;
                         if (basis != null && dn != null)
                         {
