@@ -6,6 +6,42 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void ProjectionKeysPreserveSlopesAndUseTheActualFinalInterval()
+    {
+        static SceneAnimation Clip(int[] indices, float[] slopes) =>
+            new("zoom", 0, 1.25, 2, [], null, "", false, null,
+                [new PropertyTrack("cam", AnimatedProperty.CameraFieldOfView, [30, 50, 60], indices, slopes)]);
+        var scene = new SceneDocument();
+        scene.AddNode("cam", "Lens").Camera = new SceneCamera(false, false, .1f, 1000, 30, 5, 50,
+            new Vector2(36, 24), Vector2.Zero, 10, CameraGateFit.None);
+        scene.AddAnimation(Clip([0, 2, 3], [0, 8, 0]));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 20 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = Assert.Single(ScenePackage.Read(bytes).Animations);
+        var track = Assert.Single(clip.Properties);
+        Assert.Equal(new[] { 0, 2, 3 }, track.Frames);
+        Assert.Equal(new float[] { 0, 8, 0 }, track.Slopes);
+        Assert.Equal(30f, clip.Sample(track, -1));
+        Assert.Equal(39f, clip.Sample(track, .5));
+        Assert.Equal(50f, clip.Sample(track, 1));
+        Assert.Equal(55.25f, clip.Sample(track, 1.125));
+        Assert.Equal(60f, clip.Sample(track, 2));
+        Assert.Throws<InvalidDataException>(() => Clip([0, 0, 3], [0, 8, 0]));
+        Assert.Throws<InvalidDataException>(() => Clip([0, 1, 2], [0, 8, 0]));
+        Assert.Throws<InvalidDataException>(() => Clip([0, 2, 3], [0, 8]));
+        Assert.Throws<InvalidDataException>(() => Clip([0, 2, 3], [0, float.NaN, 0]));
+    }
+
+    [Fact]
     public void PropertyAnimationRoundTripsAndChecksEachComponentTarget()
     {
         static SceneAnimation Clip(params PropertyTrack[] tracks) =>

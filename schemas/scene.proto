@@ -38,6 +38,8 @@ message Animation {
     string node_id = 1;
     uint32 property = 2; // AnimatedProperty
     repeated float samples = 3;
+    repeated int32 frames = 4; // 1.20. Ordered sample grid indices for Hermite keys.
+    repeated float slopes = 5; // Units per second. Empty together with frames for dense linear samples.
   }
 
   message VisibilityTrack {

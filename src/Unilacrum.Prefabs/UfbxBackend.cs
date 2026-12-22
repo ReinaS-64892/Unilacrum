@@ -52,6 +52,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly Node[] nodes;
         readonly Dictionary<int, SceneLight> lights = new();
         readonly Dictionary<int, SceneCamera> cameras = new();
+        readonly Dictionary<int, (int Mode, float Distance)> lenses = new();
         readonly Dictionary<string, FbxModel.MaterialLink> links;
 
         static string Id(int index) => $"node-{index}";
@@ -231,6 +232,7 @@ public sealed class UfbxBackend : IModelImportBackend
             float size = v[13] == 0 ? 5 : v[10] == 0 ? 0 :
                 (float)(v[13] * scale * Math.Tan(vertical * Math.PI / 360));
             bool usePhysical = physical && v[10] == 3 && v[12] != 0;
+            lenses.Add(index, ((int)v[10], v[13]));
             return new SceneCamera(!usePhysical && v[11] == 1, usePhysical, v[0] * scale, v[1] * scale,
                 vertical, size, v[6], sensor, shift, v[8] * scale, (CameraGateFit)v[9]);
         }
@@ -279,6 +281,66 @@ public sealed class UfbxBackend : IModelImportBackend
             }
         }
 
+        // Projection curves use the source camera distance (before model scaling).
+        // The Editor scales the source tangent by the ratio of converted to original value.
+        static PropertyTrack ProjectionTrack(string id, AnimatedProperty property, float[] source,
+            SceneCamera camera, (int Mode, float Distance) lens, double duration, double rate, double error)
+        {
+            int last = source.Length - 1;
+            double Time(int i) => i == last ? duration : i / rate;
+            var values = new float[source.Length];
+            var slopes = new float[source.Length];
+            var sensor = camera.SensorSize;
+            for (int i = 0; i <= last; i++)
+            {
+                double x = source[i];
+                double tangent = Math.Tan(x * Math.PI / 360);
+                double value = camera.Orthographic ? lens.Distance * tangent : lens.Mode switch
+                {
+                    1 => 360 / Math.PI * Math.Atan(tangent * sensor.Y / sensor.X),
+                    2 => x,
+                    3 => 360 / Math.PI * Math.Atan(sensor.X * sensor.Y / (25.4 * 2 * x)),
+                    _ => throw new NotSupportedException("Unsupported animated camera aperture.")
+                };
+                int a = Math.Max(0, i - 1), b = Math.Min(last, i + 1);
+                double derivative = a == b ? 0 : (source[b] - source[a]) / (Time(b) - Time(a));
+                values[i] = (float)value;
+                slopes[i] = (float)(x == 0 ? 0 : derivative * value / x);
+            }
+
+            double Evaluate(int a, int b, double time)
+            {
+                double span = Time(b) - Time(a);
+                return PropertyTrack.Hermite(values[a], values[b], slopes[a], slopes[b],
+                    span, (time - Time(a)) / span);
+            }
+
+            bool CanRemove(int first, int end)
+            {
+                // Compare both the original keys and the curve between them.
+                for (int i = first; i < end; i++)
+                {
+                    double mid = (Time(i) + Time(i + 1)) / 2;
+                    double reference = Evaluate(i, i + 1, mid);
+                    if (Math.Abs(Evaluate(first, end, mid) - reference) > error * Math.Abs(reference) ||
+                        Math.Abs(Evaluate(first, end, Time(i)) - values[i]) > error * Math.Abs(values[i]))
+                        return false;
+                }
+                return true;
+            }
+
+            var frames = new List<int> { 0 };
+            for (int first = 0; first < last;)
+            {
+                int end = first + 1;
+                // Limit candidate spans so long, nearly constant takes have bounded work.
+                while (error > 0 && end < last && end - first < 128 && CanRemove(first, end + 1)) end++;
+                frames.Add(end);
+                first = end;
+            }
+            return new PropertyTrack(id, property, frames.Select(i => values[i]), frames, frames.Select(i => slopes[i]));
+        }
+
         void ReadAnimations(Node synthetic)
         {
             // Bound aggregate sample storage before allocating arrays for untrusted timelines.
@@ -296,16 +358,16 @@ public sealed class UfbxBackend : IModelImportBackend
 
                 T[]? Read<T>(int target, int d, int c, Func<T> value)
                 {
-                    int keyed = ul_sample_v3(scene, i, target, d, c, start, null);
+                    int keyed = ul_sample_v4(scene, i, target, d, c, start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
-                    remaining -= (long)count * (d == -1 ? 40 : 4);
+                    remaining -= (long)count * (d == -1 ? 40 : d == -3 && c >= 15 ? 12 : 4);
                     if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
                     var samples = new T[count];
                     for (int k = 0; k < count; k++)
                     {
                         double time = k == count - 1 ? clip.End : start + k / rate;
-                        if (ul_sample_v3(scene, i, target, d, c, time, buffer) != 1)
+                        if (ul_sample_v4(scene, i, target, d, c, time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
                     }
@@ -335,6 +397,13 @@ public sealed class UfbxBackend : IModelImportBackend
                     {
                         if (camera.Physical)
                             for (var p = AnimatedProperty.CameraFocalLength; p <= AnimatedProperty.CameraShiftY; p++) AddChannel(p);
+                        else if (!camera.Orthographic || lenses[node.Index].Distance > 0)
+                        {
+                            var kind = camera.Orthographic ? AnimatedProperty.CameraOrthographicSize : AnimatedProperty.CameraFieldOfView;
+                            var source = Read(node.Index, -3, (int)kind, () => buffer[0]);
+                            if (source != null) properties.Add(ProjectionTrack(Id(node.Index), kind, source, camera,
+                                lenses[node.Index], duration, rate, animation.ReductionError));
+                        }
                         AddChannel(AnimatedProperty.CameraNearClipCurve);
                         AddChannel(AnimatedProperty.CameraFarClipCurve);
                     }

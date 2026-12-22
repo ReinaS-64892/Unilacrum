@@ -240,3 +240,24 @@ component_clip("Lamp", "MotionColors", [
     scalar("Intensity", 175, 100, 201),
     scalar("Intensity", 175, 50, 202),
 ])
+
+# The same lenses with default, disabled, and tighter curve reduction.
+for index, (asset, compression, error) in enumerate([
+    ("Projection", 1, .5), ("ProjectionRaw", 0, .5), ("ProjectionFine", 1, .1)
+]):
+    component_clip("Cam", asset, [
+        scalar("FocalLength", 60, 30, 200),
+        scalar("FieldOfView", 55, 80, 201),
+        scalar("FieldOfView", 55, 80, 202),
+        scalar("FieldOfViewY", 38, 58, 203),
+    ])
+    (directory / f"{asset}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: f0fe80715f2548efbd057fa37387a91{index}
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    importPhysicalCameras: 0
+  animations:
+    animationCompression: {compression}
+    animationPositionError: {error}
+""")

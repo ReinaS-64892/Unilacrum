@@ -71,11 +71,51 @@ public static class AnimatedProbe
         VerifyVisibility("BlinkIndependent", false);
         VerifyVisibility("BlinkIgnored", false);
         NumericChecks.Report("visibility");
+        VerifyProjection("Projection");
+        VerifyProjection("ProjectionRaw");
+        VerifyProjection("ProjectionFine");
         VerifyProperties("MotionLamp");
         VerifyProperties("MotionColors");
         VerifyProperties("MotionCam");
         VerifyProperties("MotionSensor");
         Debug.Log("ANIMATION_OK");
+    }
+
+    private static void VerifyProjection(string asset)
+    {
+        string path = $"Assets/{asset}.fbx";
+        var clip = Clips(path).Single();
+        using var stream = File.OpenRead(asset + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var motion = result.Animations.Single();
+        var bindings = AnimationUtility.GetCurveBindings(clip);
+        if (motion.Properties.Count != 3 || bindings.Length != motion.Properties.Count)
+            throw new InvalidDataException($"{asset} expected three camera channels.");
+        var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        try
+        {
+            foreach (var track in motion.Properties)
+            {
+                var target = result.IdMap[track.NodeId].GetComponent<Camera>();
+                var original = clone.transform.Find(target.name).GetComponent<Camera>();
+                var binding = bindings.Single(b => b.path == target.name && b.type == typeof(Camera));
+                var curve = AnimationUtility.GetEditorCurve(clip, binding);
+                if (!curve.keys.Select(key => Mathf.RoundToInt(key.time * clip.frameRate)).SequenceEqual(track.Frames))
+                    throw new InvalidDataException($"{asset}/{target.name} expected frames {string.Join(",", curve.keys.Select(k => Mathf.RoundToInt(k.time * clip.frameRate)))}, got {string.Join(",", track.Frames)}.");
+                for (int i = 0; i <= 120; i++)
+                {
+                    float t = i / 120f;
+                    clip.SampleAnimation(clone, t);
+                    result.SampleAnimation(motion, t);
+                    string label = $"{asset}/{target.name} at {t}";
+                    Check(motion.Sample(track, t), curve.Evaluate(t), TransformTolerance, label);
+                    Check(target.fieldOfView, original.fieldOfView, TransformTolerance, label);
+                    Check(target.orthographicSize, original.orthographicSize, TransformTolerance, label);
+                }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(clone); }
+        NumericChecks.Report(asset);
     }
 
     private static void VerifyProperties(string asset)

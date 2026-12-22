@@ -64,7 +64,8 @@ namespace Unilacrum
     {
         LightIntensity = 1, LightRed = 2, LightGreen = 3, LightBlue = 4, LightSpotAngle = 5, LightRange = 6,
         CameraFocalLength = 7, CameraFocusDistance = 8, CameraSensorWidth = 9, CameraSensorHeight = 10,
-        CameraShiftX = 11, CameraShiftY = 12, CameraNearClipCurve = 13, CameraFarClipCurve = 14
+        CameraShiftX = 11, CameraShiftY = 12, CameraNearClipCurve = 13, CameraFarClipCurve = 14,
+        CameraFieldOfView = 15, CameraOrthographicSize = 16
     }
 
     public sealed class PropertyTrack
@@ -72,15 +73,40 @@ namespace Unilacrum
         public string NodeId { get; }
         public AnimatedProperty Property { get; }
         public IReadOnlyList<float> Samples { get; }
+        public IReadOnlyList<int> Frames { get; }
+        public IReadOnlyList<float> Slopes { get; }
         public bool TargetsLight => Property <= AnimatedProperty.LightRange;
 
         public PropertyTrack(string nodeId, AnimatedProperty property, IEnumerable<float> samples)
+            : this(nodeId, property, samples, Array.Empty<int>(), Array.Empty<float>()) { }
+
+        public PropertyTrack(string nodeId, AnimatedProperty property, IEnumerable<float> samples,
+            IEnumerable<int> frames, IEnumerable<float> slopes)
         {
             NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
             if (!Enum.IsDefined(typeof(AnimatedProperty), property))
                 throw new InvalidDataException("Unknown animation property.");
             Property = property;
+            Frames = Array.AsReadOnly(frames.ToArray());
+            Slopes = Array.AsReadOnly(slopes.ToArray());
             Samples = Array.AsReadOnly(samples.ToArray());
+        }
+
+        internal bool ValidGrid(int count)
+        {
+            if (Frames.Count == 0) return Samples.Count == count && Slopes.Count == 0;
+            if (Frames.Count != Samples.Count || Frames.Count != Slopes.Count || !Slopes.All(float.IsFinite) ||
+                Frames[0] != 0 || Frames[Frames.Count - 1] != count - 1) return false;
+            for (int i = 1; i < Frames.Count; i++)
+                if (Frames[i] <= Frames[i - 1]) return false;
+            return true;
+        }
+
+        public static double Hermite(double a, double b, double slopeA, double slopeB, double seconds, double t)
+        {
+            double u = 1 - t;
+            return u * u * ((1 + 2 * t) * a + t * seconds * slopeA) +
+                t * t * ((1 + 2 * u) * b - u * seconds * slopeB);
         }
     }
 
@@ -99,7 +125,8 @@ namespace Unilacrum
         public int SampleCount { get; }
         public string TakeName { get; }
         public bool LoopTime { get; }
-        internal uint RequiredMinor => Properties.Count != 0 ? 19u : Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
+        internal uint RequiredMinor => Properties.Any(t => t.Frames.Count != 0 || t.Property >= AnimatedProperty.CameraFieldOfView)
+            ? 20u : Properties.Count != 0 ? 19u : Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
 
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes = null)
@@ -164,6 +191,23 @@ namespace Unilacrum
 
         public float Sample(PropertyTrack track, double time)
         {
+            if (track.Frames.Count != 0)
+            {
+                if (double.IsNaN(time)) throw new ArgumentOutOfRangeException(nameof(time));
+                int lo = 0, hi = track.Frames.Count - 1;
+                if (time <= 0 || hi == 0) return track.Samples[0];
+                if (time >= Duration) return track.Samples[hi];
+                while (hi - lo > 1)
+                {
+                    int mid = lo + (hi - lo) / 2;
+                    if (track.Frames[mid] / FrameRate <= time) lo = mid;
+                    else hi = mid;
+                }
+                double start = track.Frames[lo] / FrameRate;
+                double end = track.Frames[hi] == SampleCount - 1 ? Duration : track.Frames[hi] / FrameRate;
+                return (float)PropertyTrack.Hermite(track.Samples[lo], track.Samples[hi],
+                    track.Slopes[lo], track.Slopes[hi], end - start, (time - start) / (end - start));
+            }
             var (first, second, amount) = SampleInterval(time, track.Samples.Count);
             return Lerp(track.Samples[first], track.Samples[second], amount);
         }
@@ -206,7 +250,7 @@ namespace Unilacrum
             var channels = new HashSet<(string, AnimatedProperty)>();
             foreach (var track in Properties)
                 if (string.IsNullOrWhiteSpace(track.NodeId) || !channels.Add((track.NodeId, track.Property)) ||
-                    track.Samples.Count != SampleCount || !track.Samples.All(float.IsFinite))
+                    !track.ValidGrid(SampleCount) || !track.Samples.All(float.IsFinite))
                     throw new InvalidDataException($"Invalid {track.Property} track for '{track.NodeId}' in animation '{Name}'.");
             var renderers = new HashSet<string>(StringComparer.Ordinal);
             foreach (var track in Visibility)
@@ -231,7 +275,7 @@ namespace Unilacrum
                 data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
                 data.TakeName, data.LoopTime,
                 data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)),
-                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples)));
+                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes)));
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -287,6 +331,8 @@ namespace Unilacrum
             {
                 var entry = new Wire.Animation.Types.PropertyTrack { NodeId = track.NodeId, Property = (uint)track.Property };
                 entry.Samples.AddRange(track.Samples);
+                entry.Frames.AddRange(track.Frames);
+                entry.Slopes.AddRange(track.Slopes);
                 data.Properties.Add(entry);
             }
             return data;

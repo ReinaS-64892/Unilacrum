@@ -100,6 +100,8 @@ namespace Unilacrum.Unity
                     var camera = (Camera)component;
                     switch (property)
                     {
+                        case AnimatedProperty.CameraFieldOfView: camera.fieldOfView = value; break;
+                        case AnimatedProperty.CameraOrthographicSize: camera.orthographicSize = value; break;
                         case AnimatedProperty.CameraFocalLength: camera.focalLength = value; break;
                         case AnimatedProperty.CameraFocusDistance: camera.focusDistance = value; break;
                         case AnimatedProperty.CameraSensorWidth:

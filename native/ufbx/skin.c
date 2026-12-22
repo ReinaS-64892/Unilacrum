@@ -191,7 +191,7 @@ static int sample_attribute(const ufbx_anim_stack *stack, const ufbx_node *node,
     static const char *const names[] = {
         NULL, "Intensity", "Color", "Color", "Color", "OuterAngle", "FarAttenuationEnd",
         "FocalLength", "FocusDistance", "FilmWidth", "FilmHeight", "FilmOffsetX", "FilmOffsetY",
-        "NearPlane", "FarPlane"
+        "NearPlane", "FarPlane", "FieldOfView", "FieldOfView"
     };
     if (channel <= 0 || (size_t)channel >= sizeof(names) / sizeof(names[0])) return -1;
     const ufbx_element *element = channel <= 6
@@ -199,6 +199,14 @@ static int sample_attribute(const ufbx_anim_stack *stack, const ufbx_node *node,
         : (node->camera ? &node->camera->element : NULL);
     if (!element) return -1;
     const char *name = names[channel];
+    if (channel >= 15) {
+        int64_t mode = ufbx_find_int(&node->camera->props, "ApertureMode", 3);
+        if (mode == 0) return 0;
+        if (mode == 3) {
+            if (channel == 16) return 0;
+            name = "FocalLength";
+        }
+    }
     int axis = channel >= 2 && channel <= 4 ? channel - 2 : 0;
     if (!out) {
         for (size_t i = 0; i < stack->layers.count; i++) {
@@ -220,7 +228,7 @@ static int sample_attribute(const ufbx_anim_stack *stack, const ufbx_node *node,
 
 // d = -3 samples a light or camera, -2 samples visibility, -1 a transform, otherwise a mesh blend channel.
 // A null output queries whether any layer keys this target.
-UL_API int ul_sample_v3(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
+UL_API int ul_sample_v4(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
     ufbx_anim_stack *stack = stack_at(s, i);
     if (!stack) return -1;
     ufbx_node *node = d < 0 && (size_t)target < s->nodes.count ? s->nodes.data[target] : NULL;

@@ -283,7 +283,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime);
-    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips);
+    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005);
 
     private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
     {
@@ -307,7 +307,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     GetSetting(clip, "loopTime") == "1"));
             }
         }
-        return new(true, clips);
+        if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0);
+        if (!double.TryParse(GetSetting(settings, "animationPositionError") ?? "0.5", NumberStyles.Float,
+                CultureInfo.InvariantCulture, out double error) || !double.IsFinite(error) || error < 0)
+            throw new InvalidDataException("Invalid animation position error.");
+        return new(true, clips, error / 100);
     }
 
     internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
