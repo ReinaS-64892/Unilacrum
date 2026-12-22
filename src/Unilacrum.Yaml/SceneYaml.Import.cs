@@ -148,8 +148,8 @@ namespace Unilacrum.Yaml
                 if (!scene.Meshes.ContainsKey(mesh.Id))
                 {
                     reason = LinkReason.MeshFormat;
-                    var (vertices, indices) = ReadMesh(mesh.Body);
-                    scene.AddMesh(mesh.Id, vertices, indices);
+                    var (vertices, indices, normals, tangents, colors, uv0) = ReadMesh(mesh.Body);
+                    scene.AddMesh(mesh.Id, vertices, indices, normals, tangents, colors, uv0);
                 }
                 if (!scene.Materials.ContainsKey(mat.Id)) scene.AddMaterial(mat.Id, color);
                 node.MeshId = mesh.Id;

@@ -5,7 +5,8 @@ using Xunit;
 
 public class SceneYamlTests
 {
-    private static SceneDocument Example(bool render = false)
+    private static SceneDocument Example(bool render = false, Vector3[]? normals = null,
+        Vector4[]? tangents = null, Vector4[]? colors = null, Vector2[]? uv0 = null)
     {
         var scene = new SceneDocument();
         var child = scene.AddNode("c", "光: \"Light\"\n⚡", "root");
@@ -18,7 +19,7 @@ public class SceneYamlTests
         if (render)
         {
             child.MeshId = second.MeshId = scene.AddMesh("triangle",
-                [Vector3.Zero, Vector3.UnitY, Vector3.UnitX], [0, 1, 2]).Id;
+                [Vector3.Zero, Vector3.UnitY, Vector3.UnitX], [0, 1, 2], normals, tangents, colors, uv0).Id;
             child.MaterialId = second.MaterialId = scene.AddMaterial("mat", new Vector3(.25f, .5f, 1)).Id;
         }
         return scene;
@@ -54,6 +55,51 @@ public class SceneYamlTests
         Assert.Equal(input.Meshes["triangle"].Vertices, output.Meshes[child.MeshId].Vertices);
         Assert.Equal(input.Meshes["triangle"].Triangles, output.Meshes[child.MeshId].Triangles);
         Assert.Equal(input.Materials["mat"].BaseColor, output.Materials[child.MaterialId].BaseColor);
+    }
+
+    [Theory]
+    [InlineData(false, 192)]
+    [InlineData(true, 108)]
+    public void ImportExportWithMeshAttributes(bool sparse, int dataSize)
+    {
+        var scene = Example(true,
+            sparse ? null : [Vector3.UnitX, Vector3.UnitY, -Vector3.UnitZ],
+            sparse ? null : [new Vector4(1, 0, 0, -1), new Vector4(0, 1, 0, 1), new Vector4(0, 0, 1, -1)],
+            [new Vector4(.125f, .25f, .5f, .75f), new Vector4(0, 1, 0, 1), new Vector4(1, 0, 0, 0)],
+            [new Vector2(-.25f, .75f), new Vector2(1.25f, 1.5f), new Vector2(.25f, 0)]);
+        var mesh = scene.Meshes["triangle"];
+
+        var assets = SceneYaml.Export(scene, "Root.prefab");
+        Assert.Contains($"m_DataSize: {dataSize}\n", assets[1].Content!.Source);
+        var result = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));
+        Assert.Empty(result.LinkedRenderers);
+        var restored = Assert.Single(result.Document.Meshes).Value;
+        Assert.Equal(mesh.Vertices, restored.Vertices);
+        Assert.Equal(mesh.Triangles, restored.Triangles);
+        Assert.Equal(mesh.Normals, restored.Normals);
+        Assert.Equal(mesh.Tangents, restored.Tangents);
+        Assert.Equal(mesh.Colors, restored.Colors);
+        Assert.Equal(mesh.UV0, restored.UV0);
+    }
+
+    [Theory]
+    [InlineData(1, 12, 0)]
+    [InlineData(0, 16, 0)]
+    [InlineData(0, 12, 1)]
+    public void UnsupportedMeshAttributeLayoutKeepsRendererLinks(int stream, int offset, int format)
+    {
+        var scene = Example(true, uv0: [Vector2.Zero, Vector2.UnitY, Vector2.UnitX]);
+
+        var assets = SceneYaml.Export(scene, "Root.prefab").ToArray();
+        var original = assets[1];
+        var yaml = original.Content!.Source.Replace("stream: 0\n      offset: 12\n      format: 0\n",
+            $"stream: {stream}\n      offset: {offset}\n      format: {format}\n");
+        Assert.NotEqual(original.Content.Source, yaml);
+        assets[1] = new UnityAsset(original.Path, UnityYamlFile.Parse(yaml), original.Metadata);
+        var result = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));
+        Assert.Empty(result.Document.Meshes);
+        Assert.Equal(2, result.LinkedRenderers.Count);
+        Assert.All(result.LinkedRenderers.Values, reason => Assert.Equal(LinkReason.MeshFormat, reason));
     }
 
     [Fact]
