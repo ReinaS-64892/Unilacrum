@@ -304,14 +304,18 @@ public sealed class UfbxBackend : IModelImportBackend
             }
 
             var raw = new int[checked(info[1] * 4)];
-            if (ul_triangles(scene, m, raw, info[1]) != info[1])
+            var quadStart = new byte[info[1]];
+            if (ul_mesh_triangles(scene, m, raw, quadStart, info[1]) != info[1])
                 throw new InvalidDataException("Could not triangulate FBX polygons.");
             // Unity orders slots by first use in the polygon stream.
             var groups = Enumerable.Range(0, info[1]).GroupBy(i => raw[i*4]).ToArray();
             var indices = new List<int>();
+            var starts = new List<int>();
             foreach (var group in groups)
                 foreach (int k in group)
                 {
+                    // GroupBy preserves the order of the two triangles of each quad.
+                    if (calculateMikk && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
                     indices.Add(raw[k*4+1]);
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
@@ -322,7 +326,9 @@ public sealed class UfbxBackend : IModelImportBackend
             if (calculateMikk)
             {
                 perCorner = new Vector4[indices.Count];
-                if (ul_mikk(positions.Length, indices.Count, indices.ToArray(), positions, ns, uv[0], perCorner) != 1)
+                starts.Add(indices.Count);
+                if (ul_mikk_faces(positions.Length, indices.Count, indices.ToArray(), starts.Count - 1,
+                        starts.ToArray(), positions, ns, uv[0], perCorner) != 1)
                     throw new InvalidDataException("Cannot generate MikkTSpace tangents.");
             }
             for (int i = 0; i < ns.Length; i++)

@@ -208,13 +208,13 @@ UL_API int UL_CALL ul_corner(void *handle, int mesh_index, int index, float *dat
     return vertex;
 }
 
-UL_API int UL_CALL ul_triangles(void *handle, int mesh_index, int *out, int triangleCapacity)
+UL_API int UL_CALL ul_mesh_triangles(void *handle, int mesh_index, int *out, uint8_t *quad_start, int triangleCapacity)
 {
     const ufbx_mesh *mesh = get_mesh(handle, mesh_index);
     if (!mesh || triangleCapacity < 0 || mesh->num_triangles > (size_t)triangleCapacity ||
         mesh->num_triangles > SIZE_MAX / (4 * sizeof(*out)) || mesh->num_indices > INT_MAX) return -1;
     if (!mesh->num_triangles) return 0;
-    if (!out || !mesh->max_face_triangles ||
+    if (!out || !quad_start || !mesh->max_face_triangles ||
         mesh->max_face_triangles > SIZE_MAX / (3 * sizeof(uint32_t))) return -1;
 
     size_t scratch_count = mesh->max_face_triangles * 3;
@@ -225,13 +225,32 @@ UL_API int UL_CALL ul_triangles(void *handle, int mesh_index, int *out, int tria
         ufbx_face face = mesh->faces.data[i];
         if (face.num_indices < 3) continue;
         int slot = i < mesh->face_material.count ? to_int(mesh->face_material.data[i]) : 0;
-        size_t count = ufbx_triangulate_face(scratch, scratch_count, mesh, face);
+        size_t count;
+        if (face.num_indices == 4) {
+            // The default ModelImporter splits across polygon corners 0 and 2,
+            // even when the other diagonal is shorter. Keep per-corner attributes.
+            uint32_t base = face.index_begin;
+            if (scratch_count < 6 || (size_t)base + 4 > mesh->num_indices) {
+                free(scratch);
+                return -1;
+            }
+            scratch[0] = base;
+            scratch[1] = base + 2;
+            scratch[2] = base + 3;
+            scratch[3] = base;
+            scratch[4] = base + 1;
+            scratch[5] = base + 2;
+            count = 2;
+        } else {
+            count = ufbx_triangulate_face(scratch, scratch_count, mesh, face);
+        }
         if (slot < 0 || count != face.num_indices - 2 || count > mesh->num_triangles - written) {
             free(scratch);
             return -1;
         }
         for (size_t j = 0; j < count; ++j) {
             int *triangle = out + written * 4;
+            quad_start[written] = face.num_indices == 4 && j == 0;
             triangle[0] = slot;
             triangle[1] = (int)scratch[j * 3];
             triangle[2] = (int)scratch[j * 3 + 1];

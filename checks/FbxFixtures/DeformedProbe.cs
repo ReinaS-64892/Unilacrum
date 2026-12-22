@@ -98,6 +98,12 @@ public static class DeformedProbe
         VerifyWeld("Degenerate", 4);
         VerifyWeld("Collapsed", 4);
         NumericChecks.Report("weld");
+        foreach (var shape in new[] { "Square", "Wide", "Short", "Bent", "Concave" })
+        {
+            VerifyWeld("Quad" + shape, 4);
+            VerifyWeld("Quad" + shape + "Rotated", 4);
+        }
+        NumericChecks.Report("quads");
     }
 
     private static void VerifyWeld(string name, int expected)

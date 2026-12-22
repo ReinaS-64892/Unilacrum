@@ -6,7 +6,8 @@ namespace Unilacrum.Prefabs;
 internal static class UfbxNative
 {
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ul_mikk(int vertices, int count, int[] indices, Vector3[] positions,
+    internal static extern int ul_mikk_faces(int vertices, int count, int[] indices, int faces, int[] starts,
+        Vector3[] positions,
         Vector3[] normals, Vector2[] uv, [Out] Vector4[] output);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
@@ -47,7 +48,8 @@ internal static class UfbxNative
     internal static extern int ul_corner(IntPtr scene, int meshIndex, int index, [Out] float[] data);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ul_triangles(IntPtr scene, int meshIndex, [Out] int[] output, int triangleCapacity);
+    internal static extern int ul_mesh_triangles(IntPtr scene, int meshIndex, [Out] int[] output,
+        [Out] byte[] quadStart, int triangleCapacity);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_bones(IntPtr scene, int mesh);
