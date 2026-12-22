@@ -11,10 +11,10 @@ def cluster(object_id, name, bone_y, indices, weights):
     return f'''    Deformer: {object_id}, "SubDeformer::{name}", "Cluster" {{
         Version: 100
         UserData: "", ""
-        Indexes: *2 {{
+        Indexes: *{len(indices.split(","))} {{
             a: {indices}
         }}
-        Weights: *2 {{
+        Weights: *{len(weights.split(","))} {{
             a: {weights}
         }}
         Transform: *16 {{
@@ -44,7 +44,8 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-source, output = map(Path, sys.argv[1:])
+source, output = map(Path, sys.argv[1:3])
+flex = sys.argv[3] if len(sys.argv) > 3 else None
 text = source.read_text(encoding="utf-8")
 definitions_start = text.index("Definitions:  {")
 objects_start = text.index("Objects:  {", definitions_start)
@@ -91,7 +92,12 @@ objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
 # Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
 # Arm and Body are children of Rig, and Tip is a child of Arm.
 objects += cluster(911, "Arm", 300, "0,1", "1,0.5")
-objects += cluster(912, "Tip", 600, "1,2", "0.5,1")
+if flex == "Split":
+    objects += cluster(912, "Tip", 600, "1,2,3,4", "0.5,1,1,1")
+elif flex:
+    objects += cluster(912, "Tip", 600, "1,2,3", "0.5,1,1")
+else:
+    objects += cluster(912, "Tip", 600, "1,2", "0.5,1")
 objects += '''    Pose: 920, "Pose::BindPose", "BindPose" {
         Type: "BindPose"
         Version: 100
@@ -134,4 +140,15 @@ text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\
     C: "OO",932,931
     C: "OO",930,932
 ''')
+if flex:
+    text = replace_once(text, "a: 2\n", "a: 1\n")
+    if flex in ("Slide", "Split"):
+        text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")
+    if flex == "Split":
+        # Two faces share only their origin. Only one tangent rotates in the shape.
+        text = replace_once(text, "Vertices: *12", "Vertices: *15")
+        text = replace_once(text, "0,100,0,100,100,0", "0,100,0,-100,0,0,0,-100,0")
+        text = replace_once(text, "0,1,-3,2,1,-4", "0,1,-3,0,3,-5")
+        text = replace_once(text, "1,1,0.25,1", "-1,0,0,-1")
+        text = replace_once(text, "0,1,2,2,1,3", "0,1,2,0,3,4")
 output.write_text(text, encoding="utf-8")

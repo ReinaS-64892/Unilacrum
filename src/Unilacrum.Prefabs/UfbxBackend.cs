@@ -38,6 +38,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly string name;
         readonly float scale;
         readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, areaAndAngle;
+        readonly bool importShapes, shapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -68,6 +69,8 @@ public sealed class UfbxBackend : IModelImportBackend
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
+            importShapes = Setting("importBlendShapes") != "0";
+            shapeNormals = normals && FbxModel.GetSetting(basis, "blendShapeNormalImportMode") != "2";
             areaAndAngle = (FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4") == "4";
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
@@ -259,7 +262,7 @@ public sealed class UfbxBackend : IModelImportBackend
             }
         }
 
-        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);
+        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends, List<SceneBlendFrame> Frames);
 
         readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Color, float Orientation);
 
@@ -282,6 +285,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 throw new InvalidDataException("Missing FBX triangles.");
             if (info[2] > 8 || info[4] > 1 || info[6] == 0)
                 throw new NotSupportedException("Expected normals, up to eight UV sets and at most one skin.");
+            if (!importShapes) info[5] = 0;
             var corners = new int[info[0]];
             var positions = new Vector3[corners.Length];
             var ns = new Vector3[corners.Length];
@@ -389,11 +393,24 @@ public sealed class UfbxBackend : IModelImportBackend
                 Array.Fill(ts, new Vector4(1, 0, 0, -1));
             else if (ts != null && !calculateMikk && info[7] == 0)
                 GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
+            var copies = new List<int>();
+            int length = positions.Length;
+            var frames = ReadFrames(m, info[5], corners, positions, ns, calculateMikk ? uv[0] : null,
+                indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies);
+            if (copies.Count != 0)
+            {
+                positions = Expand(positions, length, copies);
+                corners = Expand(corners, length, copies);
+                ns = Expand(ns, length, copies);
+                ts = Expand(ts!, length, copies);
+                if (colors != null) colors = Expand(colors, length, copies);
+                for (int i = 0; i < uv.Length; i++) uv[i] = Expand(uv[i], length, copies);
+            }
             var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
                 .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
                 uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
-            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5]);
+            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5], frames);
         }
 
         void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
@@ -454,7 +471,6 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             var bones = new List<SceneBone>();
             var weights = new List<SceneInfluence>();
-            var frames = new List<SceneBlendFrame>();
             int root = -1;
             if (geometry.Skin)
             {
@@ -499,28 +515,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         if (values[j] > 0) weights.Add(new SceneInfluence(i, indices[j], values[j]/sum));
                 }
             }
-            for (int d = 0; d < geometry.Blends; d++)
-            {
-                int channels = ul_shapes(scene, m, d);
-                if (channels < 0) throw new InvalidDataException("Invalid blend deformer.");
-                for (int c = 0; c < channels; c++)
-                {
-                    string label = Text(ul_shape(scene, m, d, c, out int count, out float current));
-                    if (count <= 0) throw new InvalidDataException("Missing blend shape frame.");
-                    for (int i = 0; i < count; i++)
-                    {
-                        int length = geometry.Vertices.Length;
-                        var xyz = new float[checked(length * 3)];
-                        if (ul_frame(scene, m, d, c, i, out float target, length, geometry.Vertices, xyz) != 1)
-                            throw new InvalidDataException("Invalid blend frame.");
-                        var deltas = new Vector3[length];
-                        for (int j = 0; j < length; j++)
-                            deltas[j] = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]) * scale;
-                        frames.Add(new SceneBlendFrame(label, target, deltas, NormalDeltas(geometry.Mesh, deltas), weight: current));
-                    }
-                }
-            }
-            item.SetDeformation(bones, weights, frames, root < 0 || nodes[root].Synthetic ? null : Id(root));
+            item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root));
         }
 
         int CommonAncestor(int a, int b)
@@ -532,14 +527,118 @@ public sealed class UfbxBackend : IModelImportBackend
             return -1;
         }
 
-        static Vector3[]? NormalDeltas(SceneMesh mesh, Vector3[] deltas)
+        // Each new vertex duplicates one existing vertex, including its skin and
+        // all older frames. A later frame may split either copy again.
+        static T[] Expand<T>(IReadOnlyList<T> source, int length, List<int> copies)
         {
-            if (mesh.Normals.Count == 0) return null;
+            var result = new T[length + copies.Count];
+            int i = 0;
+            foreach (T value in source) result[i++] = value;
+            for (; i < result.Length; i++) result[i] = result[copies[i - length]];
+            return result;
+        }
+
+        List<SceneBlendFrame> ReadFrames(int m, int blends, int[] vertices, Vector3[] positions,
+            Vector3[] ns, Vector2[]? uv, List<int> indices, int[] starts, List<int> copies)
+        {
+            var frames = new List<SceneBlendFrame>();
+            if (blends == 0) return frames;
+            int length = vertices.Length;
+            var original = shapeNormals ? indices.ToArray() : Array.Empty<int>();
+            Vector4[] Tangents(Vector3[] p, Vector3[] n)
+            {
+                var result = new Vector4[original.Length];
+                if (ul_mikk_faces(length, original.Length, original, starts.Length - 1,
+                        starts, p, n, uv!, result) != 1)
+                    throw new InvalidDataException("Cannot generate blend shape tangents.");
+                return result;
+            }
+            var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns);
+            for (int d = 0; d < blends; d++)
+            {
+                int channels = ul_shapes(scene, m, d);
+                if (channels < 0) throw new InvalidDataException("Invalid blend deformer.");
+                for (int c = 0; c < channels; c++)
+                {
+                    string label = Text(ul_shape(scene, m, d, c, out int count, out float current));
+                    if (count <= 0) throw new InvalidDataException("Missing blend shape frame.");
+                    for (int i = 0; i < count; i++)
+                    {
+                        var xyz = new float[checked(length * 3)];
+                        if (ul_frame(scene, m, d, c, i, out float target, length, vertices, xyz) != 1)
+                            throw new InvalidDataException("Invalid blend frame.");
+                        var deltas = new Vector3[length];
+                        for (int j = 0; j < length; j++)
+                            deltas[j] = new Vector3(-xyz[j*3], xyz[j*3+1], xyz[j*3+2]) * scale;
+                        var dn = shapeNormals ? NormalDeltas(positions, ns, original, deltas) : null;
+                        Vector3[]? dt = null;
+                        if (basis != null && dn != null)
+                        {
+                            var p = new Vector3[length];
+                            var n = new Vector3[length];
+                            for (int j = 0; j < length; j++)
+                            {
+                                p[j] = positions[j] + deltas[j];
+                                n[j] = ns[j] + dn[j];
+                            }
+                            dt = SplitTangents(indices, length, copies, basis, Tangents(p, n));
+                        }
+                        frames.Add(new SceneBlendFrame(label, target, deltas, dn, dt, current));
+                    }
+                }
+            }
+            if (copies.Count == 0) return frames;
+            for (int i = 0; i < frames.Count; i++)
+            {
+                var frame = frames[i];
+                frames[i] = new SceneBlendFrame(frame.Name, frame.FrameWeight,
+                    Expand(frame.DeltaVertices, length, copies), Expand(frame.DeltaNormals, length, copies),
+                    Expand(frame.DeltaTangents, length, copies), frame.Weight);
+            }
+            return frames;
+        }
+
+        static Vector3[] SplitTangents(List<int> indices, int length, List<int> copies,
+            Vector4[] basis, Vector4[] shaped)
+        {
+            // Match the base tangent angular tolerance (about 0.048 chord length).
+            const float toleranceSquared = 2 * (1 - .99885f);
+            var seen = new bool[length + copies.Count];
+            var saved = new List<Vector3>(new Vector3[seen.Length]);
+            var splits = new Dictionary<int, List<int>>();
+            for (int k = 0; k < indices.Count; k++)
+            {
+                int v = indices[k];
+                var delta = shaped[k] - basis[k];
+                var xyz = new Vector3(delta.X, delta.Y, delta.Z);
+                if (!seen[v])
+                {
+                    seen[v] = true;
+                    saved[v] = xyz;
+                    continue;
+                }
+                if (Vector3.DistanceSquared(xyz, saved[v]) <= toleranceSquared) continue;
+                if (!splits.TryGetValue(v, out var variants))
+                    splits.Add(v, variants = new List<int>());
+                int match = variants.FindIndex(j => Vector3.DistanceSquared(xyz, saved[j]) <= toleranceSquared);
+                if (match >= 0) indices[k] = variants[match];
+                else
+                {
+                    indices[k] = saved.Count;
+                    variants.Add(saved.Count);
+                    saved.Add(xyz);
+                    copies.Add(v);
+                }
+            }
+            return saved.ToArray();
+        }
+
+        static Vector3[] NormalDeltas(Vector3[] positions, Vector3[] ns, int[] indices, Vector3[] deltas)
+        {
             var result = new Vector3[deltas.Length];
             var affected = new bool[deltas.Length];
-            Vector3 Point(int i) => mesh.Vertices[i] + deltas[i];
-            var indices = mesh.Triangles;
-            for (int i = 0; i < indices.Count; i += 3)
+            Vector3 Point(int i) => positions[i] + deltas[i];
+            for (int i = 0; i < indices.Length; i += 3)
             {
                 int a = indices[i], b = indices[i+1], c = indices[i+2];
                 // Preserve authored normals outside the moved vertices' one-ring.
@@ -552,7 +651,7 @@ public sealed class UfbxBackend : IModelImportBackend
             }
             for (int i = 0; i < result.Length; i++)
                 result[i] = affected[i] && result[i].LengthSquared() > 0
-                    ? Vector3.Normalize(result[i]) - mesh.Normals[i] : Vector3.Zero;
+                    ? Vector3.Normalize(result[i]) - ns[i] : Vector3.Zero;
             return result;
         }
     }

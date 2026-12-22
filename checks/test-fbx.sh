@@ -67,6 +67,23 @@ META
     import_model "$work/Remapped.fbx" "$p/Remapped.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
+    for shape in Slide Out Split; do
+        python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
+        import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
+    done
+    for mode in NoNormals NoShapes; do
+        cp "$p/Assets/FlexSplit.fbx" "$p/Assets/Flex$mode.fbx"
+        if [[ $mode == NoNormals ]]; then
+            guid=33333333333333333333333333333333
+            setting=$'tangentSpace:\n    blendShapeNormalImportMode: 2'
+        else
+            guid=44444444444444444444444444444444
+            setting=$'meshes:\n    importBlendShapes: 0'
+        fi
+        printf 'fileFormatVersion: 2\nguid: %s\nModelImporter:\n  serializedVersion: 22200\n  %s\n' \
+            "$guid" "$setting" > "$p/Assets/Flex$mode.fbx.meta"
+        import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
+    done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
     for name in EmptyTake Constant Split; do

@@ -200,6 +200,36 @@ public static class DeformedProbe
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
         var actual = Observe(exported.Roots[0], PackagePath);
         Compare(expected, actual);
+        foreach (var kind in new[] { "Slide", "Out", "Split" })
+        {
+            string source = $"Assets/Flex{kind}.fbx";
+            var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(source), source);
+            using var input = File.OpenRead($"Flex{kind}.ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            var frame = reference.blendShapes.Single().frames.Single();
+            if (!frame.deltaTangents.Any(t => t.magnitude > 0.1f))
+                throw new InvalidDataException($"Missing tangent change in {source}.");
+            Compare(reference, Observe(copy.Roots.Single(), source));
+        }
+        foreach (var mode in new[] { "NoNormals", "NoShapes" })
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Flex{mode}.fbx");
+            using var input = File.OpenRead($"Flex{mode}.ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            foreach (var root in new[] { source, copy.Roots.Single() })
+            {
+                var mesh = root.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh;
+                if (mesh.vertexCount != 5 || mesh.blendShapeCount != (mode == "NoShapes" ? 0 : 1))
+                    throw new InvalidDataException($"Unexpected vertex or shape count in {mode}.");
+                if (mode == "NoNormals")
+                {
+                    var frame = Observe(root, mode).blendShapes.Single().frames.Single();
+                    if (frame.deltaNormals.Concat(frame.deltaTangents).Any(v => v != Vector3.zero) ||
+                        !frame.deltaVertices.Any(v => v != Vector3.zero))
+                        throw new InvalidDataException("Expected position-only blend shape.");
+                }
+            }
+        }
         NumericChecks.Report("deformation");
         Debug.Log("DEFORMATION_OK");
     }
@@ -292,6 +322,10 @@ public static class DeformedProbe
             var position = expected.positions[vertex];
             var matches = Enumerable.Range(0, actual.positions.Length)
                 .Where(index => Vector3.Distance(position, actual.positions[index]) <= Tolerance).ToArray();
+            if (matches.Length > 1 && expected.blendShapes.Length == 1 && actual.blendShapes.Length == 1)
+                matches = matches.Where(index => Vector3.Distance(
+                    expected.blendShapes[0].frames[0].deltaTangents[vertex],
+                    actual.blendShapes[0].frames[0].deltaTangents[index]) <= Tolerance).ToArray();
             if (matches.Length != 1 || !used.Add(matches[0]))
                 throw new InvalidDataException($"No unique matching vertex for base position {position}.");
             int actualIndex = vertexMap[vertex] = matches[0];
