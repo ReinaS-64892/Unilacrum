@@ -121,3 +121,36 @@ with (assets / "Human.fbx.meta").open("a") as meta:
     .replace("10,-5,0", "10,-8,0"))
 (assets / "TallHuman.fbx.meta").write_text(
     (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", "cc1206b4"))
+
+for model, prefix, guid in [("PrefixHuman", "Character:", "dd1206b4"),
+                            ("SideHuman", "", "ee1206b4"),
+                            ("NestedHuman", "DEF_", "ff1206b4")]:
+    variant = (assets / "AutoHuman.fbx").read_text()
+    for name, *_ in bones:
+        label = prefix + name
+        if model == "SideHuman":
+            for side in ("Left", "Right"):
+                if name.startswith(side):
+                    label = name[len(side):] + "." + side[0]
+        variant = variant.replace(f'::{name}"', f'::{label}"')
+    if model == "NestedHuman":
+        variant = (variant.replace("Count: 46", "Count: 47").replace("Count: 23", "Count: 24")
+                   .replace('    Model: 2,', '''    Model: 80, "Model::Armature", "Null" {
+        Version: 232
+        Properties70:  {
+            P: "Lcl Translation", "Lcl Translation", "", "A",20,12,10
+        }
+    }
+    Model: 2,''')
+                   .replace('C: "OO",2,1', 'C: "OO",2,80\n    C: "OO",80,1'))
+    (assets / f"{model}.fbx").write_text(variant)
+    (assets / f"{model}.fbx.meta").write_text(
+        (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", guid))
+
+(assets / "ScaledHuman.fbx").write_text(
+    (assets / "NestedHuman.fbx").read_text().replace('"A",20,12,10', '''"A",20,12,10
+            P: "RotationActive", "bool", "", "",1
+            P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,30
+            P: "Lcl Scaling", "Lcl Scaling", "", "A",2,2,2'''))
+(assets / "ScaledHuman.fbx.meta").write_text(
+    (assets / "NestedHuman.fbx.meta").read_text().replace("ff1206b4", "af1206b4"))

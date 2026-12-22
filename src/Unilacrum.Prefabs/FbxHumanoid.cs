@@ -45,8 +45,7 @@ internal static class FbxHumanoid
             yield return item as YamlMapping ?? throw new InvalidDataException($"Invalid humanoid {key} entry.");
     }
 
-    // Standard, unambiguous T-pose names only. Do not guess arbitrary aliases or
-    // bind a limb to another skeleton in a file containing multiple characters.
+    // Resolve one complete T-pose hierarchy. Never mix prefixes across characters.
     static readonly string[] RequiredBones = {
         "Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
         "Spine", "Head", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand"
@@ -59,13 +58,26 @@ internal static class FbxHumanoid
     {
         human = [];
         skeleton = [];
-        var nodes = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+        var candidates = scene.Nodes.Where(n => n.Name.EndsWith("Hips", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (candidates.Length != 1) return false;
+        var hips = candidates[0];
+        if (hips.ParentId == null) return false;
+        var prefix = hips.Name[..^4];
+        var nodes = new Dictionary<string, SceneNode>(StringComparer.OrdinalIgnoreCase);
         foreach (var n in scene.Nodes)
-            if (!nodes.TryAdd(n.Name, n)) return false;
+        {
+            if (!n.Name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var key = n.Name[prefix.Length..];
+            if (key.Length > 2 && key[^2] is '.' or '_' or '-')
+                key = char.ToUpperInvariant(key[^1]) switch
+                {
+                    'L' => "Left" + key[..^2],
+                    'R' => "Right" + key[..^2],
+                    _ => key
+                };
+            if (!nodes.TryAdd(key, n)) return false;
+        }
         if (!RequiredBones.All(nodes.ContainsKey)) return false;
-        var root = scene.Nodes.Single(n => n.ParentId == null);
-        var hips = nodes["Hips"];
-        if (hips.ParentId != root.Id) return false;
         var byId = scene.Nodes.ToDictionary(n => n.Id);
         bool Below(string bone, string ancestor)
         {
@@ -79,10 +91,20 @@ internal static class FbxHumanoid
                 !Below(side+"Hand", side+"LowerArm") || !Below(side+"UpperLeg", "Hips") ||
                 !Below(side+"LowerLeg", side+"UpperLeg") || !Below(side+"Foot", side+"LowerLeg")) return false;
         human = RequiredBones.Concat(OptionalBones.Where(n => nodes.ContainsKey(n) && Below(n, "Hips")))
-            .Select(n => new SceneHumanBone(n, n)).ToArray();
+            .Select(n => new SceneHumanBone(nodes[n].Name, n)).ToArray();
         // Undo the FBX root axis compensation at the pelvis in the avatar pose
         // only. The imported Transform hierarchy keeps its original orientation.
-        var inverse = Quaternion.Inverse(root.LocalRotation);
+        var parentRotation = Quaternion.Identity;
+        var parentWorld = Matrix4x4.Identity;
+        for (var parent = byId[hips.ParentId]; ; parent = byId[parent.ParentId])
+        {
+            parentWorld *= Matrix4x4.CreateScale(parent.LocalScale) *
+                Matrix4x4.CreateFromQuaternion(parent.LocalRotation) * Matrix4x4.CreateTranslation(parent.LocalPosition);
+            parentRotation = parent.LocalRotation * parentRotation;
+            if (parent.ParentId == null) break;
+        }
+        if (!Matrix4x4.Invert(parentWorld, out var worldToParent)) return false;
+        var inverse = Quaternion.Inverse(parentRotation);
         var pelvis = hips.LocalPosition;
         // On upright T-poses the Editor places the toes 3% of the vertical
         // upper-leg-to-toe span above the ground, excluding the pelvis offset.
@@ -103,8 +125,12 @@ internal static class FbxHumanoid
             }
             pelvis.Y = (Height("Left") + Height("Right")) * .5f;
         }
+        // Centre the pose laterally and ground it vertically, preserving depth.
+        float height = pelvis.Y * Vector3.TransformNormal(Vector3.UnitY, parentWorld).Length();
+        float depth = Vector3.Transform(hips.LocalPosition, parentWorld).Z;
+        var target = new Vector3(0, height, depth);
         skeleton = scene.Nodes.Select(n => new SceneSkeletonBone(n.Name,
-            n == hips ? Vector3.Transform(pelvis, inverse) : n.LocalPosition,
+            n == hips ? Vector3.Transform(target, worldToParent) : n.LocalPosition,
             n == hips ? inverse * n.LocalRotation : n.LocalRotation, n.LocalScale,
             n.ParentId == null ? "" : byId[n.ParentId].Name)).ToArray();
         return true;

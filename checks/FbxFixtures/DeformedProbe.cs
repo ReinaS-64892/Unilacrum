@@ -268,6 +268,10 @@ public static class DeformedProbe
         VerifyHumanoid("Human");
         VerifyHumanoid("AutoHuman");
         VerifyHumanoid("TallHuman");
+        VerifyHumanoid("PrefixHuman");
+        VerifyHumanoid("SideHuman");
+        VerifyHumanoid("NestedHuman");
+        VerifyHumanoid("ScaledHuman");
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";
