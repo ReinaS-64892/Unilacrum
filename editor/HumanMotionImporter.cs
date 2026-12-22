@@ -12,7 +12,9 @@ namespace Unilacrum.Editor
     public static class HumanMotionImporter
     {
         /// <summary>Creates a pose-only animation on the imported clip's local time grid.</summary>
-        public static SceneAnimation Import(AnimationClip clip)
+        public static SceneAnimation Import(AnimationClip clip) => Import(clip, true);
+
+        public static SceneAnimation Import(AnimationClip clip, bool preserveCurves)
         {
             if (!clip) throw new ArgumentNullException(nameof(clip));
             double duration = clip.length;
@@ -22,11 +24,13 @@ namespace Unilacrum.Editor
                 duration = frames / clip.frameRate;
             var grid = new SceneAnimation(clip.name, 0, duration, clip.frameRate,
                 Array.Empty<TransformTrack>(), null, "", clip.isLooping);
-            return grid.WithHumanMotion(Read(clip, grid));
+            return grid.WithHumanMotion(Read(clip, grid, preserveCurves));
         }
 
         /// <summary>Samples an imported clip for an existing animation of the same duration.</summary>
-        public static SceneHumanMotion Read(AnimationClip clip, SceneAnimation grid)
+        public static SceneHumanMotion Read(AnimationClip clip, SceneAnimation grid) => Read(clip, grid, true);
+
+        public static SceneHumanMotion Read(AnimationClip clip, SceneAnimation grid, bool preserveCurves)
         {
             if (!clip) throw new ArgumentNullException(nameof(clip));
             if (grid == null) throw new ArgumentNullException(nameof(grid));
@@ -41,10 +45,7 @@ namespace Unilacrum.Editor
             for (int i = 0; i < names.Length; i++)
             {
                 if (curves.TryGetValue(names[i], out muscles[i])) continue;
-                var parts = names[i].Split(new[] { ' ' }, 3);
-                if (parts.Length == 3 && (parts[0] == "Left" || parts[0] == "Right") &&
-                    parts[1] is "Thumb" or "Index" or "Middle" or "Ring" or "Little")
-                    curves.TryGetValue($"{parts[0]}Hand.{parts[1]}.{parts[2]}", out muscles[i]);
+                curves.TryGetValue(SceneHumanMotion.MuscleBinding(names[i]), out muscles[i]);
             }
 
             var goalNames = Enum.GetNames(typeof(HumanGoal));
@@ -68,7 +69,30 @@ namespace Unilacrum.Editor
                     goals[j] = new SceneHumanGoal(targets[j].Position(time), targets[j].Rotation(time));
                 samples[i] = new SceneHumanPose(root.Position(time), root.Rotation(time), values, goals);
             }
-            return new SceneHumanMotion(names, samples);
+            if (!preserveCurves) return new SceneHumanMotion(names, samples);
+            return new SceneHumanMotion(names, samples, curves.Select(pair => ReadCurve(pair.Key, pair.Value)));
+        }
+
+        private static AnimatorCurve ReadCurve(string name, AnimationCurve curve)
+        {
+            CurveWrap Wrap(WrapMode mode) => mode switch
+            {
+                WrapMode.Default => CurveWrap.Default,
+                WrapMode.Once => CurveWrap.Once,
+                WrapMode.Loop => CurveWrap.Loop,
+                WrapMode.PingPong => CurveWrap.PingPong,
+                WrapMode.ClampForever => CurveWrap.ClampForever,
+                _ => throw new InvalidDataException("Unknown wrap mode.")
+            };
+            var keys = curve.keys.Select((k, i) =>
+            {
+                int mode = (AnimationUtility.GetKeyBroken(curve, i) ? 1 : 0) |
+                    ((int)AnimationUtility.GetKeyLeftTangentMode(curve, i) << 1) |
+                    ((int)AnimationUtility.GetKeyRightTangentMode(curve, i) << 9);
+                return new AnimatorKey(k.time, k.value, k.inTangent, k.outTangent, mode,
+                    (CurveWeights)k.weightedMode, k.inWeight, k.outWeight);
+            });
+            return new AnimatorCurve(name, keys, Wrap(curve.preWrapMode), Wrap(curve.postWrapMode));
         }
 
         private sealed class Channels

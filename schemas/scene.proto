@@ -49,6 +49,9 @@ message Animation {
     // 1.34. Optional body-relative XYZ + XYZW per goal, in frame order.
     // Each frame contains LeftFoot, RightFoot, LeftHand, RightHand in that order.
     repeated float goals = 3;
+    // 1.35. Original root Animator bindings. For these keys tangent_mode packs
+    // broken in bit 0, left mode in bits 1..8, and right mode in bits 9..16.
+    repeated AnimatorCurve source_curves = 4;
     repeated float samples = 2; // Each frame: normalized body XYZ, rotation XYZW, then one value per name.
   }
   message AdditiveReference {

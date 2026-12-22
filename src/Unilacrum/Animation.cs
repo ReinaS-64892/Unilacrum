@@ -224,6 +224,7 @@ namespace Unilacrum
             var (first, second, amount) = SampleInterval(time, motion.Samples.Count);
             var a = motion.Samples[first];
             if (amount == 0 || first == second) return a;
+            if (motion.SourceCurves.Count != 0) return motion.Evaluate((float)time);
             var b = motion.Samples[second];
             var muscles = new float[a.Muscles.Count];
             for (int i = 0; i < muscles.Length; i++) muscles[i] = Lerp(a.Muscles[i], b.Muscles[i], amount);
@@ -236,6 +237,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            HumanMotion?.SourceCurves.Count > 0 || AnimatorCurves.Any(c => c.PreWrap > CurveWrap.ClampForever || c.PostWrap > CurveWrap.ClampForever) ? 35u :
             HumanMotion != null ? (HumanMotion.Samples[0].Goals.Count != 0 ? 34u : 33u) :
             AdditiveReference != null ? 32u :
             LoopPose || CycleOffset != 0 ? 31u :

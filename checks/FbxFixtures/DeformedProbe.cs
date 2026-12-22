@@ -336,6 +336,24 @@ public static class DeformedProbe
         Debug.Log("HUMANOID_OK");
     }
 
+    private static void VerifyCurveWeights()
+    {
+        var keys = new[] {
+            new Keyframe(0, -1, 0, 2, 0, .12f) { weightedMode = WeightedMode.Out },
+            new Keyframe(.7f, .5f, -1, 3, .55f, .25f) { weightedMode = WeightedMode.Both },
+            new Keyframe(1, 1, 0, 0)
+        };
+        var reference = new AnimationCurve(keys) { preWrapMode = WrapMode.PingPong, postWrapMode = WrapMode.Loop };
+        var curve = new AnimatorCurve("test", keys.Select(k => new AnimatorKey(k.time, k.value, k.inTangent,
+            k.outTangent, 0, (CurveWeights)k.weightedMode, k.inWeight, k.outWeight)), CurveWrap.PingPong, CurveWrap.Loop);
+        for (int i = -120; i <= 240; i++)
+        {
+            float time = (i + .25f) / 120;
+            CheckNumber(reference.Evaluate(time), curve.Evaluate(time), "weighted curve " + time);
+        }
+        NumericChecks.Report("weighted-evaluation");
+    }
+
     private static void VerifyReducedGrip()
     {
         const string path = "Assets/GripReduced.fbx";
@@ -349,6 +367,8 @@ public static class DeformedProbe
             .ToDictionary(b => b.propertyName, b => AnimationUtility.GetEditorCurve(clip, b));
         var scene = new SceneDocument();
         scene.AddNode("rig", "Rig");
+        if (Unilacrum.Editor.HumanMotionImporter.Import(clip, false).HumanMotion.SourceCurves.Count != 0)
+            throw new InvalidDataException("Unexpected source curves.");
         var grid = new SceneAnimation("Resampled", 0, 1, 23.5, Array.Empty<TransformTrack>());
         scene.AddAnimation(grid);
         scene.SetHumanMotion(0, Unilacrum.Editor.HumanMotionImporter.Read(clip, grid));
@@ -362,6 +382,45 @@ public static class DeformedProbe
         foreach (var animation in saved.Animations)
         {
             var motion = animation.HumanMotion;
+            if (motion.SourceCurves.Count != channels.Count)
+                throw new InvalidDataException("Missing source curves.");
+            foreach (var curve in motion.SourceCurves)
+            {
+                var original = channels[curve.Name];
+                var restored = UnityScene.CreateAnimatorCurve(curve);
+                if (original.length != curve.Keys.Count || original.preWrapMode != restored.preWrapMode ||
+                    original.postWrapMode != restored.postWrapMode)
+                    throw new InvalidDataException("Changed curve settings " + curve.Name);
+                var keys = original.keys;
+                for (int j = 0; j < keys.Length; j++)
+                {
+                    var k = keys[j];
+                    var savedKey = curve.Keys[j];
+                    int mode = savedKey.TangentMode;
+                    if (k.time != savedKey.Time || k.value != savedKey.Value || k.inTangent != savedKey.InSlope ||
+                        k.outTangent != savedKey.OutSlope || k.inWeight != savedKey.InWeight || k.outWeight != savedKey.OutWeight ||
+                        (int)k.weightedMode != (int)savedKey.Weights || ((mode & 1) != 0) != AnimationUtility.GetKeyBroken(original, j) ||
+                        ((mode >> 1) & 255) != (int)AnimationUtility.GetKeyLeftTangentMode(original, j) ||
+                        (mode >> 9) != (int)AnimationUtility.GetKeyRightTangentMode(original, j))
+                        throw new InvalidDataException("Changed key " + curve.Name);
+                }
+                for (int j = 0; j < 60; j++)
+                {
+                    float t = (j + .375f) / 60;
+                    CheckNumber(original.Evaluate(t), curve.Evaluate(t), "portable " + curve.Name);
+                    CheckNumber(original.Evaluate(t), restored.Evaluate(t), "restored " + curve.Name);
+                }
+            }
+            for (int j = 0; j < 60; j++)
+            {
+                float t = (j + .375f) / 60;
+                var sample = animation.SampleHumanPose(t);
+                CheckNumber(channels["RootT.y"].Evaluate(t), sample.BodyPosition.Y, "subframe body");
+                CheckNumber(channels["LeftHandT.x"].Evaluate(t), sample.GetGoal(HumanGoal.LeftHand).Position.X, "subframe IK");
+                CheckNumber(channels["LeftHand.Index.1 Stretched"].Evaluate(t),
+                    sample.Muscles[Array.IndexOf(HumanTrait.MuscleName, "Left Index 1 Stretched")], "subframe index");
+            }
+            NumericChecks.Report("source-curves-" + animation.Name);
             for (int i = 0; i < animation.SampleCount; i++)
             {
                 float time = (float)Math.Min(i / animation.FrameRate, 1);
@@ -376,8 +435,8 @@ public static class DeformedProbe
                     CheckNumber(channels[key].Evaluate(time), pose.Muscles[index], key);
                 }
             }
+            NumericChecks.Report("reduced-grip-" + animation.Name);
         }
-        NumericChecks.Report("reduced-grip");
         Debug.Log("REDUCED_GRIP_OK");
     }
 
@@ -510,6 +569,7 @@ public static class DeformedProbe
         VerifyHumanMotion("Reach");
         VerifyHumanMotion("Grip");
         VerifyReducedGrip();
+        VerifyCurveWeights();
         VerifyHumanMotion("OffsetGoals");
         VerifyHumanoid("PrefixHuman");
         VerifyHumanoid("SideHuman");

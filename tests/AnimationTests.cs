@@ -6,6 +6,52 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void HumanSourceCurvesRoundTripAndDriveSubframes()
+    {
+        var pose = new SceneHumanPose(Vector3.Zero, Quaternion.Identity, [0]);
+        var curves = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" }
+            .Select(n => new AnimatorCurve("Root" + n, [new AnimatorKey(0, n == "Q.w" ? 1 : 0, 0, 0)]))
+            .ToList();
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Left Index Spread"], [pose], curves.Skip(1)));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Left Index Spread"], [pose], curves.Append(curves[0])));
+        curves.Add(new AnimatorCurve("LeftHand.Index.Spread", [
+            new AnimatorKey(0, 0, 0, 4, 5, CurveWeights.Out, 0, .25f),
+            new AnimatorKey(1, 0, -4, 0, 0, CurveWeights.In, .25f, 0)], CurveWrap.Default, CurveWrap.Once));
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddAnimation(new SceneAnimation("Grip", 0, 1, 1, []));
+        scene.SetHumanMotion(0, new SceneHumanMotion(["Left Index Spread"], [pose, pose], curves));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 35 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = ScenePackage.Read(bytes).Animations.Single();
+        Assert.Equal(.75f, clip.SampleHumanPose(.5).Muscles.Single());
+        Assert.Equal(5, clip.HumanMotion.SourceCurves.Last().Keys.First().TangentMode);
+        Assert.Equal(0, clip.SampleHumanPose(2).Muscles.Single());
+    }
+
+    [Fact]
+    public void AnimatorCurveEvaluatesSteppedAndWrappedSegments()
+    {
+        var curve = new AnimatorCurve("Step", [
+            new AnimatorKey(0, 1, 0, float.PositiveInfinity), new AnimatorKey(.5, 3, 0, 0),
+            new AnimatorKey(1, 5, 0, 0)], CurveWrap.PingPong, CurveWrap.Loop);
+        Assert.Equal(1, curve.Evaluate(.499));
+        Assert.Equal(3, curve.Evaluate(.5));
+        Assert.Equal(4, curve.Evaluate(-.75));
+        Assert.Equal(4, curve.Evaluate(1.75));
+        Assert.Throws<ArgumentOutOfRangeException>(() => curve.Evaluate(double.NaN));
+    }
+
+    [Fact]
     public void HumanGoalsRoundTripAndInterpolateThePartialFinalFrame()
     {
         var a = new SceneHumanGoal(Vector3.Zero, Quaternion.Identity);

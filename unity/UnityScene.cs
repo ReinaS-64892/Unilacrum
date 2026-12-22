@@ -520,7 +520,9 @@ namespace Unilacrum.Unity
         {
             if (curve == null) throw new ArgumentNullException(nameof(curve));
             WrapMode Wrap(CurveWrap mode) => mode == CurveWrap.Loop ? WrapMode.Loop :
-                mode == CurveWrap.PingPong ? WrapMode.PingPong : WrapMode.ClampForever;
+                mode == CurveWrap.PingPong ? WrapMode.PingPong :
+                mode == CurveWrap.Default ? WrapMode.Default :
+                mode == CurveWrap.Once ? WrapMode.Once : WrapMode.ClampForever;
             return new AnimationCurve(curve.Keys.Select(k =>
                 new Keyframe((float)k.Time, k.Value, k.InSlope, k.OutSlope, k.InWeight, k.OutWeight)
                 {

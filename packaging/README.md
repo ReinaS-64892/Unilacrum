@@ -9,7 +9,7 @@ Unity 用のシーン交換ライブラリ。参照版は Unity 6000.0.67f1。
 スクリプトからは Unilacrum.ScenePackage.Read と Unilacrum.Unity.UnityScene.Export を使う。
 Animation モジュールが有効な Unity Editor では、FBX からインポート済みの Humanoid クリップを
 `Unilacrum.Editor.HumanMotionImporter.Import(clip)` で姿勢サンプル付きの SceneAnimation に変換できる。
-体、指を含む筋肉、手足の IK 目標が対象。元のカーブのキーや接線は保持しない。
+体、指を含む筋肉、手足の IK 目標が対象。既定では Unity が公開する Animator カーブのキーと接線も保持する。
 
 パッケージは Google.Protobuf と System.Runtime.CompilerServices.Unsafe を含む。同じ DLL を他の場所に重複配置しないこと。
 VPM は導入手段であり、VRChat のワールド内での Udon 実行には対応していない。

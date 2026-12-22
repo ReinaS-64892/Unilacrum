@@ -64,7 +64,41 @@ namespace Unilacrum
         public IReadOnlyList<string> MuscleNames { get; }
         public IReadOnlyList<SceneHumanPose> Samples { get; }
 
+        public IReadOnlyList<AnimatorCurve> SourceCurves { get; }
+        private readonly Dictionary<string, AnimatorCurve> bindings;
+        private readonly AnimatorCurve?[] muscleCurves;
+
+        public static string MuscleBinding(string name)
+        {
+            var parts = name.Split(new[] { ' ' }, 3);
+            if (parts.Length == 3 && (parts[0] == "Left" || parts[0] == "Right") &&
+                parts[1] is "Thumb" or "Index" or "Middle" or "Ring" or "Little")
+                return $"{parts[0]}Hand.{parts[1]}.{parts[2]}";
+            return name;
+        }
+
+        internal SceneHumanPose Evaluate(double time)
+        {
+            float V(string name) => bindings[name].Evaluate(time);
+            Vector3 Position(string prefix) => new Vector3(V(prefix + "T.x"), V(prefix + "T.y"), V(prefix + "T.z"));
+            Quaternion Rotation(string prefix) => Quaternion.Normalize(new Quaternion(
+                V(prefix + "Q.x"), V(prefix + "Q.y"), V(prefix + "Q.z"), V(prefix + "Q.w")));
+            var muscles = new float[muscleCurves.Length];
+            for (int i = 0; i < muscles.Length; i++) muscles[i] = muscleCurves[i]?.Evaluate(time) ?? 0;
+            var goals = new SceneHumanGoal[Samples[0].Goals.Count];
+            for (int i = 0; i < goals.Length; i++)
+            {
+                string name = ((HumanGoal)i).ToString();
+                goals[i] = new SceneHumanGoal(Position(name), Rotation(name));
+            }
+            return new SceneHumanPose(Position("Root"), Rotation("Root"), muscles, goals);
+        }
+
         public SceneHumanMotion(IEnumerable<string> muscleNames, IEnumerable<SceneHumanPose> samples)
+            : this(muscleNames, samples, Array.Empty<AnimatorCurve>()) { }
+
+        public SceneHumanMotion(IEnumerable<string> muscleNames, IEnumerable<SceneHumanPose> samples,
+            IEnumerable<AnimatorCurve> sourceCurves)
         {
             MuscleNames = Array.AsReadOnly(muscleNames.ToArray());
             Samples = Array.AsReadOnly(samples.ToArray());
@@ -72,11 +106,30 @@ namespace Unilacrum
                 MuscleNames.Distinct(StringComparer.Ordinal).Count() != MuscleNames.Count || Samples.Count == 0 ||
                 Samples.Any(p => p == null || p.Muscles.Count != MuscleNames.Count || p.Goals.Count != Samples[0].Goals.Count))
                 throw new InvalidDataException("Invalid human motion channels.");
+
+            SourceCurves = Array.AsReadOnly(sourceCurves.ToArray());
+            bindings = new Dictionary<string, AnimatorCurve>(StringComparer.Ordinal);
+            muscleCurves = new AnimatorCurve?[MuscleNames.Count];
+            if (SourceCurves.Count == 0) return;
+            foreach (var curve in SourceCurves)
+                if (curve == null || !bindings.TryAdd(curve.Name, curve))
+                    throw new InvalidDataException("Invalid or duplicate Humanoid binding.");
+            for (int i = -1; i < Samples[0].Goals.Count; i++)
+            {
+                string prefix = i < 0 ? "Root" : ((HumanGoal)i).ToString();
+                foreach (var suffix in new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" })
+                    if (!bindings.TryGetValue(prefix + suffix, out var channel) || channel.Keys.Count == 0)
+                        throw new InvalidDataException("Missing Humanoid curve " + prefix + suffix);
+            }
+            for (int i = 0; i < MuscleNames.Count; i++)
+                if (!bindings.TryGetValue(MuscleNames[i], out muscleCurves[i]))
+                    bindings.TryGetValue(MuscleBinding(MuscleNames[i]), out muscleCurves[i]);
         }
 
         internal MotionData ToWire()
         {
             var data = new MotionData { MuscleNames = { MuscleNames } };
+            data.SourceCurves.Add(SourceCurves.Select(c => c.ToWire()));
             foreach (var pose in Samples)
             {
                 var p = pose.BodyPosition;
@@ -116,7 +169,7 @@ namespace Unilacrum
                 samples[i] = new SceneHumanPose(new Vector3(values[k], values[k + 1], values[k + 2]),
                     new Quaternion(values[k + 3], values[k + 4], values[k + 5], values[k + 6]), muscles, goals);
             }
-            return new SceneHumanMotion(data.MuscleNames, samples);
+            return new SceneHumanMotion(data.MuscleNames, samples, data.SourceCurves.Select(AnimatorCurve.FromWire));
         }
     }
 }
