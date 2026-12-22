@@ -14,10 +14,91 @@ namespace Unilacrum.Unity
         public IReadOnlyDictionary<string, GameObject> IdMap { get; }
 
         private readonly Dictionary<string, Mesh> meshes = new();
+        private readonly List<Mesh> deformedMeshes = new();
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
 
         internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader)
+        {
+            var mesh = GetMesh(source);
+            var slots = colors.Select(color => GetMaterial(color, shader)).ToArray();
+            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
+            obj.AddComponent<MeshRenderer>().sharedMaterials = slots;
+        }
+
+        internal void AttachSkinned(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors,
+            Shader shader, SceneDeformation deformation)
+        {
+            var mesh = UnityEngine.Object.Instantiate(GetMesh(source));
+            deformedMeshes.Add(mesh);
+            mesh.name = source.Id;
+            if (deformation.Bones.Count != 0)
+            {
+                mesh.bindposes = deformation.Bones.Select(bone => ToUnityMatrix(bone.BindPose)).ToArray();
+                var weights = new BoneWeight[source.Vertices.Count];
+                foreach (var vertex in deformation.Influences.GroupBy(influence => influence.Vertex))
+                {
+                    var influences = vertex.OrderByDescending(influence => influence.Weight).ToArray();
+                    if (influences.Length > 4)
+                        throw new NotSupportedException("Unity runtime export supports up to four bone influences per vertex.");
+                    var weight = new BoneWeight { boneIndex0 = influences[0].Bone, weight0 = influences[0].Weight };
+                    if (influences.Length > 1)
+                    {
+                        weight.boneIndex1 = influences[1].Bone;
+                        weight.weight1 = influences[1].Weight;
+                    }
+                    if (influences.Length > 2)
+                    {
+                        weight.boneIndex2 = influences[2].Bone;
+                        weight.weight2 = influences[2].Weight;
+                    }
+                    if (influences.Length > 3)
+                    {
+                        weight.boneIndex3 = influences[3].Bone;
+                        weight.weight3 = influences[3].Weight;
+                    }
+                    weights[vertex.Key] = weight;
+                }
+                mesh.boneWeights = weights;
+            }
+
+            var shapeWeights = new List<float>();
+            foreach (var shape in deformation.Frames.GroupBy(frame => frame.Name, StringComparer.Ordinal))
+            {
+                shapeWeights.Add(shape.First().Weight);
+                foreach (var frame in shape.OrderBy(frame => frame.FrameWeight))
+                {
+                    var positions = ToUnityDeltas(frame.DeltaVertices) ?? new Vector3[source.Vertices.Count];
+                    mesh.AddBlendShapeFrame(shape.Key, frame.FrameWeight, positions,
+                        ToUnityDeltas(frame.DeltaNormals), ToUnityDeltas(frame.DeltaTangents));
+                }
+            }
+
+            var renderer = obj.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            renderer.sharedMaterials = colors.Select(color => GetMaterial(color, shader)).ToArray();
+            if (deformation.Bones.Count != 0)
+            {
+                renderer.bones = deformation.Bones.Select(bone => IdMap[bone.NodeId].transform).ToArray();
+                renderer.quality = SkinQuality.Bone4;
+            }
+            if (deformation.RootBoneId is { } root) renderer.rootBone = IdMap[root].transform;
+            for (int i = 0; i < shapeWeights.Count; i++) renderer.SetBlendShapeWeight(i, shapeWeights[i]);
+            // Generated meshes have no imported skinned bounds. Track the deformed bounds at runtime.
+            renderer.updateWhenOffscreen = true;
+        }
+
+        // The Unity constructor takes columns, so pass each row of the numerics matrix as a column.
+        private static Matrix4x4 ToUnityMatrix(N.Matrix4x4 matrix) => new Matrix4x4(
+            new Vector4(matrix.M11, matrix.M12, matrix.M13, matrix.M14),
+            new Vector4(matrix.M21, matrix.M22, matrix.M23, matrix.M24),
+            new Vector4(matrix.M31, matrix.M32, matrix.M33, matrix.M34),
+            new Vector4(matrix.M41, matrix.M42, matrix.M43, matrix.M44));
+
+        private static Vector3[] ToUnityDeltas(IReadOnlyList<N.Vector3> deltas) => deltas.Count == 0 ? null :
+            deltas.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
+
+        private Mesh GetMesh(SceneMesh source)
         {
             if (!meshes.TryGetValue(source.Id, out var mesh))
             {
@@ -58,9 +139,7 @@ namespace Unilacrum.Unity
                 }
                 mesh.RecalculateBounds();
             }
-            var slots = colors.Select(color => GetMaterial(color, shader)).ToArray();
-            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
-            obj.AddComponent<MeshRenderer>().sharedMaterials = slots;
+            return mesh;
         }
 
         private Material GetMaterial(SceneMaterial color, Shader shader)
@@ -85,6 +164,7 @@ namespace Unilacrum.Unity
             if (disposed) return;
             disposed = true;
             foreach (var obj in IdMap.Values) Release(obj);
+            foreach (var mesh in deformedMeshes) Release(mesh);
             foreach (var mesh in meshes.Values) Release(mesh);
             foreach (var material in materials.Values) Release(material);
         }
@@ -172,10 +252,17 @@ namespace Unilacrum.Unity
                     t.localRotation = new Quaternion(q.X, q.Y, q.Z, q.W);
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
                     if (node.MeshId.Length != 0)
-                        result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader);
+                    {
+                        if (node.Deformation == null)
+                            result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader);
+                    }
                     else if (node.LinkedRendering is { } link)
                         AttachLinks(obj, link, resolve);
                 }
+                foreach (var node in ordered)
+                    if (node.Deformation is { } deformation)
+                        result.AttachSkinned(map[node.Id], meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]),
+                            shader, deformation);
                 return result;
             }
             catch

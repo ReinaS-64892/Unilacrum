@@ -14,6 +14,7 @@ namespace Unilacrum
         {
             Scene = scene;
             Data = data;
+            Deformation = SceneDeformation.FromWire(data.Deformation);
             Components = components.AsReadOnly();
             foreach (var doc in data.Components) components.Add(new SceneComponent(doc, scene));
         }
@@ -182,6 +183,7 @@ namespace Unilacrum
                 if (children.TryGetValue(ordered[i].Id, out var list)) ordered.AddRange(list);
             if (ordered.Count != nodes.Count) throw new InvalidDataException("Hierarchy cycle.");
             ValidatePrefabs();
+            ValidateDeformations(ids);
             return ordered;
         }
 

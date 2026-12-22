@@ -54,6 +54,32 @@ message Node {
   uint32 static_flags = 16; // preserve unknown bits
   sint64 prefab_parent_file_id = 17; // 1.4. Added under a stripped Transform
   repeated string extra_material_ids = 18; // 1.8. Slots after material_id, in submesh order.
+  Deformation deformation = 19; // 1.9. Skinning and blend shapes for the embedded mesh.
+}
+
+message Deformation {
+  string root_bone_id = 1; // Empty when absent.
+  repeated Bone bones = 2; // Palette order referenced by influences.
+  repeated Influence influences = 3;
+  repeated BlendFrame frames = 4;
+
+  message Bone {
+    string node_id = 1;
+    repeated float bind_pose = 2; // M11 through M44 in row order, using row vectors.
+  }
+  message Influence {
+    int32 vertex = 1;
+    int32 bone = 2;
+    float weight = 3;
+  }
+  message BlendFrame {
+    string name = 1;
+    float frame_weight = 2;
+    repeated float delta_vertices = 3; // xyz per vertex in mesh order.
+    repeated float delta_normals = 4; // optional xyz per vertex.
+    repeated float delta_tangents = 5; // optional xyz per vertex.
+    float weight = 6; // Current renderer weight in percent, shared by frames of a shape.
+  }
 }
 
 // Added in 1.1. An empty pair of references means a transform-only node.

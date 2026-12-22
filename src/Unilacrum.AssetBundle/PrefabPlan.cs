@@ -70,7 +70,7 @@ namespace Unilacrum.AssetBundle
 
             foreach (var node in ordered)
             {
-                if (node.LinkedRendering != null || node.Components.Count != 0)
+                if (node.Deformation != null || node.LinkedRendering != null || node.Components.Count != 0)
                     throw new NotSupportedException($"Unsupported component on '{node.Id}'.");
                 long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
                 long gameObject = next;

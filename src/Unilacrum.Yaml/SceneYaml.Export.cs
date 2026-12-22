@@ -33,6 +33,8 @@ namespace Unilacrum.Yaml
             if (ext == ".prefab" && scene.Settings.Count > 0 && !omitSettings)
                 throw new NotSupportedException("A prefab cannot contain scene settings. Export .unity or explicitly omit settings.");
             var ordered = scene.Validate();
+            if (ordered.Any(n => n.Deformation != null))
+                throw new NotSupportedException("Use UnityScene.Export for skinning and blend shapes. YAML export would lose deformation data.");
             var children = ordered.Where(n => n.PrefabParentFileId == 0).ToLookup(n => n.ParentId);
             var instances = scene.PrefabInstances.ToLookup(p => p.ParentFileId);
             if (ext == ".prefab" && children[null].Count() + instances[0].Count() != 1)
