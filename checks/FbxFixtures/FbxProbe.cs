@@ -75,6 +75,13 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) CompareNode(a.GetChild(i), b.GetChild(i));
         }
         CompareNode(source.transform, result.transform);
+        if (name == "Disabled")
+        {
+            foreach (var model in new[] { source, result })
+                if (!model.transform.Find("RigCamera") || !model.transform.Find("RigLight") ||
+                    model.GetComponentInChildren<Camera>(true) || model.GetComponentInChildren<Light>(true))
+                    throw new InvalidDataException("Expected camera and light transforms only.");
+        }
         var original = source.GetComponentInChildren<MeshFilter>();
         var copy = result.GetComponentInChildren<MeshFilter>();
         var mesh = copy.sharedMesh;
@@ -166,7 +173,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
-        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti" }) VerifyEmbedded(name);
+        foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
         NumericChecks.Report("static");
         Debug.Log($"probe verified {count} objects");
     }

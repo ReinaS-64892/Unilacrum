@@ -62,9 +62,8 @@ public sealed class UfbxBackend : IModelImportBackend
             if (ul_setting(scene, 1) != 2 || ul_setting(scene, 2) != 1 || Math.Abs(ul_setting(scene, 3)) != 3)
                 throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
             rotate = ul_setting(scene, 3) < 0;
-            if (Enumerable.Range(4, 2).Any(i => ul_count(scene, i) != 0))
-                throw new NotSupportedException("Cameras and lights are unsupported.");
             var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
+            FbxModel.CheckCameraAndLightImport(settings, ul_count(scene, 4), ul_count(scene, 5));
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);

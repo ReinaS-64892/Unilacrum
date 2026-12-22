@@ -32,7 +32,19 @@ import_model() {
         dotnet "$cli" model-to-scene "$1" "$2" --backend "$backend"
 }
 python3 checks/FbxFixtures/swap_uvs.py "$p/Assets"
-for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti; do
+python3 checks/FbxFixtures/disabled_components.py "$p/Assets"
+# Enabling either component must not silently discard it.
+for kind in Camera Light; do
+    model="$work/$kind.fbx"
+    cp "$p/Assets/Disabled.fbx" "$model"
+    sed "s/import${kind}s: 0/import${kind}s: 1/" "$p/Assets/Disabled.fbx.meta" > "$model.meta"
+    if import_model "$model" "$work/$kind.ulac" > "$work/$kind.log" 2>&1; then
+        echo "Unexpected success with $kind enabled" >&2
+        exit 1
+    fi
+    grep -F "FBX ${kind,,} import is unsupported." "$work/$kind.log"
+done
+for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"

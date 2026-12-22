@@ -38,7 +38,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             throw new NotSupportedException("Unsupported ModelImporter identity or conversion settings.");
 
         var source = ReadSource(input, PostProcessSteps.None);
-        CheckStaticHierarchy(source);
+        CheckStaticHierarchy(source, settings);
         if (source.Animations.Count != 0 || source.Materials.Any(m => m.Name != "DefaultMaterial") ||
             importer.Values("externalObjects").SingleOrDefault() is YamlMapping { Entries.Count: > 0 })
             throw new NotSupportedException("Animated models and imported or remapped materials are unsupported.");
@@ -106,13 +106,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         if (!(units > 0) || !float.IsFinite(units)) throw new InvalidDataException("Invalid FBX scale.");
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
         return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
-            units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1");
+            units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1",
+            settings: settings);
     }
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
-        bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false)
+        bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null)
     {
-        CheckStaticHierarchy(source);
+        CheckStaticHierarchy(source, settings);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
             throw new NotSupportedException("Animated or morphed models are unsupported.");
         if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
@@ -372,9 +373,18 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return context.ImportFileFromStream(input, steps, "fbx");
     }
 
-    private static void CheckStaticHierarchy(Scene source)
+    internal static void CheckCameraAndLightImport(YamlMapping? settings, int cameras, int lights)
     {
-        if (source.Cameras.Count != 0 || source.Lights.Count != 0 || source.Meshes.Any(m => m.HasBones))
+        if (cameras != 0 && GetSetting(settings, "importCameras") != "0")
+            throw new NotSupportedException("FBX camera import is unsupported.");
+        if (lights != 0 && GetSetting(settings, "importLights") != "0")
+            throw new NotSupportedException("FBX light import is unsupported.");
+    }
+
+    private static void CheckStaticHierarchy(Scene source, YamlMapping? settings)
+    {
+        CheckCameraAndLightImport(settings, source.Cameras.Count, source.Lights.Count);
+        if (source.Meshes.Any(m => m.HasBones))
             throw new NotSupportedException("This projection supports static FBX hierarchies only.");
     }
 
