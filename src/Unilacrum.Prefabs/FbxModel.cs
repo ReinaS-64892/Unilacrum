@@ -33,7 +33,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var settings = (YamlMapping)importer.Values("meshes").Single();
         string? Setting(string key) => GetSetting(settings, key);
         if (Setting("fileIdsGeneration") != "2" || Setting("addColliders") == "1" ||
-            Setting("bakeAxisConversion") == "1" || Setting("nodeNameCollisionStrategy") == "0" ||
+            Setting("nodeNameCollisionStrategy") == "0" ||
             importer.Values("internalIDToNameTable").SingleOrDefault() is YamlSequence { Items.Count: > 0 })
             throw new NotSupportedException("Unsupported ModelImporter identity or conversion settings.");
 
@@ -47,7 +47,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var meshNames = new HashSet<string>();
         float units = Units(source, settings);
         var root = ModelRoot(source, settings);
-        var axes = ReadAxes(source);
+        var axes = ReadAxes(source, settings);
 
         void Visit(Node node, string name, string path, string? parent)
         {
@@ -115,7 +115,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
             throw new NotSupportedException("Animated or morphed models are unsupported.");
         if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
-        FbxAxes? axes = fbx ? ReadAxes(source) : null;
+        FbxAxes? axes = fbx ? ReadAxes(source, settings) : null;
         var colors = source.Materials.Select(DiffuseColor).ToArray();
         var result = new SceneDocument();
         var meshes = new HashSet<string>();
@@ -130,7 +130,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
                 var nodeMeshes = node.MeshIndices.Select(index => source.Meshes[index]).ToArray();
                 if (meshes.Add(meshId))
-                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents, swapUVs);
+                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents, swapUVs, axes);
                 var materialIds = new List<string>(nodeMeshes.Length);
                 foreach (var mesh in nodeMeshes)
                 {
@@ -154,7 +154,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     private static void AddMesh(SceneDocument scene, string id, IReadOnlyList<Mesh> meshes, float units,
-        bool importNormals, bool importTangents, bool swapUVs)
+        bool importNormals, bool importTangents, bool swapUVs, FbxAxes? axes)
     {
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
@@ -214,6 +214,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         uvs.Remove(0, out var uv0);
         var additionalUVs = uvs.Count == 0 ? null :
             uvs.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<Vector2>)pair.Value);
+        if (axes is { Bake: true } basis)
+            basis.BakeMesh(vertices, normals, tangents, triangles, uv0 == null && meshes.All(m => !m.HasTangentBasis));
         scene.AddMesh(id, vertices, triangles, normals, tangents, colors, uv0,
             indexCounts.Count == 1 ? null : indexCounts, additionalUVs);
     }
@@ -350,7 +352,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
-            if (GetSetting(settings, "addColliders") == "1" || GetSetting(settings, "bakeAxisConversion") == "1")
+            if (GetSetting(settings, "addColliders") == "1")
                 throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
         }
 
@@ -397,7 +399,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     private static double Metadata(Scene source, string key, double fallback) => source.Metadata.TryGetValue(key, out var entry)
         ? Convert.ToDouble(entry.Data, CultureInfo.InvariantCulture) : fallback;
 
-    private static FbxAxes ReadAxes(Scene source)
+    private static FbxAxes ReadAxes(Scene source, YamlMapping? settings)
     {
         double Axis(string key, int fallback)
         {
@@ -407,7 +409,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 throw new NotSupportedException("Invalid FBX axis metadata.");
             return sign * (index + 1);
         }
-        return new FbxAxes(Axis("CoordAxis", 0), Axis("UpAxis", 1), Axis("FrontAxis", 2));
+        return new FbxAxes(Axis("CoordAxis", 0), Axis("UpAxis", 1), Axis("FrontAxis", 2),
+            GetSetting(settings, "bakeAxisConversion") == "1");
     }
 
     private static float Units(Scene source, YamlMapping? settings)
@@ -430,14 +433,12 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var matrix = Matrix4x4.Transpose(node.Transform);
         if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
             throw new NotSupportedException("Non-decomposable FBX transform.");
-        item.LocalPosition = new Vector3(-position.X, position.Y, position.Z) * units;
+        position = ReflectX(position) * units;
+        rotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
+        if (axes is { } basis)
+            basis.Transform(node.Parent == source.RootNode, ref position, ref rotation, ref scale);
+        item.LocalPosition = position;
         item.LocalScale = scale;
-        item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
-        // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
-        if (node.Parent == source.RootNode && axes is { } basis)
-        {
-            item.LocalPosition = basis.Position(item.LocalPosition);
-            item.LocalRotation = basis.Rotation * item.LocalRotation;
-        }
+        item.LocalRotation = rotation;
     }
 }

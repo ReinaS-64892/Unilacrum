@@ -433,16 +433,20 @@ globalScale、useFileScale、preserveHierarchy、sortHierarchyByName、法線・
 変換後の .ulac は元の FBX を参照せず、Prefab 出力時に .asset と .mat を生成する。
 
 Assimp と ufbx は FBX の CoordAxis、UpAxis、FrontAxis と各符号を読み、
-最上位のモデルの位置と回転を Unity の座標系に変換する。複数ルートを束ねる親には
+既定では最上位モデルの位置と回転を Unity の座標系に変換する。複数ルートを束ねる親には
 変換を適用しない。子のローカル変換やメッシュには従来の X 反転と単位変換を使う。
 ufbx はアニメーションの最上位ノードにも同じ軸変換を適用する。
-`checks/test-fbx.sh` で軸順と符号の全 48 通り、複数ルート、ufbx ではさらに
-Z-up のスキン付きアニメーションを検証する。`bakeAxisConversion: 1` は未対応。
+
+`meshes.bakeAxisConversion: 1` を指定した場合は、各ノードの位置・回転・スケールと
+頂点・法線・接線に軸変換を焼き込み、必要に応じて三角形の頂点順と接線の符号を反転する。
+ufbx はバインドポーズ、BlendShape の差分、アニメーションの各姿勢も同じ座標系に変換する。
+`checks/test-fbx.sh` は両設定で軸順と符号の全 48 通りと複数ルートを比較する。
+ufbx では Z-up のスキン付きアニメーションも再生し、変形後の頂点をワールド座標で照合する。
 
 | Unity の取り込み結果 | 抽象表現での扱い |
 | --- | --- |
 | 階層・名前・ローカル変換 | SceneNode に収録。軸と単位を変換する |
-| 三角形・頂点位置 | SceneMesh に収録。X 軸の反転と同時に面の頂点順を反転する |
+| 三角形・頂点位置 | SceneMesh に収録。既定では X 軸の反転と同時に面の頂点順を反転する |
 | 法線・接線・頂点色・UV0〜7 | Normals、Tangents、Colors、GetUVs(channel)。接線の W は従法線の向き |
 | 複数のサブメッシュ | SubMeshIndexCounts にインデックス数、MaterialIds に対応するマテリアルを順に収録 |
 | 単色マテリアル | SceneMaterial.BaseColor に不透明な拡散色を収録。既定色は白、YAML 出力は Unlit/Color |

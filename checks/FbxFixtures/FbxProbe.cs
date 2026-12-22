@@ -89,7 +89,7 @@ public static class FbxProbe
         var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
         var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
         bool multi = name is "Multi" or "SwapMulti";
-        bool colored = name is "Colored" or "Layers" or "SwapColored";
+        bool colored = name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
         int slots = multi ? 2 : 1;
         if (!mesh || !AssetDatabase.GetAssetPath(mesh).StartsWith(folder) ||
             materials.Any(m => !m || !AssetDatabase.GetAssetPath(m).StartsWith(folder)) ||
@@ -179,6 +179,10 @@ public static class FbxProbe
         if (bases.Length != 49) throw new InvalidDataException("Expected all axis permutations and one multi-root model.");
         foreach (string file in bases) VerifyEmbedded(Path.GetFileNameWithoutExtension(file));
         NumericChecks.Report("axes");
+        var baked = Directory.GetFiles("Assets", "Baked_*.fbx");
+        if (baked.Length != 50) throw new InvalidDataException("Expected 50 baked models.");
+        foreach (string file in baked) VerifyEmbedded(Path.GetFileNameWithoutExtension(file));
+        NumericChecks.Report("baked");
         Debug.Log($"probe verified {count} objects");
     }
 }

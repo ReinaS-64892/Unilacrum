@@ -48,7 +48,7 @@ if [[ $backend == assimp ]]; then
 fi
 python3 checks/FbxFixtures/axes.py "$p/Assets"
 bases=()
-for file in "$p"/Assets/Basis_*.fbx; do bases+=("$(basename "$file" .fbx)"); done
+for file in "$p"/Assets/Basis_*.fbx "$p"/Assets/Baked_*.fbx; do bases+=("$(basename "$file" .fbx)"); done
 for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
@@ -141,6 +141,11 @@ META
         import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
+    for name in ZMotion Cam Lamp Deformed; do
+        cp "$p/Assets/$name.fbx" "$p/Assets/Bake$name.fbx"
+        printf "fileFormatVersion: 2\nguid: %s\nModelImporter:\n  serializedVersion: 22200\n  meshes:\n    bakeAxisConversion: 1\n" "$(printf "Bake%s" "$name" | md5sum | cut -c1-32)" > "$p/Assets/Bake$name.fbx.meta"
+        import_model "$p/Assets/Bake$name.fbx" "$p/Bake$name.ulac"
+    done
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
     for name in ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"

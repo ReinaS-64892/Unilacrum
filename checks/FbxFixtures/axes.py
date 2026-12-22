@@ -26,3 +26,16 @@ for order in permutations((1, 2, 3)):
         axes = [a * s for a, s in zip(order, signs)]
         write("Basis_" + "_".join(map(str, axes)), "Sample", axes)
 write("Basis_Multi", "MultiRoot", (1, 3, -2))
+
+# Reuse the same hierarchy and vertices with baking enabled.
+bases = sorted(root.glob("Basis_*.fbx"))
+for i, base in enumerate(bases + [root / "Colored.fbx"]):
+    baked = root / ("Baked_" + base.name)
+    baked.write_bytes(base.read_bytes())
+    (root / (baked.name + ".meta")).write_text(f"""fileFormatVersion: 2
+guid: 736acbb1ee0d460386e67d28{i:08x}
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    bakeAxisConversion: 1
+""")

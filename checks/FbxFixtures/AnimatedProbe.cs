@@ -71,7 +71,8 @@ public static class AnimatedProbe
         VerifyVisibility("BlinkIndependent", false);
         VerifyVisibility("BlinkIgnored", false);
         NumericChecks.Report("visibility");
-        VerifyZMotion();
+        VerifyZMotion("ZMotion");
+        VerifyZMotion("BakeZMotion");
         VerifyProjection("Projection");
         VerifyProjection("ProjectionRaw");
         VerifyProjection("ProjectionFine");
@@ -82,11 +83,11 @@ public static class AnimatedProbe
         Debug.Log("ANIMATION_OK");
     }
 
-    private static void VerifyZMotion()
+    private static void VerifyZMotion(string name)
     {
-        const string path = "Assets/ZMotion.fbx";
+        string path = $"Assets/{name}.fbx";
         var clip = Clips(path).Single();
-        using var stream = File.OpenRead("ZMotion.ulac");
+        using var stream = File.OpenRead(name + ".ulac");
         using var result = UnityScene.Export(ScenePackage.Read(stream));
         var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
         var sourceMesh = new Mesh();
@@ -124,7 +125,7 @@ public static class AnimatedProbe
             UnityEngine.Object.DestroyImmediate(actualMesh);
             UnityEngine.Object.DestroyImmediate(clone);
         }
-        NumericChecks.Report("ZMotion");
+        NumericChecks.Report(name);
     }
 
     private static void VerifyProjection(string asset)

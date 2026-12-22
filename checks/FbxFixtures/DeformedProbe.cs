@@ -109,10 +109,10 @@ public static class DeformedProbe
         Debug.Log($"CAMERAS_OK {name}");
     }
 
-    private static void VerifyLights()
+    private static void VerifyLights(string name)
     {
-        var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Lamp.fbx");
-        using var stream = File.OpenRead("Lamp.ulac");
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+        using var stream = File.OpenRead(name + ".ulac");
         using var result = UnityScene.Export(ScenePackage.Read(stream));
         var root = result.Roots.Single();
         var lights = source.GetComponentsInChildren<Light>(true);
@@ -145,7 +145,9 @@ public static class DeformedProbe
         NumericChecks.Report("layers");
         Verify();
         VerifyVisibility();
-        VerifyLights();
+        VerifyLights("Lamp");
+        VerifyLights("BakeLamp");
+        VerifyCameras("BakeCam");
         VerifyCameras("Cam");
         VerifyCameras("SimpleCam");
         VerifyWeights("Weights", 4);
@@ -367,6 +369,11 @@ public static class DeformedProbe
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
         var actual = Observe(exported.Roots[0], PackagePath);
         Compare(expected, actual);
+        using var bakedInput = File.OpenRead("BakeDeformed.ulac");
+        using var bakedCopy = UnityScene.Export(ScenePackage.Read(bakedInput));
+        const string bakedPath = "Assets/BakeDeformed.fbx";
+        Compare(Observe(AssetDatabase.LoadAssetAtPath<GameObject>(bakedPath), bakedPath),
+            Observe(bakedCopy.Roots.Single(), "BakeDeformed.ulac"));
         foreach (var kind in new[] { "Slide", "Out", "Split", "Authored" })
         {
             string source = $"Assets/Flex{kind}.fbx";

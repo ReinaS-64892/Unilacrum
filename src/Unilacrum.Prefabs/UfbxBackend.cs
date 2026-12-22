@@ -63,11 +63,12 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            axes = new FbxAxes(ul_setting(scene, 2), ul_setting(scene, 1), ul_setting(scene, 3));
             var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
             links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
+            axes = new FbxAxes(ul_setting(scene, 2), ul_setting(scene, 1), ul_setting(scene, 3),
+                Setting("bakeAxisConversion") == "1");
             scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
             if (Setting("useFileScale") != "0") scale *= (float)ul_setting(scene, 0);
             if (!(scale > 0) || !float.IsFinite(scale)) throw new InvalidDataException("Invalid FBX scale.");
@@ -244,12 +245,9 @@ public sealed class UfbxBackend : IModelImportBackend
             if (lights.ContainsKey(node.Index))
                 rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
             var position = new Vector3(-t[0], t[1], t[2]) * scale;
-            if (node.Parent == synthetic.Index)
-            {
-                position = axes.Position(position);
-                rotation = axes.Rotation * rotation;
-            }
-            return new SceneTransformSample(position, rotation, new Vector3(t[7], t[8], t[9]));
+            var scaling = new Vector3(t[7], t[8], t[9]);
+            axes.Transform(node.Parent == synthetic.Index, ref position, ref rotation, ref scaling);
+            return new SceneTransformSample(position, rotation, scaling);
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
@@ -591,6 +589,16 @@ public sealed class UfbxBackend : IModelImportBackend
             }
             var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
                 .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
+            if (axes.Bake)
+            {
+                axes.BakeMesh(positions, ns, ts, indices, mikk && uv.Length == 0 && info[7] == 0);
+                for (int i = 0; i < frames.Count; i++)
+                {
+                    var f = frames[i];
+                    frames[i] = new SceneBlendFrame(f.Name, f.FrameWeight, f.DeltaVertices.Select(axes.Direction),
+                        f.DeltaNormals.Select(axes.Direction), f.DeltaTangents.Select(axes.Direction), f.Weight);
+                }
+            }
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
                 uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
             return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5], frames);
@@ -670,7 +678,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         -matrix[3], matrix[4], matrix[5], 0,
                         -matrix[6], matrix[7], matrix[8], 0,
                         -matrix[9]*scale, matrix[10]*scale, matrix[11]*scale, 1);
-                    bones.Add(new SceneBone(Id(index), pose));
+                    bones.Add(new SceneBone(Id(index), axes.BindPose(pose)));
                     root = i == 0 ? index : CommonAncestor(root, index);
                 }
 
