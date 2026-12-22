@@ -188,11 +188,11 @@ public static class DeformedProbe
         Debug.Log("AVATARS_OK");
     }
 
-    private static void VerifyHumanoid()
+    private static void VerifyHumanoid(string model)
     {
-        const string path = "Assets/Human.fbx";
+        string path = $"Assets/{model}.fbx";
         var original = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<Animator>();
-        using var input = File.OpenRead("Human.ulac");
+        using var input = File.OpenRead(model + ".ulac");
         var scene = ScenePackage.Read(input);
         using var copy = UnityScene.Export(scene);
         var actual = copy.Roots.Single().GetComponent<Animator>();
@@ -229,13 +229,14 @@ public static class DeformedProbe
         }
         foreach (var b in expected.skeleton)
         {
-            var other = restored.skeleton.Single(t => t.name == b.name);
+            string boneName = b.name == model + "(Clone)" ? model : b.name;
+            var other = restored.skeleton.Single(t => t.name == boneName);
             CheckVector(b.position, other.position, b.name + " position");
             CheckVector(b.scale, other.scale, b.name + " scale");
             CheckNumber(1, Mathf.Abs(Quaternion.Dot(b.rotation, other.rotation)), b.name + " rotation");
         }
-        if (expected.human.Length != 21 || expected.skeleton.Length != 23 ||
-            expected.human.Single(h => h.humanName == "Neck").limit.useDefaultValues)
+        if (model == "Human" && (expected.human.Length != 21 || expected.skeleton.Length != 23 ||
+            expected.human.Single(h => h.humanName == "Neck").limit.useDefaultValues))
             throw new InvalidDataException("Expected explicit humanoid mapping and custom neck limits.");
         var instance = UnityEngine.Object.Instantiate(original.gameObject);
         try
@@ -256,7 +257,7 @@ public static class DeformedProbe
             }
         }
         finally { UnityEngine.Object.DestroyImmediate(instance); }
-        NumericChecks.Report("humanoid");
+        NumericChecks.Report("humanoid-" + model);
         Debug.Log("HUMANOID_OK");
     }
 
@@ -264,7 +265,9 @@ public static class DeformedProbe
     {
         FbxProbe.Verify();
         VerifyAvatars();
-        VerifyHumanoid();
+        VerifyHumanoid("Human");
+        VerifyHumanoid("AutoHuman");
+        VerifyHumanoid("TallHuman");
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";

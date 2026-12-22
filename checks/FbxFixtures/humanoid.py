@@ -72,6 +72,10 @@ ModelImporter:
   avatarSetup: 1
 """)
 
+(assets / "AutoHuman.fbx").write_bytes((assets / "Human.fbx").read_bytes())
+(assets / "AutoHuman.fbx.meta").write_text(
+    (assets / "Human.fbx.meta").read_text().replace("aa1206b4", "bb1206b4"))
+
 with (assets / "Human.fbx.meta").open("a") as meta:
     meta.write("""  humanDescription:
     serializedVersion: 3
@@ -107,3 +111,13 @@ with (assets / "Human.fbx.meta").open("a") as meta:
     hasTranslationDoF: 1
     skeletonHasParents: 1
 """)
+
+# Change both the original hip height and the leg proportions independently.
+(assets / "TallHuman.fbx").write_text(
+    (assets / "AutoHuman.fbx").read_text()
+    .replace(",0,95,0", ",0,119,0")
+    .replace(",0,-42,2", ",0,-53,2")
+    .replace(",0,-5,15", ",0,-7,15")
+    .replace("10,-5,0", "10,-8,0"))
+(assets / "TallHuman.fbx.meta").write_text(
+    (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", "cc1206b4"))

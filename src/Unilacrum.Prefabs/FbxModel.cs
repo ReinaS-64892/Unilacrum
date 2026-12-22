@@ -301,7 +301,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         {
             var root = scene.Nodes.Single(n => n.ParentId == null);
             bool cull = scene.Nodes.Any(n => n.Deformation != null);
-            if (Humanoid != null) root.HumanoidAvatar = FbxHumanoid.Read(Name, Humanoid, cull);
+            if (Humanoid != null) root.HumanoidAvatar = FbxHumanoid.Read(Name, Humanoid, scene, cull);
             else if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
             else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
         }
