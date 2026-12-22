@@ -58,7 +58,7 @@ namespace Unilacrum
         {
             var link = new ResourceReference(ComponentValue.Reference(source.FileId, source.Guid, source.Type));
             if (link.IsNull || link.IsLocal || source.Type < 0)
-                throw new InvalidDataException("Invalid generic avatar source.");
+                throw new InvalidDataException("Invalid avatar source.");
             return link;
         }
 

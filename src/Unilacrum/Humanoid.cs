@@ -9,6 +9,28 @@ namespace Unilacrum
 {
     public sealed partial class SceneNode
     {
+        /// <summary>External humanoid importer dependency. No local Avatar is created.</summary>
+        public ResourceReference? HumanoidAvatarSource => Data.HumanoidAvatarSource is { } link
+            ? ReadAvatarSource(link.Source ?? throw new InvalidDataException("Missing humanoid source.")) : null;
+
+        public SceneHumanDescription? CopiedHumanDescription =>
+            Data.HumanoidAvatarSource?.Description is { } description ? new SceneHumanDescription(description) : null;
+
+        public void SetHumanoidAvatarSource(string guid, long fileId, int type = 3, SceneHumanDescription? description = null)
+        {
+            var source = new Wire.AvatarSource { Guid = guid, FileId = fileId, Type = type };
+            ReadAvatarSource(source);
+            var snapshot = description?.Data.Clone();
+            if (snapshot != null)
+            {
+                snapshot.Name = "";
+                snapshot.CullUpdateTransforms = false;
+            }
+            Data.HumanoidAvatarSource = new Wire.HumanoidSource { Source = source, Description = snapshot };
+        }
+
+        public void ClearHumanoidAvatarSource() => Data.HumanoidAvatarSource = null;
+
         public SceneHumanoidAvatar? HumanoidAvatar
         {
             get => Data.HumanoidAvatar is { } rig ? new SceneHumanoidAvatar(rig) : null;
@@ -22,9 +44,9 @@ namespace Unilacrum
         public string BoneName => Data.BoneName;
         public string HumanName => Data.HumanName;
         public bool UseDefaultValues => !Data.Modified;
-        public Vector3 Min => SceneHumanoidAvatar.Vector(Data.Min);
-        public Vector3 Max => SceneHumanoidAvatar.Vector(Data.Max);
-        public Vector3 Center => SceneHumanoidAvatar.Vector(Data.Center);
+        public Vector3 Min => SceneHumanDescription.Vector(Data.Min);
+        public Vector3 Max => SceneHumanDescription.Vector(Data.Max);
+        public Vector3 Center => SceneHumanDescription.Vector(Data.Center);
         public float AxisLength => Data.AxisLength;
 
         public SceneHumanBone(string boneName, string humanName, bool useDefaultValues = true,
@@ -50,9 +72,9 @@ namespace Unilacrum
         internal Wire.SkeletonBone Data { get; }
         public string Name => Data.Name;
         public string ParentName => Data.ParentName;
-        public Vector3 Position => SceneHumanoidAvatar.Vector(Data.Position);
+        public Vector3 Position => SceneHumanDescription.Vector(Data.Position);
         public Quaternion Rotation => new Quaternion(Data.Rotation[0], Data.Rotation[1], Data.Rotation[2], Data.Rotation[3]);
-        public Vector3 Scale => SceneHumanoidAvatar.Vector(Data.Scale);
+        public Vector3 Scale => SceneHumanDescription.Vector(Data.Scale);
 
         public SceneSkeletonBone(string name, Vector3 position, Quaternion rotation, Vector3 scale, string parentName = "")
             : this(new Wire.SkeletonBone {
@@ -70,10 +92,9 @@ namespace Unilacrum
         }
     }
 
-    public sealed class SceneHumanoidAvatar
+    public class SceneHumanDescription
     {
         internal Wire.HumanoidAvatar Data { get; }
-        public string Name => Data.Name;
         public IReadOnlyList<SceneHumanBone> Human { get; }
         public IReadOnlyList<SceneSkeletonBone> Skeleton { get; }
         public float ArmTwist => Data.ArmTwist;
@@ -84,31 +105,61 @@ namespace Unilacrum
         public float LegStretch => Data.LegStretch;
         public float FeetSpacing => Data.FeetSpacing;
         public bool TranslationDoF => Data.TranslationDof;
-        public bool CullUpdateTransforms => Data.CullUpdateTransforms;
 
-        public SceneHumanoidAvatar(string name, IEnumerable<SceneHumanBone> human, IEnumerable<SceneSkeletonBone> skeleton,
+        public SceneHumanDescription(IEnumerable<SceneHumanBone> human, IEnumerable<SceneSkeletonBone> skeleton,
             float armTwist = .5f, float foreArmTwist = .5f, float upperLegTwist = .5f, float legTwist = .5f,
             float armStretch = .05f, float legStretch = .05f, float feetSpacing = 0,
-            bool translationDoF = false, bool cullUpdateTransforms = false)
+            bool translationDoF = false)
             : this(new Wire.HumanoidAvatar {
-                Name = name, Human = { human.Select(b => b.Data) }, Skeleton = { skeleton.Select(b => b.Data) },
+                Human = { human.Select(b => b.Data) }, Skeleton = { skeleton.Select(b => b.Data) },
                 ArmTwist = armTwist, ForeArmTwist = foreArmTwist, UpperLegTwist = upperLegTwist,
                 LegTwist = legTwist, ArmStretch = armStretch, LegStretch = legStretch, FeetSpacing = feetSpacing,
-                TranslationDof = translationDoF, CullUpdateTransforms = cullUpdateTransforms }) { }
+                TranslationDof = translationDoF }) { }
 
-        internal SceneHumanoidAvatar(Wire.HumanoidAvatar data)
+        internal SceneHumanDescription(Wire.HumanoidAvatar data)
         {
             Data = data;
             Human = Array.AsReadOnly(data.Human.Select(b => new SceneHumanBone(b)).ToArray());
             Skeleton = Array.AsReadOnly(data.Skeleton.Select(b => new SceneSkeletonBone(b)).ToArray());
-            if (Name.Length == 0 || Human.Count == 0 || Skeleton.Count == 0 ||
+            if (Human.Count == 0 || Skeleton.Count == 0 ||
                 Human.Select(b => b.HumanName).Distinct().Count() != Human.Count ||
                 Human.Select(b => b.BoneName).Distinct().Count() != Human.Count ||
                 !new[] { ArmTwist, ForeArmTwist, UpperLegTwist, LegTwist, ArmStretch, LegStretch, FeetSpacing }.All(float.IsFinite))
                 throw new InvalidDataException("Invalid humanoid description.");
         }
 
+        public SceneHumanoidAvatar CreateAvatar(string name, bool cullUpdateTransforms = false)
+        {
+            var rig = Data.Clone();
+            rig.Name = name;
+            rig.CullUpdateTransforms = cullUpdateTransforms;
+            return new SceneHumanoidAvatar(rig);
+        }
+
         internal static Vector3 Vector(RepeatedField<float> v) => v.Count == 3 && v.All(float.IsFinite)
             ? new Vector3(v[0], v[1], v[2]) : throw new InvalidDataException("Invalid humanoid vector.");
+    }
+
+    public sealed class SceneHumanoidAvatar : SceneHumanDescription
+    {
+        public string Name => Data.Name;
+        public bool CullUpdateTransforms => Data.CullUpdateTransforms;
+
+        public SceneHumanoidAvatar(string name, IEnumerable<SceneHumanBone> human, IEnumerable<SceneSkeletonBone> skeleton,
+            float armTwist = .5f, float foreArmTwist = .5f, float upperLegTwist = .5f, float legTwist = .5f,
+            float armStretch = .05f, float legStretch = .05f, float feetSpacing = 0,
+            bool translationDoF = false, bool cullUpdateTransforms = false)
+            : base(human, skeleton, armTwist, foreArmTwist, upperLegTwist, legTwist,
+                armStretch, legStretch, feetSpacing, translationDoF)
+        {
+            if (string.IsNullOrEmpty(name)) throw new InvalidDataException("Missing humanoid avatar name.");
+            Data.Name = name;
+            Data.CullUpdateTransforms = cullUpdateTransforms;
+        }
+
+        internal SceneHumanoidAvatar(Wire.HumanoidAvatar data) : base(data)
+        {
+            if (Name.Length == 0) throw new InvalidDataException("Missing humanoid avatar name.");
+        }
     }
 }

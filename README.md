@@ -429,8 +429,15 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 腰の基準位置を補正する。Unity が自動生成した基準姿勢のルート名に付ける
 `(Clone)` は比較時に取り除く。独自の命名、極端な腕の向きや
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
-外部 Humanoid Avatar、Prefab YAML と独自 AssetBundle への
-Humanoid Avatar 出力には未対応。
+Prefab YAML と独自 AssetBundle への Humanoid Avatar 出力には未対応。
+
+Humanoid で外部 Avatar を指定した場合（`avatarSetup: 2`）は、
+`SceneNode.HumanoidAvatarSource` に GUID・fileID・type を保持する。
+対象の `.meta` にボーン対応と基準姿勢が揃っていれば、
+`CopiedHumanDescription` に関節制限や伸縮などの設定も保存する。
+参照先のファイルは開かず、復元先に Avatar や Animator を追加しない。
+参照だけの場合も `.ulac` には保存できるが、骨格情報を省略した自作 `.meta` は
+Unity 6000.0 でリグエラーになった。外部骨格へのリターゲットは未対応。
 
 Generic リグでモデルから Avatar を生成する指定
 （`animationType: 2`、`avatarSetup: 1`）の場合、クリップの取り込み設定とは独立に
@@ -737,7 +744,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

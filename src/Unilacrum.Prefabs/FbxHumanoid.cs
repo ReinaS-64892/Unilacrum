@@ -305,17 +305,17 @@ internal static class FbxHumanoid
         return true;
     }
 
-    internal static SceneHumanoidAvatar? Read(string name, YamlMapping importer, SceneDocument scene, bool cull)
+    internal static SceneHumanDescription? ReadDescription(YamlMapping importer, SceneDocument? scene = null)
     {
         var d = Map(importer, "humanDescription");
         var human = Entries(d, "human").Select(Human).ToArray();
         var skeleton = Entries(d, "skeleton").Select(Skeleton).ToArray();
         bool infer = human.Length == 0 || skeleton.Length == 0;
-        if (infer && (GetSetting(importer, "autoGenerateAvatarMappingIfUnspecified") == "0" ||
+        if (infer && (scene == null || GetSetting(importer, "autoGenerateAvatarMappingIfUnspecified") == "0" ||
             !Infer(scene, out human, out skeleton))) return null;
-        return new SceneHumanoidAvatar(name, human, skeleton,
+        return new SceneHumanDescription(human, skeleton,
             Number(d, "armTwist", .5f), Number(d, "foreArmTwist", .5f), Number(d, "upperLegTwist", .5f),
             Number(d, "legTwist", .5f), Number(d, "armStretch", .05f), Number(d, "legStretch", .05f),
-            Number(d, "feetSpacing"), !infer && GetSetting(d, "hasTranslationDoF") == "1", cull);
+            Number(d, "feetSpacing"), !infer && GetSetting(d, "hasTranslationDoF") == "1");
     }
 }

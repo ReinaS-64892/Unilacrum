@@ -244,3 +244,10 @@ for i, (model, labels, heights) in enumerate([
     (assets / f"{model}.fbx").write_text(hierarchy(chain))
     (assets / f"{model}.fbx.meta").write_text(
         (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"df1206b{i:x}"))
+
+# Use a different root name from the source. The copied pose still names Human.
+(assets / "SourceSnapshot.fbx").write_bytes((assets / "Human.fbx").read_bytes())
+source = (assets / "Human.fbx.meta").read_text()
+(assets / "SourceSnapshot.fbx.meta").write_text(
+    source.replace("aa1206b4", "ef1206b0").replace("avatarSetup: 1", "avatarSetup: 2") +
+    "  lastHumanDescriptionAvatarSource: {fileID: 9000000, guid: aa1206b410664937ae11077735999fff, type: 3}\n")

@@ -63,6 +63,40 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void HumanoidSourceMayHaveAnIndependentDescriptionWithoutCreatingAnAvatar()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("copy", "Target");
+        const string guid = "1234567890abcdef1234567890abcdef";
+        Assert.Throws<InvalidDataException>(() => node.SetHumanoidAvatarSource(guid, 0));
+        Assert.Throws<InvalidDataException>(() => node.SetHumanoidAvatarSource(new string('0', 32), 1));
+        node.SetHumanoidAvatarSource(guid, 9000000);
+        Assert.Null(Package(scene, 25).Nodes.Single().CopiedHumanDescription);
+        var pose = new SceneSkeletonBone("OtherRoot", System.Numerics.Vector3.Zero,
+            System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One);
+        var data = new SceneHumanDescription([new SceneHumanBone("Pelvis", "Hips")], [pose], armTwist: .35f);
+        node.SetHumanoidAvatarSource(guid, -1234567890123, 2, data);
+        var copy = Package(scene, 25).Nodes.Single();
+        var source = Assert.IsType<ResourceReference>(copy.HumanoidAvatarSource);
+        Assert.Equal(guid, source.Guid);
+        Assert.Equal(-1234567890123, source.FileId);
+        Assert.Equal(2, source.Type);
+        Assert.Null(copy.HumanoidAvatar);
+        Assert.Null(copy.GenericAvatar);
+        var description = Assert.IsType<SceneHumanDescription>(copy.CopiedHumanDescription);
+        Assert.Equal("OtherRoot", description.Skeleton.Single().Name);
+        Assert.Equal(.35f, description.ArmTwist);
+        node.HumanoidAvatar = description.CreateAvatar("Local");
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.HumanoidAvatar = null;
+        node.SetGenericAvatarSource(guid, 9000000);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.ClearHumanoidAvatarSource();
+        Assert.Null(node.CopiedHumanDescription);
+        scene.Validate();
+    }
+
+    [Fact]
     public void GenericAvatarSourceIsAnExternalImporterDependency()
     {
         var scene = new SceneDocument();

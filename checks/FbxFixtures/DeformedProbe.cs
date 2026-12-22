@@ -197,6 +197,61 @@ public static class DeformedProbe
         CheckNumber(0, Mathf.Min((a - b).magnitude, (a + b).magnitude), label);
     }
 
+    private static void VerifyHumanoidSource(string model)
+    {
+        var path = $"Assets/{model}.fbx";
+        var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+        var source = AssetDatabase.LoadAssetAtPath<Avatar>("Assets/Human.fbx");
+        using var input = File.OpenRead(model + ".ulac");
+        var scene = ScenePackage.Read(input);
+        var root = scene.Nodes.Single(n => n.ParentId == null);
+        var link = root.HumanoidAvatarSource;
+        if (!source || !source.isHuman || importer.sourceAvatar != source ||
+            !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(source, out string guid, out long id) ||
+            link == null || link.Guid != guid || link.FileId != id || link.Type != 3 ||
+            root.HumanoidAvatar != null || root.GenericAvatarSource != null)
+            throw new InvalidDataException($"Incorrect humanoid source for {model}.");
+        using var copy = UnityScene.Export(scene);
+        if (AssetDatabase.LoadAssetAtPath<Avatar>(path) ||
+            AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponentInChildren<Animator>(true) ||
+            copy.Roots.Single().GetComponentInChildren<Animator>(true))
+            throw new InvalidDataException($"Unexpected local avatar or animator for {model}.");
+        var snapshot = root.CopiedHumanDescription;
+        var expected = importer.humanDescription;
+        if (snapshot == null || snapshot.Human.Count != expected.human.Length || snapshot.Human.Count != 21 ||
+            snapshot.Skeleton.Count != expected.skeleton.Length || snapshot.TranslationDoF != expected.hasTranslationDoF)
+            throw new InvalidDataException("Copied description differs.");
+        CheckNumber(expected.upperArmTwist, snapshot.ArmTwist, "copied arm twist");
+        CheckNumber(expected.lowerArmTwist, snapshot.ForeArmTwist, "copied forearm twist");
+        CheckNumber(expected.upperLegTwist, snapshot.UpperLegTwist, "copied upper leg twist");
+        CheckNumber(expected.lowerLegTwist, snapshot.LegTwist, "copied leg twist");
+        CheckNumber(expected.armStretch, snapshot.ArmStretch, "copied arm stretch");
+        CheckNumber(expected.legStretch, snapshot.LegStretch, "copied leg stretch");
+        CheckNumber(expected.feetSpacing, snapshot.FeetSpacing, "copied feet spacing");
+        foreach (var b in expected.human)
+        {
+            var other = snapshot.Human.Single(h => h.HumanName == b.humanName);
+            if (other.BoneName != b.boneName || other.UseDefaultValues != b.limit.useDefaultValues)
+                throw new InvalidDataException($"Copied mapping differs for {b.humanName}.");
+            if (!other.UseDefaultValues)
+            {
+                CheckVector(b.limit.min, new Vector3(other.Min.X, other.Min.Y, other.Min.Z), "copied min");
+                CheckVector(b.limit.max, new Vector3(other.Max.X, other.Max.Y, other.Max.Z), "copied max");
+                CheckVector(b.limit.center, new Vector3(other.Center.X, other.Center.Y, other.Center.Z), "copied center");
+                CheckNumber(b.limit.axisLength, other.AxisLength, "copied length");
+            }
+        }
+        foreach (var b in expected.skeleton)
+        {
+            var other = snapshot.Skeleton.Single(t => t.Name == b.name);
+            var q = other.Rotation;
+            CheckVector(b.position, new Vector3(other.Position.X, other.Position.Y, other.Position.Z), b.name);
+            CheckVector(b.scale, new Vector3(other.Scale.X, other.Scale.Y, other.Scale.Z), b.name);
+            CheckBoneRotation(b.rotation, new Quaternion(q.X, q.Y, q.Z, q.W), b.name);
+        }
+        NumericChecks.Report("humanoid-source");
+    }
+
     private static void VerifyHumanoid(string model)
     {
         string path = $"Assets/{model}.fbx";
@@ -285,6 +340,8 @@ public static class DeformedProbe
     {
         FbxProbe.Verify();
         VerifyAvatars();
+        VerifyHumanoidSource("SourceSnapshot");
+        Debug.Log("HUMAN_SOURCE_OK");
         VerifyHumanoid("Human");
         VerifyHumanoid("AutoHuman");
         VerifyHumanoid("TallHuman");

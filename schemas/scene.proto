@@ -100,6 +100,7 @@ message Node {
   GenericAvatar generic_avatar = 25; // 1.22. Build from this node's transform hierarchy.
   AvatarSource generic_avatar_source = 26; // 1.23. Import-only CopyFromOther reference.
   HumanoidAvatar humanoid_avatar = 27; // 1.24. Human mapping, limits and reference pose.
+  HumanoidSource humanoid_avatar_source = 28; // 1.25. CopyFromOther, no local Animator.
 }
 
 message Deformation {
@@ -250,4 +251,9 @@ message SkeletonBone {
   repeated float position = 3;
   repeated float rotation = 4;
   repeated float scale = 5;
+}
+
+message HumanoidSource {
+  AvatarSource source = 1;
+  HumanoidAvatar description = 2; // Optional importer snapshot. Name and culling are unset.
 }

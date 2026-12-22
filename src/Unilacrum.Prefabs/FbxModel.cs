@@ -301,7 +301,10 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         {
             var root = scene.Nodes.Single(n => n.ParentId == null);
             bool cull = scene.Nodes.Any(n => n.Deformation != null);
-            if (Humanoid != null) root.HumanoidAvatar = FbxHumanoid.Read(Name, Humanoid, scene, cull);
+            if (Humanoid != null && SourceGuid != null)
+                root.SetHumanoidAvatarSource(SourceGuid, FileId, Type, FbxHumanoid.ReadDescription(Humanoid));
+            else if (Humanoid != null)
+                root.HumanoidAvatar = FbxHumanoid.ReadDescription(Humanoid, scene)?.CreateAvatar(Name, cull);
             else if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
             else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
         }
@@ -374,14 +377,15 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             else if (remaps is YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
-            bool generic = (GetSetting(importer, "animationType") ?? "2") == "2";
+            string rigType = GetSetting(importer, "animationType") ?? "2";
+            bool generic = rigType == "2";
             if (generic && GetSetting(importer, "avatarSetup") == "1")
             {
                 var description = importer.Values("humanDescription").SingleOrDefault() as YamlMapping;
                 avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar",
                     GetSetting(description, "rootMotionBoneName") ?? "");
             }
-            else if (generic && GetSetting(importer, "avatarSetup") == "2" &&
+            else if (rigType is "2" or "3" && GetSetting(importer, "avatarSetup") == "2" &&
                 importer.Values("lastHumanDescriptionAvatarSource").SingleOrDefault() is YamlMapping source &&
                 GetSetting(source, "fileID") is string fileId && fileId != "0")
             {
@@ -389,9 +393,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !long.TryParse(fileId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ||
                     !int.TryParse(GetSetting(source, "type"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int type))
                     throw new InvalidDataException("Invalid ModelImporter avatar reference.");
-                avatar = new RigSettings("", "", guid, id, type);
+                avatar = new RigSettings("", "", guid, id, type, generic ? null : importer);
             }
-            else if (GetSetting(importer, "animationType") == "3" && GetSetting(importer, "avatarSetup") == "1")
+            else if (rigType == "3" && GetSetting(importer, "avatarSetup") == "1")
                 avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar", "", Humanoid: importer);
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
