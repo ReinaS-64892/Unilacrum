@@ -61,3 +61,24 @@ for name, x in [("NearNormal", 0.047), ("FarNormal", 0.049)]:
     values[3] = f"{x},0,1"
     changed = geometry.replace(",".join(["0,0,1"] * 6), ",".join(values))
     (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
+
+# Skew tests tangent averaging. Mirror reverses the second triangle's handedness.
+for name, corner in [("Skew", "1.85,0.45"), ("Mirror", "0.1,0.2")]:
+    changed = geometry.replace("1,1,0.25,1", f"{corner},0.25,1")
+    (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
+
+# A small change at one endpoint breaks MikkTSpace adjacency. Both endpoints
+# then get independent tangents, which may or may not be close enough to weld.
+for name, v in [("SplitEdge", 1.055), ("SmoothEdge", 1.045)]:
+    changed = geometry.replace("1,1,0.25,1", f"1,{v},0.25,1")
+    values = ["0,0,1"] * 6
+    values[3] = "0.000001,0,1"
+    changed = changed.replace(",".join(["0,0,1"] * 6), ",".join(values))
+    (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
+
+# Both triangles have the same tangent axis. Only the bitangent flips.
+hand = geometry.replace("100,100,0", "100,-100,0").replace("0,1,-3,2,1,-4", "0,1,-3,0,3,-2")
+hand = hand.replace("0,1,2,2,1,3", "0,1,2,0,3,1")
+(root / "Opposite.fbx").write_text(source[:start] + hand + source[end:])
+(root / "Degenerate.fbx").write_text(source[:start] + hand.replace("1,1,0.25,1", "1,0,0.25,1") + source[end:])
+(root / "Collapsed.fbx").write_text(source[:start] + hand.replace("0,1,2,0,3,1", "0,0,0,0,0,0") + source[end:])

@@ -257,10 +257,12 @@ LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dotnet run --project src/Unilacrum.Cli -- model-to-scene Character.fbx Character.ulac --backend ufbx
 ```
 
-ビルドスクリプトは [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/v0.25.0) の C ソース、
-ヘッダー、ライセンスを取得し、SHA-256 を照合してローカルでコンパイルする。
-`UFBX_SOURCE` に同じ3ファイルがあるディレクトリの絶対パスを設定するとオフラインでも使える。
-配布する場合は生成先の ufbx-LICENSE を添付する。
+ビルドスクリプトは [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/v0.25.0) と
+[MikkTSpace](https://github.com/mmikk/MikkTSpace/tree/3e895b49d05ea07e4c2133156cfa94369e19e409)
+のソースを取得し、SHA-256 を照合してローカルでコンパイルする。
+オフラインでは `UFBX_SOURCE` に ufbx.c、ufbx.h、LICENSE のあるディレクトリを、
+`MIKKTSPACE_SOURCE` に mikktspace.c、mikktspace.h のあるディレクトリを絶対パスで指定する。
+配布用のライセンス表記は生成先の ufbx-LICENSE と mikktspace-LICENSE にある。
 
 `SceneNode.Deformation` はボーンのノード ID、バインド姿勢、頂点ごとの影響と
 シェイプの各フレームを保持する。UnityScene.Export は SkinnedMeshRenderer を構築し、
@@ -330,10 +332,11 @@ BlendShape の位置・法線・接線差分は、各チャンネルで 64 頂�
 ゼロなら、非ゼロの頂点番号と値を保存する。微小な非ゼロ値は丸めない。指定のないチャンネルと
 全頂点の差分がゼロのチャンネルは区別する。読み込み時も頂点番号から値を引ける。
 
-ufbx は既定で同じ位置・接線・頂点色の候補から、正規化した法線の内積が 0.99885 以上、
+ufbx は既定で同じ位置・接線の符号・頂点色の候補から、法線と接線それぞれの方向の内積が 0.99885 以上、
 各 UV の距離が 0.001 以下の頂点を共有する。自作 FBX で観測した近似値を用い、
-既に保持した頂点との比較で判定する。接線の生成時には
-UV の向きも区別し、スキンやシェイプがある場合は同じ制御点の範囲でのみ統合する。
+既に保持した頂点との比較で判定する。スキンやシェイプがある場合は同じ制御点の範囲でのみ統合する。
+UV0 を持つ既定設定（`tangentImportMode: 3`）では頂点統合の前に MikkTSpace で三角形の各コーナーの接線を計算し、
+向きや符号が分かれる箇所で頂点を分割する。
 .meta の `weldVertices: 0` では面のコーナーごとに頂点を保持する。
 Unity と頂点数や頂点順序が異なる場合がある。移動した頂点を含む面の頂点のみシェイプ法線を再計算し、
 シェイプ固有の接線差分は未生成。複雑な平滑化、非線形スキン、

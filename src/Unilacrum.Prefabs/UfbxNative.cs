@@ -1,9 +1,14 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Unilacrum.Prefabs;
 
 internal static class UfbxNative
 {
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_mikk(int vertices, int count, int[] indices, Vector3[] positions,
+        Vector3[] normals, Vector2[] uv, [Out] Vector4[] output);
+
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_texture_count(IntPtr scene, int material);
 

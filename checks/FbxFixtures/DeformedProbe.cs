@@ -90,6 +90,14 @@ public static class DeformedProbe
         VerifyWeld("FarUV", 5);
         VerifyWeld("NearNormal", 4);
         VerifyWeld("FarNormal", 5);
+        VerifyWeld("Skew", 4);
+        VerifyWeld("Mirror", 6);
+        VerifyWeld("SplitEdge", 6);
+        VerifyWeld("SmoothEdge", 4);
+        VerifyWeld("Opposite", 6);
+        VerifyWeld("Degenerate", 4);
+        VerifyWeld("Collapsed", 4);
+        NumericChecks.Report("weld");
     }
 
     private static void VerifyWeld(string name, int expected)
@@ -102,15 +110,30 @@ public static class DeformedProbe
         if (source.vertexCount != expected || copy.vertexCount != expected ||
             source.triangles.Length != 6 || copy.triangles.Length != 6)
             throw new InvalidDataException($"{name} vertex counts {source.vertexCount} vs {copy.vertexCount}.");
+        var map = new int[expected];
         for (int i = 0; i < expected; i++)
         {
             int j = Enumerable.Range(0, expected).Single(k =>
                 Vector3.Distance(copy.vertices[k], source.vertices[i]) < Tolerance &&
                 Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance &&
-                Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance);
-            if (source.triangles.Count(k => k == i) != copy.triangles.Count(k => k == j))
-                throw new InvalidDataException("Shared corner count differs.");
+                Vector3.Distance(copy.normals[k], source.normals[i]) < Tolerance &&
+                Vector4.Distance(copy.tangents[k], source.tangents[i]) < Tolerance);
+            map[i] = j;
+            NumericChecks.Differs(Vector4.Distance(copy.tangents[j], source.tangents[i]), Tolerance);
         }
+        // Canonicalize cyclic rotations but preserve triangle winding and multiplicity.
+        static IEnumerable<(int, int, int)> Faces(int[] indices)
+        {
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int a = indices[i], b = indices[i+1], c = indices[i+2];
+                yield return a < b && a < c ? (a, b, c) : b < c ? (b, c, a) : (c, a, b);
+            }
+        }
+        if (map.Distinct().Count() != expected ||
+            !Faces(source.triangles.Select(i => map[i]).ToArray()).OrderBy(t => t)
+                .SequenceEqual(Faces(copy.triangles).OrderBy(t => t)))
+            throw new InvalidDataException($"{name} shared vertices or triangle winding differ.");
         Debug.Log($"WELD_OK {name} vertices={expected}");
     }
 

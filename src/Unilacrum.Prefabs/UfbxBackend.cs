@@ -37,7 +37,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
-        readonly bool sort, preserve, normals, tangents, rotate, weld;
+        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -68,7 +68,9 @@ public sealed class UfbxBackend : IModelImportBackend
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
-            tangents = normals && FbxModel.GetSetting(basis, "tangentImportMode") != "2";
+            string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
+            tangents = normals && tangentMode != "2";
+            mikk = tangents && tangentMode == "3";
             nodes = new Node[ul_count(scene, 0)];
             for (int i = 0; i < nodes.Length; i++)
             {
@@ -258,15 +260,15 @@ public sealed class UfbxBackend : IModelImportBackend
 
         sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);
 
-        readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Tangent,
-            Vector4 Color, int Orientation);
+        readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Color, float Orientation);
 
         // Empirical thresholds from the two-triangle FBX fixtures. Nearness is not
         // transitive, so compare to retained corners instead of using fuzzy hash keys.
-        static bool SameCorner(int a, int b, Vector3[]? normals, Vector2[][] uv)
+        static bool SameCorner(int a, int b, Vector3[]? normals, Vector2[][] uv, Vector4 t, Vector4 u)
         {
-            if (normals != null && normals[a] != normals[b] &&
-                Vector3.Dot(normals[a], normals[b]) < .99885f) return false;
+            if (normals != null && normals[a] != normals[b] && Vector3.Dot(normals[a], normals[b]) < .99885f)
+                return false;
+            if (t != u && t.X*u.X + t.Y*u.Y + t.Z*u.Z < .99885f) return false;
             foreach (var channel in uv)
                 if (Vector2.DistanceSquared(channel[a], channel[b]) > .001f * .001f) return false;
             return true;
@@ -286,6 +288,7 @@ public sealed class UfbxBackend : IModelImportBackend
             // Unity exposes the primary color layer even when the FBX has additional sets.
             var colors = info[3] > 0 ? new Vector4[corners.Length] : null;
             var uv = Enumerable.Range(0, info[2]).Select(_ => new Vector2[corners.Length]).ToArray();
+            bool calculateMikk = mikk && uv.Length != 0;
             var data = new float[32];
             Vector3 Direction(int k) => new(-data[k], data[k+1], data[k+2]);
             for (int i = 0; i < corners.Length; i++)
@@ -294,8 +297,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (corners[i] < 0) throw new InvalidDataException("Invalid control vertex.");
                 positions[i] = Direction(0) * scale;
                 ns[i] = Direction(3);
-                if (ns[i].LengthSquared() > 0) ns[i] = Vector3.Normalize(ns[i]);
-                if (ts != null && info[7] != 0) ts[i] = Tangent(ns[i], Direction(6), Direction(9));
+                if (ts != null && !calculateMikk && info[7] != 0)
+                    ts[i] = Tangent(ns[i].LengthSquared() > 0 ? Vector3.Normalize(ns[i]) : ns[i], Direction(6), Direction(9));
                 if (colors != null) colors[i] = new(data[12], data[13], data[14], data[15]);
                 for (int j = 0; j < uv.Length; j++) uv[j][i] = new(data[16 + j*2], data[17 + j*2]);
             }
@@ -313,31 +316,44 @@ public sealed class UfbxBackend : IModelImportBackend
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
                 }
-            if (weld)
+            // MikkTSpace uses exact source attributes to identify tangent groups.
+            // Even a small normal difference can split both ends of a shared edge.
+            Vector4[]? perCorner = null;
+            if (calculateMikk)
             {
-                // Deformation is indexed by FBX control point. Never merge distinct palettes
-                // or shape deltas, even when their rest positions coincide.
+                perCorner = new Vector4[indices.Count];
+                if (ul_mikk(positions.Length, indices.Count, indices.ToArray(), positions, ns, uv[0], perCorner) != 1)
+                    throw new InvalidDataException("Cannot generate MikkTSpace tangents.");
+            }
+            for (int i = 0; i < ns.Length; i++)
+                if (ns[i].LengthSquared() > 0) ns[i] = Vector3.Normalize(ns[i]);
+
+            if (weld || perCorner != null)
+            {
+                // Skin and shape data remain indexed by the original control point.
                 bool deformed = info[4] > 0 || info[5] > 0;
                 var heads = new Dictionary<VertexKey, int>();
                 var next = new List<int>();
                 var sources = new List<int>();
-                int orientation = 0;
+                var retained = new List<Vector4>();
+                float orientation = 0;
                 for (int k = 0; k < indices.Count; k++)
                 {
-                    if (k % 3 == 0 && ts != null && info[7] == 0 && uv.Length != 0)
+                    int i = indices[k];
+                    Vector4 tangent = perCorner?[k] ?? ts?[i] ?? default;
+                    if (perCorner != null || info[7] != 0) orientation = tangent.W;
+                    else if (k % 3 == 0 && ts != null && uv.Length != 0)
                     {
-                        var a = uv[0][indices[k]];
+                        var a = uv[0][i];
                         var b = uv[0][indices[k+1]] - a;
                         var c = uv[0][indices[k+2]] - a;
-                        // A mirrored UV island needs the opposite tangent handedness.
                         orientation = Math.Sign(b.X * c.Y - b.Y * c.X);
                     }
-                    int i = indices[k];
-                    var key = new VertexKey(deformed ? corners[i] : -1, positions[i],
-                        ts?[i] ?? default, colors?[i] ?? default, orientation);
+                    int control = !weld ? i : deformed ? corners[i] : -1;
+                    var key = new VertexKey(control, positions[i], colors?[i] ?? default, orientation);
                     int head = heads.GetValueOrDefault(key, -1);
                     int index = head;
-                    while (index >= 0 && !SameCorner(i, sources[index], normals ? ns : null, uv))
+                    while (index >= 0 && !SameCorner(i, sources[index], normals ? ns : null, uv, tangent, retained[index]))
                         index = next[index];
                     if (index < 0)
                     {
@@ -345,6 +361,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         heads[key] = index;
                         next.Add(head);
                         sources.Add(i);
+                        retained.Add(tangent);
                     }
                     indices[k] = index;
                 }
@@ -352,11 +369,11 @@ public sealed class UfbxBackend : IModelImportBackend
                 corners = Compact(corners);
                 positions = Compact(positions);
                 ns = Compact(ns);
-                if (ts != null) ts = Compact(ts);
+                if (ts != null) ts = retained.ToArray();
                 if (colors != null) colors = Compact(colors);
                 for (int i = 0; i < uv.Length; i++) uv[i] = Compact(uv[i]);
             }
-            if (ts != null && info[7] == 0)
+            if (ts != null && !calculateMikk && info[7] == 0)
                 GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
             var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
                 .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);

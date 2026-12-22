@@ -21,4 +21,22 @@ fec0fc4fc19b5448bda73107a55ad3a64f84a05db87137f00d1cb06e77216f97  ufbx.c
 HASH
 )
 cp "$src/LICENSE" bin/ufbx-LICENSE
-"${CC:-cc}" -std=c11 -O2 -fPIC -fvisibility=hidden -shared -I"$src" bridge.c skin.c "$src/ufbx.c" -lm -o bin/libunilacrum_ufbx.so
+mikk_revision=3e895b49d05ea07e4c2133156cfa94369e19e409
+mikk=${MIKKTSPACE_SOURCE:-"$PWD/obj/$mikk_revision"}
+if [[ -z ${MIKKTSPACE_SOURCE:-} ]]; then
+    mkdir -p "$mikk"
+    for file in mikktspace.c mikktspace.h; do
+        if [[ ! -f "$mikk/$file" ]]; then
+            curl -fsSL "https://raw.githubusercontent.com/mmikk/MikkTSpace/$mikk_revision/$file" -o "$mikk/$file.tmp"
+            mv "$mikk/$file.tmp" "$mikk/$file"
+        fi
+    done
+fi
+(cd "$mikk" && sha256sum -c - <<'HASH'
+de87e74107df766ce68108801262bd8d53899414236b59810509a8fc2a51e288  mikktspace.c
+17fc433894f24c73753d548086cc4d8c5c0379f4a6edfb98b5da243e4f0bc3d0  mikktspace.h
+HASH
+)
+sed -n '4,22p' "$mikk/mikktspace.h" > bin/mikktspace-LICENSE
+"${CC:-cc}" -std=c11 -O2 -fPIC -fvisibility=hidden -shared -DNDEBUG -I"$src" -I"$mikk" \
+    bridge.c skin.c tangents.c "$mikk/mikktspace.c" "$src/ufbx.c" -lm -o bin/libunilacrum_ufbx.so
