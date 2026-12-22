@@ -328,3 +328,57 @@ ModelImporter:
         for path, weight in paths:
             meta += f"      - path: {path}\n        weight: {weight}\n"
     (directory / f"{asset}.fbx.meta").write_text(meta)
+
+(directory / "Parametric.fbx").write_text(animated)
+meta = """fileFormatVersion: 2
+guid: b53898ca98b540b58424c95087a9da2c
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    clipAnimations:
+"""
+for name, first, last in [("Interval", 3, 21), ("Point", 12, 12), ("Short", 12, 12.25), ("Overrun", 12, 42)]:
+    meta += f"""    - serializedVersion: 16
+      name: {name}
+      takeName: Motion
+      firstFrame: {first}
+      lastFrame: {last}
+      curves:
+"""
+    for parameter, slope, mode, pre, post in [("Power", 3, 0, 2, 2), ("Step", "Infinity", 97, 1, 0), ("", -1, 0, 2, 2)]:
+        meta += f"""      - name: {parameter}
+        curve:
+          serializedVersion: 2
+          curve:
+          - serializedVersion: 3
+            time: 0
+            value: 2
+            inSlope: 1
+            outSlope: {slope}
+            tangentMode: {mode}
+            weightedMode: 0
+            inWeight: 0
+            outWeight: 0
+          - serializedVersion: 3
+            time: 0.4
+            value: 5
+            inSlope: -4
+            outSlope: 1
+            tangentMode: 0
+            weightedMode: 3
+            inWeight: 0.2
+            outWeight: 0.7
+          - serializedVersion: 3
+            time: 1
+            value: 0
+            inSlope: -2
+            outSlope: 0
+            tangentMode: 0
+            weightedMode: 0
+            inWeight: 0
+            outWeight: 0
+          preInfinity: {pre}
+          postInfinity: {post}
+          rotationOrder: 4
+"""
+(directory / "Parametric.fbx.meta").write_text(meta)

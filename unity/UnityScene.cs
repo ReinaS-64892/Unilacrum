@@ -378,6 +378,21 @@ namespace Unilacrum.Unity
     // Call from the Unity main thread during play. Dispose the result when removing the scene.
     public static class UnityScene
     {
+        public static AnimationCurve CreateAnimatorCurve(AnimatorCurve curve)
+        {
+            if (curve == null) throw new ArgumentNullException(nameof(curve));
+            WrapMode Wrap(CurveWrap mode) => mode == CurveWrap.Loop ? WrapMode.Loop :
+                mode == CurveWrap.PingPong ? WrapMode.PingPong : WrapMode.ClampForever;
+            return new AnimationCurve(curve.Keys.Select(k =>
+                new Keyframe((float)k.Time, k.Value, k.InSlope, k.OutSlope, k.InWeight, k.OutWeight)
+                {
+                    weightedMode = (WeightedMode)k.Weights
+                }).ToArray())
+            {
+                preWrapMode = Wrap(curve.PreWrap), postWrapMode = Wrap(curve.PostWrap)
+            };
+        }
+
         /// <summary>Creates a caller-owned mask from the imported clip settings.</summary>
         public static AvatarMask CreateAvatarMask(SceneAnimationMask mask)
         {

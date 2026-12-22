@@ -6,6 +6,42 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void AnimatorCurvePreservesWeightedAndSteppedKeys()
+    {
+        var curve = new AnimatorCurve("Gain", [
+            new AnimatorKey(.75, 3, -2, 1, 0, CurveWeights.Both, .2f, .7f),
+            new AnimatorKey(-.25, 1, 0, float.PositiveInfinity, 97)
+        ], CurveWrap.Loop, CurveWrap.PingPong);
+        var scene = new SceneDocument();
+        scene.AddNode("body", "Body");
+        scene.AddAnimation(new SceneAnimation("Motion", 2, 1, 30, [], null, "Take", false,
+            null, null, null, null, [curve]));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 28 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = Assert.Single(Assert.Single(ScenePackage.Read(bytes).Animations).AnimatorCurves);
+        Assert.Equal("Gain", copy.Name);
+        Assert.Equal(CurveWrap.Loop, copy.PreWrap);
+        Assert.Equal(CurveWrap.PingPong, copy.PostWrap);
+        Assert.Equal(-.25, copy.Keys[0].Time);
+        Assert.Equal(curve.Keys.ToArray(), copy.Keys.ToArray());
+        Assert.Throws<InvalidDataException>(() => new AnimatorKey(0, 1, float.NaN, 0));
+        Assert.Throws<InvalidDataException>(() => new AnimatorKey(0, 1, 0, 0, weights: (CurveWeights)4));
+        Assert.Throws<InvalidDataException>(() => new AnimatorKey(double.PositiveInfinity, 1, 0, 0));
+        Assert.Throws<InvalidDataException>(() => new AnimatorCurve("Bad", [], (CurveWrap)9));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("Short", 0, .5, 30, [], null, "Take", false,
+            null, null, null, null, [curve]));
+    }
+
+    [Fact]
     public void ClipMaskPreservesWeightsBodyAndSource()
     {
         const string guid = "abcde67890abcdef1234567890abcdef";

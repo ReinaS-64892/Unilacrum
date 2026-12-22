@@ -295,7 +295,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
-        IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask);
+        IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves);
 
     internal sealed record ClipEvent(double NormalizedTime, string Function, string Text, float Number, int Integer,
         bool Optional, long FileId, string? Guid, int Type)
@@ -313,6 +313,40 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             !int.TryParse(GetSetting(link, "type") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int type))
             throw new InvalidDataException($"Invalid {key} reference.");
         return (id, GetSetting(link, "guid"), type);
+    }
+
+    static IEnumerable<AnimatorCurve> ReadCurves(YamlMapping clip)
+    {
+        static int Integer(YamlMapping map, string key, int fallback = 0) =>
+            GetSetting(map, key) is not string text ? fallback :
+            int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value : throw new InvalidDataException($"Invalid curve {key}.");
+
+        static float Number(YamlMapping map, string key) =>
+            float.TryParse(GetSetting(map, key) ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+                ? value : throw new InvalidDataException($"Invalid curve {key}.");
+
+        if (clip.Values("curves").SingleOrDefault() is not { } curves) yield break;
+        if (curves is not YamlSequence list) throw new InvalidDataException("Expected clip curve list.");
+        foreach (var item in list.Items)
+        {
+            if (item is not YamlMapping entry || GetSetting(entry, "name") is not string name ||
+                entry.Values("curve").SingleOrDefault() is not YamlMapping curve ||
+                curve.Values("curve").SingleOrDefault() is not YamlSequence keys)
+                throw new InvalidDataException("Invalid clip curve.");
+            var samples = new List<AnimatorKey>();
+            foreach (var value in keys.Items)
+            {
+                if (value is not YamlMapping key ||
+                    !double.TryParse(GetSetting(key, "time"), NumberStyles.Float, CultureInfo.InvariantCulture, out double time))
+                    throw new InvalidDataException("Invalid clip curve key.");
+                samples.Add(new AnimatorKey(time, Number(key, "value"), Number(key, "inSlope"), Number(key, "outSlope"),
+                    Integer(key, "tangentMode"), (CurveWeights)Integer(key, "weightedMode"),
+                    Number(key, "inWeight"), Number(key, "outWeight")));
+            }
+            yield return new AnimatorCurve(name, samples, (CurveWrap)Integer(curve, "preInfinity", 2),
+                (CurveWrap)Integer(curve, "postInfinity", 2));
+        }
     }
 
     static SceneAnimationMask? ReadMask(YamlMapping clip)
@@ -409,7 +443,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !double.IsFinite(first) || !double.IsFinite(last) || first > last)
                     throw new InvalidDataException("Invalid ModelImporter clip range.");
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
-                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip)));
+                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray()));
             }
         }
         if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0);

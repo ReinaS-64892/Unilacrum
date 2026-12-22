@@ -36,6 +36,23 @@ message Animation {
 
   repeated Event events = 11; // 1.26. Stable time order, relative to the clip start.
   Mask mask = 12; // 1.27. Imported tracks already reflect Transform exclusions.
+  repeated AnimatorCurve animator_curves = 13; // 1.28. Custom root Animator bindings.
+  message AnimatorCurve {
+    string name = 1;
+    int32 pre_wrap = 2;
+    int32 post_wrap = 3;
+    repeated Key keys = 4;
+    message Key {
+      double time = 1;
+      float value = 2;
+      float in_slope = 3;
+      float out_slope = 4;
+      int32 tangent_mode = 5;
+      int32 weights = 6;
+      float in_weight = 7;
+      float out_weight = 8;
+    }
+  }
   message Mask {
     int32 mode = 1;
     repeated bool body = 2;

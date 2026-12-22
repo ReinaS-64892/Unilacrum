@@ -66,6 +66,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyCurves();
         VerifyMasks();
         VerifyEvents();
         foreach (string asset in new[] { "BlinkThree", "BlinkRise", "BlinkFraction", "BlinkDark", "BlinkSkin", "BlinkParent" })
@@ -304,6 +305,56 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyCurves()
+    {
+        var clips = Clips("Assets/Parametric.fbx");
+        using var input = File.OpenRead("Parametric.ulac");
+        var scene = ScenePackage.Read(input);
+        if (clips.Length != 4 || scene.Animations.Count != clips.Length)
+            throw new InvalidDataException("Missing parameter clips.");
+        foreach (var animation in scene.Animations)
+        {
+            var clip = clips.Single(c => c.name == animation.Name);
+            Check(animation.Duration, clip.length, TransformTolerance, clip.name + " parameter duration");
+            var bindings = AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator)).ToArray();
+            if (bindings.Length != 3 || animation.AnimatorCurves.Count != bindings.Length)
+                throw new InvalidDataException($"Parameter count in {clip.name}.");
+            foreach (var binding in bindings)
+            {
+                if (binding.path != "") throw new InvalidDataException("Expected a root Animator binding.");
+                var expected = AnimationUtility.GetEditorCurve(clip, binding);
+                var curve = animation.AnimatorCurves.Single(c => c.Name == binding.propertyName);
+                var actual = UnityScene.CreateAnimatorCurve(curve);
+                if (actual.preWrapMode != expected.preWrapMode || actual.postWrapMode != expected.postWrapMode ||
+                    actual.length != expected.length || actual.length != 3)
+                    throw new InvalidDataException($"Parameter shape in {clip.name}/{curve.Name}.");
+                for (int i = 0; i < actual.length; i++)
+                {
+                    var a = actual[i];
+                    var e = expected[i];
+                    if (a.weightedMode != e.weightedMode) throw new InvalidDataException("Curve weighting.");
+                    Check(a.time, e.time, TransformTolerance, "key time");
+                    Check(a.value, e.value, TransformTolerance, "key value");
+                    Check(a.inWeight, e.inWeight, TransformTolerance, "in weight");
+                    Check(a.outWeight, e.outWeight, TransformTolerance, "out weight");
+                    Check(a.inTangent, e.inTangent, TransformTolerance, "in slope");
+                    if (float.IsInfinity(e.outTangent))
+                    {
+                        if (a.outTangent != e.outTangent) throw new InvalidDataException("Step tangent.");
+                    }
+                    else Check(a.outTangent, e.outTangent, TransformTolerance, "out slope");
+                }
+                for (int i = -8; i <= 40; i++)
+                {
+                    float time = clip.length * i / 32;
+                    Check(actual.Evaluate(time), expected.Evaluate(time), TransformTolerance, clip.name + "/" + curve.Name);
+                }
+            }
+        }
+        NumericChecks.Report("curves");
+        Debug.Log("CURVES_OK");
     }
 
     private static void VerifyMasks()

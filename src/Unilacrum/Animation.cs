@@ -164,8 +164,15 @@ namespace Unilacrum
         public bool LoopTime { get; }
         public IReadOnlyList<SceneAnimationEvent> Events { get; }
         public SceneAnimationMask? Mask { get; }
-        internal uint RequiredMinor => Mask != null ? 27u : Events.Count != 0 ? 26u : Properties.Any(t => t.Frames.Count != 0 || t.Property >= AnimatedProperty.CameraFieldOfView)
-            ? 20u : Properties.Count != 0 ? 19u : Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
+        public IReadOnlyList<AnimatorCurve> AnimatorCurves { get; }
+        internal uint RequiredMinor =>
+            AnimatorCurves.Count != 0 ? 28u :
+            Mask != null ? 27u :
+            Events.Count != 0 ? 26u :
+            Properties.Any(t => t.Frames.Count != 0 || t.Property >= AnimatedProperty.CameraFieldOfView) ? 20u :
+            Properties.Count != 0 ? 19u :
+            Visibility.Count != 0 ? 16u :
+            TakeName.Length != 0 || LoopTime ? 14u : 10u;
 
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes = null)
@@ -196,7 +203,17 @@ namespace Unilacrum
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
             IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility, properties, events, mask, null) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
+            IEnumerable<SceneAnimationEvent>? events, SceneAnimationMask? mask,
+            IEnumerable<AnimatorCurve>? animatorCurves)
         {
+            AnimatorCurves = animatorCurves == null ? Array.Empty<AnimatorCurve>() : Array.AsReadOnly(animatorCurves.ToArray());
+            if (AnimatorCurves.Any(c => c.Keys.Count != 0 && c.Keys[c.Keys.Count - 1].Time > duration))
+                throw new InvalidDataException("Animator key exceeds the clip duration.");
             Mask = mask;
             Events = events == null ? Array.Empty<SceneAnimationEvent>() : Array.AsReadOnly(events.OrderBy(e => e.Time).ToArray());
             if (Events.Count != 0 && Events[Events.Count - 1].Time > duration)
@@ -334,7 +351,8 @@ namespace Unilacrum
                 data.Events.Select(e => new SceneAnimationEvent(e.Time, e.FunctionName, e.StringParameter,
                     e.FloatParameter, e.IntParameter, e.DontRequireReceiver, e.ObjectFileId,
                     e.ObjectGuid.Length == 0 ? null : e.ObjectGuid, e.ObjectType)),
-                data.Mask == null ? null : SceneAnimationMask.FromWire(data.Mask));
+                data.Mask == null ? null : SceneAnimationMask.FromWire(data.Mask),
+                data.AnimatorCurves.Select(AnimatorCurve.FromWire));
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -351,6 +369,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };
             foreach (var track in Transforms)

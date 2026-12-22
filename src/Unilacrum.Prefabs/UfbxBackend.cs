@@ -257,7 +257,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
-            double Rate, bool LoopTime, SceneAnimationEvent[] Events, SceneAnimationMask? Mask = null);
+            double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, SceneAnimationMask? Mask = null);
 
         IEnumerable<Clip> Clips()
         {
@@ -267,7 +267,7 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 var info = new double[3];
                 string name = Text(ul_clip(scene, i, info));
-                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, []);
+                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], []);
                 if (animation.Clips.Count == 0) yield return clip;
                 else if (!takes.TryAdd(name, clip)) takes[name] = null;
             }
@@ -286,7 +286,13 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Event time is normalized against the requested slice, even when its tail is clipped.
                 double requested = (range.Last - range.First) / take.Rate;
                 var events = range.Events.Select(e => e.AtDuration(requested)).ToArray();
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, range.Mask);
+                // Custom Animator curves use a minimum span of one frame.
+                double span = Math.Max(requested, 1 / take.Rate);
+                var curves = range.NormalizedCurves.Select(c => new AnimatorCurve(c.Name,
+                    c.Keys.Select(k => new AnimatorKey(k.Time * span, k.Value, (float)(k.InSlope / span),
+                        (float)(k.OutSlope / span), k.TangentMode, k.Weights, k.InWeight, k.OutWeight)),
+                    c.PreWrap, c.PostWrap)).ToArray();
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, range.Mask);
             }
         }
 
@@ -373,7 +379,10 @@ public sealed class UfbxBackend : IModelImportBackend
                 int i = clip.Stack;
                 double start = clip.Start, duration = clip.End - start, rate = clip.Rate;
                 bool emptyRange = duration == 0;
-                if (clip.Events.Length != 0) duration = Math.Max(duration, clip.Events.Max(e => e.Time));
+                double extraDuration = clip.Events.Length == 0 ? 0 : Math.Max(0, clip.Events.Max(e => e.Time));
+                foreach (var curve in clip.Curves)
+                    if (curve.Keys.Count != 0) extraDuration = Math.Max(extraDuration, curve.Keys[^1].Time);
+                duration = Math.Max(duration, extraDuration);
                 int count = SceneAnimation.GetSampleCount(duration, rate);
                 var transforms = new List<TransformTrack>();
                 var shapes = new List<BlendShapeTrack>();
@@ -461,19 +470,19 @@ public sealed class UfbxBackend : IModelImportBackend
                 {
                     if (!masked) continue;
                     emptyRange = true;
-                    duration = clip.Events.Length == 0 ? 0 : Math.Max(0, clip.Events.Max(e => e.Time));
+                    duration = extraDuration;
                 }
-                // A zero-frame slice has a one-second fallback only without events.
+                // An empty slice falls back to one second only without events or curves.
                 if (emptyRange)
                 {
-                    if (clip.Events.Length == 0) duration = 1;
+                    if (clip.Events.Length == 0 && clip.Curves.Length == 0) duration = 1;
                     transforms.Clear();
                     shapes.Clear();
                     visibility.Clear();
                     properties.Clear();
                 }
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask));
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves));
             }
         }
 
