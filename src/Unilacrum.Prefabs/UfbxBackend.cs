@@ -291,11 +291,12 @@ public sealed class UfbxBackend : IModelImportBackend
                 var transforms = new List<TransformTrack>();
                 var shapes = new List<BlendShapeTrack>();
                 var visibility = new List<VisibilityTrack>();
+                var properties = new List<PropertyTrack>();
                 var buffer = new float[10];
 
                 T[]? Read<T>(int target, int d, int c, Func<T> value)
                 {
-                    int keyed = ul_sample_v2(scene, i, target, d, c, start, null);
+                    int keyed = ul_sample_v3(scene, i, target, d, c, start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
                     remaining -= (long)count * (d == -1 ? 40 : 4);
@@ -304,7 +305,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     for (int k = 0; k < count; k++)
                     {
                         double time = k == count - 1 ? clip.End : start + k / rate;
-                        if (ul_sample_v2(scene, i, target, d, c, time, buffer) != 1)
+                        if (ul_sample_v3(scene, i, target, d, c, time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
                     }
@@ -316,6 +317,27 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (node.Synthetic) continue;
                     var track = Read(node.Index, -1, -1, () => Local(node, synthetic, buffer));
                     if (track != null) transforms.Add(new TransformTrack(Id(node.Index), track));
+                    void AddChannel(AnimatedProperty property)
+                    {
+                        var samples = Read(node.Index, -3, (int)property, () => property switch
+                        {
+                            AnimatedProperty.LightIntensity => buffer[0] * .01f,
+                            AnimatedProperty.LightRange or AnimatedProperty.CameraFocusDistance => buffer[0] * scale,
+                            AnimatedProperty.CameraSensorWidth or AnimatedProperty.CameraSensorHeight => buffer[0] * 25.4f,
+                            AnimatedProperty.CameraShiftX or AnimatedProperty.CameraShiftY => buffer[0] / buffer[1],
+                            _ => buffer[0]
+                        });
+                        if (samples != null) properties.Add(new PropertyTrack(Id(node.Index), property, samples));
+                    }
+                    if (lights.ContainsKey(node.Index))
+                        for (var p = AnimatedProperty.LightIntensity; p <= AnimatedProperty.LightRange; p++) AddChannel(p);
+                    if (cameras.TryGetValue(node.Index, out var camera))
+                    {
+                        if (camera.Physical)
+                            for (var p = AnimatedProperty.CameraFocalLength; p <= AnimatedProperty.CameraShiftY; p++) AddChannel(p);
+                        AddChannel(AnimatedProperty.CameraNearClipCurve);
+                        AddChannel(AnimatedProperty.CameraFarClipCurve);
+                    }
                     int m = node.Mesh;
                     if (m < 0) continue;
                     if (importVisibility)
@@ -335,7 +357,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         }
                     }
                 }
-                if (transforms.Count + shapes.Count + visibility.Count == 0) continue;
+                if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0) continue;
                 // A zero-frame slice of a keyed take imports as a one-second empty clip.
                 if (duration == 0)
                 {
@@ -343,9 +365,10 @@ public sealed class UfbxBackend : IModelImportBackend
                     transforms.Clear();
                     shapes.Clear();
                     visibility.Clear();
+                    properties.Clear();
                 }
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility));
+                    clip.Take, clip.LoopTime, visibility, properties));
             }
         }
 

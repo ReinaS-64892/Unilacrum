@@ -6,6 +6,45 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void PropertyAnimationRoundTripsAndChecksEachComponentTarget()
+    {
+        static SceneAnimation Clip(params PropertyTrack[] tracks) =>
+            new("pulse", 0, 1, 1, [], null, "", false, null, tracks);
+        var brightness = new PropertyTrack("lamp", AnimatedProperty.LightIntensity, [1, 2]);
+        var green = new PropertyTrack("lamp", AnimatedProperty.LightGreen, [.1f, .5f]);
+        Assert.Throws<InvalidDataException>(() => Clip(brightness, brightness));
+        Assert.Throws<InvalidDataException>(() => Clip(new PropertyTrack("lamp", AnimatedProperty.LightRange, [1])));
+        Assert.Throws<InvalidDataException>(() => Clip(new PropertyTrack("lamp", AnimatedProperty.LightRed, [1, float.NaN])));
+        Assert.Throws<InvalidDataException>(() => new PropertyTrack("lamp", (AnimatedProperty)99, [1, 2]));
+
+        var scene = new SceneDocument();
+        var node = scene.AddNode("lamp", "Lamp");
+        scene.AddAnimation(Clip(brightness, green));
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.Light = new SceneLight(SceneLightKind.Point, Vector3.One, 1, 10, 45, false);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 19 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        var clip = Assert.Single(copy.Animations);
+        Assert.Equal(2, clip.Properties.Count);
+        Assert.Equal(AnimatedProperty.LightIntensity, clip.Properties[0].Property);
+        Assert.Equal(1.5f, clip.Sample(clip.Properties[0], .5));
+        Assert.Equal(green.Samples, clip.Properties[1].Samples);
+        copy.AddAnimation(new SceneAnimation("invalid", 0, 1, 1, [], null, "", false, null,
+            [new PropertyTrack("lamp", AnimatedProperty.CameraFocalLength, [50, 60])]));
+        Assert.Throws<InvalidDataException>(() => copy.Validate());
+    }
+
+    [Fact]
     public void VisibilityOnlyClipPreservesFractionalSamplesAndRequiresRenderer()
     {
         static SceneAnimation Clip(params VisibilityTrack[] tracks) =>

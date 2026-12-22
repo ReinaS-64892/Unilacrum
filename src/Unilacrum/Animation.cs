@@ -59,6 +59,31 @@ namespace Unilacrum
         }
     }
 
+    // Stable wire IDs, also shared with the native FBX bridge.
+    public enum AnimatedProperty
+    {
+        LightIntensity = 1, LightRed = 2, LightGreen = 3, LightBlue = 4, LightSpotAngle = 5, LightRange = 6,
+        CameraFocalLength = 7, CameraFocusDistance = 8, CameraSensorWidth = 9, CameraSensorHeight = 10,
+        CameraShiftX = 11, CameraShiftY = 12, CameraNearClipCurve = 13, CameraFarClipCurve = 14
+    }
+
+    public sealed class PropertyTrack
+    {
+        public string NodeId { get; }
+        public AnimatedProperty Property { get; }
+        public IReadOnlyList<float> Samples { get; }
+        public bool TargetsLight => Property <= AnimatedProperty.LightRange;
+
+        public PropertyTrack(string nodeId, AnimatedProperty property, IEnumerable<float> samples)
+        {
+            NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
+            if (!Enum.IsDefined(typeof(AnimatedProperty), property))
+                throw new InvalidDataException("Unknown animation property.");
+            Property = property;
+            Samples = Array.AsReadOnly(samples.ToArray());
+        }
+    }
+
     public sealed class SceneAnimation
     {
         private const int TransformWidth = 10;
@@ -70,10 +95,11 @@ namespace Unilacrum
         public IReadOnlyList<TransformTrack> Transforms { get; }
         public IReadOnlyList<BlendShapeTrack> BlendShapes { get; }
         public IReadOnlyList<VisibilityTrack> Visibility { get; }
+        public IReadOnlyList<PropertyTrack> Properties { get; }
         public int SampleCount { get; }
         public string TakeName { get; }
         public bool LoopTime { get; }
-        internal uint RequiredMinor => Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
+        internal uint RequiredMinor => Properties.Count != 0 ? 19u : Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
 
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes = null)
@@ -87,6 +113,11 @@ namespace Unilacrum
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility, null) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties)
         {
             TakeName = takeName ?? throw new ArgumentNullException(nameof(takeName));
             LoopTime = loopTime;
@@ -100,6 +131,7 @@ namespace Unilacrum
             Transforms = Array.AsReadOnly(transforms.ToArray());
             BlendShapes = blendShapes == null ? Array.Empty<BlendShapeTrack>() : Array.AsReadOnly(blendShapes.ToArray());
             Visibility = visibility == null ? Array.Empty<VisibilityTrack>() : Array.AsReadOnly(visibility.ToArray());
+            Properties = properties == null ? Array.Empty<PropertyTrack>() : Array.AsReadOnly(properties.ToArray());
             ValidateTracks();
         }
 
@@ -125,6 +157,12 @@ namespace Unilacrum
         }
 
         public float Sample(BlendShapeTrack track, double time)
+        {
+            var (first, second, amount) = SampleInterval(time, track.Samples.Count);
+            return Lerp(track.Samples[first], track.Samples[second], amount);
+        }
+
+        public float Sample(PropertyTrack track, double time)
         {
             var (first, second, amount) = SampleInterval(time, track.Samples.Count);
             return Lerp(track.Samples[first], track.Samples[second], amount);
@@ -165,6 +203,11 @@ namespace Unilacrum
                         !(Math.Abs(sample.Rotation.LengthSquared() - 1) <= 0.0001f))
                         throw new InvalidDataException($"Invalid transform sample for '{track.NodeId}' in animation '{Name}'.");
             }
+            var channels = new HashSet<(string, AnimatedProperty)>();
+            foreach (var track in Properties)
+                if (string.IsNullOrWhiteSpace(track.NodeId) || !channels.Add((track.NodeId, track.Property)) ||
+                    track.Samples.Count != SampleCount || !track.Samples.All(float.IsFinite))
+                    throw new InvalidDataException($"Invalid {track.Property} track for '{track.NodeId}' in animation '{Name}'.");
             var renderers = new HashSet<string>(StringComparer.Ordinal);
             foreach (var track in Visibility)
                 if (string.IsNullOrWhiteSpace(track.NodeId) || !renderers.Add(track.NodeId) ||
@@ -187,7 +230,8 @@ namespace Unilacrum
                 data.Transforms.Select(track => new TransformTrack(track.NodeId, ReadTransforms(track.Samples))),
                 data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
                 data.TakeName, data.LoopTime,
-                data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)));
+                data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)),
+                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples)));
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -239,6 +283,12 @@ namespace Unilacrum
                 entry.Samples.AddRange(track.Samples);
                 data.Visibility.Add(entry);
             }
+            foreach (var track in Properties)
+            {
+                var entry = new Wire.Animation.Types.PropertyTrack { NodeId = track.NodeId, Property = (uint)track.Property };
+                entry.Samples.AddRange(track.Samples);
+                data.Properties.Add(entry);
+            }
             return data;
         }
     }
@@ -266,6 +316,10 @@ namespace Unilacrum
                 foreach (var track in clip.Transforms)
                     if (!targets.ContainsKey(track.NodeId))
                         throw new InvalidDataException($"Unresolved transform target '{track.NodeId}' in animation '{clip.Name}'.");
+                foreach (var track in clip.Properties)
+                    if (!targets.TryGetValue(track.NodeId, out var target) ||
+                        (track.TargetsLight ? target.Light == null : target.Camera == null))
+                        throw new InvalidDataException($"Unresolved {track.Property} target '{track.NodeId}' in animation '{clip.Name}'.");
                 foreach (var track in clip.Visibility)
                     if (!targets.TryGetValue(track.NodeId, out var renderer) || renderer.MeshId.Length == 0)
                         throw new InvalidDataException($"Unresolved renderer '{track.NodeId}' in animation '{clip.Name}'.");

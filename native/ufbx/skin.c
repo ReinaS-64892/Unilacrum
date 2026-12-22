@@ -184,14 +184,49 @@ static int sample_visibility(const ufbx_anim_stack *stack, const ufbx_node *targ
     return keyed ? 1 : 0;
 }
 
-// d = -2 samples visibility, -1 a transform, otherwise a mesh blend channel.
+// Channel numbers match AnimatedProperty. Read only the keyed color component.
+static int sample_attribute(const ufbx_anim_stack *stack, const ufbx_node *node,
+                            int channel, double time, float *out)
+{
+    static const char *const names[] = {
+        NULL, "Intensity", "Color", "Color", "Color", "OuterAngle", "FarAttenuationEnd",
+        "FocalLength", "FocusDistance", "FilmWidth", "FilmHeight", "FilmOffsetX", "FilmOffsetY",
+        "NearPlane", "FarPlane"
+    };
+    if (channel <= 0 || (size_t)channel >= sizeof(names) / sizeof(names[0])) return -1;
+    const ufbx_element *element = channel <= 6
+        ? (node->light ? &node->light->element : NULL)
+        : (node->camera ? &node->camera->element : NULL);
+    if (!element) return -1;
+    const char *name = names[channel];
+    int axis = channel >= 2 && channel <= 4 ? channel - 2 : 0;
+    if (!out) {
+        for (size_t i = 0; i < stack->layers.count; i++) {
+            const ufbx_anim_prop *prop = ufbx_find_anim_prop(stack->layers.data[i], element, name);
+            if (!prop || !prop->anim_value) continue;
+            const ufbx_anim_curve *curve = prop->anim_value->curves[axis];
+            if (curve && curve->keyframes.count) return 1;
+        }
+        return 0;
+    }
+    ufbx_prop value = ufbx_evaluate_prop(stack->anim, element, name, time);
+    out[0] = (float)value.value_vec3.v[axis];
+    if (channel == 11 || channel == 12) {
+        ufbx_prop film = ufbx_evaluate_prop(stack->anim, element, names[channel - 2], time);
+        out[1] = (float)film.value_real;
+    }
+    return 1;
+}
+
+// d = -3 samples a light or camera, -2 samples visibility, -1 a transform, otherwise a mesh blend channel.
 // A null output queries whether any layer keys this target.
-UL_API int ul_sample_v2(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
+UL_API int ul_sample_v3(ufbx_scene *s, int i, int target, int d, int c, double time, float *out) {
     ufbx_anim_stack *stack = stack_at(s, i);
     if (!stack) return -1;
     ufbx_node *node = d < 0 && (size_t)target < s->nodes.count ? s->nodes.data[target] : NULL;
     ufbx_blend_channel *channel = d >= 0 ? shape_at(s, target, d, c) : NULL;
     if (!node && !channel) return -1;
+    if (d == -3) return sample_attribute(stack, node, c, time, out);
     if (d == -2) return sample_visibility(stack, node, time, out);
     if (!out) {
         const ufbx_element *element = node ? &node->element : &channel->element;

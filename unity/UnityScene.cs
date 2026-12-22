@@ -63,6 +63,15 @@ namespace Unilacrum.Unity
                 visibility.Add((renderer, clip.Sample(track, time) != 0));
             }
 
+            var channels = new List<(Component Target, AnimatedProperty Property, float Value)>();
+            foreach (var track in clip.Properties)
+            {
+                var obj = Resolve(track.NodeId);
+                Component target = track.TargetsLight ? (Component)obj.GetComponent<Light>() : obj.GetComponent<Camera>();
+                if (!target) throw new InvalidOperationException($"Missing {track.Property} target '{track.NodeId}'.");
+                channels.Add((target, track.Property, clip.Sample(track, time)));
+            }
+
             foreach (var (target, position, rotation, scale) in transforms)
             {
                 target.localPosition = position;
@@ -70,6 +79,44 @@ namespace Unilacrum.Unity
                 target.localScale = scale;
             }
             foreach (var (target, enabled) in visibility) target.enabled = enabled;
+            foreach (var (component, property, value) in channels)
+            {
+                if (component is Light light)
+                {
+                    switch (property)
+                    {
+                        case AnimatedProperty.LightIntensity: light.intensity = value; break;
+                        case AnimatedProperty.LightRange: light.range = value; break;
+                        case AnimatedProperty.LightSpotAngle: light.spotAngle = value; break;
+                        default:
+                            var color = light.color;
+                            color[(int)property - (int)AnimatedProperty.LightRed] = value;
+                            light.color = color;
+                            break;
+                    }
+                }
+                else
+                {
+                    var camera = (Camera)component;
+                    switch (property)
+                    {
+                        case AnimatedProperty.CameraFocalLength: camera.focalLength = value; break;
+                        case AnimatedProperty.CameraFocusDistance: camera.focusDistance = value; break;
+                        case AnimatedProperty.CameraSensorWidth:
+                        case AnimatedProperty.CameraSensorHeight:
+                            var sensor = camera.sensorSize;
+                            if (property == AnimatedProperty.CameraSensorWidth) sensor.x = value;
+                            else sensor.y = value;
+                            camera.sensorSize = sensor;
+                            break;
+                        case AnimatedProperty.CameraShiftX: camera.lensShift = new Vector2(value, camera.lensShift.y); break;
+                        case AnimatedProperty.CameraShiftY: camera.lensShift = new Vector2(camera.lensShift.x, value); break;
+                        // Unity 6000.0 exposes these curves but SampleAnimation leaves the planes unchanged.
+                        case AnimatedProperty.CameraNearClipCurve:
+                        case AnimatedProperty.CameraFarClipCurve: break;
+                    }
+                }
+            }
             foreach (var (renderer, index, weight) in weights) renderer.SetBlendShapeWeight(index, weight);
         }
 

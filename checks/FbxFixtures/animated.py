@@ -8,7 +8,7 @@ FBX_SECOND = 46186158000
 
 def replace_once(text, old, new):
     if text.count(old) != 1:
-        raise ValueError(f"Expected one occurrence of {old!r} in Deformed.fbx")
+        raise ValueError(f"Expected one occurrence of {old!r} in the synthetic FBX")
     return text.replace(old, new, 1)
 
 
@@ -46,14 +46,18 @@ def linear_curve(object_id, first, last):
 
 
 directory = Path(sys.argv[1])
-text = (directory / "Deformed.fbx").read_text(encoding="utf-8")
-unit = '        P: "UnitScaleFactor", "double", "Number", "",1\n'
-text = replace_once(text, unit, unit + f'''        P: "TimeMode", "enum", "", "",6
+
+
+def animate(text, objects_before, channels):
+    if len(channels) != 4:
+        raise ValueError("Fixture definitions require four curves")
+    unit = '        P: "UnitScaleFactor", "double", "Number", "",1\n'
+    text = replace_once(text, unit, unit + f'''        P: "TimeMode", "enum", "", "",6
         P: "TimeSpanStart", "KTime", "Time", "",0
         P: "TimeSpanStop", "KTime", "Time", "",{FBX_SECOND}
 ''')
-text = replace_once(text, "    Count: 15\n", "    Count: 25\n")
-text = replace_once(text, "}\nObjects:  {\n", '''    ObjectType: "AnimationStack" {
+    text = replace_once(text, f"    Count: {objects_before}\n", f"    Count: {objects_before + 10}\n")
+    text = replace_once(text, "}\nObjects:  {\n", '''    ObjectType: "AnimationStack" {
         Count: 1
     }
     ObjectType: "AnimationLayer" {
@@ -68,7 +72,7 @@ text = replace_once(text, "}\nObjects:  {\n", '''    ObjectType: "AnimationStack
 }
 Objects:  {
 ''')
-objects = f'''    AnimationStack: 940, "AnimStack::Motion", "" {{
+    objects = f'''    AnimationStack: 940, "AnimStack::Motion", "" {{
         Properties70:  {{
             P: "LocalStart", "KTime", "Time", "",0
             P: "LocalStop", "KTime", "Time", "",{FBX_SECOND}
@@ -79,23 +83,17 @@ objects = f'''    AnimationStack: 940, "AnimStack::Motion", "" {{
     AnimationLayer: 941, "AnimLayer::BaseLayer", "" {{
     }}
 '''
-connections = '    C: "OO",941,940\n'
-channels = [
-    ("T", {"X": 0, "Y": 200, "Z": 0}, "X", 100, 2, "Lcl Translation"),
-    ("R", {"X": 0, "Y": 0, "Z": 0}, "Z", 30, 2, "Lcl Rotation"),
-    ("S", {"X": 1, "Y": 1, "Z": 1}, "Y", 2, 2, "Lcl Scaling"),
-    ("DeformPercent", {"DeformPercent": 0}, "DeformPercent", 100, 932, "DeformPercent"),
-]
-for index, (name, defaults, channel, endpoint, target_id, target_property) in enumerate(channels):
-    node_id = 942 + 2 * index
-    curve_id = node_id + 1
-    objects += curve_node(node_id, name, defaults) + linear_curve(curve_id, defaults[channel], endpoint)
-    connections += f'''    C: "OO",{node_id},941
+    connections = '    C: "OO",941,940\n'
+    for index, (name, defaults, channel, endpoint, target_id, target_property) in enumerate(channels):
+        node_id = 942 + 2 * index
+        curve_id = node_id + 1
+        objects += curve_node(node_id, name, defaults) + linear_curve(curve_id, defaults[channel], endpoint)
+        connections += f'''    C: "OO",{node_id},941
     C: "OP",{node_id},{target_id},"{target_property}"
     C: "OP",{curve_id},{node_id},"d|{channel}"
 '''
-text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\n" + connections)
-text += f'''Takes:  {{
+    text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\n" + connections)
+    text += f'''Takes:  {{
     Current: "Motion"
     Take: "Motion" {{
         FileName: "Motion.tak"
@@ -104,6 +102,17 @@ text += f'''Takes:  {{
     }}
 }}
 '''
+    return text
+
+
+text = (directory / "Deformed.fbx").read_text(encoding="utf-8")
+channels = [
+    ("T", {"X": 0, "Y": 200, "Z": 0}, "X", 100, 2, "Lcl Translation"),
+    ("R", {"X": 0, "Y": 0, "Z": 0}, "Z", 30, 2, "Lcl Rotation"),
+    ("S", {"X": 1, "Y": 1, "Z": 1}, "Y", 2, 2, "Lcl Scaling"),
+    ("DeformPercent", {"DeformPercent": 0}, "DeformPercent", 100, 932, "DeformPercent"),
+]
+text = animate(text, 15, channels)
 (directory / "Animated.fbx").write_text(text, encoding="utf-8")
 
 # An unkeyed node is not a track. Equal-valued keys still define a clip.
@@ -194,3 +203,40 @@ ModelImporter:
   meshes:
     importVisibility: 0
 """)
+
+
+def component_clip(source, output, channels):
+    base = (directory / f"{source}.fbx").read_text()
+    (directory / f"{output}.fbx").write_text(animate(base, 18, channels))
+
+
+def scalar(name, start, end, target):
+    return name, {name: start}, name, end, target, name
+
+
+component_clip("Lamp", "MotionLamp", [
+    scalar("Intensity", 175, 300, 202),
+    ("Color", {"X": .25, "Y": .5, "Z": .75}, "X", 1, 202, "Color"),
+    scalar("OuterAngle", 48, 80, 202),
+    scalar("FarAttenuationEnd", 350, 500, 202),
+])
+component_clip("Cam", "MotionCam", [
+    scalar("FocalLength", 60, 30, 200),
+    scalar("FocusDistance", 321, 500, 200),
+    scalar("FilmOffsetX", .15, .3, 200),
+    scalar("NearPlane", 23, 43, 200),
+])
+component_clip("Cam", "MotionSensor", [
+    scalar("FilmWidth", 1.5, 2, 200),
+    scalar("FilmHeight", .8, 1.2, 200),
+    scalar("FilmOffsetY", .04, .2, 200),
+    scalar("FarPlane", 34567, 55555, 200),
+])
+
+
+component_clip("Lamp", "MotionColors", [
+    ("Color", {"X": .25, "Y": .5, "Z": .75}, "Y", .1, 202, "Color"),
+    ("Color", {"X": .25, "Y": .5, "Z": .75}, "Z", .3, 201, "Color"),
+    scalar("Intensity", 175, 100, 201),
+    scalar("Intensity", 175, 50, 202),
+])

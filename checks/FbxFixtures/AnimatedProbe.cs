@@ -71,7 +71,92 @@ public static class AnimatedProbe
         VerifyVisibility("BlinkIndependent", false);
         VerifyVisibility("BlinkIgnored", false);
         NumericChecks.Report("visibility");
+        VerifyProperties("MotionLamp");
+        VerifyProperties("MotionColors");
+        VerifyProperties("MotionCam");
+        VerifyProperties("MotionSensor");
         Debug.Log("ANIMATION_OK");
+    }
+
+    private static void VerifyProperties(string asset)
+    {
+        string path = $"Assets/{asset}.fbx";
+        var clip = Clips(path).Single();
+        using var stream = File.OpenRead(asset + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var motion = result.Animations.Single();
+        var bindings = AnimationUtility.GetCurveBindings(clip);
+        if (bindings.Length != motion.Properties.Count)
+            throw new InvalidDataException($"{asset} property binding count mismatch.");
+        foreach (var track in motion.Properties)
+        {
+            string field = track.Property switch
+            {
+                AnimatedProperty.CameraNearClipCurve => "m_NearClip",
+                AnimatedProperty.CameraFarClipCurve => "m_FarClip",
+                _ => null
+            };
+            if (field == null) continue;
+            var curve = AnimationUtility.GetEditorCurve(clip, bindings.Single(b => b.propertyName == field));
+            Check(track.Samples[0], curve.Evaluate(0), TransformTolerance, field);
+            Check(track.Samples[track.Samples.Count - 1], curve.Evaluate(clip.length), TransformTolerance, field);
+        }
+        if (motion.Properties.Count != 4) throw new InvalidDataException($"{asset} expected four property tracks.");
+        var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        try
+        {
+            var root = result.Roots.Single();
+            foreach (float t in new[] { 0f, .2f, .5f, .8f, 1f, 0f })
+            {
+                clip.SampleAnimation(clone, t);
+                result.SampleAnimation(motion, t);
+                void Match(float x, float y, string field) =>
+                    Check(y, x, TransformTolerance, $"{asset} {field} at {t}");
+                if (asset == "MotionColors")
+                {
+                    foreach (string lamp in new[] { "Lamp1", "Lamp2" })
+                    {
+                        var a = clone.transform.Find(lamp).GetComponent<Light>();
+                        var b = root.transform.Find(lamp).GetComponent<Light>();
+                        Match(a.intensity, b.intensity, "intensity");
+                        Match(Vector4.Distance(a.color, b.color), 0, "color");
+                    }
+                }
+                else if (asset == "MotionLamp")
+                {
+                    var a = clone.transform.Find("Lamp2").GetComponent<Light>();
+                    var b = root.transform.Find("Lamp2").GetComponent<Light>();
+                    Match(a.intensity, b.intensity, "intensity");
+                    Match(Vector4.Distance(a.color, b.color), 0, "color");
+                    Match(a.range, b.range, "range");
+                    Match(a.spotAngle, b.spotAngle, "angle");
+                }
+                else
+                {
+                    var a = clone.transform.Find("Cam0").GetComponent<Camera>();
+                    var b = root.transform.Find("Cam0").GetComponent<Camera>();
+                    Match(a.nearClipPlane, b.nearClipPlane, "near");
+                    Match(a.farClipPlane, b.farClipPlane, "far");
+                    Match(a.focalLength, b.focalLength, "focal length");
+                    Match(a.focusDistance, b.focusDistance, "focus distance");
+                    Match(Vector2.Distance(a.sensorSize, b.sensorSize), 0, "sensor");
+                    Match(Vector2.Distance(a.lensShift, b.lensShift), 0, "shift");
+                    for (int i = 0; i < 16; i++)
+                        Match(a.projectionMatrix[i], b.projectionMatrix[i], $"projection[{i}]");
+                    if (asset == "MotionSensor")
+                    {
+                        // SampleAnimation leaves the FOV getter stale on a sensor-only clip.
+                        Match(a.fieldOfView, Camera.FocalLengthToFieldOfView(60, 20.32f), "Editor cached FOV");
+                        Match(Camera.FocalLengthToFieldOfView(a.focalLength, a.sensorSize.y), b.fieldOfView, "physical FOV");
+                        if (Mathf.Abs(a.fieldOfView - b.fieldOfView) > TransformTolerance)
+                            Debug.Log($"FBX_FOV_CACHE t={t} editor={a.fieldOfView} runtime={b.fieldOfView}");
+                    }
+                    else Match(a.fieldOfView, b.fieldOfView, "FOV");
+                }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(clone); }
+        NumericChecks.Report(asset);
     }
 
     private static void VerifyVisibility(string asset, bool animated)

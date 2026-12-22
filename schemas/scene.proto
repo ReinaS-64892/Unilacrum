@@ -32,6 +32,13 @@ message Animation {
   string take_name = 7; // 1.14. Source FBX take for an explicit ModelImporter clip.
   bool loop_time = 8;
   repeated VisibilityTrack visibility = 9; // 1.16. Renderer.m_Enabled values on the clip sample grid.
+  repeated PropertyTrack properties = 10; // 1.19. Light and camera channels.
+
+  message PropertyTrack {
+    string node_id = 1;
+    uint32 property = 2; // AnimatedProperty
+    repeated float samples = 3;
+  }
 
   message VisibilityTrack {
     string node_id = 1;
