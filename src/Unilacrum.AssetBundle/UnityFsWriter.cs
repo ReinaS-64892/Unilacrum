@@ -6,7 +6,7 @@ using K4os.Compression.LZ4;
 
 namespace Unilacrum.AssetBundle
 {
-    // Experimental single-node envelope. The input must come from a future
+    // Single-node envelope. The input comes from the prefab
     // SerializedFile encoder. No Bundle or archive input is accepted.
     internal static class UnityFsWriter
     {

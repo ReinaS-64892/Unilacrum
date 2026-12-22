@@ -34,7 +34,7 @@ namespace Unilacrum.AssetBundle
         }
     }
 
-    // Allocation only. SerializedFile encoding is a separate, as yet unsupported step.
+    // Allocation can also cover resources beyond the minimal writer profile.
     public sealed class PrefabPlan
     {
         internal const string Version = "6000.0.67f1";

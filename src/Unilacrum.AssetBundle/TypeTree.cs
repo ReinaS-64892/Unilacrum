@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+namespace Unilacrum.AssetBundle
+{
+    // Player layout for the three supported classes. Keep all names local to
+    // the tree so no Editor string table is needed to produce the file.
+    internal sealed class TypeTree
+    {
+        const int Align = 0x4000, Variable = 0x8000;
+        readonly List<Action<BinaryWriter>> rows = new();
+        readonly Dictionary<string, int> offsets = new();
+        readonly List<byte> strings = new();
+        int depth;
+
+        int Intern(string label)
+        {
+            if (offsets.TryGetValue(label, out var offset)) return offset;
+            offset = strings.Count;
+            offsets.Add(label, offset);
+            strings.AddRange(Encoding.UTF8.GetBytes(label));
+            strings.Add(0);
+            return offset;
+        }
+
+        void Field(string type, string name, int size, int flags = 0, Action? children = null, ushort version = 1)
+        {
+            int index = rows.Count, level = depth;
+            int t = Intern(type), n = Intern(name);
+            rows.Add(w =>
+            {
+                w.Write(version);
+                w.Write((byte)level);
+                w.Write(type == "Array");
+                w.Write(t);
+                w.Write(n);
+                w.Write(size);
+                w.Write(index);
+                w.Write(flags);
+                w.Write(0L);
+            });
+            depth++;
+            children?.Invoke();
+            depth--;
+        }
+
+        void Pointer(string type, string name, int flags = 0)
+        {
+            int parts = type == "Object" ? 0x800001 : flags;
+            Field($"PPtr<{type}>", name, 12, flags, () =>
+            {
+                Field("int", "m_FileID", 4, parts);
+                Field("SInt64", "m_PathID", 8, parts);
+            });
+        }
+
+        void Items(int flags, Action element, int layout = Align) =>
+            Field("Array", "Array", -1, layout | flags, () =>
+            {
+                Field("int", "size", 4, flags);
+                element();
+            });
+
+        void Text(string name, int flags = 0) =>
+            Field("string", name, -1, Variable | flags,
+                () => Items(flags | 1, () => Field("char", "data", 1, flags | 1)));
+
+        void Transform()
+        {
+            Pointer("GameObject", "m_GameObject", 0x41);
+            void Coordinates(string name, string axes, int flags = 0) =>
+                Field(axes.Length == 4 ? "Quaternionf" : "Vector3f", name, axes.Length * 4,
+                    0x200000 | flags, () =>
+                    {
+                        foreach (char axis in axes) Field("float", axis.ToString(), 4, 0x200000);
+                    });
+            Coordinates("m_LocalRotation", "xyzw");
+            Coordinates("m_LocalPosition", "xyz");
+            Coordinates("m_LocalScale", "xyz", Align);
+            Field("vector", "m_Children", -1, Variable | 0x41,
+                () => Items(0x41, () => Pointer("Transform", "data", 0x41)));
+            Pointer("Transform", "m_Father", 1);
+        }
+
+        void GameObject()
+        {
+            const int flags = 0x10000041;
+            Field("vector", "m_Component", -1, Variable | flags,
+                () => Items(flags, () => Field("ComponentPair", "data", 12, flags,
+                    () => Pointer("Component", "component", flags))));
+            Field("unsigned int", "m_Layer", 4);
+            Text("m_Name");
+            Field("UInt16", "m_Tag", 2);
+            Field("bool", "m_IsActive", 1);
+        }
+
+        void Bundle()
+        {
+            void Info(string name) => Field("AssetInfo", name, 20, 0, () =>
+            {
+                Field("int", "preloadIndex", 4);
+                Field("int", "preloadSize", 4);
+                Pointer("Object", "asset");
+            });
+            void Map(string name, Action value) => Field("map", name, -1, Variable,
+                () => Items(0, () => Field("pair", "data", -1, Variable, () =>
+                {
+                    Text("first");
+                    value();
+                }), Variable));
+
+            Text("m_Name", 0x80001);
+            Field("vector", "m_PreloadTable", -1, Variable,
+                () => Items(0, () => Pointer("Object", "data")));
+            Map("m_Container", () => Info("second"));
+            Info("m_MainAsset");
+            Field("unsigned int", "m_RuntimeCompatibility", 4);
+            Text("m_AssetBundleName");
+            Field("vector", "m_Dependencies", -1, Variable,
+                () => Items(0, () => Text("data"), Align | Variable));
+            Field("bool", "m_IsStreamedSceneAssetBundle", 1, Align);
+            Field("int", "m_ExplicitDataLayout", 4);
+            Field("int", "m_PathFlags", 4);
+            Map("m_SceneHashes", () => Text("second"));
+        }
+
+        public static void Write(BinaryWriter writer, int classId)
+        {
+            var tree = new TypeTree();
+            switch (classId)
+            {
+                case 1: tree.Field("GameObject", "Base", -1, Variable, tree.GameObject, 6); break;
+                case 4: tree.Field("Transform", "Base", -1, Variable, tree.Transform, 2); break;
+                case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
+                default: throw new NotSupportedException();
+            }
+            writer.Write(tree.rows.Count);
+            writer.Write(tree.strings.Count);
+            foreach (var row in tree.rows) row(writer);
+            writer.Write(tree.strings.ToArray());
+            writer.Write(0); // No dependent types
+        }
+    }
+}

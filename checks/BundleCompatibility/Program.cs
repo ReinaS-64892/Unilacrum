@@ -25,6 +25,12 @@ foreach (var scene in new[] { minimal, hierarchy, ScenePackage.Read(stream) })
 {
     var name = scene.Roots.Single().Name;
     var snapshot = Expected(scene);
+    if (name == "Root")
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(work, "Bundles", name, "unilacrum-none"));
+        using var bundle = File.Open(Path.Combine(folder.FullName, "root"), FileMode.CreateNew);
+        PrefabBundleWriter.Write(bundle, scene, "root", target);
+    }
     var plan = new PrefabPlan(scene, target);
     File.WriteAllText(Path.Combine(work, name + ".plan.json"),
         JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));

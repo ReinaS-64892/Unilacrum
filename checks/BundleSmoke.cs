@@ -29,7 +29,7 @@ public static class BundleSmoke
     {
         public string unity = Application.unityVersion;
         public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
-        public string independentBuilder = "not implemented";
+        public string independentBuilder = "Root only";
         public float tolerance = Comparison.Tolerance;
         public bool passed;
         public string error = "";
@@ -80,7 +80,8 @@ public static class BundleSmoke
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
         Add("import", BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);
-        IFixtureBuilder[] builders = { new EditorBuilder("lz4"), new EditorBuilder("none") };
+        var builders = new List<IFixtureBuilder> { new EditorBuilder("lz4"), new EditorBuilder("none") };
+        if (fixture == "Root") builders.Add(new IndependentBuilder());
         foreach (var builder in builders)
         {
             var output = Path.Combine(work, "Bundles", fixture, builder.Name);
@@ -100,4 +101,11 @@ public static class BundleSmoke
             finally { bundle.Unload(true); }
         }
     }
+}
+
+// The .NET process writes this fixture before Unity starts.
+sealed class IndependentBuilder : IFixtureBuilder
+{
+    public string Name => "unilacrum-none";
+    public string Build(string sourceUlac, string asset, string output) => Path.Combine(output, "root");
 }
