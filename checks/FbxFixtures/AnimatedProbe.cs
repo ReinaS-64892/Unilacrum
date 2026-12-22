@@ -66,6 +66,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyEvents();
         foreach (string asset in new[] { "BlinkThree", "BlinkRise", "BlinkFraction", "BlinkDark", "BlinkSkin", "BlinkParent" })
             VerifyVisibility(asset, true);
         VerifyVisibility("BlinkIndependent", false);
@@ -302,6 +303,67 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyEvents()
+    {
+        VerifyTrackSelection("NoKeys", 0);
+        var clips = Clips("Assets/Signals.fbx");
+        using var input = File.OpenRead("Signals.ulac");
+        var scene = ScenePackage.Read(input);
+        var avatar = AssetDatabase.LoadAssetAtPath<Avatar>("Assets/Human.fbx");
+        if (!avatar || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatar, out string guid, out long id))
+            throw new InvalidDataException("Missing event object.");
+        using (var unresolved = UnityScene.Export(scene))
+        {
+            bool rejected = false;
+            try { unresolved.CreateAnimationEvents(scene.Animations.First()); }
+            catch (InvalidOperationException) { rejected = true; }
+            if (!rejected) throw new InvalidDataException("Unresolved event object was silently discarded.");
+        }
+        using var result = UnityScene.Export(scene, null, null, null, link =>
+            link.Guid == guid && link.FileId == id && link.Type == 3 ? avatar : null);
+        if (clips.Length != 4 || result.Animations.Count != clips.Length)
+            throw new InvalidDataException("Missing event clips.");
+        foreach (var animation in result.Animations)
+        {
+            var clip = clips.Single(c => c.name == animation.Name);
+            Check(animation.Duration, clip.length, TransformTolerance, animation.Name + " event clip duration");
+            if (animation.Name == "Late" || animation.Name == "Early")
+            {
+                var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Signals.fbx"));
+                try
+                {
+                    var (arm, _, _) = FindTargets(clone);
+                    var (restored, _, _) = FindTargets(result.Roots.Single());
+                    foreach (float time in new[] { .24f, .61f })
+                    {
+                        clip.SampleAnimation(clone, time);
+                        result.SampleAnimation(animation, time);
+                        Check(Vector3.Distance(arm.localPosition, restored.localPosition), 0, TransformTolerance, "event tail");
+                    }
+                }
+                finally { UnityEngine.Object.DestroyImmediate(clone); }
+            }
+            var expected = clip.events;
+            var actual = result.CreateAnimationEvents(animation);
+            if (expected.Length != 7 || actual.Length != expected.Length ||
+                expected.Count(e => e.objectReferenceParameter == avatar) != 1)
+                throw new InvalidDataException("Missing events or referenced object.");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var a = expected[i];
+                var b = actual[i];
+                Check(b.time, a.time, TransformTolerance, "event time");
+                Check(b.floatParameter, a.floatParameter, TransformTolerance, "event float");
+                if (a.functionName != b.functionName || a.intParameter != b.intParameter ||
+                    a.stringParameter != b.stringParameter || a.messageOptions != b.messageOptions ||
+                    a.objectReferenceParameter != b.objectReferenceParameter)
+                    throw new InvalidDataException($"Event mismatch {animation.Name} {i} {a.functionName}/{b.functionName}.");
+            }
+        }
+        NumericChecks.Report("events");
+        Debug.Log("EVENTS_OK");
     }
 
     private static void VerifySplit()

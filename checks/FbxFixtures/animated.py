@@ -270,3 +270,24 @@ for curve in (942, 944, 946):
 z_up = replace_once(z_up, '943,942,"d|X"', '943,942,"d|Z"')
 z_up = replace_once(z_up, 'P: "d|Y", "Number", "", "A",200', 'P: "d|Y", "Number", "", "A",100')
 (directory / "ZMotion.fbx").write_text(z_up)
+
+# Normalized clip events on a shifted take, including ties and times outside the slice.
+events = "      events:\n"
+for i, time in enumerate((0.8, 0, 0.25, 0.25, 1, 1.2, -0.1)):
+    reference = ("{fileID: 9000000, guid: aa1206b410664937ae11077735999fff, type: 3}"
+                 if i == 2 else "{instanceID: 0}")
+    events += f"""      - time: {time}
+        functionName: Signal{i}
+        data: "marker: {i}"
+        objectReferenceParameter: {reference}
+        floatParameter: {i * -0.5}
+        intParameter: {i - 4}
+        messageOptions: {i % 2}
+"""
+(directory / "Signals.fbx").write_bytes((directory / "Split.fbx").read_bytes())
+meta = (directory / "Split.fbx.meta").read_text().replace(
+    "1234567890abcdef1234567890abcdef", "bcde123490abcdef1234567890abcdef")
+(directory / "Signals.fbx.meta").write_text(meta.replace("      loopTime:", events + "      loopTime:"))
+(directory / "NoKeys.fbx").write_bytes((directory / "EmptyTake.fbx").read_bytes())
+(directory / "NoKeys.fbx.meta").write_text(
+    (directory / "Signals.fbx.meta").read_text().replace("bcde1234", "afcd1234"))

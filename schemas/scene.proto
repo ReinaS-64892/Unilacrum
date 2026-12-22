@@ -34,6 +34,19 @@ message Animation {
   repeated VisibilityTrack visibility = 9; // 1.16. Renderer.m_Enabled values on the clip sample grid.
   repeated PropertyTrack properties = 10; // 1.19. Light and camera channels.
 
+  repeated Event events = 11; // 1.26. Stable time order, relative to the clip start.
+  message Event {
+    double time = 1;
+    string function_name = 2;
+    string string_parameter = 3;
+    float float_parameter = 4;
+    sint32 int_parameter = 5;
+    bool dont_require_receiver = 6;
+    sint64 object_file_id = 7;
+    string object_guid = 8;
+    int32 object_type = 9;
+  }
+
   message PropertyTrack {
     string node_id = 1;
     uint32 property = 2; // AnimatedProperty

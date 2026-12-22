@@ -294,7 +294,51 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
-    internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime);
+    internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
+        IReadOnlyList<ClipEvent> Events);
+
+    internal sealed record ClipEvent(double NormalizedTime, string Function, string Text, float Number, int Integer,
+        bool Optional, long FileId, string? Guid, int Type)
+    {
+        public SceneAnimationEvent AtDuration(double duration) => new(NormalizedTime * duration, Function, Text,
+            Number, Integer, Optional, FileId, Guid, Type);
+    }
+
+    static IEnumerable<ClipEvent> ReadEvents(YamlMapping clip)
+    {
+        if (clip.Values("events").SingleOrDefault() is not { } events) yield break;
+        if (events is not YamlSequence list) throw new InvalidDataException("Expected clip event list.");
+        foreach (var item in list.Items)
+        {
+            if (item is not YamlMapping entry ||
+                !double.TryParse(GetSetting(entry, "time"), NumberStyles.Float, CultureInfo.InvariantCulture, out double time) ||
+                !double.IsFinite(time) ||
+                !float.TryParse(GetSetting(entry, "floatParameter") ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ||
+                !float.IsFinite(number) ||
+                !int.TryParse(GetSetting(entry, "intParameter") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int integer))
+                throw new InvalidDataException("Invalid clip event.");
+            bool optional = GetSetting(entry, "messageOptions") switch
+            {
+                null or "0" => false, "1" => true, _ => throw new InvalidDataException("Invalid event message options.")
+            };
+            long id = 0;
+            int type = 0;
+            string? guid = null;
+            if (entry.Values("objectReferenceParameter").SingleOrDefault() is { } value)
+            {
+                if (value is not YamlMapping link) throw new InvalidDataException("Expected event object reference.");
+                if (GetSetting(link, "instanceID") != "0")
+                {
+                    guid = GetSetting(link, "guid");
+                    if (!long.TryParse(GetSetting(link, "fileID"), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) ||
+                        !int.TryParse(GetSetting(link, "type") ?? "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out type))
+                        throw new InvalidDataException("Invalid event object reference.");
+                }
+            }
+            yield return new ClipEvent(time, GetSetting(entry, "functionName") ?? "", GetSetting(entry, "data") ?? "",
+                number, integer, optional, id, guid, type);
+        }
+    }
     internal sealed record RigSettings(string Name, string Motion, string? SourceGuid = null, long FileId = 0, int Type = 3, YamlMapping? Humanoid = null)
     {
         internal void Apply(SceneDocument scene)
@@ -331,7 +375,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     !double.IsFinite(first) || !double.IsFinite(last) || first > last)
                     throw new InvalidDataException("Invalid ModelImporter clip range.");
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
-                    GetSetting(clip, "loopTime") == "1"));
+                    GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray()));
             }
         }
         if (GetSetting(settings, "animationCompression") == "0") return new(true, clips, 0);

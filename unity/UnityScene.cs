@@ -71,6 +71,28 @@ namespace Unilacrum.Unity
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
 
+        /// <summary>Construct event data without sending messages or taking ownership of referenced objects.</summary>
+        public AnimationEvent[] CreateAnimationEvents(SceneAnimation clip)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            return clip.Events.Select(e =>
+            {
+                UnityEngine.Object value = null;
+                if (e.ObjectParameter is { } reference)
+                {
+                    value = ResolveResource?.Invoke(reference);
+                    if (!value) throw new InvalidOperationException("Unresolved animation event object.");
+                }
+                return new AnimationEvent
+                {
+                    time = (float)e.Time, functionName = e.FunctionName, stringParameter = e.StringParameter,
+                    floatParameter = e.FloatParameter, intParameter = e.IntParameter, objectReferenceParameter = value,
+                    messageOptions = e.DontRequireReceiver ? SendMessageOptions.DontRequireReceiver : SendMessageOptions.RequireReceiver
+                };
+            }).ToArray();
+        }
+
         public void SampleAnimation(SceneAnimation clip, double time)
         {
             if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
@@ -287,7 +309,7 @@ namespace Unilacrum.Unity
             return mesh;
         }
 
-        internal Func<ResourceReference, UnityEngine.Object> ResolveMaterial { private get; set; }
+        internal Func<ResourceReference, UnityEngine.Object> ResolveResource { private get; set; }
 
         internal Action<Material, SceneTextureBinding> BindTexture { private get; set; }
 
@@ -295,7 +317,7 @@ namespace Unilacrum.Unity
         {
             if (color.External is { } link)
             {
-                if (ResolveMaterial?.Invoke(link) is Material borrowed && borrowed) return borrowed;
+                if (ResolveResource?.Invoke(link) is Material borrowed && borrowed) return borrowed;
                 throw new InvalidOperationException("Expected a resolved external material.");
             }
             if (!materials.TryGetValue(color.Id, out var material))
@@ -390,7 +412,7 @@ namespace Unilacrum.Unity
             }
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
-            var result = new ExportResult(roots, map, scene.Animations) { ResolveMaterial = resolve, BindTexture = bindTexture };
+            var result = new ExportResult(roots, map, scene.Animations) { ResolveResource = resolve, BindTexture = bindTexture };
             var meshes = scene.Meshes;
             var materials = scene.Materials;
             if (!shader && meshes.Count != 0)

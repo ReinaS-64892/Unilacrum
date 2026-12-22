@@ -6,6 +6,49 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void EventsKeepOrderedPayloadsAndReferencesThroughPackage()
+    {
+        const string guid = "abcde67890abcdef1234567890abcdef";
+        var scene = new SceneDocument();
+        scene.AddNode("body", "Body");
+        var events = new[]
+        {
+            new SceneAnimationEvent(.25, "One", "marker", -2.5f, -42, true, -9000000001, guid, 3),
+            new SceneAnimationEvent(.25, "Two", objectFileId: 23),
+            new SceneAnimationEvent(-.1, "Before")
+        };
+        scene.AddAnimation(new SceneAnimation("Clip", 2, .5, 30, [], null, "Motion", false, null, null, events));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 26 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = Assert.Single(ScenePackage.Read(bytes).Animations).Events;
+        Assert.Equal(new[] { "Before", "One", "Two" }, copy.Select(e => e.FunctionName));
+        Assert.Equal(-.1, copy[0].Time);
+        Assert.Null(copy[0].ObjectParameter);
+        Assert.Equal(.25, copy[1].Time);
+        Assert.Equal("marker", copy[1].StringParameter);
+        Assert.Equal(-2.5f, copy[1].FloatParameter);
+        Assert.Equal(-42, copy[1].IntParameter);
+        Assert.True(copy[1].DontRequireReceiver);
+        Assert.Equal(-9000000001, copy[1].ObjectParameter.FileId);
+        Assert.Equal(guid, copy[1].ObjectParameter.Guid);
+        Assert.Equal(3, copy[1].ObjectParameter.Type);
+        Assert.True(copy[2].ObjectParameter.IsLocal);
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationEvent(double.NaN, "Bad"));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationEvent(0, "Bad", floatParameter: float.PositiveInfinity));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimationEvent(0, "Bad", objectGuid: guid));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("Clip", 0, .1, 30, [], null, "", false, null, null, events));
+    }
+
+    [Fact]
     public void ProjectionKeysPreserveSlopesAndUseTheActualFinalInterval()
     {
         static SceneAnimation Clip(int[] indices, float[] slopes) =>

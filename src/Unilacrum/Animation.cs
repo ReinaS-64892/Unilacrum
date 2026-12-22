@@ -110,6 +110,43 @@ namespace Unilacrum
         }
     }
 
+    /// <summary>Data only. Sampling a pose never invokes a receiver.</summary>
+    public sealed class SceneAnimationEvent
+    {
+        public double Time { get; }
+        public string FunctionName { get; }
+        public string StringParameter { get; }
+        public float FloatParameter { get; }
+        public int IntParameter { get; }
+        public bool DontRequireReceiver { get; }
+        public ResourceReference? ObjectParameter { get; }
+
+        public SceneAnimationEvent(double time, string functionName, string stringParameter = "",
+            float floatParameter = 0, int intParameter = 0, bool dontRequireReceiver = false,
+            long objectFileId = 0, string? objectGuid = null, int objectType = 3)
+        {
+            if (!double.IsFinite(time) || Math.Abs(time) > float.MaxValue || !float.IsFinite(floatParameter) ||
+                objectType < 0 || (objectFileId == 0 && objectGuid != null))
+                throw new InvalidDataException("Invalid animation event.");
+            Time = time;
+            FunctionName = functionName ?? throw new ArgumentNullException(nameof(functionName));
+            StringParameter = stringParameter ?? throw new ArgumentNullException(nameof(stringParameter));
+            FloatParameter = floatParameter;
+            IntParameter = intParameter;
+            DontRequireReceiver = dontRequireReceiver;
+            if (objectFileId != 0)
+                ObjectParameter = new ResourceReference(ComponentValue.Reference(objectFileId, objectGuid, objectType));
+        }
+
+        internal Wire.Animation.Types.Event ToWire() => new Wire.Animation.Types.Event
+        {
+            Time = Time, FunctionName = FunctionName, StringParameter = StringParameter,
+            FloatParameter = FloatParameter, IntParameter = IntParameter, DontRequireReceiver = DontRequireReceiver,
+            ObjectFileId = ObjectParameter?.FileId ?? 0, ObjectGuid = ObjectParameter?.Guid ?? "",
+            ObjectType = ObjectParameter?.Type ?? 0
+        };
+    }
+
     public sealed class SceneAnimation
     {
         private const int TransformWidth = 10;
@@ -125,7 +162,8 @@ namespace Unilacrum
         public int SampleCount { get; }
         public string TakeName { get; }
         public bool LoopTime { get; }
-        internal uint RequiredMinor => Properties.Any(t => t.Frames.Count != 0 || t.Property >= AnimatedProperty.CameraFieldOfView)
+        public IReadOnlyList<SceneAnimationEvent> Events { get; }
+        internal uint RequiredMinor => Events.Count != 0 ? 26u : Properties.Any(t => t.Frames.Count != 0 || t.Property >= AnimatedProperty.CameraFieldOfView)
             ? 20u : Properties.Count != 0 ? 19u : Visibility.Count != 0 ? 16u : TakeName.Length != 0 || LoopTime ? 14u : 10u;
 
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
@@ -145,7 +183,16 @@ namespace Unilacrum
         public SceneAnimation(string name, double startTime, double duration, double frameRate,
             IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
             string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties)
+            : this(name, startTime, duration, frameRate, transforms, blendShapes, takeName, loopTime, visibility, properties, null) { }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes,
+            string takeName, bool loopTime, IEnumerable<VisibilityTrack>? visibility, IEnumerable<PropertyTrack>? properties,
+            IEnumerable<SceneAnimationEvent>? events)
         {
+            Events = events == null ? Array.Empty<SceneAnimationEvent>() : Array.AsReadOnly(events.OrderBy(e => e.Time).ToArray());
+            if (Events.Count != 0 && Events[Events.Count - 1].Time > duration)
+                throw new InvalidDataException("Animation event exceeds the clip duration.");
             TakeName = takeName ?? throw new ArgumentNullException(nameof(takeName));
             LoopTime = loopTime;
             if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(startTime))
@@ -275,7 +322,10 @@ namespace Unilacrum
                 data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
                 data.TakeName, data.LoopTime,
                 data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)),
-                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes)));
+                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes)),
+                data.Events.Select(e => new SceneAnimationEvent(e.Time, e.FunctionName, e.StringParameter,
+                    e.FloatParameter, e.IntParameter, e.DontRequireReceiver, e.ObjectFileId,
+                    e.ObjectGuid.Length == 0 ? null : e.ObjectGuid, e.ObjectType)));
 
         private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
         {
@@ -292,7 +342,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
-                TakeName = TakeName, LoopTime = LoopTime
+                TakeName = TakeName, LoopTime = LoopTime, Events = { Events.Select(e => e.ToWire()) }
             };
             foreach (var track in Transforms)
             {

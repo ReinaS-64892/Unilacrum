@@ -257,7 +257,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
-            double Rate, bool LoopTime);
+            double Rate, bool LoopTime, SceneAnimationEvent[] Events);
 
         IEnumerable<Clip> Clips()
         {
@@ -267,7 +267,7 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 var info = new double[3];
                 string name = Text(ul_clip(scene, i, info));
-                var clip = new Clip(i, name, "", info[0], info[1], info[2], false);
+                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, []);
                 if (animation.Clips.Count == 0) yield return clip;
                 else if (!takes.TryAdd(name, clip)) takes[name] = null;
             }
@@ -283,7 +283,10 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Unity preserves pre-roll, clips the tail, and emits an empty clip
                 // for a requested interval entirely outside the take.
                 end = end <= take.Start ? start : Math.Max(start, Math.Min(end, take.End));
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime);
+                // Event time is normalized against the requested slice, even when its tail is clipped.
+                double requested = (range.Last - range.First) / take.Rate;
+                var events = range.Events.Select(e => e.AtDuration(requested)).ToArray();
+                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events);
             }
         }
 
@@ -355,6 +358,8 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 int i = clip.Stack;
                 double start = clip.Start, duration = clip.End - start, rate = clip.Rate;
+                bool emptyRange = duration == 0;
+                if (clip.Events.Length != 0) duration = Math.Max(duration, clip.Events.Max(e => e.Time));
                 int count = SceneAnimation.GetSampleCount(duration, rate);
                 var transforms = new List<TransformTrack>();
                 var shapes = new List<BlendShapeTrack>();
@@ -372,7 +377,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     var samples = new T[count];
                     for (int k = 0; k < count; k++)
                     {
-                        double time = k == count - 1 ? clip.End : start + k / rate;
+                        double time = k == count - 1 ? clip.End : Math.Min(clip.End, start + k / rate);
                         if (ul_sample_v4(scene, i, target, d, c, time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
@@ -432,18 +437,19 @@ public sealed class UfbxBackend : IModelImportBackend
                         }
                     }
                 }
+                // Even an explicit event list does not cause an unkeyed take to be imported.
                 if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0) continue;
-                // A zero-frame slice of a keyed take imports as a one-second empty clip.
-                if (duration == 0)
+                // A zero-frame slice has a one-second fallback only without events.
+                if (emptyRange)
                 {
-                    duration = 1;
+                    if (clip.Events.Length == 0) duration = 1;
                     transforms.Clear();
                     shapes.Clear();
                     visibility.Clear();
                     properties.Clear();
                 }
                 result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties));
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events));
             }
         }
 
