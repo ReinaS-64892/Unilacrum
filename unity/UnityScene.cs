@@ -64,16 +64,18 @@ namespace Unilacrum.Unity
             foreach (var (renderer, index, weight) in weights) renderer.SetBlendShapeWeight(index, weight);
         }
 
-        internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader)
+        internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader, bool enabled)
         {
             var mesh = GetMesh(source);
             var slots = colors.Select(color => GetMaterial(color, shader)).ToArray();
             obj.AddComponent<MeshFilter>().sharedMesh = mesh;
-            obj.AddComponent<MeshRenderer>().sharedMaterials = slots;
+            var renderer = obj.AddComponent<MeshRenderer>();
+            renderer.enabled = enabled;
+            renderer.sharedMaterials = slots;
         }
 
         internal void AttachSkinned(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors,
-            Shader shader, SceneDeformation deformation)
+            Shader shader, SceneDeformation deformation, bool enabled)
         {
             var mesh = UnityEngine.Object.Instantiate(GetMesh(source));
             deformedMeshes.Add(mesh);
@@ -109,6 +111,7 @@ namespace Unilacrum.Unity
             }
 
             var renderer = obj.AddComponent<SkinnedMeshRenderer>();
+            renderer.enabled = enabled;
             renderer.sharedMesh = mesh;
             renderer.sharedMaterials = colors.Select(color => GetMaterial(color, shader)).ToArray();
             if (deformation.Bones.Count != 0)
@@ -306,7 +309,7 @@ namespace Unilacrum.Unity
                     if (node.MeshId.Length != 0)
                     {
                         if (node.Deformation == null)
-                            result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader);
+                            result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader, node.RendererEnabled);
                     }
                     else if (node.LinkedRendering is { } link)
                         AttachLinks(obj, link, resolve);
@@ -314,7 +317,7 @@ namespace Unilacrum.Unity
                 foreach (var node in ordered)
                     if (node.Deformation is { } deformation)
                         result.AttachSkinned(map[node.Id], meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]),
-                            shader, deformation);
+                            shader, deformation, node.RendererEnabled);
                 return result;
             }
             catch

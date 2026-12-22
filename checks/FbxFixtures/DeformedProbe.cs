@@ -81,6 +81,7 @@ public static class DeformedProbe
         FbxProbe.VerifyEmbedded("Layers");
         NumericChecks.Report("layers");
         Verify();
+        VerifyVisibility();
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);
         VerifyWeights("Weights6_0.001", 6);
@@ -126,6 +127,35 @@ public static class DeformedProbe
                 foreach (int bend in new[] { -15, 15 })
                     VerifyWeld($"NgonTilt{n}_{slope}_{bend}", n, n - 2);
         NumericChecks.Report("ngons");
+    }
+
+    private static void VerifyVisibility()
+    {
+        foreach (var kind in new[] { "Hidden", "Parent", "Independent", "Ignored", "Fraction", "Skin", "OnlySkin", "OnlyShape" })
+        {
+            string name = "Visibility" + kind;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var stream = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(stream);
+            using var result = UnityScene.Export(scene);
+            bool skinned = kind is "Skin" or "OnlySkin" or "OnlyShape";
+            bool enabled = skinned || kind is "Independent" or "Ignored" or "Fraction";
+            foreach (var root in new[] { asset, result.Roots.Single() })
+            {
+                var renderer = root.GetComponentsInChildren<Renderer>(true).Single();
+                if (renderer.enabled != enabled || renderer.GetComponentsInParent<Transform>(true).Any(t => !t.gameObject.activeSelf) ||
+                    (renderer is SkinnedMeshRenderer) != skinned)
+                    throw new InvalidDataException($"{name} renderer or GameObject visibility differs.");
+            }
+            if (skinned)
+            {
+                scene.Nodes.Single(n => n.MeshId.Length > 0).RendererEnabled = false;
+                using var hidden = UnityScene.Export(scene);
+                if (hidden.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>().enabled)
+                    throw new InvalidDataException("Explicit renderer override lost.");
+            }
+        }
+        Debug.Log("VISIBILITY_OK");
     }
 
     private static void VerifyWeights(string name, int strongestCount)

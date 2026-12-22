@@ -77,6 +77,7 @@ message Node {
   sint64 prefab_parent_file_id = 17; // 1.4. Added under a stripped Transform
   repeated string extra_material_ids = 18; // 1.8. Slots after material_id, in submesh order.
   Deformation deformation = 19; // 1.9. Skinning and blend shapes for the embedded mesh.
+  optional bool renderer_enabled = 20; // 1.15. Embedded renderer, absent means enabled.
 }
 
 message Deformation {

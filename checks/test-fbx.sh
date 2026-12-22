@@ -86,6 +86,10 @@ ModelImporter:
 META
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
+    python3 checks/FbxFixtures/visibility.py "$p/Assets"
+    for model in "$p"/Assets/Visibility*.fbx; do
+        import_model "$model" "$p/$(basename "$model" .fbx).ulac"
+    done
     for shape in Slide Out Split Authored; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         if [[ $shape == Authored ]]; then
@@ -132,6 +136,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     -logFile "$work/verify.log" -executeMethod "$verify"
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
+    grep -F VISIBILITY_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"

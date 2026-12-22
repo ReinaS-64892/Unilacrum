@@ -33,6 +33,12 @@ namespace Unilacrum
         public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
 
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
+        /// <summary>Enabled state of the embedded mesh renderer, independent of GameObject activity.</summary>
+        public bool RendererEnabled
+        {
+            get => !Data.HasRendererEnabled || Data.RendererEnabled;
+            set { if (value) Data.ClearRendererEnabled(); else Data.RendererEnabled = false; }
+        }
         public string MaterialId
         {
             get => Data.MaterialId;

@@ -343,6 +343,15 @@ ufbx は既定で同じ位置・接線の符号・頂点色の候補から、法
 既に保持した頂点との比較で判定する。スキンやシェイプがある場合は同じ制御点の範囲でのみ統合する。
 FBX に法線がなく既定の `normalCalculationMode: 4` を使う場合、ufbx が生成した平滑化の境界を保ち、
 三角形分割後の面積と各コーナーの角度で重み付けして法線を計算する。
+ufbx は FBX の静的な Visibility と Visibility Inheritance を評価し、
+MeshRenderer の表示状態を `SceneNode.RendererEnabled` として保持する。
+GameObject の `Active` は変更しない。Unity 6000.0 の自作モデルとの比較に合わせて、
+`importVisibility: 0` の場合と SkinnedMeshRenderer では既定の有効状態を使う。
+Assimp での Visibility の取り込みと、表示状態のアニメーションには未対応。
+Unity 出力ではどちらの Renderer にも明示した表示状態を反映できる。
+静的メッシュの YAML 出力には `m_Enabled` を書き、無効な Renderer の YAML 再取り込みでは
+従来通りリンクされたコンポーネントとして保持する。
+
 FBX の `swapUVChannels: 1` では、Assimp と ufbx のどちらも UV0 と UV1 が両方あれば交換し、
 交換後の UV0 を接線計算に使う。UV2 以降は変更しない。
 UV0 を持つ既定設定（`tangentImportMode: 3`）では頂点統合の前に MikkTSpace で各コーナーの接線を計算し、
@@ -615,7 +624,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。

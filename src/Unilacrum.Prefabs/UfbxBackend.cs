@@ -40,7 +40,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, swapUVs, areaAndAngle;
-        readonly bool importShapes, shapeNormals, importShapeNormals;
+        readonly bool importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
@@ -82,6 +82,7 @@ public sealed class UfbxBackend : IModelImportBackend
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
+            importVisibility = Setting("importVisibility") != "0";
             importShapes = Setting("importBlendShapes") != "0";
             string? shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
             shapeNormals = normals && shapeMode != "2";
@@ -106,10 +107,14 @@ public sealed class UfbxBackend : IModelImportBackend
             var children = nodes.ToLookup(n => n.Parent);
             var top = children[synthetic.Index].ToArray();
             var root = !preserve && top.Length == 1 ? top[0] : synthetic;
+            var visibility = new int[nodes.Length];
             var queue = new Queue<Node>();
             queue.Enqueue(root);
             while (queue.TryDequeue(out var n))
             {
+                int parentVisible = n == root ? 1 : visibility[n.Parent];
+                visibility[n.Index] = importVisibility ? ul_visible(scene, n.Index, parentVisible) : 1;
+                if (visibility[n.Index] < 0) throw new InvalidDataException("Invalid FBX visibility node.");
                 var item = result.AddNode(Id(n.Index), n == root ? name : n.Name, n == root ? null : Id(n.Parent));
                 var local = Local(n, synthetic, n.Trs);
                 item.LocalPosition = local.Position;
@@ -123,6 +128,9 @@ public sealed class UfbxBackend : IModelImportBackend
                     item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
                     if (geometry.Skin || geometry.Blends > 0)
                         Deform(item, n.Mesh, geometry);
+                    else
+                        // Unity 6000.0 applies static FBX visibility only to MeshRenderer.
+                        item.RendererEnabled = visibility[n.Index] != 0;
                 }
                 var ordered = children[n.Index];
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);

@@ -135,7 +135,7 @@ namespace Unilacrum.Yaml
                 Line("  m_Mesh: " + External(meshes[node.MeshId]));
                 Begin(23, renderer, "MeshRenderer");
                 Line("  m_GameObject: " + Ref(go));
-                Line("  m_Enabled: 1");
+                Line(node.RendererEnabled ? "  m_Enabled: 1" : "  m_Enabled: 0");
                 Line("  m_Materials:");
                 foreach (string id in node.MaterialIds)
                     Line("  - " + (resources[id].External is { } link

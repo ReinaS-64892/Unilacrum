@@ -36,6 +36,9 @@ internal static class UfbxNative
     internal static extern IntPtr ul_node(IntPtr scene, int index, [Out] int[] info, [Out] float[] trs);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_visible(IntPtr scene, int index, int parentVisible);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_slot(IntPtr scene, int index, int slot);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

@@ -132,6 +132,15 @@ UL_API const char *UL_CALL ul_node(void *handle, int index, int *info, float *tr
     return node->name.data;
 }
 
+UL_API int UL_CALL ul_visible(void *handle, int index, int parent_visible)
+{
+    const ufbx_node *node = get_node(handle, index);
+    if (!node) return -1;
+    // Fractional visibility still enables the renderer. Avoid integer conversion.
+    return ufbx_find_real(&node->props, "Visibility", 1) != 0 &&
+        (parent_visible || !ufbx_find_bool(&node->props, "Visibility Inheritance", true));
+}
+
 UL_API int UL_CALL ul_slot(void *handle, int index, int slot)
 {
     const ufbx_node *node = get_node(handle, index);

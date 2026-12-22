@@ -6,7 +6,7 @@ using Xunit;
 
 public class RenderingAndSettingsTests
 {
-    private static SceneDocument Package(SceneDocument scene)
+    private static SceneDocument Package(SceneDocument scene, byte minor = 5)
     {
         using var stream = new MemoryStream();
         ScenePackage.Write(stream, scene);
@@ -16,10 +16,43 @@ public class RenderingAndSettingsTests
         {
             var prefix = new byte[4];
             manifest.ReadExactly(prefix);
-            Assert.Equal(new byte[] { 8, 1, 16, 5 }, prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, minor }, prefix);
         }
         stream.Position = 0;
         return ScenePackage.Read(stream);
+    }
+
+    [Fact]
+    public void EmbeddedVisibilityIsIndependentOfGameObjectActivity()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("unity:1:2", "Body");
+        Assert.True(node.RendererEnabled);
+        node.RendererEnabled = false;
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.MeshId = scene.AddMesh("m", [System.Numerics.Vector3.Zero, System.Numerics.Vector3.UnitX,
+            System.Numerics.Vector3.UnitY], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("c", System.Numerics.Vector3.One).Id;
+        var restored = Package(scene, 15);
+        Assert.True(restored.Nodes.Single().Active);
+        Assert.False(restored.Nodes.Single().RendererEnabled);
+        var assets = SceneYaml.Export(restored, "Body.prefab").ToArray();
+        var linked = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));
+        Assert.False(linked.Document.Nodes.Single().LinkedRendering!.Enabled);
+        Assert.True(linked.Document.Nodes.Single().Active);
+    }
+
+    [Fact]
+    public void DefaultRendererDoesNotRaisePackageVersion()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("root", "Body");
+        node.MeshId = scene.AddMesh("m", [System.Numerics.Vector3.Zero, System.Numerics.Vector3.UnitX,
+            System.Numerics.Vector3.UnitY], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("c", System.Numerics.Vector3.One).Id;
+        node.RendererEnabled = false;
+        node.RendererEnabled = true;
+        Assert.True(Package(scene, 1).Nodes.Single().RendererEnabled);
     }
 
     [Fact]

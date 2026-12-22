@@ -263,6 +263,12 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (!node.RendererEnabled)
+                {
+                    if (node.MeshId.Length == 0)
+                        throw new InvalidDataException($"Renderer state requires an embedded mesh on '{node.Id}'.");
+                    if (Manifest.Minor < 15) Manifest.Minor = 15;
+                }
                 var slots = node.MaterialIds;
                 if (node.MeshId.Length == 0 && slots.Count == 0) continue;
                 if (!meshes.TryGetValue(node.MeshId, out var mesh))
