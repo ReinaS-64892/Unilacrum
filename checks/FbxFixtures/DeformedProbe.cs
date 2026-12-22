@@ -231,6 +231,9 @@ public static class DeformedProbe
         if (expected.hasTranslationDoF != restored.hasTranslationDoF || expected.human.Length != restored.human.Length ||
             expected.skeleton.Length != restored.skeleton.Length)
             throw new InvalidDataException($"Humanoid count mismatch {expected.human.Length}/{restored.human.Length} {expected.skeleton.Length}/{restored.skeleton.Length}.");
+        if (((model == "FingerHuman" || model == "JointHuman" || model == "CurlHuman") && expected.human.Length != 50) ||
+            (model == "PartialHuman" && expected.human.Length != 30))
+            throw new InvalidDataException($"Unexpected finger mapping on {model}.");
         foreach (var b in expected.human)
         {
             var other = restored.human.Single(h => h.humanName == b.humanName);
@@ -293,6 +296,10 @@ public static class DeformedProbe
         VerifyHumanoid("OffsetHuman");
         VerifyHumanoid("BentHuman");
         VerifyHumanoid("MildHuman");
+        VerifyHumanoid("FingerHuman");
+        VerifyHumanoid("JointHuman");
+        VerifyHumanoid("PartialHuman");
+        VerifyHumanoid("CurlHuman");
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";

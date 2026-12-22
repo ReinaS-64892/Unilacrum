@@ -23,9 +23,12 @@ for side, x in [("Left", 1), ("Right", -1)]:
         (side+"Hand", side+"LowerArm", x*26, 0, 0),
     ])
 sample = (assets / "Sample.fbx").read_text()
-text = sample.split("Definitions:")[0]
-mesh = sample[sample.index("    Geometry:"):sample.index("    Model: 1,")]
-text += f'''Definitions:  {{
+
+
+def hierarchy(bones):
+    text = sample.split("Definitions:")[0]
+    mesh = sample[sample.index("    Geometry:"):sample.index("    Model: 1,")]
+    text += f'''Definitions:  {{
     Version: 100
     Count: {4+2*len(bones)}
     ObjectType: "Geometry" {{
@@ -42,18 +45,18 @@ text += f'''Definitions:  {{
     }}
 }}
 Objects:  {{
-{mesh}    Model: 50, "Model::Body", "Mesh" {{
+{mesh}    Model: 90, "Model::Body", "Mesh" {{
         Version: 232
     }}
     Model: 1, "Model::Rig", "Null" {{
         Version: 232
     }}
 '''
-ids = {"Rig": 1}
-links = '    C: "OO",1,0\n    C: "OO",50,1\n    C: "OO",98765,50\n'
-for i, (name, parent, x, y, z) in enumerate(bones, 2):
-    ids[name] = i
-    text += f'''    Model: {i}, "Model::{name}", "Null" {{
+    ids = {"Rig": 1}
+    links = '    C: "OO",1,0\n    C: "OO",90,1\n    C: "OO",98765,90\n'
+    for i, (name, parent, x, y, z) in enumerate(bones, 2):
+        ids[name] = i
+        text += f'''    Model: {i}, "Model::{name}", "Null" {{
         Version: 232
         Properties70:  {{
             P: "Lcl Translation", "Lcl Translation", "", "A",{x},{y},{z}
@@ -63,8 +66,11 @@ for i, (name, parent, x, y, z) in enumerate(bones, 2):
         TypeFlags: "Null"
     }}
 '''
-    links += f'    C: "OO",{i},{ids[parent]}\n    C: "OO",{100+i},{i}\n'
-(assets / "Human.fbx").write_text(text + "}\nConnections:  {\n" + links + "}\n")
+        links += f'    C: "OO",{i},{ids[parent]}\n    C: "OO",{100+i},{i}\n'
+    return text + "}\nConnections:  {\n" + links + "}\n"
+
+
+(assets / "Human.fbx").write_text(hierarchy(bones))
 (assets / "Human.fbx.meta").write_text("""fileFormatVersion: 2
 guid: aa1206b410664937ae11077735999fff
 ModelImporter:
@@ -178,3 +184,38 @@ for i, model in enumerate(("AposeHuman", "OffsetHuman", "BentHuman", "MildHuman"
     (assets / f"{model}.fbx").write_text(variant)
     (assets / f"{model}.fbx.meta").write_text(
         (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"bf1206b{i}"))
+
+# Reverse the fingers so traversal order cannot stand in for their anatomy.
+for i, model in enumerate(("FingerHuman", "JointHuman", "PartialHuman", "CurlHuman")):
+    joints = []
+    for side, x in (("Left", 1), ("Right", -1)):
+        if model == "PartialHuman" and side == "Right":
+            continue
+        for digit, z in (("Little", -3), ("Ring", -1), ("Middle", 1), ("Index", 3), ("Thumb", 4)):
+            parent = side + "Hand"
+            for j, segment in enumerate(("Proximal", "Intermediate", "Distal", "End")):
+                name = side + digit + segment
+                if model == "JointHuman":
+                    name = f"Joint{len(joints)}"
+                if model == "PartialHuman":
+                    if j == 2:
+                        break
+                    name = side + "Hand" + digit + str(j+1)
+                distance = (3, 2, 2, 1)[j] if digit == "Thumb" else (8, 3, 2, 1)[j]
+                depth = z if not j else (2 if digit == "Thumb" else 0)
+                joints.append((name, parent, x*distance, 0, depth))
+                parent = name
+    if model in ("PartialHuman", "FingerHuman"):
+        joints.append(("Sword", "LeftHand", 0, 0, 0))
+    variant = hierarchy(bones + joints)
+    if model == "CurlHuman":
+        for name, _, x, y, z in joints:
+            start = variant.index(f'"Model::{name}"')
+            offset = variant.index("\n", variant.index('P: "Lcl Translation"', start))
+            rotation = -25 if x > 0 else 25
+            variant = (variant[:offset] +
+                       f'\n            P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,{rotation}' +
+                       variant[offset:])
+    (assets / f"{model}.fbx").write_text(variant)
+    (assets / f"{model}.fbx.meta").write_text(
+        (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"cf1206b{i}"))

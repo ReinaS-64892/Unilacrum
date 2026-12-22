@@ -57,17 +57,44 @@ internal static class FbxHumanoid
     // The Editor leaves a small residual angle in its inferred arm pose.
     // Synthetic angle sweeps show a 5 degree band and normalized linear
     // interpolation for small corrections, spherical interpolation above it.
-    static Quaternion ArmCorrection(Vector3 direction, Vector3 target)
+    static Quaternion PoseCorrection(Vector3 direction, Vector3 target, float limit)
     {
         if (direction.LengthSquared() < 1e-12f) return Quaternion.Identity;
         var from = Vector3.Normalize(direction);
         float dot = Math.Clamp(Vector3.Dot(from, target), -1, 1);
         float angle = MathF.Acos(dot) * (180 / MathF.PI);
-        if (angle <= 4.95f || dot <= -.999999f) return Quaternion.Identity;
+        if (angle <= limit * .99f || dot <= -.999999f) return Quaternion.Identity;
         var turn = Quaternion.Normalize(new Quaternion(Vector3.Cross(from, target), 1 + dot));
-        float amount = Math.Min(1, 1.05f - 5 / angle);
+        float amount = Math.Min(1, 1.05f - limit / angle);
         return turn.W > .95f ? Quaternion.Lerp(Quaternion.Identity, turn, amount)
             : Quaternion.Slerp(Quaternion.Identity, turn, amount);
+    }
+
+    static readonly string[] Fingers = { "Thumb", "Index", "Middle", "Ring", "Little" };
+    static readonly string[] Phalanges = { "Proximal", "Intermediate", "Distal" };
+
+    static IEnumerable<(string Finger, SceneNode Bone)> MapFingers(SceneNode hand,
+        ILookup<string?, SceneNode> children, Quaternion handRotation)
+    {
+        static string? Label(string name) =>
+            Fingers.FirstOrDefault(f => name.Contains(f, StringComparison.OrdinalIgnoreCase)) ??
+            (name.Contains("Pinky", StringComparison.OrdinalIgnoreCase) ? "Little" : null);
+
+        // Skip isolated attachments and order the bases by their position in the
+        // corrected pose. The original sibling order is not anatomical.
+        var bases = children[hand.Id].Select(n => (Bone: n, Finger: Label(n.Name)))
+            .Where(b => b.Finger != null || children.Contains(b.Bone.Id))
+            .OrderByDescending(b => Vector3.Transform(b.Bone.LocalPosition * hand.LocalScale, handRotation).Z)
+            .ToArray();
+        if (bases.Length == 0 || bases.Length > Fingers.Length) yield break;
+        var used = new HashSet<string>();
+        foreach (var b in bases)
+            if (b.Finger != null && !used.Add(b.Finger)) yield break;
+        // Without a named thumb the Editor starts partial hands at the index finger.
+        var available = Fingers.Skip(bases.Length == Fingers.Length ? 0 : 1).Where(f => !used.Contains(f)).ToArray();
+        int next = 0;
+        foreach (var b in bases)
+            yield return (b.Finger ?? available[next++], b.Bone);
     }
 
     static bool Infer(SceneDocument scene, out SceneHumanBone[] human, out SceneSkeletonBone[] skeleton)
@@ -106,8 +133,8 @@ internal static class FbxHumanoid
             if (!Below(side+"UpperArm", "Spine") || !Below(side+"LowerArm", side+"UpperArm") ||
                 !Below(side+"Hand", side+"LowerArm") || !Below(side+"UpperLeg", "Hips") ||
                 !Below(side+"LowerLeg", side+"UpperLeg") || !Below(side+"Foot", side+"LowerLeg")) return false;
-        human = RequiredBones.Concat(OptionalBones.Where(n => nodes.ContainsKey(n) && Below(n, "Hips")))
-            .Select(n => new SceneHumanBone(nodes[n].Name, n)).ToArray();
+        var mapping = RequiredBones.Concat(OptionalBones.Where(n => nodes.ContainsKey(n) && Below(n, "Hips")))
+            .Select(n => new SceneHumanBone(nodes[n].Name, n)).ToList();
         // Undo the FBX root axis compensation at the pelvis in the avatar pose
         // only. The imported Transform hierarchy keeps its original orientation.
         var parentRotation = Quaternion.Identity;
@@ -150,25 +177,56 @@ internal static class FbxHumanoid
 
         // Correct the upper arm first so the elbow sees its updated parent pose.
         // Measure joint-to-joint directions even when twist nodes intervene.
-        void Align(SceneNode bone, SceneNode end, Vector3 axis)
+        Quaternion ParentRotation(SceneNode bone)
+        {
+            var rotation = Quaternion.Identity;
+            for (var id = bone.ParentId; id != null; id = byId[id].ParentId)
+                rotation = Local(byId[id]) * rotation;
+            return rotation;
+        }
+        Vector3 Align(SceneNode bone, SceneNode end, Vector3 axis, float limit = 5)
         {
             var direction = end.LocalPosition;
             for (var n = byId[end.ParentId!]; n != bone; n = byId[n.ParentId!])
                 direction = n.LocalPosition + Vector3.Transform(direction * n.LocalScale, Local(n));
-            var parent = Quaternion.Identity;
-            for (var id = bone.ParentId; id != null; id = byId[id].ParentId)
-                parent = Local(byId[id]) * parent;
+            var parent = ParentRotation(bone);
             var world = parent * Local(bone);
-            var correction = ArmCorrection(Vector3.Transform(direction * bone.LocalScale, world), axis);
+            var vector = Vector3.Transform(direction * bone.LocalScale, world);
+            var correction = PoseCorrection(vector, axis, limit);
             if (correction != Quaternion.Identity)
                 rotations[bone] = Quaternion.Normalize(Quaternion.Inverse(parent) * correction * world);
+            return vector.LengthSquared() < 1e-12f ? axis : Vector3.Normalize(Vector3.Transform(vector, correction));
         }
+        var children = scene.Nodes.ToLookup(n => n.ParentId);
         foreach (var side in new[] { "Left", "Right" })
         {
             var axis = side == "Left" ? -Vector3.UnitX : Vector3.UnitX;
             Align(nodes[side+"UpperArm"], nodes[side+"LowerArm"], axis);
             Align(nodes[side+"LowerArm"], nodes[side+"Hand"], axis);
+            var hand = nodes[side+"Hand"];
+            var handRotation = ParentRotation(hand) * Local(hand);
+            var fingers = MapFingers(hand, children, handRotation).ToArray();
+            var middle = fingers.FirstOrDefault(f => f.Finger == "Middle").Bone;
+            var forward = middle == null ? axis : Vector3.Transform(middle.LocalPosition * hand.LocalScale, handRotation);
+            forward = forward.LengthSquared() < 1e-12f ? axis : Vector3.Normalize(forward);
+            // Thumb points diagonally across the palm. Subsequent joints follow
+            // the preceding segment, including its residual bend.
+            foreach (var (finger, first) in fingers)
+            {
+                var targetAxis = finger == "Thumb" ? Vector3.Transform(forward,
+                    Quaternion.CreateFromAxisAngle(Vector3.UnitY, side == "Left" ? MathF.PI / 4 : -MathF.PI / 4)) : forward;
+                var bone = first;
+                for (int segment = 0; segment < Phalanges.Length; segment++)
+                {
+                    mapping.Add(new SceneHumanBone(bone.Name, $"{side} {finger} {Phalanges[segment]}"));
+                    var ends = children[bone.Id].Take(2).ToArray();
+                    if (ends.Length != 1) break;
+                    targetAxis = Align(bone, ends[0], targetAxis, segment == 0 ? 10 : 5);
+                    bone = ends[0];
+                }
+            }
         }
+        human = mapping.ToArray();
         skeleton = scene.Nodes.Select(n => new SceneSkeletonBone(n.Name,
             n == hips ? Vector3.Transform(target, worldToParent) : n.LocalPosition,
             Local(n), n.LocalScale,
