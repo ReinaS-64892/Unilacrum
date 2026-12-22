@@ -296,7 +296,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
         IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves,
-        RootMotionSettings RootSettings, bool LoopPose, float CycleOffset);
+        RootMotionSettings RootSettings, bool LoopPose, float CycleOffset, double? AdditiveFrame);
 
     static RootMotionSettings ReadRootSettings(YamlMapping clip)
     {
@@ -465,9 +465,16 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 {
                     null or "0" => false, "1" => true, _ => throw new InvalidDataException("Invalid Loop Pose flag.")
                 };
+                double? reference = GetSetting(clip, "hasAdditiveReferencePose") switch
+                {
+                    null or "0" => null,
+                    "1" when double.TryParse(GetSetting(clip, "additiveReferencePoseFrame") ?? "0", NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out double frame) && double.IsFinite(frame) => frame,
+                    _ => throw new InvalidDataException("Invalid additive reference pose.")
+                };
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
                     GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray(),
-                    ReadRootSettings(clip), loopPose, offset));
+                    ReadRootSettings(clip), loopPose, offset, reference));
             }
         }
         string motion = GetSetting(settings, "motionNodeName") ?? "";

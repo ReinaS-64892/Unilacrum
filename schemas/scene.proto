@@ -20,6 +20,7 @@ message Scene {
   repeated unilacrum.yaml.v1.Document settings = 6; // 1.5. Scene-global settings in source order.
   repeated unilacrum.behaviour.v1.BehaviourSchema behaviours = 7; // 1.6. One per distinct resolved script.
   repeated Animation animations = 8; // 1.10. Sampled animation clips in source order.
+  repeated Animation animation_previews = 9; // 1.32. Shared source takes, excluded from playable clips.
 }
 
 message Animation {
@@ -41,6 +42,11 @@ message Animation {
   RootSettings root_settings = 15; // 1.30. When absent only keep_original_position_y is true.
   bool loop_pose = 16; // 1.31. Apply pose correction during looping playback.
   float cycle_offset = 17; // Normalized phase, in cycles.
+  AdditiveReference additive_reference = 18; // 1.32. Absent when Additive Reference Pose is disabled.
+  message AdditiveReference {
+    double frame = 1; // Absolute source frame.
+    uint32 preview = 2; // Zero selects this clip, otherwise one-based index into animation_previews.
+  }
   message RootSettings {
     bool lock_root_rotation = 1;
     bool lock_root_height_y = 2;

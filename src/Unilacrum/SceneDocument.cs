@@ -193,7 +193,7 @@ namespace Unilacrum
             foreach (var node in data.Nodes) nodes.Add(new SceneNode(this, node));
             Nodes = nodes.AsReadOnly();
             Animations = animations.AsReadOnly();
-            foreach (var clip in data.Animations) animations.Add(SceneAnimation.FromWire(clip));
+            LoadAnimations();
         }
 
         public SceneNode AddNode(string id, string name, string? parentId = null)

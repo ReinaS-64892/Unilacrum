@@ -260,7 +260,7 @@ public sealed class UfbxBackend : IModelImportBackend
             double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, double TakeStart,
             SceneAnimationMask? Mask = null, RootMotionSettings? RootSettings = null, bool LoopPose = false, float CycleOffset = 0);
 
-        IEnumerable<Clip> Clips()
+        IEnumerable<(Clip Slice, double? Reference, Clip? Preview)> Clips()
         {
             var takes = new Dictionary<string, Clip?>(StringComparer.Ordinal);
             int count = ul_count(scene, 3);
@@ -269,7 +269,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 var info = new double[3];
                 string name = Text(ul_clip(scene, i, info));
                 var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], [], info[0]);
-                if (animation.Clips.Count == 0) yield return clip;
+                if (animation.Clips.Count == 0) yield return (clip, null, null);
                 else if (!takes.TryAdd(name, clip)) takes[name] = null;
             }
 
@@ -293,8 +293,11 @@ public sealed class UfbxBackend : IModelImportBackend
                     c.Keys.Select(k => new AnimatorKey(k.Time * span, k.Value, (float)(k.InSlope / span),
                         (float)(k.OutSlope / span), k.TangentMode, k.Weights, k.InWeight, k.OutWeight)),
                     c.PreWrap, c.PostWrap)).ToArray();
-                yield return new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start,
+                var slice = new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start,
                     range.Mask, range.RootSettings, range.LoopPose, range.CycleOffset);
+                // Unity selects the reference source before clipping the requested tail to the take.
+                bool outside = range.AdditiveFrame is double frame && (frame < range.First || frame > range.Last);
+                yield return (slice, range.AdditiveFrame, outside ? take : null);
             }
         }
 
@@ -448,7 +451,25 @@ public sealed class UfbxBackend : IModelImportBackend
                 return active.Contains(string.Join("/", path));
             }
 
-            foreach (var clip in Clips())
+            var previews = new Dictionary<int, SceneAnimation>();
+            foreach (var (slice, reference, preview) in Clips())
+            {
+                var animationClip = ReadClip(slice);
+                if (animationClip == null) continue;
+                if (reference is double frame)
+                {
+                    SceneAnimation? source = null;
+                    if (preview is Clip take && !previews.TryGetValue(take.Stack, out source))
+                    {
+                        source = ReadClip(take) ?? throw new InvalidDataException("Missing additive source take.");
+                        previews.Add(take.Stack, source);
+                    }
+                    animationClip = animationClip.WithAdditiveReference(frame, source);
+                }
+                result.AddAnimation(animationClip);
+            }
+
+            SceneAnimation? ReadClip(Clip clip)
             {
                 var active = clip.Mask is { Transforms.Count: > 0 } mask
                     ? mask.Transforms.Where(t => t.Weight > 0).Select(t => t.Path).ToHashSet(StringComparer.Ordinal)
@@ -546,7 +567,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Even an explicit event list does not cause an unkeyed take to be imported.
                 if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0)
                 {
-                    if (!masked) continue;
+                    if (!masked) return null;
                     emptyRange = true;
                     duration = extraDuration;
                 }
@@ -563,9 +584,9 @@ public sealed class UfbxBackend : IModelImportBackend
                     new SceneMotion(Id(root.Index),
                         rootBone == null ? null : ReadMotion(clip, root, synthetic, rootBone, true, count, ref remaining),
                         motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
-                result.AddAnimation(new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
+                return new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
                     clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves, motion, clip.RootSettings,
-                    clip.LoopPose, clip.CycleOffset));
+                    clip.LoopPose, clip.CycleOffset);
             }
         }
 

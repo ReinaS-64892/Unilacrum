@@ -483,3 +483,30 @@ ModelImporter:
       cycleOffset: {offset}
 """
     (directory / f"{model}.fbx.meta").write_text(meta)
+
+for i, (name, data, origin) in enumerate([
+    ("AddPose", animated, 0), ("AddShift", shifted, 30), ("AddMixed", mixed, 0),
+    ("AddLamp", (directory / "MotionLamp.fbx").read_text(), 0),
+]):
+    (directory / f"{name}.fbx").write_text(data)
+    meta = f"""fileFormatVersion: 2
+guid: fe0438d72f574b498d9cb29163cb124{i}
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 2
+  avatarSetup: 1
+  animations:
+    animationCompression: 0
+    clipAnimations:
+"""
+    for clip, frame in [("Off", 12), ("First", 6), ("Fraction", 10.5), ("Last", 24),
+                        ("Before", 3), ("After", 28), ("Early", -3), ("Late", 34), ("Tail", 33)]:
+        meta += f"""    - serializedVersion: 16
+      name: {clip}
+      takeName: Motion
+      firstFrame: {origin + 6}
+      lastFrame: {origin + (36 if clip == "Tail" else 24)}
+      hasAdditiveReferencePose: {int(clip != "Off")}
+      additiveReferencePoseFrame: {origin + frame}
+"""
+    (directory / f"{name}.fbx.meta").write_text(meta)

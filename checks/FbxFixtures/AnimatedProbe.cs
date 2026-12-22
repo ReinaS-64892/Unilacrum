@@ -68,6 +68,7 @@ public static class AnimatedProbe
         VerifyTrackSelection("Constant", 1);
         VerifySplit();
         NumericChecks.Report("animation");
+        VerifyAdditive();
         VerifyPlayback();
         VerifyMotion();
         VerifyCurves();
@@ -309,6 +310,134 @@ public static class AnimatedProbe
         var track = animation.Transforms.Single();
         if (track.Samples.Any(s => !s.Equals(track.Samples[0])))
             throw new InvalidDataException("Constant keys produced motion.");
+    }
+
+    private static void VerifyLayer(GameObject source, AnimationClip baseClip, AnimationClip clip,
+        SceneAnimation basis, SceneAnimation layer, string label)
+    {
+        var graph = PlayableGraph.Create();
+        try
+        {
+            var animator = source.GetComponent<Animator>();
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            var mixer = AnimationLayerMixerPlayable.Create(graph, 2);
+            var a = AnimationClipPlayable.Create(graph, baseClip);
+            var b = AnimationClipPlayable.Create(graph, clip);
+            graph.Connect(a, 0, mixer, 0);
+            graph.Connect(b, 0, mixer, 1);
+            mixer.SetLayerAdditive(1, true);
+            mixer.SetInputWeight(0, 1);
+            AnimationPlayableOutput.Create(graph, "Additive", animator).SetSourcePlayable(mixer);
+            graph.Play();
+            var light = source.transform.Find("Lamp2")?.GetComponent<Light>();
+            var (arm, skin, shape) = light ? default : FindTargets(source);
+            foreach (float weight in new[] { 0f, .5f, 1f })
+            {
+                a.SetTime(.1);
+                b.SetTime(.4);
+                mixer.SetInputWeight(1, weight);
+                graph.Evaluate(0);
+                var field = label + " weight " + weight;
+                if (light)
+                {
+                    foreach (var channel in layer.Properties)
+                    {
+                        var initialTrack = basis.Properties.Single(t => t.NodeId == channel.NodeId && t.Property == channel.Property);
+                        float expected = channel.Property switch
+                        {
+                            AnimatedProperty.LightIntensity => light.intensity,
+                            AnimatedProperty.LightRange => light.range,
+                            AnimatedProperty.LightRed => light.color.r,
+                            AnimatedProperty.LightSpotAngle => light.spotAngle,
+                            _ => throw new InvalidDataException("Unexpected additive light property.")
+                        };
+                        Check(layer.SampleAdditive(channel, .4, basis.Sample(initialTrack, .1), weight),
+                            expected, TransformTolerance, field + " " + channel.Property);
+                    }
+                    continue;
+                }
+                var start = basis.Sample(basis.Transforms.Single(), .1);
+                float initial = basis.Sample(basis.BlendShapes.Single(), .1);
+                var actual = layer.SampleAdditive(layer.Transforms.Single(), .4, start, weight);
+                var p = actual.Position;
+                var q = actual.Rotation;
+                var s = actual.Scale;
+                Check(Vector3.Distance(arm.localPosition, new Vector3(p.X, p.Y, p.Z)), 0, TransformTolerance, field + " position");
+                Check(Quaternion.Angle(arm.localRotation, new Quaternion(q.X, q.Y, q.Z, q.W)), 0, RotationTolerance, field + " rotation");
+                Check(Vector3.Distance(arm.localScale, new Vector3(s.X, s.Y, s.Z)), 0, TransformTolerance, field + " scale");
+                Check(layer.SampleAdditive(layer.BlendShapes.Single(), .4, initial, weight),
+                    skin.GetBlendShapeWeight(shape), WeightTolerance, field + " shape");
+            }
+        }
+        finally { graph.Destroy(); }
+    }
+
+    private static void VerifyAdditive()
+    {
+        foreach (string model in new[] { "AddPose", "AddShift", "AddMixed", "AddLamp" })
+        {
+            string path = $"Assets/{model}.fbx";
+            var clips = Clips(path);
+            var configs = ((ModelImporter)AssetImporter.GetAtPath(path)).clipAnimations;
+            using var input = File.OpenRead(model + ".ulac");
+            var scene = ScenePackage.Read(input);
+            using var result = UnityScene.Export(scene);
+            if (clips.Length != 9 || result.Animations.Count != clips.Length)
+                throw new InvalidDataException("Missing additive clips.");
+            var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+            try
+            {
+                bool light = model == "AddLamp";
+                var (expected, renderer, index) = light ? default : FindTargets(source);
+                var (arm, skin, shape) = light ? default : FindTargets(result.Roots.Single());
+                SceneAnimation preview = null;
+                foreach (var animation in result.Animations)
+                {
+                    string label = model + "/" + animation.Name;
+                    var clip = clips.Single(c => c.name == animation.Name);
+                    var config = configs.Single(c => c.name == clip.name);
+                    var settings = AnimationUtility.GetAnimationClipSettings(clip);
+                    VerifyLayer(source, clips.Single(c => c.name == "Off"), clip,
+                        result.Animations.Single(c => c.Name == "Off"), animation, label);
+                    var reference = animation.AdditiveReference;
+                    if (settings.hasAdditiveReferencePose != (reference != null))
+                        throw new InvalidDataException(label + " reference flag");
+                    if (reference == null) continue;
+                    bool external = settings.additiveReferencePoseClip != clip;
+                    if (reference.UsesPreview != external || (reference.Source == animation) == external)
+                        throw new InvalidDataException(label + " reference source");
+                    if (external)
+                    {
+                        if (preview != null && preview != reference.Source)
+                            throw new InvalidDataException(label + " duplicated preview");
+                        preview = reference.Source;
+                    }
+                    Check(reference.Frame, config.additiveReferencePoseFrame, TransformTolerance, label + " frame");
+                    Check(reference.Time, settings.additiveReferencePoseTime, TransformTolerance, label + " time");
+                    settings.additiveReferencePoseClip.SampleAnimation(source, settings.additiveReferencePoseTime);
+                    result.SampleAdditiveReference(animation);
+                    if (light)
+                    {
+                        if (animation.Properties.Count != 4) throw new InvalidDataException(label + " light channels");
+                        var a = source.transform.Find("Lamp2").GetComponent<Light>();
+                        var b = result.Roots.Single().transform.Find("Lamp2").GetComponent<Light>();
+                        Check(a.intensity, b.intensity, TransformTolerance, label + " intensity");
+                        Check(a.range, b.range, TransformTolerance, label + " range");
+                        Check(a.spotAngle, b.spotAngle, TransformTolerance, label + " angle");
+                        Check(Vector4.Distance(a.color, b.color), 0, TransformTolerance, label + " color");
+                        continue;
+                    }
+                    Check(Vector3.Distance(expected.localPosition, arm.localPosition), 0, TransformTolerance, label + " position");
+                    Check(Quaternion.Angle(expected.localRotation, arm.localRotation), 0, RotationTolerance, label + " rotation");
+                    Check(Vector3.Distance(expected.localScale, arm.localScale), 0, TransformTolerance, label + " scale");
+                    Check(skin.GetBlendShapeWeight(shape), renderer.GetBlendShapeWeight(index), WeightTolerance, label + " shape");
+                }
+                if (preview == null) throw new InvalidDataException("Expected a source take preview.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(source); }
+        }
+        NumericChecks.Report("additive");
+        Debug.Log("ADDITIVE_OK");
     }
 
     private static void VerifyPlayback()

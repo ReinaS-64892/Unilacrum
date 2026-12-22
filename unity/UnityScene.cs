@@ -160,6 +160,15 @@ namespace Unilacrum.Unity
             return new Pose(position, heading);
         }
 
+        /// <summary>Applies the configured additive reference without evaluating an animation layer.</summary>
+        public void SampleAdditiveReference(SceneAnimation clip)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            var reference = clip.AdditiveReference ??
+                throw new InvalidOperationException("The clip has no explicit additive reference.");
+            SampleAnimation(reference.Source, reference.SampleTime);
+        }
+
         /// <summary>Samples an absolute time like AnimationClip.SampleAnimation, clamped to the clip.</summary>
         public void SampleAnimation(SceneAnimation clip, double time) => SamplePose(clip, time, false);
 

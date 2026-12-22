@@ -195,7 +195,18 @@ namespace Unilacrum
         public IReadOnlyList<AnimatorCurve> AnimatorCurves { get; }
         public SceneMotion? Motion { get; }
         public RootMotionSettings RootSettings { get; }
+        public AdditiveReferencePose? AdditiveReference { get; private set; }
+
+        /// <summary>Returns a clip sharing the original tracks, with an absolute source reference frame.</summary>
+        public SceneAnimation WithAdditiveReference(double frame, SceneAnimation? preview = null)
+        {
+            var copy = (SceneAnimation)MemberwiseClone();
+            copy.AdditiveReference = new AdditiveReferencePose(frame, copy, preview);
+            return copy;
+        }
+
         internal uint RequiredMinor =>
+            AdditiveReference != null ? 32u :
             LoopPose || CycleOffset != 0 ? 31u :
             !RootSettings.IsDefault ? 30u :
             Motion != null ? 29u :
@@ -349,6 +360,48 @@ namespace Unilacrum
                 if (cubic.LengthSquared() > 1e-10f) rotation = Quaternion.Normalize(cubic);
             }
             return new SceneTransformSample(position, rotation, Lerp(start.Scale, end.Scale, amount));
+        }
+
+        /// <summary>Applies one local additive track to a caller-supplied base pose at clip-relative time.</summary>
+        public SceneTransformSample SampleAdditive(TransformTrack track, double time, SceneTransformSample basis, float weight)
+        {
+            CheckLayerWeight(weight);
+            var source = AdditiveReference?.Source ?? this;
+            var reference = source == this ? track : source.Transforms.SingleOrDefault(t => t.NodeId == track.NodeId)
+                ?? throw new InvalidDataException("Missing additive transform reference.");
+            var start = source.Sample(reference, AdditiveReference?.SampleTime ?? 0);
+            var current = Sample(track, time);
+            var delta = Quaternion.Inverse(start.Rotation) * current.Rotation;
+            // Unity scales the tangent of the half-angle, preserving the scalar component.
+            var weighted = new Quaternion(delta.X * weight, delta.Y * weight, delta.Z * weight, delta.W);
+            var rotation = weight == 0 ? basis.Rotation : Quaternion.Normalize(basis.Rotation * weighted);
+            return new SceneTransformSample(basis.Position + (current.Position - start.Position) * weight, rotation,
+                basis.Scale + (current.Scale - start.Scale) * weight);
+        }
+
+        public float SampleAdditive(BlendShapeTrack track, double time, float basis, float weight)
+        {
+            CheckLayerWeight(weight);
+            var source = AdditiveReference?.Source ?? this;
+            var reference = source == this ? track : source.BlendShapes.SingleOrDefault(t =>
+                t.NodeId == track.NodeId && t.ShapeName == track.ShapeName)
+                ?? throw new InvalidDataException("Missing additive blend shape reference.");
+            return basis + (Sample(track, time) - source.Sample(reference, AdditiveReference?.SampleTime ?? 0)) * weight;
+        }
+
+        public float SampleAdditive(PropertyTrack track, double time, float basis, float weight)
+        {
+            CheckLayerWeight(weight);
+            var source = AdditiveReference?.Source ?? this;
+            var reference = source == this ? track : source.Properties.SingleOrDefault(t =>
+                t.NodeId == track.NodeId && t.Property == track.Property)
+                ?? throw new InvalidDataException("Missing additive property reference.");
+            return basis + (Sample(track, time) - source.Sample(reference, AdditiveReference?.SampleTime ?? 0)) * weight;
+        }
+
+        private static void CheckLayerWeight(float weight)
+        {
+            if (!(weight >= 0 && weight <= 1)) throw new ArgumentOutOfRangeException(nameof(weight));
         }
 
         public float Sample(BlendShapeTrack track, double time)
@@ -548,12 +601,52 @@ namespace Unilacrum
     public sealed partial class SceneDocument
     {
         private readonly List<SceneAnimation> animations = new();
+        private readonly Dictionary<SceneAnimation, uint> previewIds = new();
+
+        private void LoadAnimations()
+        {
+            var previews = new List<SceneAnimation>();
+            foreach (var item in Data.AnimationPreviews)
+            {
+                if (item.AdditiveReference != null) throw new InvalidDataException("Nested additive preview.");
+                var source = SceneAnimation.FromWire(item);
+                previews.Add(source);
+                previewIds.Add(source, (uint)previews.Count);
+            }
+            var used = new HashSet<uint>();
+            foreach (var item in Data.Animations)
+            {
+                var clip = SceneAnimation.FromWire(item);
+                if (item.AdditiveReference is { } reference)
+                {
+                    if (reference.Preview > previews.Count) throw new InvalidDataException("Missing additive preview.");
+                    if (reference.Preview != 0) used.Add(reference.Preview);
+                    clip = clip.WithAdditiveReference(reference.Frame,
+                        reference.Preview == 0 ? null : previews[(int)reference.Preview - 1]);
+                }
+                animations.Add(clip);
+            }
+            if (used.Count != previews.Count) throw new InvalidDataException("Unused additive preview.");
+        }
+
         public IReadOnlyList<SceneAnimation> Animations { get; }
 
         public void AddAnimation(SceneAnimation clip)
         {
             if (clip == null) throw new ArgumentNullException(nameof(clip));
-            Data.Animations.Add(clip.ToWire());
+            var data = clip.ToWire();
+            if (clip.AdditiveReference is { } reference)
+            {
+                uint id = 0;
+                if (reference.UsesPreview && !previewIds.TryGetValue(reference.Source, out id))
+                {
+                    Data.AnimationPreviews.Add(reference.Source.ToWire());
+                    id = (uint)Data.AnimationPreviews.Count;
+                    previewIds.Add(reference.Source, id);
+                }
+                data.AdditiveReference = new Wire.Animation.Types.AdditiveReference { Frame = reference.Frame, Preview = id };
+            }
+            Data.Animations.Add(data);
             animations.Add(clip);
             if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
         }
@@ -562,7 +655,7 @@ namespace Unilacrum
         {
             if (animations.Count == 0) return;
             var targets = nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-            foreach (var clip in animations)
+            foreach (var clip in animations.Concat(previewIds.Keys))
             {
                 if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
                 if (clip.Motion is { } motion)

@@ -6,6 +6,54 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void AdditiveClipsShareTheirSourceTakeAcrossPackageRoundTrips()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("arm", "Arm");
+        SceneTransformSample At(float x) => new SceneTransformSample(Vector3.UnitX * x, Quaternion.Identity, Vector3.One);
+        var take = new SceneAnimation("Take", 1, 2, 1, [new TransformTrack("arm", [At(0), At(1), At(2)])]);
+        var clip = new SceneAnimation("Slice", 2, 1, 1, [new TransformTrack("arm", [At(1), At(2)])]);
+        scene.AddAnimation(clip.WithAdditiveReference(1.5, take));
+        scene.AddAnimation(clip.WithAdditiveReference(0, take));
+        scene.AddAnimation(clip.WithAdditiveReference(2.5));
+        Assert.Null(clip.AdditiveReference);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 32 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        var clips = copy.Animations;
+        Assert.Equal(3, clips.Count);
+        var first = clips[0].AdditiveReference;
+        Assert.True(first.UsesPreview);
+        Assert.Equal(1.5, first.Frame);
+        Assert.Equal(1.5, first.Time);
+        Assert.Equal(.5, first.SampleTime);
+        Assert.Same(first.Source, clips[1].AdditiveReference.Source);
+        Assert.Equal(-1, clips[1].AdditiveReference.SampleTime);
+        Assert.Same(clips[2], clips[2].AdditiveReference.Source);
+        Assert.False(clips[2].AdditiveReference.UsesPreview);
+        Assert.Equal(.5, clips[2].AdditiveReference.Time);
+        var layer = clips[0];
+        var track = Assert.Single(layer.Transforms);
+        Assert.Equal(At(4.75f), layer.SampleAdditive(track, 1, At(4), .5f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => layer.SampleAdditive(track, 1, At(4), float.NaN));
+        Assert.Throws<InvalidDataException>(() => clip.WithAdditiveReference(double.NaN));
+        Assert.Throws<InvalidDataException>(() => clip.WithAdditiveReference(0, layer));
+        Assert.Throws<InvalidDataException>(() => clip.WithAdditiveReference(0, new SceneAnimation("Rate", 0, 1, 2, [])));
+        var missing = new SceneAnimation("Other", 0, 0, 1, [new TransformTrack("other", [At(1)])]);
+        copy.AddAnimation(clip.WithAdditiveReference(0, missing));
+        Assert.Throws<InvalidDataException>(() => copy.Validate());
+    }
+
+    [Fact]
     public void MotionInterpolationUsesNeighbouringKeysWithoutChangingLocalTracks()
     {
         var keys = Enumerable.Range(0, 4).Select(i =>
