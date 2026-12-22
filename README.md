@@ -428,9 +428,16 @@ dotnet run -c Release --project src/Unilacrum.Cli -- scene-to-yaml Model.ulac Mo
 ```
 
 C# では `Unilacrum.Prefabs.FbxModel.ImportStatic("Model.fbx")` が SceneDocument を返す。
-Unity 未導入の環境でも使える。入力は Y-up の静的モデル。隣に .meta があれば
+Unity 未導入の環境でも使える。入力は静的モデル。隣に .meta があれば
 globalScale、useFileScale、preserveHierarchy、sortHierarchyByName、法線・接線の無効化設定を参照する。
 変換後の .ulac は元の FBX を参照せず、Prefab 出力時に .asset と .mat を生成する。
+
+Assimp と ufbx は FBX の CoordAxis、UpAxis、FrontAxis と各符号を読み、
+最上位のモデルの位置と回転を Unity の座標系に変換する。複数ルートを束ねる親には
+変換を適用しない。子のローカル変換やメッシュには従来の X 反転と単位変換を使う。
+ufbx はアニメーションの最上位ノードにも同じ軸変換を適用する。
+`checks/test-fbx.sh` で軸順と符号の全 48 通り、複数ルート、ufbx ではさらに
+Z-up のスキン付きアニメーションを検証する。`bakeAxisConversion: 1` は未対応。
 
 | Unity の取り込み結果 | 抽象表現での扱い |
 | --- | --- |
@@ -461,7 +468,7 @@ dotnet run -c Release --project src/Unilacrum.Cli -- flatten-prefab /path/to/MyG
 C# では `new PrefabResolver(projectPath).Flatten("Assets/Container.prefab")` で `UnityYamlFile` を取得する。Assets と Packages の実ファイルを索引化し、リンクは辿らない。元の Prefab を再帰的に展開し、配置ごとに ID とローカル参照を変換する。CLI は新規の .prefab だけを作成する。メッシュは元の FBX、外部マテリアルは元の .mat を参照し続けるので、参照先と .meta を残す。Unity では出力ファイル名がルート名になる。
 
 - Unity 6000.0.67f1 の `fileIdsGeneration: 2` で観測した規則を使用。GameObject は `Type:GameObject->//RootNode/root/Arm0`、Transform は `Type:Transform->//RootNode/root/Arm/Transform0`、Mesh は `Type:Mesh->Body0` のような文字列を UTF-8 で XXH64（seed 0）に渡し、符号付き 64 bit で扱う。配置ごとの ID は `(sourceId ^ instanceId) & long.MaxValue`。他のバージョンや設定での互換性は未確認。
-- 対象は Y-up の静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照から外部参照への上書きに対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
+- 対象は静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照から外部参照への上書きに対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
 - `bash checks/test-fbx.sh` は一時プロジェクトに自作 ASCII・バイナリ FBX を生成し、Unity の公開 API で観測した fileID と照合する。バイナリ FBX から作った 2 段の Variant を同じ親に 2 回配置し、片方だけマテリアルを変更する。展開結果を Unity に再インポートし、通常 Prefab であること、階層、順序、型、ID、ローカル変換、メッシュとマテリアル参照を比較する。既定の Editor は Linux の `~/Unity/Hub/Editor/6000.0.67f1/Editor`。別の環境では `UnityData` に Editor/Data のパスを指定する。
 
 

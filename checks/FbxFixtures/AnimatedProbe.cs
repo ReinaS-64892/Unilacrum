@@ -71,6 +71,7 @@ public static class AnimatedProbe
         VerifyVisibility("BlinkIndependent", false);
         VerifyVisibility("BlinkIgnored", false);
         NumericChecks.Report("visibility");
+        VerifyZMotion();
         VerifyProjection("Projection");
         VerifyProjection("ProjectionRaw");
         VerifyProjection("ProjectionFine");
@@ -79,6 +80,51 @@ public static class AnimatedProbe
         VerifyProperties("MotionCam");
         VerifyProperties("MotionSensor");
         Debug.Log("ANIMATION_OK");
+    }
+
+    private static void VerifyZMotion()
+    {
+        const string path = "Assets/ZMotion.fbx";
+        var clip = Clips(path).Single();
+        using var stream = File.OpenRead("ZMotion.ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var clone = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        var sourceMesh = new Mesh();
+        var actualMesh = new Mesh();
+        try
+        {
+            var root = result.Roots.Single();
+            var source = clone.GetComponentInChildren<SkinnedMeshRenderer>();
+            var actual = root.GetComponentInChildren<SkinnedMeshRenderer>();
+            foreach (float time in new[] { 0f, .25f, .5f, .75f, 1f })
+            {
+                clip.SampleAnimation(clone, time);
+                result.SampleAnimation(result.Animations.Single(), time);
+                Check(Vector3.Distance(clone.transform.position, root.transform.position), 0, TransformTolerance, "Z-up root position");
+                Check(Quaternion.Angle(clone.transform.rotation, root.transform.rotation), 0, RotationTolerance, "Z-up root rotation");
+                Check(Vector3.Distance(clone.transform.localScale, root.transform.localScale), 0, TransformTolerance, "Z-up root scale");
+                source.BakeMesh(sourceMesh);
+                actual.BakeMesh(actualMesh);
+                if (sourceMesh.vertexCount != actualMesh.vertexCount || sourceMesh.vertexCount == 0)
+                    throw new InvalidDataException("Z-up skinned vertex count mismatch.");
+                var vertices = actualMesh.vertices.Select(v => actual.transform.TransformPoint(v)).ToList();
+                foreach (var v in sourceMesh.vertices)
+                {
+                    Vector3 point = source.transform.TransformPoint(v);
+                    int match = vertices.FindIndex(p => Vector3.Distance(point, p) <= TransformTolerance);
+                    if (match < 0) throw new InvalidDataException($"Z-up skinned position mismatch at {time}.");
+                    Check(Vector3.Distance(point, vertices[match]), 0, TransformTolerance, "Z-up world position");
+                    vertices.RemoveAt(match);
+                }
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(sourceMesh);
+            UnityEngine.Object.DestroyImmediate(actualMesh);
+            UnityEngine.Object.DestroyImmediate(clone);
+        }
+        NumericChecks.Report("ZMotion");
     }
 
     private static void VerifyProjection(string asset)

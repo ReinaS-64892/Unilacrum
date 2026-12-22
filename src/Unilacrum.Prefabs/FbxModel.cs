@@ -47,6 +47,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var meshNames = new HashSet<string>();
         float units = Units(source, settings);
         var root = ModelRoot(source, settings);
+        var axes = ReadAxes(source);
 
         void Visit(Node node, string name, string path, string? parent)
         {
@@ -55,7 +56,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             objects.Add(new(path, "GameObject", go));
             objects.Add(new(path, "Transform", tr));
             var item = result.AddNode(FormattableString.Invariant($"unity:{go}:{tr}"), name, parent);
-            SetTransform(item, node, source, units);
+            SetTransform(item, node, source, units, axes);
             if (node.MeshCount > 0)
             {
                 if (node.MeshCount != 1 || !meshNames.Add(node.Name))
@@ -99,9 +100,6 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var steps = PostProcessSteps.Triangulate;
         if (importNormals) steps |= PostProcessSteps.GenerateNormals;
         var source = ReadSource(input, steps);
-        if (Metadata(source, "FrontAxis", 2) != 2 || Metadata(source, "CoordAxisSign", 1) != 1 ||
-            Metadata(source, "FrontAxisSign", 1) is not (1 or -1))
-            throw new NotSupportedException("Unsupported FBX axis convention.");
         float units = Units(source, settings);
         if (!(units > 0) || !float.IsFinite(units)) throw new InvalidDataException("Invalid FBX scale.");
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
@@ -117,6 +115,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
             throw new NotSupportedException("Animated or morphed models are unsupported.");
         if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
+        FbxAxes? axes = fbx ? ReadAxes(source) : null;
         var colors = source.Materials.Select(DiffuseColor).ToArray();
         var result = new SceneDocument();
         var meshes = new HashSet<string>();
@@ -125,7 +124,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         void Visit(Node node, string name, string? parent)
         {
             var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
-            SetTransform(item, node, source, units, fbx);
+            SetTransform(item, node, source, units, axes);
             if (node.HasMeshes)
             {
                 var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
@@ -398,10 +397,21 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     private static double Metadata(Scene source, string key, double fallback) => source.Metadata.TryGetValue(key, out var entry)
         ? Convert.ToDouble(entry.Data, CultureInfo.InvariantCulture) : fallback;
 
+    private static FbxAxes ReadAxes(Scene source)
+    {
+        double Axis(string key, int fallback)
+        {
+            double index = Metadata(source, key, fallback);
+            double sign = Metadata(source, key + "Sign", 1);
+            if (index is not (0 or 1 or 2) || sign is not (-1 or 1))
+                throw new NotSupportedException("Invalid FBX axis metadata.");
+            return sign * (index + 1);
+        }
+        return new FbxAxes(Axis("CoordAxis", 0), Axis("UpAxis", 1), Axis("FrontAxis", 2));
+    }
+
     private static float Units(Scene source, YamlMapping? settings)
     {
-        if (Metadata(source, "UpAxis", 1) != 1 || Metadata(source, "UpAxisSign", 1) != 1 || Metadata(source, "CoordAxis", 0) != 0)
-            throw new NotSupportedException("Expected a Y-up model.");
         float units = float.Parse(GetSetting(settings, "globalScale") ?? "1", CultureInfo.InvariantCulture);
         if (GetSetting(settings, "useFileScale") != "0") units *= (float)Metadata(source, "UnitScaleFactor", 1) / 100;
         return units;
@@ -413,8 +423,10 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return root.ChildCount == 1 && GetSetting(settings, "preserveHierarchy") != "1" ? root.Children[0] : root;
     }
 
-    private static void SetTransform(SceneNode item, Node node, Scene source, float units, bool fbx = true)
+    private static void SetTransform(SceneNode item, Node node, Scene source, float units, FbxAxes? axes)
     {
+        // Assimp may put its own axis conversion on the synthetic root. Unity leaves it at identity.
+        if (axes.HasValue && node == source.RootNode) return;
         var matrix = Matrix4x4.Transpose(node.Transform);
         if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
             throw new NotSupportedException("Non-decomposable FBX transform.");
@@ -422,7 +434,10 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         item.LocalScale = scale;
         item.LocalRotation = new Quaternion(rotation.X, -rotation.Y, -rotation.Z, rotation.W);
         // Axis adjustment is applied to the top-level FBX models, never the synthetic parent.
-        if (fbx && node.Parent == source.RootNode && Metadata(source, "FrontAxisSign", 1) == -1)
-            item.LocalRotation = new Quaternion(0, 0, 1, 0) * item.LocalRotation;
+        if (node.Parent == source.RootNode && axes is { } basis)
+        {
+            item.LocalPosition = basis.Position(item.LocalPosition);
+            item.LocalRotation = basis.Rotation * item.LocalRotation;
+        }
     }
 }

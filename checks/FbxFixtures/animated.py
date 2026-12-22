@@ -261,3 +261,12 @@ ModelImporter:
     animationCompression: {compression}
     animationPositionError: {error}
 """)
+
+# Animated model root in Z-up coordinates with a skinned, morphing child.
+z_up = replace_once(text, '"UpAxis", "int", "Integer", "",1', '"UpAxis", "int", "Integer", "",2')
+z_up = replace_once(z_up, '"FrontAxis", "int", "Integer", "",2', '"FrontAxis", "int", "Integer", "",1')
+for curve in (942, 944, 946):
+    z_up = replace_once(z_up, f'"OP",{curve},2,', f'"OP",{curve},1,')
+z_up = replace_once(z_up, '943,942,"d|X"', '943,942,"d|Z"')
+z_up = replace_once(z_up, 'P: "d|Y", "Number", "", "A",200', 'P: "d|Y", "Number", "", "A",100')
+(directory / "ZMotion.fbx").write_text(z_up)

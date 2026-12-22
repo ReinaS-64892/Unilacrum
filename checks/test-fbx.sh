@@ -46,7 +46,10 @@ if [[ $backend == assimp ]]; then
         grep -F "FBX ${kind,,} import is unsupported." "$work/$kind.log"
     done
 fi
-for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled; do
+python3 checks/FbxFixtures/axes.py "$p/Assets"
+bases=()
+for file in "$p"/Assets/Basis_*.fbx; do bases+=("$(basename "$file" .fbx)"); done
+for name in Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
@@ -139,7 +142,7 @@ META
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
-    for name in Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
+    for name in ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"

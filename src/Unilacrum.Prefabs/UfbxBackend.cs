@@ -40,10 +40,11 @@ public sealed class UfbxBackend : IModelImportBackend
     {
         readonly IntPtr scene;
         readonly string name;
+        readonly FbxAxes axes;
         readonly float scale;
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
-        readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, swapUVs, areaAndAngle;
+        readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, areaAndAngle;
         readonly bool importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
@@ -62,9 +63,7 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            if (ul_setting(scene, 1) != 2 || ul_setting(scene, 2) != 1 || Math.Abs(ul_setting(scene, 3)) != 3)
-                throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
-            rotate = ul_setting(scene, 3) < 0;
+            axes = new FbxAxes(ul_setting(scene, 2), ul_setting(scene, 1), ul_setting(scene, 3));
             var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, readModelExtras: true);
             links = remaps;
             animation = importAnimation;
@@ -244,10 +243,13 @@ public sealed class UfbxBackend : IModelImportBackend
                 rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
             if (lights.ContainsKey(node.Index))
                 rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
-            if (node.Parent == synthetic.Index && rotate)
-                rotation = new Quaternion(0, 0, 1, 0) * rotation;
-            return new SceneTransformSample(new Vector3(-t[0], t[1], t[2]) * scale,
-                rotation, new Vector3(t[7], t[8], t[9]));
+            var position = new Vector3(-t[0], t[1], t[2]) * scale;
+            if (node.Parent == synthetic.Index)
+            {
+                position = axes.Position(position);
+                rotation = axes.Rotation * rotation;
+            }
+            return new SceneTransformSample(position, rotation, new Vector3(t[7], t[8], t[9]));
         }
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,

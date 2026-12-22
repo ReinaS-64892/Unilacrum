@@ -71,7 +71,7 @@ public static class FbxProbe
                 NumericChecks.Differs(Vector3.Distance(a.localPosition, b.localPosition), .0001f) ||
                 NumericChecks.Differs(Quaternion.Angle(a.localRotation, b.localRotation), .01f) ||
                 NumericChecks.Differs(Vector3.Distance(a.localScale, b.localScale), .0001f))
-                throw new InvalidDataException($"Embedded transform mismatch at {a.name} vs {b.name}");
+                throw new InvalidDataException($"Embedded transform mismatch at {name} {a.name} vs {b.name} child count {a.childCount} {b.childCount} position {a.localPosition} {b.localPosition} rotation {a.localRotation} {b.localRotation} scale {a.localScale} {b.localScale}");
             for (int i = 0; i < a.childCount; i++) CompareNode(a.GetChild(i), b.GetChild(i));
         }
         CompareNode(source.transform, result.transform);
@@ -175,6 +175,10 @@ public static class FbxProbe
         Compare(original.transform, flat.transform);
         foreach (var name in new[] { "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
         NumericChecks.Report("static");
+        var bases = Directory.GetFiles("Assets", "Basis_*.fbx");
+        if (bases.Length != 49) throw new InvalidDataException("Expected all axis permutations and one multi-root model.");
+        foreach (string file in bases) VerifyEmbedded(Path.GetFileNameWithoutExtension(file));
+        NumericChecks.Report("axes");
         Debug.Log($"probe verified {count} objects");
     }
 }
