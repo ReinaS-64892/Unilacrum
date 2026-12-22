@@ -225,9 +225,29 @@ static int earlier(ufbx_vec3 a, ufbx_vec3 b, int axis, int reverse)
     return reverse ? a.v[next] < b.v[next] : a.v[next] > b.v[next];
 }
 
-static ufbx_vec3 polygon_point(const ufbx_mesh *mesh, ufbx_face face, size_t i)
+typedef struct {
+    const ufbx_mesh *mesh;
+    ufbx_face face;
+    ufbx_vec3 normal;
+    int axis, reverse;
+    size_t start, count;
+} polygon_chain;
+
+static uint32_t chain_index(polygon_chain chain, size_t i)
 {
-    return ufbx_get_vertex_vec3(&mesh->vertex_position, face.index_begin + i % face.num_indices);
+    return chain.face.index_begin + (uint32_t)((chain.start + i % chain.count) % chain.face.num_indices);
+}
+
+static ufbx_vec3 chain_point(polygon_chain chain, size_t i)
+{
+    return ufbx_get_vertex_vec3(&chain.mesh->vertex_position, chain_index(chain, i));
+}
+
+static int valid_ear(ufbx_vec3 a, ufbx_vec3 b, ufbx_vec3 c, ufbx_vec3 opposite, ufbx_vec3 normal)
+{
+    return turn(a, b, c, normal) > 0 &&
+        (turn(a, b, opposite, normal) < 0 || turn(b, c, opposite, normal) < 0 ||
+         turn(c, a, opposite, normal) < 0);
 }
 
 // Sweep both ends of the remaining chain in projected coordinate order.
@@ -235,6 +255,43 @@ static ufbx_vec3 polygon_point(const ufbx_mesh *mesh, ufbx_face face, size_t i)
 // the same signed coverage as the input. Accept only if every triangle
 // has positive orientation, including the last one. Otherwise discard the
 // entire strip and let ufbx triangulate the original face.
+static int sweep_chain(uint32_t *out, polygon_chain chain)
+{
+    size_t n = chain.count, lo = 0;
+    ufbx_vec3 first = chain_point(chain, 0);
+    for (size_t i = 1; i < n; ++i) {
+        ufbx_vec3 p = chain_point(chain, i);
+        if (earlier(p, first, chain.axis, chain.reverse)) {
+            lo = i;
+            first = p;
+        }
+    }
+    size_t hi = lo + n - 1;
+    while (hi - lo >= 2) {
+        ufbx_vec3 last = chain_point(chain, hi);
+        int left = earlier(first, last, chain.axis, chain.reverse);
+        size_t next = left ? lo + 1 : hi - 1;
+        ufbx_vec3 p = chain_point(chain, next);
+        if (hi - lo > 2 && !valid_ear(last, first, p,
+                chain_point(chain, left ? hi - 1 : lo + 1), chain.normal)) {
+            left = !left;
+            next = left ? lo + 1 : hi - 1;
+            p = chain_point(chain, next);
+        }
+        if (!(turn(last, first, p, chain.normal) > 0)) return 0;
+        *out++ = chain_index(chain, hi);
+        *out++ = chain_index(chain, lo);
+        *out++ = chain_index(chain, next);
+        if (left) {
+            ++lo;
+            first = p;
+        } else {
+            --hi;
+        }
+    }
+    return 1;
+}
+
 static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
 {
     if (!mesh->vertex_position.exists ||
@@ -245,38 +302,37 @@ static int strip_polygon(uint32_t *out, const ufbx_mesh *mesh, ufbx_face face)
         if (fabs(normal.v[i]) > fabs(normal.v[dominant])) dominant = i;
     int axis = (dominant + 1) % 3;
     int reverse = (axis != 0) != (normal.v[dominant] < 0);
-    size_t n = face.num_indices, lo = 0;
-    ufbx_vec3 first = polygon_point(mesh, face, 0);
-    for (size_t i = 1; i < n; ++i) {
-        ufbx_vec3 p = polygon_point(mesh, face, i);
-        if (earlier(p, first, axis, reverse)) {
-            lo = i;
-            first = p;
+    size_t n = face.num_indices;
+    polygon_chain whole = { mesh, face, normal, axis, reverse, 0, n };
+
+    // A reflex corner at a local sweep extremum separates two runs.
+    // Connect it to the closest event on the opposite side of the sweep.
+    for (size_t i = 0; i < n; ++i) {
+        ufbx_vec3 a = chain_point(whole, i + n - 1);
+        ufbx_vec3 b = chain_point(whole, i);
+        ufbx_vec3 c = chain_point(whole, i + 1);
+        if (turn(a, b, c, normal) >= 0) continue;
+        int before = earlier(a, b, axis, reverse);
+        if (earlier(c, b, axis, reverse) != before) continue;
+        size_t split = n;
+        for (size_t j = 0; j < n; ++j) {
+            ufbx_vec3 p = chain_point(whole, j);
+            if (j == i || earlier(p, b, axis, reverse) == before) continue;
+            if (split == n || earlier(p, chain_point(whole, split), axis, reverse) == before)
+                split = j;
         }
+        if (split == n) break;
+        size_t distance = (split + n - i) % n;
+        if (distance < 2 || distance > n - 2) break;
+        polygon_chain first = whole, second = whole;
+        first.start = i;
+        first.count = distance + 1;
+        second.start = split;
+        second.count = n - distance + 1;
+        if (sweep_chain(out, first) && sweep_chain(out + 3 * (distance - 1), second)) return 1;
+        break;
     }
-    size_t hi = lo + n - 1;
-    while (hi - lo >= 2) {
-        ufbx_vec3 last = polygon_point(mesh, face, hi);
-        int left = earlier(first, last, axis, reverse);
-        size_t next = left ? lo + 1 : hi - 1;
-        ufbx_vec3 p = polygon_point(mesh, face, next);
-        if (!(turn(last, first, p, normal) > 0)) {
-            left = !left;
-            next = left ? lo + 1 : hi - 1;
-            p = polygon_point(mesh, face, next);
-            if (!(turn(last, first, p, normal) > 0)) return 0;
-        }
-        *out++ = face.index_begin + (uint32_t)(hi % n);
-        *out++ = face.index_begin + (uint32_t)(lo % n);
-        *out++ = face.index_begin + (uint32_t)(next % n);
-        if (left) {
-            ++lo;
-            first = p;
-        } else {
-            --hi;
-        }
-    }
-    return 1;
+    return sweep_chain(out, whole);
 }
 
 UL_API int UL_CALL ul_mesh_triangles(void *handle, int mesh_index, int *out, uint8_t *quad_start, int triangleCapacity)

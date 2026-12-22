@@ -111,6 +111,9 @@ public static class DeformedProbe
             for (int reverse = 0; reverse < 2; reverse++)
                 VerifyWeld($"NgonAxis{axis}_{reverse}", 7, 5);
         VerifyWeld("NgonLarge", 384, 382);
+        foreach (int n in new[] { 12, 20 })
+            foreach (int offset in new[] { 0, 1, 2, n / 2 - 1, n / 2, n - 1 })
+                VerifyWeld($"NgonCut{n}_{offset}", n, n - 2);
         NumericChecks.Report("ngons");
     }
 
