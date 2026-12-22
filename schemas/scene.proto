@@ -19,6 +19,26 @@ message Scene {
   string asset_guid = 5; // Optional, for transferring linked assets together.
   repeated unilacrum.yaml.v1.Document settings = 6; // 1.5. Scene-global settings in source order.
   repeated unilacrum.behaviour.v1.BehaviourSchema behaviours = 7; // 1.6. One per distinct resolved script.
+  repeated Animation animations = 8; // 1.10. Sampled animation clips in source order.
+}
+
+message Animation {
+  string name = 1;
+  double start_time = 2; // Source start time in seconds.
+  double duration = 3; // Length in seconds, with an explicit sample at the end.
+  double frame_rate = 4;
+  repeated TransformTrack transforms = 5;
+  repeated BlendShapeTrack blend_shapes = 6;
+
+  message TransformTrack {
+    string node_id = 1;
+    repeated float samples = 2; // Each sample is position xyz, rotation xyzw, scale xyz.
+  }
+  message BlendShapeTrack {
+    string node_id = 1;
+    string shape_name = 2;
+    repeated float samples = 3; // Renderer weights in percent.
+  }
 }
 
 // 1.4. Preserve the source relationship without loading or flattening the asset.

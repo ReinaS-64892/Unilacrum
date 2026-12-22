@@ -1,0 +1,125 @@
+using System.IO.Compression;
+using System.Numerics;
+using Unilacrum;
+using Xunit;
+
+public class AnimationTests
+{
+    [Theory]
+    [InlineData(0, 24, 1)]
+    [InlineData(1, 24, 25)]
+    [InlineData(1.000000001, 24, 25)]
+    [InlineData(1.25, 2, 4)]
+    [InlineData(.000001, 2, 2)]
+    public void SampleCountIncludesAnExplicitEnd(double duration, double rate, int count)
+    {
+        Assert.Equal(count, SceneAnimation.GetSampleCount(duration, rate));
+    }
+
+    [Fact]
+    public void SamplingClampsAndInterpolatesTheShortFinalInterval()
+    {
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2);
+        var transforms = new TransformTrack("model", [
+            Pose(0), Pose(2), Pose(4), new SceneTransformSample(new Vector3(8, 0, 0), rotation, new Vector3(3))]);
+        var shapes = new BlendShapeTrack("model", "smile", [0, 20, 40, 80]);
+        var clip = new SceneAnimation("clip", 7, 1.25, 2, [transforms], [shapes]);
+
+        Assert.Equal(4, clip.SampleCount);
+        Assert.Equal(Vector3.Zero, clip.Sample(transforms, -10).Position);
+        Assert.Equal(new Vector3(3, 0, 0), clip.Sample(transforms, .75).Position);
+        var sample = clip.Sample(transforms, 1.125);
+        Assert.Equal(new Vector3(6, 0, 0), sample.Position);
+        Assert.Equal(new Vector3(2), sample.Scale);
+        var rotated = Vector3.Transform(Vector3.UnitX, sample.Rotation);
+        float half = MathF.Sqrt(.5f);
+        Assert.InRange(Vector3.Distance(new Vector3(half, half, 0), rotated), 0, 1e-6f);
+        Assert.Equal(rotation, clip.Sample(transforms, 1.25).Rotation);
+        Assert.Equal(60f, clip.Sample(shapes, 1.125));
+        Assert.Equal(80f, clip.Sample(shapes, 10));
+    }
+
+    [Fact]
+    public void ProtobufPreservesClipsAndDuplicateNames()
+    {
+        var scene = new SceneDocument();
+        Assert.Empty(scene.Animations);
+        var transforms = new TransformTrack("model", [Pose(0), Pose(1), Pose(2)]);
+        var shapes = new BlendShapeTrack("model", "smile", [-5, 20, 150]);
+        scene.AddAnimation(new SceneAnimation("take", -5, 1, 2, [transforms], [shapes]));
+        scene.AddAnimation(new SceneAnimation("take", 5, 0, 30, [new TransformTrack("model", [Pose(3)])]));
+        AddModel(scene);
+
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var archive = new ZipArchive(bytes, ZipArchiveMode.Read, leaveOpen: true))
+        using (var manifest = archive.GetEntry("manifest.pb")!.Open())
+        {
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 10 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        Assert.Equal(new[] { "take", "take" }, copy.Animations.Select(clip => clip.Name));
+        var first = copy.Animations[0];
+        Assert.Equal(-5d, first.StartTime);
+        Assert.Equal(1d, first.Duration);
+        Assert.Equal(2d, first.FrameRate);
+        var restoredTransform = Assert.Single(first.Transforms);
+        Assert.Equal("model", restoredTransform.NodeId);
+        Assert.Equal(transforms.Samples.Select(s => s.Position), restoredTransform.Samples.Select(s => s.Position));
+        Assert.Equal(transforms.Samples.Select(s => s.Rotation), restoredTransform.Samples.Select(s => s.Rotation));
+        Assert.Equal(transforms.Samples.Select(s => s.Scale), restoredTransform.Samples.Select(s => s.Scale));
+        var restoredShape = Assert.Single(first.BlendShapes);
+        Assert.Equal("model", restoredShape.NodeId);
+        Assert.Equal("smile", restoredShape.ShapeName);
+        Assert.Equal(shapes.Samples, restoredShape.Samples);
+        var second = copy.Animations[1];
+        Assert.Equal(Pose(3).Position, second.Sample(Assert.Single(second.Transforms), 12).Position);
+    }
+
+    [Fact]
+    public void RejectsInvalidTimingDuplicateTracksAndInvalidSamples()
+    {
+        Assert.Throws<InvalidDataException>(() => SceneAnimation.GetSampleCount(double.NaN, 24));
+        Assert.Throws<InvalidDataException>(() => SceneAnimation.GetSampleCount(-1, 24));
+        Assert.Throws<InvalidDataException>(() => SceneAnimation.GetSampleCount(1, 0));
+        Assert.Throws<InvalidDataException>(() => SceneAnimation.GetSampleCount(1, double.PositiveInfinity));
+        Assert.Throws<InvalidDataException>(() => SceneAnimation.GetSampleCount(1, int.MaxValue));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", double.NaN, 0, 1, []));
+
+        var transform = new TransformTrack("model", [Pose(0)]);
+        var blend = new BlendShapeTrack("model", "smile", [0]);
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", 0, 1, 1, [transform]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", 0, 0, 1, [transform, transform]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", 0, 0, 1, [], [blend, blend]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", 0, 0, 1,
+            [new TransformTrack("model", [new SceneTransformSample(Vector3.Zero, default, Vector3.One)])]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("clip", 0, 0, 1, [],
+            [new BlendShapeTrack("model", "smile", [float.NaN])]));
+    }
+
+    [Fact]
+    public void RejectsUnresolvedNodeAndBlendShapeTargets()
+    {
+        var scene = new SceneDocument();
+        scene.AddAnimation(new SceneAnimation("clip", 0, 0, 1, [new TransformTrack("model", [Pose(0)])],
+            [new BlendShapeTrack("model", "missing", [0])]));
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        AddModel(scene);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    private static SceneTransformSample Pose(float x) =>
+        new(new Vector3(x, 0, 0), Quaternion.Identity, Vector3.One);
+
+    private static void AddModel(SceneDocument scene)
+    {
+        var node = scene.AddNode("model", "Model");
+        node.MeshId = scene.AddMesh("mesh", [Vector3.Zero, Vector3.UnitY, Vector3.UnitX], [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("mat", Vector3.One).Id;
+        node.SetDeformation([], [], [new SceneBlendFrame("smile", 100, [Vector3.Zero, Vector3.Zero, Vector3.Zero])]);
+    }
+}

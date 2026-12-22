@@ -52,6 +52,8 @@ namespace Unilacrum.AssetBundle
                 throw new ArgumentOutOfRangeException(nameof(target));
             Target = target;
             var ordered = scene.Validate();
+            if (scene.Animations.Count != 0)
+                throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)
                 throw new NotSupportedException("Scene settings and prefab instances are not supported.");
             if (ordered.Count(n => n.ParentId == null) != 1)

@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using Google.Protobuf.Collections;
+
+namespace Unilacrum
+{
+    public readonly struct SceneTransformSample
+    {
+        public Vector3 Position { get; }
+        public Quaternion Rotation { get; }
+        public Vector3 Scale { get; }
+
+        public SceneTransformSample(Vector3 position, Quaternion rotation, Vector3 scale)
+        {
+            Position = position;
+            Rotation = rotation;
+            Scale = scale;
+        }
+    }
+
+    public sealed class TransformTrack
+    {
+        public string NodeId { get; }
+        public IReadOnlyList<SceneTransformSample> Samples { get; }
+
+        public TransformTrack(string nodeId, IEnumerable<SceneTransformSample> samples)
+        {
+            NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
+            Samples = Array.AsReadOnly(samples.ToArray());
+        }
+    }
+
+    public sealed class BlendShapeTrack
+    {
+        public string NodeId { get; }
+        public string ShapeName { get; }
+        public IReadOnlyList<float> Samples { get; }
+
+        public BlendShapeTrack(string nodeId, string shapeName, IEnumerable<float> samples)
+        {
+            NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
+            ShapeName = shapeName ?? throw new ArgumentNullException(nameof(shapeName));
+            Samples = Array.AsReadOnly(samples.ToArray());
+        }
+    }
+
+    public sealed class SceneAnimation
+    {
+        private const int TransformWidth = 10;
+
+        public string Name { get; }
+        public double StartTime { get; }
+        public double Duration { get; }
+        public double FrameRate { get; }
+        public IReadOnlyList<TransformTrack> Transforms { get; }
+        public IReadOnlyList<BlendShapeTrack> BlendShapes { get; }
+        public int SampleCount { get; }
+
+        public SceneAnimation(string name, double startTime, double duration, double frameRate,
+            IEnumerable<TransformTrack> transforms, IEnumerable<BlendShapeTrack>? blendShapes = null)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(startTime))
+                throw new InvalidDataException("An animation must have a name and a finite start time.");
+            Name = name;
+            StartTime = startTime;
+            Duration = duration;
+            FrameRate = frameRate;
+            SampleCount = GetSampleCount(duration, frameRate);
+            Transforms = Array.AsReadOnly(transforms.ToArray());
+            BlendShapes = blendShapes == null ? Array.Empty<BlendShapeTrack>() : Array.AsReadOnly(blendShapes.ToArray());
+            ValidateTracks();
+        }
+
+        public static int GetSampleCount(double duration, double frameRate)
+        {
+            if (!double.IsFinite(duration) || duration < 0 || !double.IsFinite(frameRate) || frameRate <= 0)
+                throw new InvalidDataException("Animation duration must be nonnegative and frame rate must be positive and finite.");
+            double intervals = Math.Ceiling(duration * frameRate - 1e-7);
+            if (intervals > int.MaxValue - 1)
+                throw new InvalidDataException("Animation has too many samples.");
+            return (int)intervals + 1;
+        }
+
+        public SceneTransformSample Sample(TransformTrack track, double time)
+        {
+            var (first, second, amount) = SampleInterval(time, track.Samples.Count);
+            var start = track.Samples[first];
+            if (first == second || amount == 0) return start;
+            var end = track.Samples[second];
+            if (amount == 1) return end;
+            return new SceneTransformSample(Lerp(start.Position, end.Position, amount),
+                Quaternion.Slerp(start.Rotation, end.Rotation, (float)amount), Lerp(start.Scale, end.Scale, amount));
+        }
+
+        public float Sample(BlendShapeTrack track, double time)
+        {
+            var (first, second, amount) = SampleInterval(time, track.Samples.Count);
+            return Lerp(track.Samples[first], track.Samples[second], amount);
+        }
+
+        private (int First, int Second, double Amount) SampleInterval(double time, int count)
+        {
+            if (double.IsNaN(time)) throw new ArgumentOutOfRangeException(nameof(time));
+            if (count != SampleCount) throw new InvalidDataException("Track length does not match the animation sample grid.");
+            if (time <= 0 || count == 1) return (0, 0, 0);
+            if (time >= Duration) return (count - 1, count - 1, 0);
+            int first = Math.Min((int)Math.Floor(time * FrameRate), count - 2);
+            double start = first / FrameRate;
+            double end = first == count - 2 ? Duration : (first + 1) / FrameRate;
+            return (first, first + 1, Math.Clamp((time - start) / (end - start), 0, 1));
+        }
+
+        private static float Lerp(float start, float end, double amount) => (float)((1 - amount) * start + amount * end);
+
+        private static Vector3 Lerp(Vector3 start, Vector3 end, double amount) =>
+            new Vector3(Lerp(start.X, end.X, amount), Lerp(start.Y, end.Y, amount), Lerp(start.Z, end.Z, amount));
+
+        private void ValidateTracks()
+        {
+            var transformTargets = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var track in Transforms)
+            {
+                if (string.IsNullOrWhiteSpace(track.NodeId) || !transformTargets.Add(track.NodeId) || track.Samples.Count != SampleCount)
+                    throw new InvalidDataException($"Invalid transform track for '{track.NodeId}' in animation '{Name}'.");
+                foreach (var sample in track.Samples)
+                    if (!Finite(sample.Position) || !Finite(sample.Scale) ||
+                        !(Math.Abs(sample.Rotation.LengthSquared() - 1) <= 0.0001f))
+                        throw new InvalidDataException($"Invalid transform sample for '{track.NodeId}' in animation '{Name}'.");
+            }
+            var shapeTargets = new HashSet<(string NodeId, string ShapeName)>();
+            foreach (var track in BlendShapes)
+            {
+                if (string.IsNullOrWhiteSpace(track.NodeId) || string.IsNullOrWhiteSpace(track.ShapeName) ||
+                    !shapeTargets.Add((track.NodeId, track.ShapeName)) || track.Samples.Count != SampleCount ||
+                    !track.Samples.All(float.IsFinite))
+                    throw new InvalidDataException($"Invalid blend shape track '{track.ShapeName}' for '{track.NodeId}' in animation '{Name}'.");
+            }
+        }
+
+        private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+        internal static SceneAnimation FromWire(Wire.Animation data) =>
+            new SceneAnimation(data.Name, data.StartTime, data.Duration, data.FrameRate,
+                data.Transforms.Select(track => new TransformTrack(track.NodeId, ReadTransforms(track.Samples))),
+                data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)));
+
+        private static IEnumerable<SceneTransformSample> ReadTransforms(RepeatedField<float> samples)
+        {
+            if (samples.Count % TransformWidth != 0)
+                throw new InvalidDataException("Expected ten components in each animation transform sample.");
+            for (int i = 0; i < samples.Count; i += TransformWidth)
+                yield return new SceneTransformSample(new Vector3(samples[i], samples[i + 1], samples[i + 2]),
+                    new Quaternion(samples[i + 3], samples[i + 4], samples[i + 5], samples[i + 6]),
+                    new Vector3(samples[i + 7], samples[i + 8], samples[i + 9]));
+        }
+
+        internal Wire.Animation ToWire()
+        {
+            var data = new Wire.Animation { Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate };
+            foreach (var track in Transforms)
+            {
+                var entry = new Wire.Animation.Types.TransformTrack { NodeId = track.NodeId };
+                foreach (var sample in track.Samples)
+                {
+                    var position = sample.Position;
+                    var rotation = sample.Rotation;
+                    var scale = sample.Scale;
+                    entry.Samples.Add(position.X);
+                    entry.Samples.Add(position.Y);
+                    entry.Samples.Add(position.Z);
+                    entry.Samples.Add(rotation.X);
+                    entry.Samples.Add(rotation.Y);
+                    entry.Samples.Add(rotation.Z);
+                    entry.Samples.Add(rotation.W);
+                    entry.Samples.Add(scale.X);
+                    entry.Samples.Add(scale.Y);
+                    entry.Samples.Add(scale.Z);
+                }
+                data.Transforms.Add(entry);
+            }
+            foreach (var track in BlendShapes)
+            {
+                var entry = new Wire.Animation.Types.BlendShapeTrack { NodeId = track.NodeId, ShapeName = track.ShapeName };
+                entry.Samples.AddRange(track.Samples);
+                data.BlendShapes.Add(entry);
+            }
+            return data;
+        }
+    }
+
+    public sealed partial class SceneDocument
+    {
+        private readonly List<SceneAnimation> animations = new();
+        public IReadOnlyList<SceneAnimation> Animations { get; }
+
+        public void AddAnimation(SceneAnimation clip)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            Data.Animations.Add(clip.ToWire());
+            animations.Add(clip);
+            if (Manifest.Minor < 10) Manifest.Minor = 10;
+        }
+
+        private void ValidateAnimations()
+        {
+            if (animations.Count == 0) return;
+            var targets = nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+            foreach (var clip in animations)
+            {
+                foreach (var track in clip.Transforms)
+                    if (!targets.ContainsKey(track.NodeId))
+                        throw new InvalidDataException($"Unresolved transform target '{track.NodeId}' in animation '{clip.Name}'.");
+                foreach (var track in clip.BlendShapes)
+                    if (!targets.TryGetValue(track.NodeId, out var node) || node.Deformation == null ||
+                        !node.Deformation.Frames.Any(frame => frame.Name == track.ShapeName))
+                        throw new InvalidDataException($"Unresolved blend shape '{track.ShapeName}' on '{track.NodeId}' in animation '{clip.Name}'.");
+            }
+            if (Manifest.Minor < 10) Manifest.Minor = 10;
+        }
+    }
+}

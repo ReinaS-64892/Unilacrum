@@ -12,11 +12,56 @@ namespace Unilacrum.Unity
     {
         public IReadOnlyList<GameObject> Roots { get; }
         public IReadOnlyDictionary<string, GameObject> IdMap { get; }
+        public IReadOnlyList<SceneAnimation> Animations { get; }
 
         private readonly Dictionary<string, Mesh> meshes = new();
         private readonly List<Mesh> deformedMeshes = new();
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
+
+        public void SampleAnimation(SceneAnimation clip, double time)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            if (!double.IsFinite(time)) throw new ArgumentOutOfRangeException(nameof(time));
+
+            GameObject Resolve(string id)
+            {
+                if (IdMap.TryGetValue(id, out var obj) && obj) return obj;
+                throw new InvalidOperationException($"Animation target '{id}' is missing from the exported scene.");
+            }
+
+            var transforms = new List<(Transform Target, Vector3 Position, Quaternion Rotation, Vector3 Scale)>();
+            foreach (var track in clip.Transforms)
+            {
+                var target = Resolve(track.NodeId).transform;
+                var sample = clip.Sample(track, time);
+                var p = sample.Position;
+                var q = sample.Rotation;
+                var s = sample.Scale;
+                transforms.Add((target, new Vector3(p.X, p.Y, p.Z),
+                    new Quaternion(q.X, q.Y, q.Z, q.W), new Vector3(s.X, s.Y, s.Z)));
+            }
+
+            var weights = new List<(SkinnedMeshRenderer Renderer, int Index, float Weight)>();
+            foreach (var track in clip.BlendShapes)
+            {
+                var renderer = Resolve(track.NodeId).GetComponent<SkinnedMeshRenderer>();
+                var mesh = renderer ? renderer.sharedMesh : null;
+                int index = mesh ? mesh.GetBlendShapeIndex(track.ShapeName) : -1;
+                if (index < 0)
+                    throw new InvalidOperationException($"Blend shape '{track.ShapeName}' is missing on animation target '{track.NodeId}'.");
+                weights.Add((renderer, index, clip.Sample(track, time)));
+            }
+
+            foreach (var (target, position, rotation, scale) in transforms)
+            {
+                target.localPosition = position;
+                target.localRotation = rotation;
+                target.localScale = scale;
+            }
+            foreach (var (renderer, index, weight) in weights) renderer.SetBlendShapeWeight(index, weight);
+        }
 
         internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader)
         {
@@ -176,10 +221,12 @@ namespace Unilacrum.Unity
             else UnityEngine.Object.DestroyImmediate(obj);
         }
 
-        internal ExportResult(List<GameObject> roots, Dictionary<string, GameObject> map)
+        internal ExportResult(List<GameObject> roots, Dictionary<string, GameObject> map,
+            IReadOnlyList<SceneAnimation> animations)
         {
             Roots = roots.AsReadOnly();
             IdMap = map;
+            Animations = animations;
         }
     }
 
@@ -225,7 +272,7 @@ namespace Unilacrum.Unity
             }
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
-            var result = new ExportResult(roots, map);
+            var result = new ExportResult(roots, map, scene.Animations);
             var meshes = scene.Meshes;
             var materials = scene.Materials;
             if (!shader && meshes.Count != 0)

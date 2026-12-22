@@ -137,6 +137,8 @@ namespace Unilacrum
             foreach (var item in data.PrefabInstances) prefabs.Add(new ScenePrefabInstance(item));
             foreach (var node in data.Nodes) nodes.Add(new SceneNode(this, node));
             Nodes = nodes.AsReadOnly();
+            Animations = animations.AsReadOnly();
+            foreach (var clip in data.Animations) animations.Add(SceneAnimation.FromWire(clip));
         }
 
         public SceneNode AddNode(string id, string name, string? parentId = null)
@@ -184,6 +186,7 @@ namespace Unilacrum
             if (ordered.Count != nodes.Count) throw new InvalidDataException("Hierarchy cycle.");
             ValidatePrefabs();
             ValidateDeformations(ids);
+            ValidateAnimations();
             return ordered;
         }
 
