@@ -53,6 +53,7 @@ message Node {
   int32 layer = 15; // layer index, 0..31
   uint32 static_flags = 16; // preserve unknown bits
   sint64 prefab_parent_file_id = 17; // 1.4. Added under a stripped Transform
+  repeated string extra_material_ids = 18; // 1.8. Slots after material_id, in submesh order.
 }
 
 // Added in 1.1. An empty pair of references means a transform-only node.
@@ -65,6 +66,13 @@ message Mesh {
   repeated float tangents = 5; // packed xyzw, where w is the handedness
   repeated float colors = 6; // packed rgba
   repeated float uv0 = 7; // packed uv
+  repeated int32 sub_mesh_index_counts = 8; // 1.8. Consecutive ranges in triangles, empty for one range.
+  repeated UvChannel additional_uvs = 9; // 1.8. UV1 through UV7.
+
+  message UvChannel {
+    uint32 channel = 1;
+    repeated float values = 2; // packed uv
+  }
 }
 message Material {
   string id = 1;

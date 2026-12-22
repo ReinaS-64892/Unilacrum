@@ -31,6 +31,8 @@ public class ResourceTests
             var restored = copy.Meshes[node.MeshId];
             Assert.Equal(Points, restored.Vertices);
             Assert.Equal(new[] { 0, 1, 2 }, restored.Triangles);
+            Assert.Equal(new[] { 3 }, restored.SubMeshIndexCounts);
+            Assert.Equal(new[] { mat.Id }, node.MaterialIds);
             Assert.Empty(restored.Normals);
             Assert.Empty(restored.Tangents);
             Assert.Empty(restored.Colors);
@@ -52,16 +54,7 @@ public class ResourceTests
 
         using var bytes = new MemoryStream();
         ScenePackage.Write(bytes, scene);
-        bytes.Position = 0;
-        using (var archive = new ZipArchive(bytes, ZipArchiveMode.Read, leaveOpen: true))
-        using (var manifest = archive.GetEntry("manifest.pb")!.Open())
-        {
-            var prefix = new byte[4];
-            manifest.ReadExactly(prefix);
-            Assert.Equal(new byte[] { 8, 1, 16, 7 }, prefix);
-        }
-        bytes.Position = 0;
-        var copy = ScenePackage.Read(bytes);
+        var copy = ReadPackage(bytes, 7);
         var all = copy.Meshes["all"];
         Assert.Equal(normals, all.Normals);
         Assert.Equal(tangents, all.Tangents);
@@ -72,6 +65,95 @@ public class ResourceTests
         Assert.Empty(uv.Tangents);
         Assert.Empty(uv.Colors);
         Assert.Equal(uv0, uv.UV0);
+    }
+
+    [Fact]
+    public void SubMeshesMaterialsAndSparseUVsSurviveExchange()
+    {
+        var scene = new SceneDocument();
+        int[] triangles = [0, 1, 2, 2, 1, 0];
+        int[] counts = [3, 0, 3];
+        Vector2[] uv1 = [new(1, .1f), new(1, .2f), new(1, .3f)];
+        Vector2[] uv7 = [new(7, .1f), new(7, .2f), new(7, .3f)];
+        scene.AddMesh("mesh", Points, triangles, null, null, null, null, counts,
+            new Dictionary<int, IReadOnlyList<Vector2>> { [7] = uv7, [1] = uv1 });
+        scene.AddMaterial("red", Vector3.UnitX);
+        scene.AddMaterial("blue", Vector3.UnitZ);
+        var node = scene.AddNode("a", "A");
+        node.MeshId = "mesh";
+        node.SetMaterials(["red", "blue", "red"]);
+
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 8);
+        var mesh = copy.Meshes["mesh"];
+        var restored = Assert.Single(copy.Nodes);
+        Assert.Equal(triangles, mesh.Triangles);
+        Assert.Equal(counts, mesh.SubMeshIndexCounts);
+        Assert.Empty(mesh.UV0);
+        Assert.Equal(uv1, mesh.GetUVs(1));
+        Assert.Empty(mesh.GetUVs(2));
+        Assert.Equal(uv7, mesh.GetUVs(7));
+        Assert.Throws<ArgumentOutOfRangeException>(() => mesh.GetUVs(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => mesh.GetUVs(8));
+        Assert.Equal("red", restored.MaterialId);
+        Assert.Equal(new[] { "red", "blue", "red" }, restored.MaterialIds);
+        restored.MaterialId = "blue";
+        Assert.Equal(new[] { "blue" }, restored.MaterialIds);
+        restored.SetMaterials([]);
+        Assert.Empty(restored.MaterialIds);
+    }
+
+    [Fact]
+    public void InvalidSubMeshCountsAndAdditionalUVsAreRejected()
+    {
+        var scene = new SceneDocument();
+        int[] triangles = [0, 1, 2];
+        foreach (int[] counts in new[] { new[] { -3, 6 }, new[] { 2, 1 }, new[] { 0 }, new[] { 6 } })
+            Assert.Throws<InvalidDataException>(() =>
+                scene.AddMesh("m", Points, triangles, null, null, null, null, counts, null));
+        foreach (int channel in new[] { 0, 8 })
+            Assert.Throws<InvalidDataException>(() =>
+                scene.AddMesh("m", Points, triangles, null, null, null, null, null,
+                    new Dictionary<int, IReadOnlyList<Vector2>> { [channel] = [Vector2.Zero] }));
+        foreach (Vector2[] uvs in new[] { new[] { Vector2.Zero },
+            new[] { Vector2.Zero, new Vector2(0, float.NaN), Vector2.Zero } })
+            Assert.Throws<InvalidDataException>(() =>
+                scene.AddMesh("m", Points, triangles, null, null, null, null, null,
+                    new Dictionary<int, IReadOnlyList<Vector2>> { [1] = uvs }));
+        Assert.Empty(scene.Meshes);
+    }
+
+    [Fact]
+    public void EachEmbeddedSubMeshRequiresOneResolvedMaterial()
+    {
+        var scene = new SceneDocument();
+        scene.AddMesh("mesh", Points, [0, 1, 2, 2, 1, 0], null, null, null, null, [3, 3], null);
+        scene.AddMaterial("red", Vector3.UnitX);
+        var node = scene.AddNode("a", "A");
+        node.MeshId = "mesh";
+        node.MaterialId = "red";
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.SetMaterials(["red", "red", "red"]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.SetMaterials(["red", "missing"]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.SetMaterials(["red", "red"]);
+        Assert.Single(scene.Validate());
+    }
+
+    private static SceneDocument ReadPackage(MemoryStream bytes, byte minor)
+    {
+        bytes.Position = 0;
+        using (var archive = new ZipArchive(bytes, ZipArchiveMode.Read, leaveOpen: true))
+        using (var manifest = archive.GetEntry("manifest.pb")!.Open())
+        {
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, minor }, prefix);
+        }
+        bytes.Position = 0;
+        return ScenePackage.Read(bytes);
     }
 
     [Fact]

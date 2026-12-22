@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Google.Protobuf.Collections;
 
@@ -31,7 +32,39 @@ namespace Unilacrum
         public uint StaticFlags { get => Data.StaticFlags; set => Data.StaticFlags = value; }
 
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
-        public string MaterialId { get => Data.MaterialId; set => Data.MaterialId = value; }
+        public string MaterialId
+        {
+            get => Data.MaterialId;
+            set
+            {
+                Data.MaterialId = value;
+                Data.ExtraMaterialIds.Clear();
+            }
+        }
+
+        public IReadOnlyList<string> MaterialIds
+        {
+            get
+            {
+                if (Data.MaterialId.Length == 0 && Data.ExtraMaterialIds.Count == 0)
+                    return Array.Empty<string>();
+                var ids = new string[1 + Data.ExtraMaterialIds.Count];
+                ids[0] = Data.MaterialId;
+                Data.ExtraMaterialIds.CopyTo(ids, 1);
+                return Array.AsReadOnly(ids);
+            }
+        }
+
+        public void SetMaterials(IEnumerable<string> materialIds)
+        {
+            var ids = materialIds.ToArray();
+            foreach (var id in ids)
+                if (string.IsNullOrWhiteSpace(id))
+                    throw new InvalidDataException($"Empty material ID on '{Id}'.");
+            MaterialId = ids.Length == 0 ? "" : ids[0];
+            for (int i = 1; i < ids.Length; i++) Data.ExtraMaterialIds.Add(ids[i]);
+        }
+
         public string Name { get => Data.Name; set => Data.Name = value; }
         public string? ParentId => Data.ParentId.Length == 0 ? null : Data.ParentId;
 

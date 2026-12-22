@@ -9,16 +9,25 @@ namespace Unilacrum
 {
     public sealed class SceneMesh
     {
+        private readonly IReadOnlyList<Vector2>?[] uvChannels = new IReadOnlyList<Vector2>[8];
+
         public string Id { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> Triangles { get; }
+        public IReadOnlyList<int> SubMeshIndexCounts { get; }
         public IReadOnlyList<Vector3> Normals { get; }
         public IReadOnlyList<Vector4> Tangents { get; }
         public IReadOnlyList<Vector4> Colors { get; }
-        public IReadOnlyList<Vector2> UV0 { get; }
+        public IReadOnlyList<Vector2> UV0 => GetUVs(0);
 
-        internal bool HasVertexAttributes =>
-            Normals.Count != 0 || Tangents.Count != 0 || Colors.Count != 0 || UV0.Count != 0;
+        public IReadOnlyList<Vector2> GetUVs(int channel)
+        {
+            if (channel < 0 || channel >= uvChannels.Length)
+                throw new ArgumentOutOfRangeException(nameof(channel));
+            return uvChannels[channel] ?? Array.Empty<Vector2>();
+        }
+
+        internal uint RequiredMinor { get; }
 
         internal SceneMesh(Wire.Mesh data)
         {
@@ -40,14 +49,41 @@ namespace Unilacrum
                     throw new InvalidDataException($"Invalid index {index} in '{Id}'.");
             Vertices = Array.AsReadOnly(vertices);
             Triangles = new ReadOnlyCollection<int>(data.Triangles);
+            SubMeshIndexCounts = ReadSubMeshes(data.SubMeshIndexCounts);
             Normals = ReadChannel(data.Normals, 3, "normals", (values, i) =>
                 new Vector3(values[i], values[i + 1], values[i + 2]));
             Tangents = ReadChannel(data.Tangents, 4, "tangents", (values, i) =>
                 new Vector4(values[i], values[i + 1], values[i + 2], values[i + 3]));
             Colors = ReadChannel(data.Colors, 4, "colors", (values, i) =>
                 new Vector4(values[i], values[i + 1], values[i + 2], values[i + 3]));
-            UV0 = ReadChannel(data.Uv0, 2, "UV0", (values, i) => new Vector2(values[i], values[i + 1]));
+            uvChannels[0] = ReadUVs(data.Uv0, 0);
+            foreach (var uv in data.AdditionalUvs)
+            {
+                if (uv.Channel == 0 || uv.Channel >= uvChannels.Length || uvChannels[uv.Channel] != null)
+                    throw new InvalidDataException($"Invalid or duplicate UV channel {uv.Channel} in '{Id}'.");
+                uvChannels[uv.Channel] = ReadUVs(uv.Values, uv.Channel);
+            }
+            RequiredMinor = data.SubMeshIndexCounts.Count != 0 || data.AdditionalUvs.Count != 0 ? 8u :
+                Normals.Count != 0 || Tangents.Count != 0 || Colors.Count != 0 || UV0.Count != 0 ? 7u : 1u;
         }
+
+        private IReadOnlyList<int> ReadSubMeshes(RepeatedField<int> counts)
+        {
+            if (counts.Count == 0) return Array.AsReadOnly(new[] { Triangles.Count });
+            int remaining = Triangles.Count;
+            foreach (int count in counts)
+            {
+                if (count < 0 || count % 3 != 0 || count > remaining)
+                    throw new InvalidDataException($"Invalid submesh index count {count} in '{Id}'.");
+                remaining -= count;
+            }
+            if (remaining != 0)
+                throw new InvalidDataException($"Submesh index counts do not cover all triangles in '{Id}'.");
+            return new ReadOnlyCollection<int>(counts);
+        }
+
+        private IReadOnlyList<Vector2> ReadUVs(RepeatedField<float> values, uint channel) =>
+            ReadChannel(values, 2, $"UV{channel}", (entries, i) => new Vector2(entries[i], entries[i + 1]));
 
         private IReadOnlyList<T> ReadChannel<T>(RepeatedField<float> values, int width, string channel,
             Func<RepeatedField<float>, int, T> read)
@@ -101,7 +137,8 @@ namespace Unilacrum
             foreach (var mesh in Data.Meshes)
             {
                 var resource = Register(meshes, mesh.Id, new SceneMesh(mesh));
-                if (resource.HasVertexAttributes && Manifest.Minor < 7) Manifest.Minor = 7;
+                if (resource.RequiredMinor >= 7 && Manifest.Minor < resource.RequiredMinor)
+                    Manifest.Minor = resource.RequiredMinor;
             }
             foreach (var mat in Data.Materials) Register(materials, mat.Id, new SceneMaterial(mat));
         }
@@ -111,7 +148,13 @@ namespace Unilacrum
 
         public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
             IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents = null,
-            IEnumerable<Vector4>? colors = null, IEnumerable<Vector2>? uv0 = null)
+            IEnumerable<Vector4>? colors = null, IEnumerable<Vector2>? uv0 = null) =>
+            AddMesh(id, vertices, triangles, normals, tangents, colors, uv0, null, null);
+
+        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
+            IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents,
+            IEnumerable<Vector4>? colors, IEnumerable<Vector2>? uv0, IEnumerable<int>? subMeshIndexCounts,
+            IReadOnlyDictionary<int, IReadOnlyList<Vector2>>? additionalUVs)
         {
             var data = new Wire.Mesh { Id = id };
             AddVectors(data.Vertices, vertices);
@@ -119,17 +162,31 @@ namespace Unilacrum
             if (normals != null) AddVectors(data.Normals, normals);
             if (tangents != null) AddVectors(data.Tangents, tangents);
             if (colors != null) AddVectors(data.Colors, colors);
-            if (uv0 != null)
-                foreach (var uv in uv0)
+            if (uv0 != null) AddVectors(data.Uv0, uv0);
+            if (subMeshIndexCounts != null) data.SubMeshIndexCounts.AddRange(subMeshIndexCounts);
+            if (additionalUVs != null)
+                foreach (var pair in additionalUVs)
                 {
-                    data.Uv0.Add(uv.X);
-                    data.Uv0.Add(uv.Y);
+                    if (pair.Key < 1 || pair.Key > 7)
+                        throw new InvalidDataException($"Invalid additional UV channel {pair.Key} in '{id}'.");
+                    if (pair.Value.Count == 0) continue;
+                    var channel = new Wire.Mesh.Types.UvChannel { Channel = (uint)pair.Key };
+                    AddVectors(channel.Values, pair.Value);
+                    data.AdditionalUvs.Add(channel);
                 }
             var mesh = Register(meshes, id, new SceneMesh(data));
             Data.Meshes.Add(data);
-            uint minor = mesh.HasVertexAttributes ? 7u : 1u;
-            if (Manifest.Minor < minor) Manifest.Minor = minor;
+            if (Manifest.Minor < mesh.RequiredMinor) Manifest.Minor = mesh.RequiredMinor;
             return mesh;
+        }
+
+        private static void AddVectors(RepeatedField<float> values, IEnumerable<Vector2> vectors)
+        {
+            foreach (var v in vectors)
+            {
+                values.Add(v.X);
+                values.Add(v.Y);
+            }
         }
 
         private static void AddVectors(RepeatedField<float> values, IEnumerable<Vector3> vectors)
@@ -166,9 +223,16 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
-                if (node.MeshId.Length == 0 && node.MaterialId.Length == 0) continue;
-                if (!meshes.ContainsKey(node.MeshId) || !materials.ContainsKey(node.MaterialId))
-                    throw new InvalidDataException($"Unresolved mesh/material on '{node.Id}': '{node.MeshId}', '{node.MaterialId}'.");
+                var slots = node.MaterialIds;
+                if (node.MeshId.Length == 0 && slots.Count == 0) continue;
+                if (!meshes.TryGetValue(node.MeshId, out var mesh))
+                    throw new InvalidDataException($"Unresolved mesh '{node.MeshId}' on '{node.Id}'.");
+                if (slots.Count != mesh.SubMeshIndexCounts.Count)
+                    throw new InvalidDataException($"Expected one material per submesh on '{node.Id}'.");
+                foreach (string id in slots)
+                    if (!materials.ContainsKey(id))
+                        throw new InvalidDataException($"Unresolved material '{id}' on '{node.Id}'.");
+                if (slots.Count > 1 && Manifest.Minor < 8) Manifest.Minor = 8;
             }
         }
     }

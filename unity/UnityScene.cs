@@ -17,7 +17,7 @@ namespace Unilacrum.Unity
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
 
-        internal void Attach(GameObject obj, SceneMesh source, SceneMaterial color, Shader shader)
+        internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader)
         {
             if (!meshes.TryGetValue(source.Id, out var mesh))
             {
@@ -33,7 +33,15 @@ namespace Unilacrum.Unity
                     positions[i] = new Vector3(v.X, v.Y, v.Z);
                 }
                 mesh.vertices = positions;
-                mesh.triangles = source.Triangles.ToArray();
+                var triangles = source.Triangles.ToArray();
+                mesh.subMeshCount = source.SubMeshIndexCounts.Count;
+                int start = 0;
+                for (int i = 0; i < mesh.subMeshCount; i++)
+                {
+                    int count = source.SubMeshIndexCounts[i];
+                    if (count != 0) mesh.SetTriangles(triangles, start, count, i, calculateBounds: false);
+                    start += count;
+                }
                 if (source.Normals.Count != 0)
                     mesh.normals = source.Normals.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
                 else
@@ -42,10 +50,21 @@ namespace Unilacrum.Unity
                     mesh.tangents = source.Tangents.Select(v => new Vector4(v.X, v.Y, v.Z, v.W)).ToArray();
                 if (source.Colors.Count != 0)
                     mesh.colors = source.Colors.Select(v => new Color(v.X, v.Y, v.Z, v.W)).ToArray();
-                if (source.UV0.Count != 0)
-                    mesh.uv = source.UV0.Select(v => new Vector2(v.X, v.Y)).ToArray();
+                for (int channel = 0; channel < 8; channel++)
+                {
+                    var uvs = source.GetUVs(channel);
+                    if (uvs.Count != 0)
+                        mesh.SetUVs(channel, uvs.Select(v => new Vector2(v.X, v.Y)).ToArray());
+                }
                 mesh.RecalculateBounds();
             }
+            var slots = colors.Select(color => GetMaterial(color, shader)).ToArray();
+            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
+            obj.AddComponent<MeshRenderer>().sharedMaterials = slots;
+        }
+
+        private Material GetMaterial(SceneMaterial color, Shader shader)
+        {
             if (!materials.TryGetValue(color.Id, out var material))
             {
                 if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
@@ -58,8 +77,7 @@ namespace Unilacrum.Unity
                 var rgb = color.BaseColor;
                 material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, 1));
             }
-            obj.AddComponent<MeshFilter>().sharedMesh = mesh;
-            obj.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return material;
         }
 
         public void Dispose()
@@ -154,7 +172,7 @@ namespace Unilacrum.Unity
                     t.localRotation = new Quaternion(q.X, q.Y, q.Z, q.W);
                     t.localScale = new Vector3(s.X, s.Y, s.Z);
                     if (node.MeshId.Length != 0)
-                        result.Attach(obj, meshes[node.MeshId], materials[node.MaterialId], shader);
+                        result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader);
                     else if (node.LinkedRendering is { } link)
                         AttachLinks(obj, link, resolve);
                 }

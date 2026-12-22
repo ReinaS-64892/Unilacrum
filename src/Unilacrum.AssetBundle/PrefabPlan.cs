@@ -17,19 +17,20 @@ namespace Unilacrum.AssetBundle
         public long MeshFilter { get; }
         public long MeshRenderer { get; }
         public long Mesh { get; }
-        public long Material { get; }
+        public IReadOnlyList<long> MaterialSlots { get; }
+        public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long material)
+        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots)
         {
             GameObject = gameObject;
             Transform = gameObject + 1;
             ParentTransform = parent;
+            MaterialSlots = Array.AsReadOnly(materialSlots);
             if (mesh != 0)
             {
                 MeshFilter = gameObject + 2;
                 MeshRenderer = gameObject + 3;
                 Mesh = mesh;
-                Material = material;
             }
         }
     }
@@ -75,7 +76,7 @@ namespace Unilacrum.AssetBundle
                 long gameObject = next;
                 next += node.MeshId.Length == 0 ? 2 : 4;
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent,
-                    Resource(meshes, node.MeshId), Resource(materials, node.MaterialId)));
+                    Resource(meshes, node.MeshId), node.MaterialIds.Select(id => Resource(materials, id)).ToArray()));
             }
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);
