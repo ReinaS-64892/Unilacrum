@@ -105,10 +105,18 @@ namespace Unilacrum
     {
         public string Id { get; }
         public Vector3 BaseColor { get; }
+        public ResourceReference? External { get; }
 
         internal SceneMaterial(Wire.Material data)
         {
             Id = data.Id;
+            if (data.External is { } link)
+            {
+                External = new ResourceReference(ComponentValue.Reference(link.FileId, link.Guid, link.Type));
+                if (External.IsNull || External.IsLocal || link.Type < 0 || data.BaseColor.Count != 0)
+                    throw new InvalidDataException("Invalid external material.");
+                return;
+            }
             var rgb = data.BaseColor;
             if (rgb.Count != 3) throw new InvalidDataException($"Expected RGB on '{Id}'.");
             foreach (float channel in rgb)
@@ -140,7 +148,11 @@ namespace Unilacrum
                 if (resource.RequiredMinor >= 7 && Manifest.Minor < resource.RequiredMinor)
                     Manifest.Minor = resource.RequiredMinor;
             }
-            foreach (var mat in Data.Materials) Register(materials, mat.Id, new SceneMaterial(mat));
+            foreach (var mat in Data.Materials)
+            {
+                Register(materials, mat.Id, new SceneMaterial(mat));
+                if (mat.External != null && Manifest.Minor < 11) Manifest.Minor = 11;
+            }
         }
 
         public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles) =>
@@ -216,6 +228,19 @@ namespace Unilacrum
             var mat = Register(materials, id, new SceneMaterial(data));
             Data.Materials.Add(data);
             if (Manifest.Minor < 1) Manifest.Minor = 1;
+            return mat;
+        }
+
+        public SceneMaterial AddExternalMaterial(string id, string guid, long fileId, int type = 2)
+        {
+            var data = new Wire.Material
+            {
+                Id = id,
+                External = new Wire.Material.Types.External { Guid = guid, FileId = fileId, Type = type }
+            };
+            var mat = Register(materials, id, new SceneMaterial(data));
+            Data.Materials.Add(data);
+            if (Manifest.Minor < 11) Manifest.Minor = 11;
             return mat;
         }
 

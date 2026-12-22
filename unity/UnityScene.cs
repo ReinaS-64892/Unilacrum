@@ -187,8 +187,15 @@ namespace Unilacrum.Unity
             return mesh;
         }
 
+        internal Func<ResourceReference, UnityEngine.Object> ResolveMaterial { private get; set; }
+
         private Material GetMaterial(SceneMaterial color, Shader shader)
         {
+            if (color.External is { } link)
+            {
+                if (ResolveMaterial?.Invoke(link) is Material borrowed && borrowed) return borrowed;
+                throw new InvalidOperationException("Expected a resolved external material.");
+            }
             if (!materials.TryGetValue(color.Id, out var material))
             {
                 if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
@@ -272,7 +279,7 @@ namespace Unilacrum.Unity
             }
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
-            var result = new ExportResult(roots, map, scene.Animations);
+            var result = new ExportResult(roots, map, scene.Animations) { ResolveMaterial = resolve };
             var meshes = scene.Meshes;
             var materials = scene.Materials;
             if (!shader && meshes.Count != 0)

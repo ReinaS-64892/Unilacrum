@@ -8,6 +8,29 @@ public class ResourceTests
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
     [Fact]
+    public void ExternalMaterialSurvivesPackageAndYamlWithoutCreatingMaterialAsset()
+    {
+        const string guid = "1234567890abcdef1234567890abcdef";
+        var scene = new SceneDocument();
+        var node = scene.AddNode("node", "Triangle");
+        node.MeshId = scene.AddMesh("tri", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddExternalMaterial("linked", guid, -1234, 3).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        var link = copy.Materials["linked"].External;
+        Assert.Equal(guid, link.Guid);
+        Assert.Equal(-1234L, link.FileId);
+        Assert.Equal(3, link.Type);
+        var files = Unilacrum.Yaml.SceneYaml.Export(copy, "Triangle.prefab");
+        Assert.Equal(2, files.Count);
+        Assert.Contains("{fileID: -1234, guid: " + guid + ", type: 3}", files[0].Content.Source);
+        Assert.Throws<InvalidDataException>(() => scene.AddExternalMaterial("bad", guid, 0));
+        Assert.Throws<InvalidDataException>(() => scene.AddExternalMaterial("bad", "invalid", 1));
+    }
+
+    [Fact]
     public void SharedTriangleAndColorSurviveExchange()
     {
         var scene = new SceneDocument();

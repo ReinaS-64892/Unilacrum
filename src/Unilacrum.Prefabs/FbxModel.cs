@@ -93,7 +93,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace, _) = ImportSettings(file);
+        var (settings, tangentSpace, _, _) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -277,11 +277,15 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return new Vector3(color.X, color.Y, color.Z);
     }
 
-    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, bool Animation) ImportSettings(string file)
+    internal sealed record MaterialLink(string Guid, long FileId, int Type);
+
+    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, bool Animation,
+        Dictionary<string, MaterialLink> Links) ImportSettings(string file, bool allowMaterials = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
         bool animation = true;
+        var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
         UnityYamlFile? metadata;
         try { metadata = ReadMetadata(file); }
         catch (FileNotFoundException) { metadata = null; }
@@ -290,8 +294,24 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
                 meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
                 throw new InvalidDataException("Expected ModelImporter metadata.");
-            if (importer.Values("externalObjects").SingleOrDefault() is
-                YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
+            var remaps = importer.Values("externalObjects").SingleOrDefault();
+            if (remaps is YamlSequence list && allowMaterials)
+            {
+                foreach (var entry in list.Items)
+                {
+                    if (entry is not YamlMapping pair ||
+                        pair.Values("first").SingleOrDefault() is not YamlMapping key ||
+                        GetSetting(key, "type") != "UnityEngine:Material" ||
+                        GetSetting(key, "name") is not string name ||
+                        pair.Values("second").SingleOrDefault() is not YamlMapping value ||
+                        GetSetting(value, "guid") is not string guid ||
+                        !long.TryParse(GetSetting(value, "fileID"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ||
+                        !int.TryParse(GetSetting(value, "type"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int type) ||
+                        !links.TryAdd(name, new MaterialLink(guid, id, type)))
+                        throw new NotSupportedException("Invalid or unsupported external model asset remap.");
+                }
+            }
+            else if (remaps is YamlMapping { Entries.Count: > 0 } or YamlSequence { Items.Count: > 0 })
                 throw new NotSupportedException("Remapped model assets are unsupported.");
             settings = importer.Values("meshes").SingleOrDefault() as YamlMapping;
             animation = GetSetting(importer, "importAnimation") != "0";
@@ -300,7 +320,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 throw new NotSupportedException("Unsupported ModelImporter conversion settings.");
         }
 
-        return (settings, tangentSpace, animation);
+        return (settings, tangentSpace, animation, links);
     }
 
     private static void ValidateExtension(string file)

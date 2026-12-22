@@ -242,3 +242,10 @@ UL_API int UL_CALL ul_triangles(void *handle, int mesh_index, int *out, int tria
     free(scratch);
     return written == mesh->num_triangles ? (int)written : -1;
 }
+
+UL_API const char *UL_CALL ul_material_name(void *handle, int index)
+{
+    const ufbx_scene *scene = handle;
+    if (!scene || !valid_index(index, scene->materials.count)) return NULL;
+    return scene->materials.data[index]->name.data;
+}

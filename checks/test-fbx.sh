@@ -37,6 +37,19 @@ for name in Sample Binary Colored Multi; do
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
 if [[ $backend == ufbx ]]; then
+    cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"
+    cat > "$work/Remapped.fbx.meta" <<'META'
+fileFormatVersion: 2
+guid: 22222222222222222222222222222222
+ModelImporter:
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Coral
+    second: {fileID: 2100000, guid: 11111111111111111111111111111111, type: 2}
+META
+    import_model "$work/Remapped.fbx" "$p/Remapped.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
@@ -56,5 +69,6 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
+    grep -F REMAP_OK "$work/verify.log"
 fi
 grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"

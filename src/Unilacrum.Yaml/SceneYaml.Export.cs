@@ -71,7 +71,8 @@ namespace Unilacrum.Yaml
                 if (!ids.ContainsKey(node.Id)) ids.Add(node.Id, (Allocate(), Allocate()));
 
             var meshes = scene.Meshes.ToDictionary(p => p.Key, p => WriteMesh(p.Value));
-            var materials = scene.Materials.ToDictionary(p => p.Key, p => WriteMaterial(p.Value));
+            var resources = scene.Materials;
+            var materials = resources.Where(p => p.Value.External == null).ToDictionary(p => p.Key, p => WriteMaterial(p.Value));
             var text = new StringBuilder(Directives);
             void Line(string line) => text.Append(line).Append('\n');
             void Begin(int cls, long id, string name)
@@ -135,7 +136,9 @@ namespace Unilacrum.Yaml
                 Line("  m_Enabled: 1");
                 Line("  m_Materials:");
                 foreach (string id in node.MaterialIds)
-                    Line("  - " + External(materials[id]));
+                    Line("  - " + (resources[id].External is { } link
+                        ? FormattableString.Invariant($"{{fileID: {link.FileId}, guid: {link.Guid}, type: {link.Type}}}")
+                        : External(materials[id])));
             }
             if (ext == ".unity")
             {

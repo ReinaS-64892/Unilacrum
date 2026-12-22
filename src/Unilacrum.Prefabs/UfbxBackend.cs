@@ -42,6 +42,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
         readonly Node[] nodes;
+        readonly Dictionary<string, FbxModel.MaterialLink> links;
 
         static string Id(int index) => $"node-{index}";
         static string Text(IntPtr str) => Marshal.PtrToStringUTF8(str) ?? throw new InvalidDataException("Missing FBX name.");
@@ -53,9 +54,10 @@ public sealed class UfbxBackend : IModelImportBackend
             if (ul_setting(scene, 1) != 2 || ul_setting(scene, 2) != 1 || Math.Abs(ul_setting(scene, 3)) != 3)
                 throw new NotSupportedException("Expected a Y-up FBX with positive X right axis.");
             rotate = ul_setting(scene, 3) < 0;
-            if (Enumerable.Range(4, 3).Any(i => ul_count(scene, i) != 0))
-                throw new NotSupportedException("Cameras, lights and textures are unsupported.");
-            var (settings, basis, importAnimation) = FbxModel.ImportSettings(file);
+            if (Enumerable.Range(4, 2).Any(i => ul_count(scene, i) != 0))
+                throw new NotSupportedException("Cameras and lights are unsupported.");
+            var (settings, basis, importAnimation, remaps) = FbxModel.ImportSettings(file, allowMaterials: true);
+            links = remaps;
             animation = importAnimation;
             string? Setting(string key) => FbxModel.GetSetting(settings, key);
             scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
@@ -116,9 +118,15 @@ public sealed class UfbxBackend : IModelImportBackend
             var color = Vector3.One;
             if (index >= 0)
             {
+                if (links.TryGetValue(Text(ul_material_name(scene, index)), out var link))
+                {
+                    var external = result.AddExternalMaterial($"material-{index}", link.Guid, link.FileId, link.Type);
+                    materials.Add(index, external.Id);
+                    return external.Id;
+                }
                 var rgba = new float[4];
                 if (ul_material(scene, index, rgba) != 1 || rgba[3] != 1)
-                    throw new NotSupportedException("Expected opaque diffuse material.");
+                    throw new NotSupportedException("Expected opaque diffuse material without textures.");
                 color = new Vector3(rgba[0], rgba[1], rgba[2]);
             }
             string id = result.AddMaterial($"material-{index}", color).Id;

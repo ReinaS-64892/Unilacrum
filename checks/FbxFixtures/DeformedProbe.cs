@@ -80,6 +80,27 @@ public static class DeformedProbe
         FbxProbe.Verify();
         Verify();
         AnimatedProbe.Verify();
+        VerifyRemap();
+    }
+
+    private static void VerifyRemap()
+    {
+        using var stream = File.OpenRead("Remapped.ulac");
+        var scene = ScenePackage.Read(stream);
+        var borrowed = new Material(Shader.Find("Unlit/Color"));
+        try
+        {
+            using (var result = UnityScene.Export(scene, null, null, null, link =>
+                link.Guid == "11111111111111111111111111111111" && link.FileId == 2100000 && link.Type == 2
+                    ? borrowed : null))
+            {
+                if (result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial != borrowed)
+                    throw new InvalidDataException("External material was not resolved.");
+            }
+            if (!borrowed) throw new InvalidDataException("Borrowed material was destroyed.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(borrowed); }
+        Debug.Log("REMAP_OK");
     }
 
     public static void Verify()

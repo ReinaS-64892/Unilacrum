@@ -123,4 +123,11 @@ message Mesh {
 message Material {
   string id = 1;
   repeated float base_color = 2; // opaque RGB, each channel in [0, 1]
+  // 1.11. An external material replaces the embedded RGB.
+  External external = 3;
+  message External {
+    string guid = 1;
+    sint64 file_id = 2;
+    int32 type = 3;
+  }
 }
