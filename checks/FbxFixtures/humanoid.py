@@ -219,3 +219,28 @@ for i, model in enumerate(("FingerHuman", "JointHuman", "PartialHuman", "CurlHum
     (assets / f"{model}.fbx").write_text(variant)
     (assets / f"{model}.fbx.meta").write_text(
         (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"cf1206b{i}"))
+
+# The shoulder attachment, rather than the bone name, determines how much
+# of the centre line can drive both arms.
+for i, (model, labels, heights) in enumerate([
+    ("SingleSpine", ["Back"], [38]),
+    ("ShortChest", ["Spine", "Chest"], [24, 14]),
+    ("UpperTorso", ["Spine", "Chest", "UpperChest"], [14, 12, 12]),
+    ("NumberedTorso", ["Back1", "Back2", "Back3"], [14, 12, 12]),
+    ("LowShoulders", ["Spine", "Chest", "UpperChest"], [14, 12, 12]),
+    *((f"Torso{count}", [f"Back{j+1}" for j in range(count)], [38/count]*count)
+      for count in range(4, 12)),
+]):
+    chain = [bones[0]]
+    for label, height in zip(labels, heights):
+        chain.append((label, chain[-1][0], 0, height, 0))
+    for name, parent, x, y, z in bones[3:]:
+        if parent == "Chest":
+            parent = labels[-1]
+            if model == "LowShoulders" and name.endswith("Shoulder"):
+                parent = labels[-2]
+                y += heights[-1]
+        chain.append((name, parent, x, y, z))
+    (assets / f"{model}.fbx").write_text(hierarchy(chain))
+    (assets / f"{model}.fbx.meta").write_text(
+        (assets / "AutoHuman.fbx.meta").read_text().replace("bb1206b4", f"df1206b{i:x}"))

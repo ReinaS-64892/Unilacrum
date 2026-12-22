@@ -48,7 +48,7 @@ internal static class FbxHumanoid
     // Resolve one complete T-pose hierarchy. Never mix prefixes across characters.
     static readonly string[] RequiredBones = {
         "Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
-        "Spine", "Head", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand"
+        "Head", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand"
     };
     static readonly string[] OptionalBones = {
         "Neck", "LeftShoulder", "RightShoulder", "LeftToes", "RightToes"
@@ -97,6 +97,77 @@ internal static class FbxHumanoid
             yield return (b.Finger ?? available[next++], b.Bone);
     }
 
+    // Use the common path to the head and both arms, excluding the pelvis.
+    // Branches above a shoulder attachment cannot drive the whole chest.
+    static bool MapTorso(Dictionary<string, SceneNode> nodes, Dictionary<string, SceneNode> byId,
+        List<SceneHumanBone> mapping)
+    {
+        var hips = nodes["Hips"];
+        List<SceneNode> PathTo(string key)
+        {
+            var path = new List<SceneNode>();
+            var node = nodes[key];
+            while (node != hips)
+            {
+                if (node.ParentId == null) return [];
+                path.Add(node);
+                node = byId[node.ParentId];
+            }
+            path.Reverse();
+            return path;
+        }
+        var head = PathTo("Head");
+        var left = PathTo("LeftUpperArm");
+        var right = PathTo("RightUpperArm");
+        int shared = 0;
+        while (shared < head.Count - 1 && shared < left.Count - 1 && shared < right.Count - 1 &&
+            head[shared] == left[shared] && head[shared] == right[shared]) shared++;
+        if (shared == 0 || head.Take(shared).Any(n => mapping.Any(b => b.BoneName == n.Name)))
+            return false;
+
+        // Two segments can yield either one or two mapped bones. Approximate
+        // the observed boundary using the lengths above and below the chest.
+        if (shared < 3)
+        {
+            mapping.Add(new SceneHumanBone(head[0].Name, "Spine"));
+            if (shared == 2)
+            {
+                float low = head[0].LocalPosition.Length();
+                float mid = head[1].LocalPosition.Length();
+                int neck = nodes.TryGetValue("Neck", out var neckNode) ? head.IndexOf(neckNode) : -1;
+                float high = 0;
+                for (int i = 2; i <= Math.Max(2, neck); i++)
+                    high += head[i].LocalPosition.Length();
+                // On long neck paths the observed choice reverses except for
+                // very short middle segments. These cutoffs are empirical.
+                bool shortMiddle = mid < .875f * MathF.Sqrt(low * high);
+                bool longNeck = low < .4f * high;
+                if (mid > 0 && (mid < .4f * low || shortMiddle != longNeck))
+                    mapping.Add(new SceneHumanBone(head[1].Name, "Chest"));
+            }
+            return true;
+        }
+
+        // Zero-based attachment points observed in uniform chains in Unity
+        // 6000.0. The choices are discrete, not evenly spaced. In longer
+        // chains the Editor could no longer find the head in the test rigs.
+        if (shared > 11) return false;
+        var (spine, chest, upper) = shared switch
+        {
+            3 or 4 => (0, 1, 2),
+            5 or 6 => (0, 1, 3),
+            7 or 8 => (0, 2, 5),
+            9 => (1, 3, 6),
+            10 => (1, 4, 7),
+            11 => (2, 5, 8),
+            _ => throw new InvalidOperationException()
+        };
+        mapping.Add(new SceneHumanBone(head[spine].Name, "Spine"));
+        mapping.Add(new SceneHumanBone(head[chest].Name, "Chest"));
+        mapping.Add(new SceneHumanBone(head[upper].Name, "UpperChest"));
+        return true;
+    }
+
     static bool Infer(SceneDocument scene, out SceneHumanBone[] human, out SceneSkeletonBone[] skeleton)
     {
         human = [];
@@ -128,13 +199,13 @@ internal static class FbxHumanoid
                 if (n.ParentId == nodes[ancestor].Id) return true;
             return false;
         }
-        if (!Below("Spine", "Hips") || !Below("Head", "Spine")) return false;
         foreach (var side in new[] { "Left", "Right" })
-            if (!Below(side+"UpperArm", "Spine") || !Below(side+"LowerArm", side+"UpperArm") ||
+            if (!Below(side+"LowerArm", side+"UpperArm") ||
                 !Below(side+"Hand", side+"LowerArm") || !Below(side+"UpperLeg", "Hips") ||
                 !Below(side+"LowerLeg", side+"UpperLeg") || !Below(side+"Foot", side+"LowerLeg")) return false;
         var mapping = RequiredBones.Concat(OptionalBones.Where(n => nodes.ContainsKey(n) && Below(n, "Hips")))
             .Select(n => new SceneHumanBone(nodes[n].Name, n)).ToList();
+        if (!MapTorso(nodes, byId, mapping)) return false;
         // Undo the FBX root axis compensation at the pelvis in the avatar pose
         // only. The imported Transform hierarchy keeps its original orientation.
         var parentRotation = Quaternion.Identity;

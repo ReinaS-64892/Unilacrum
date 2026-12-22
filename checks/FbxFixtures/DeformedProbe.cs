@@ -300,6 +300,9 @@ public static class DeformedProbe
         VerifyHumanoid("JointHuman");
         VerifyHumanoid("PartialHuman");
         VerifyHumanoid("CurlHuman");
+        foreach (string torso in new[] { "SingleSpine", "ShortChest", "UpperTorso", "NumberedTorso", "LowShoulders" })
+            VerifyHumanoid(torso);
+        for (int count = 4; count <= 11; count++) VerifyHumanoid($"Torso{count}");
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";
