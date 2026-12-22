@@ -37,7 +37,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
-        readonly bool sort, preserve, normals, tangents, rotate, animation;
+        readonly bool sort, preserve, normals, tangents, rotate, animation, weld;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
@@ -63,6 +63,7 @@ public sealed class UfbxBackend : IModelImportBackend
             scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
             if (Setting("useFileScale") != "0") scale *= (float)ul_setting(scene, 0);
             if (!(scale > 0) || !float.IsFinite(scale)) throw new InvalidDataException("Invalid FBX scale.");
+            weld = Setting("weldVertices") != "0";
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
@@ -202,6 +203,10 @@ public sealed class UfbxBackend : IModelImportBackend
 
         sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends);
 
+        readonly record struct VertexKey(int Control, Vector3 Position, Vector3 Normal,
+            Vector4 Tangent, Vector4 Color, int Orientation, Vector2 UV0, Vector2 UV1, Vector2 UV2,
+            Vector2 UV3, Vector2 UV4, Vector2 UV5, Vector2 UV6, Vector2 UV7);
+
         Geometry ReadGeometry(int m)
         {
             var info = new int[8];
@@ -241,6 +246,46 @@ public sealed class UfbxBackend : IModelImportBackend
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
                 }
+            if (weld)
+            {
+                // Deformation is indexed by FBX control point. Never merge distinct palettes
+                // or shape deltas, even when their rest positions coincide.
+                bool deformed = info[4] > 0 || info[5] > 0;
+                var unique = new Dictionary<VertexKey, int>();
+                var sources = new List<int>();
+                int orientation = 0;
+                for (int k = 0; k < indices.Count; k++)
+                {
+                    if (k % 3 == 0 && ts != null && info[7] == 0 && uv.Length != 0)
+                    {
+                        var a = uv[0][indices[k]];
+                        var b = uv[0][indices[k+1]] - a;
+                        var c = uv[0][indices[k+2]] - a;
+                        // A mirrored UV island needs the opposite tangent handedness.
+                        orientation = Math.Sign(b.X * c.Y - b.Y * c.X);
+                    }
+                    int i = indices[k];
+                    Vector2 Channel(int j) => j < uv.Length ? uv[j][i] : default;
+                    var key = new VertexKey(deformed ? corners[i] : -1, positions[i], normals ? ns[i] : default,
+                        ts?[i] ?? default, colors?[i] ?? default, orientation,
+                        Channel(0), Channel(1), Channel(2), Channel(3),
+                        Channel(4), Channel(5), Channel(6), Channel(7));
+                    if (!unique.TryGetValue(key, out int index))
+                    {
+                        index = sources.Count;
+                        unique.Add(key, index);
+                        sources.Add(i);
+                    }
+                    indices[k] = index;
+                }
+                T[] Compact<T>(T[] values) => sources.Select(i => values[i]).ToArray();
+                corners = Compact(corners);
+                positions = Compact(positions);
+                ns = Compact(ns);
+                if (ts != null) ts = Compact(ts);
+                if (colors != null) colors = Compact(colors);
+                for (int i = 0; i < uv.Length; i++) uv[i] = Compact(uv[i]);
+            }
             if (ts != null && info[7] == 0)
                 GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
             var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))

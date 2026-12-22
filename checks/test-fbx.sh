@@ -37,6 +37,10 @@ for name in Sample Binary Colored Multi; do
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
 if [[ $backend == ufbx ]]; then
+    python3 checks/FbxFixtures/weld.py "$p/Assets"
+    for name in Weld Seam; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"
     cat > "$work/Remapped.fbx.meta" <<'META'
 fileFormatVersion: 2
@@ -70,5 +74,6 @@ if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"
+    grep -F WELD_OK "$work/verify.log"
 fi
 grep -E 'FBX_COMPARE|probe verified' "$work/verify.log"

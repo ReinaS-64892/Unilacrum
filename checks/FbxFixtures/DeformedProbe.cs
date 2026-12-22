@@ -81,6 +81,29 @@ public static class DeformedProbe
         Verify();
         AnimatedProbe.Verify();
         VerifyRemap();
+        VerifyWeld("Weld", 4);
+        VerifyWeld("Seam", 5);
+    }
+
+    private static void VerifyWeld(string name, int expected)
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+        var source = asset.GetComponentInChildren<MeshFilter>().sharedMesh;
+        using var input = File.OpenRead(name + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(input));
+        var copy = result.Roots.Single().GetComponentInChildren<MeshFilter>().sharedMesh;
+        if (source.vertexCount != expected || copy.vertexCount != expected ||
+            source.triangles.Length != 6 || copy.triangles.Length != 6)
+            throw new InvalidDataException($"{name} vertex counts {source.vertexCount} vs {copy.vertexCount}.");
+        for (int i = 0; i < expected; i++)
+        {
+            int j = Enumerable.Range(0, expected).Single(k =>
+                Vector3.Distance(copy.vertices[k], source.vertices[i]) < Tolerance &&
+                Vector2.Distance(copy.uv[k], source.uv[i]) < Tolerance);
+            if (source.triangles.Count(k => k == i) != copy.triangles.Count(k => k == j))
+                throw new InvalidDataException("Shared corner count differs.");
+        }
+        Debug.Log($"WELD_OK {name} vertices={expected}");
     }
 
     private static void VerifyRemap()
