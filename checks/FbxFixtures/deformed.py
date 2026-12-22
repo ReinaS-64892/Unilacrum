@@ -91,8 +91,17 @@ objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
 '''
 # Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
 # Arm and Body are children of Rig, and Tip is a child of Arm.
-objects += cluster(911, "Arm", 300, "0,1", "1,0.5")
-if flex == "Split":
+if flex != "Weights":
+    objects += cluster(911, "Arm", 300, "0,1", "1,0.5")
+if flex == "Weights":
+    # Six influences, one tiny secondary weight, and an unweighted point.
+    objects += cluster(911, "Arm", 300, "0,1", "0.2,0.9995")
+    objects += cluster(912, "Tip", 600, "0,1", "0.05,0.0005")
+    for i, weight in enumerate(["0.4", "0.1", "0.22", "0.03"]):
+        objects += f'    Model: {10+i}, "Model::Joint{i}", "LimbNode" {{\n        Version: 232\n    }}\n'
+        objects += f'    NodeAttribute: {950+i}, "NodeAttribute::Joint{i}", "LimbNode" {{\n        TypeFlags: "Skeleton"\n    }}\n'
+        objects += cluster(913+i, f"Joint{i}", 300, "0", weight)
+elif flex == "Split":
     objects += cluster(912, "Tip", 600, "1,2,3,4", "0.5,1,1,1")
 elif flex:
     objects += cluster(912, "Tip", 600, "1,2,3", "0.5,1,1")
@@ -105,6 +114,9 @@ objects += '''    Pose: 920, "Pose::BindPose", "BindPose" {
 '''
 for node_id, y in [(1, 100), (2, 300), (3, 600), (4, 500)]:
     objects += pose_node(node_id, y)
+if flex == "Weights":
+    objects = objects.replace("NbPoseNodes: 4", "NbPoseNodes: 8")
+    objects += "".join(pose_node(10+i, 300) for i in range(4))
 objects += '''    }
     Geometry: 930, "Geometry::Raise", "Shape" {
         Version: 100
@@ -140,7 +152,16 @@ text = replace_once(text, "}\nConnections:  {\n", objects + "}\nConnections:  {\
     C: "OO",932,931
     C: "OO",930,932
 ''')
-if flex:
+if flex == "Weights":
+    for kind, old in [("Model", 4), ("NodeAttribute", 2), ("Deformer", 5)]:
+        prefix = f'ObjectType: "{kind}" {{\n        Count: '
+        text = replace_once(text, prefix + str(old), prefix + str(old + 4))
+    text = replace_once(text, "Count: 15", "Count: 27")
+    links = ""
+    for i in range(4):
+        links += f'    C: "OO",{950+i},{10+i}\n    C: "OO",{10+i},2\n    C: "OO",{10+i},{913+i}\n    C: "OO",{913+i},910\n'
+    text = replace_once(text, "Connections:  {\n", "Connections:  {\n" + links)
+elif flex:
     text = replace_once(text, "a: 2\n", "a: 1\n")
     if flex in ("Slide", "Split", "Authored"):
         text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")

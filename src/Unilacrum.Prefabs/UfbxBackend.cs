@@ -37,6 +37,8 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly IntPtr scene;
         readonly string name;
         readonly float scale;
+        readonly int maxBones = 4;
+        readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, rotate, weld, areaAndAngle;
         readonly bool importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.AnimationSettings animation;
@@ -65,6 +67,16 @@ public sealed class UfbxBackend : IModelImportBackend
             scale = float.Parse(Setting("globalScale") ?? "1", CultureInfo.InvariantCulture);
             if (Setting("useFileScale") != "0") scale *= (float)ul_setting(scene, 0);
             if (!(scale > 0) || !float.IsFinite(scale)) throw new InvalidDataException("Invalid FBX scale.");
+            if (Setting("skinWeightsMode") == "1")
+            {
+                if (!int.TryParse(Setting("maxBonesPerVertex") ?? "4", NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out maxBones) || maxBones is < 1 or > 255 ||
+                    !float.TryParse(Setting("minBoneWeight") ?? "0.001", NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out minWeight) || !(minWeight >= 0 && minWeight <= 1))
+                    throw new InvalidDataException("Invalid custom FBX skin weight settings.");
+                // The Editor also drops secondary weights below .001 when the custom minimum is zero.
+                minWeight = Math.Max(.001f, minWeight);
+            }
             weld = Setting("weldVertices") != "0";
             sort = Setting("sortHierarchyByName") != "0";
             preserve = Setting("preserveHierarchy") == "1";
@@ -507,14 +519,22 @@ public sealed class UfbxBackend : IModelImportBackend
                         if (ul_weights(scene, m, vertex, size, indices, values) != size)
                             throw new InvalidDataException("Invalid influence count.");
                     }
-                    float sum = 0;
+                    // ufbx orders influences by decreasing raw weight. Apply the
+                    // importer threshold before normalization, keeping the strongest.
+                    double sum = 0;
+                    int kept = 0;
                     for (int j = 0; j < size; j++)
                     {
                         if (!float.IsFinite(values[j]) || values[j] < 0) throw new InvalidDataException("Invalid bone weight.");
-                        sum += values[j];
+                        if (j < maxBones && values[j] > 0 && (j == 0 || values[j] >= minWeight))
+                        {
+                            sum += values[j];
+                            kept++;
+                        }
                     }
-                    for (int j = 0; j < size; j++)
-                        if (values[j] > 0) weights.Add(new SceneInfluence(i, indices[j], values[j]/sum));
+                    if (kept == 0) weights.Add(new SceneInfluence(i, 0, 1));
+                    for (int j = 0; j < kept; j++)
+                        weights.Add(new SceneInfluence(i, indices[j], (float)(values[j] / sum)));
                 }
             }
             item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root));

@@ -266,12 +266,18 @@ LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 
 `SceneNode.Deformation` はボーンのノード ID、バインド姿勢、頂点ごとの影響と
 シェイプの各フレームを保持する。UnityScene.Export は SkinnedMeshRenderer を構築し、
-全ノードの作成後にボーンを接続する。ランタイム出力は頂点あたり最大4影響。
+全ノードの作成後にボーンを接続する。ランタイム出力では `Mesh.SetBoneWeights` を使い、
+頂点あたり最大255本までの影響を渡す。描画時のスキニング品質は Unity の設定に従う。
+ufbx は標準設定で上位4本を保持し、`.meta` の `skinWeightsMode: 1` では
+`maxBonesPerVertex` と `minBoneWeight` を適用する。2本目以降の下限は自作 FBX で観測した
+0.001 と指定値の大きい方を使う。残したウェイトは合計1に正規化し、未割当の頂点は先頭のボーンに割り当てる。
 変形を失う YAML 出力と独自 Bundle 出力は明示的に拒否する。
 
 `bash checks/test-fbx.sh ufbx` は自作 FBX の直接インポートと .ulac の Unity 再出力を
 比較する。2ボーンと1シェイプの三角形で、ボーン名・ルート・行列・影響・フレームの重み・
 位置、法線、接線の差分を許容誤差 0.0001 で検証する。
+6ボーンの自作モデルでは、標準設定とカスタム設定で影響数・ボーン名・ウェイトを比較し、
+各ボーンを移動した後の `SkinnedMeshRenderer.BakeMesh` の頂点位置も照合する。
 
 ufbx は .meta の externalObjects で名前が一致する UnityEngine:Material を
 `SceneMaterial.External` として保持する。参照先の .mat は開かず、GUID、fileID、type を

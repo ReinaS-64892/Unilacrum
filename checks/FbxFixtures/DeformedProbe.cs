@@ -81,6 +81,13 @@ public static class DeformedProbe
         FbxProbe.VerifyEmbedded("Layers");
         NumericChecks.Report("layers");
         Verify();
+        VerifyWeights("Weights", 4);
+        VerifyWeights("Weights2_0.001", 2);
+        VerifyWeights("Weights6_0.001", 6);
+        VerifyWeights("Weights6_0.1", 4);
+        VerifyWeights("Weights6_0.45", 1);
+        VerifyWeights("Weights6_0", 6);
+        NumericChecks.Report("weights");
         AnimatedProbe.Verify();
         VerifyRemap();
         TextureProbe.Verify();
@@ -119,6 +126,70 @@ public static class DeformedProbe
                 foreach (int bend in new[] { -15, 15 })
                     VerifyWeld($"NgonTilt{n}_{slope}_{bend}", n, n - 2);
         NumericChecks.Report("ngons");
+    }
+
+    private static void VerifyWeights(string name, int strongestCount)
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+        using var stream = File.OpenRead(name + ".ulac");
+        using var result = UnityScene.Export(ScenePackage.Read(stream));
+        var expected = asset.GetComponentInChildren<SkinnedMeshRenderer>();
+        var actual = result.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>();
+        var source = expected.sharedMesh;
+        var copy = actual.sharedMesh;
+        if (source.vertexCount != 3 || copy.vertexCount != 3 || expected.bones.Length != 6 ||
+            actual.bones.Length != 6 || expected.rootBone.name != actual.rootBone.name)
+            throw new InvalidDataException($"{name} skin hierarchy differs.");
+        if (expected.quality != actual.quality)
+            throw new InvalidDataException($"{name} skin quality differs.");
+        var sizes = source.GetBonesPerVertex();
+        var weights = source.GetAllBoneWeights();
+        var copySizes = copy.GetBonesPerVertex();
+        var copyWeights = copy.GetAllBoneWeights();
+        var vertexMap = new int[source.vertexCount];
+        int offset = 0;
+        for (int i = 0; i < source.vertexCount; i++)
+        {
+            int j = Enumerable.Range(0, copy.vertexCount).Single(k => copy.vertices[k] == source.vertices[i]);
+            vertexMap[i] = j;
+            int start = 0;
+            for (int k = 0; k < j; k++) start += copySizes[k];
+            if (sizes[i] != copySizes[j] || sizes[i] == 0 ||
+                (source.vertices[i] == Vector3.zero && sizes[i] != strongestCount))
+                throw new InvalidDataException($"{name} vertex {i} influence count {sizes[i]} vs {copySizes[j]}.");
+            for (int k = 0; k < sizes[i]; k++)
+            {
+                var a = weights[offset++];
+                var b = copyWeights[start + k];
+                CheckText(expected.bones[a.boneIndex].name, actual.bones[b.boneIndex].name, name + " bone");
+                CheckNumber(a.weight, b.weight, name + " weight");
+            }
+        }
+
+        // Move all six joints on disposable instances, including low-weight bones.
+        var reference = UnityEngine.Object.Instantiate(asset);
+        var bakedSource = new Mesh();
+        var bakedCopy = new Mesh();
+        try
+        {
+            var original = reference.GetComponentInChildren<SkinnedMeshRenderer>();
+            foreach (var renderer in new[] { original, actual })
+            {
+                var bones = renderer.bones.OrderBy(bone => bone.name, StringComparer.Ordinal).ToArray();
+                for (int k = 0; k < bones.Length; k++)
+                    bones[k].localPosition += new Vector3(0.01f * k, 0, 0.02f * (k + 1));
+            }
+            original.BakeMesh(bakedSource);
+            actual.BakeMesh(bakedCopy);
+            for (int i = 0; i < vertexMap.Length; i++)
+                CheckVector(bakedSource.vertices[i], bakedCopy.vertices[vertexMap[i]], name + " skinned vertex");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(bakedCopy);
+            UnityEngine.Object.DestroyImmediate(bakedSource);
+            UnityEngine.Object.DestroyImmediate(reference);
+        }
     }
 
     private static void VerifyWeld(string name, int expected, int triangles = 2)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Unity.Collections;
 using N = System.Numerics;
 
 namespace Unilacrum.Unity
@@ -80,31 +81,19 @@ namespace Unilacrum.Unity
             if (deformation.Bones.Count != 0)
             {
                 mesh.bindposes = deformation.Bones.Select(bone => ToUnityMatrix(bone.BindPose)).ToArray();
-                var weights = new BoneWeight[source.Vertices.Count];
-                foreach (var vertex in deformation.Influences.GroupBy(influence => influence.Vertex))
+                var sizes = new byte[source.Vertices.Count];
+                var weights = new BoneWeight1[deformation.Influences.Count];
+                int cursor = 0;
+                foreach (var influence in deformation.Influences.OrderBy(w => w.Vertex).ThenByDescending(w => w.Weight))
                 {
-                    var influences = vertex.OrderByDescending(influence => influence.Weight).ToArray();
-                    if (influences.Length > 4)
-                        throw new NotSupportedException("Unity runtime export supports up to four bone influences per vertex.");
-                    var weight = new BoneWeight { boneIndex0 = influences[0].Bone, weight0 = influences[0].Weight };
-                    if (influences.Length > 1)
-                    {
-                        weight.boneIndex1 = influences[1].Bone;
-                        weight.weight1 = influences[1].Weight;
-                    }
-                    if (influences.Length > 2)
-                    {
-                        weight.boneIndex2 = influences[2].Bone;
-                        weight.weight2 = influences[2].Weight;
-                    }
-                    if (influences.Length > 3)
-                    {
-                        weight.boneIndex3 = influences[3].Bone;
-                        weight.weight3 = influences[3].Weight;
-                    }
-                    weights[vertex.Key] = weight;
+                    if (sizes[influence.Vertex] == byte.MaxValue)
+                        throw new NotSupportedException("Unity meshes support up to 255 influences per vertex.");
+                    sizes[influence.Vertex]++;
+                    weights[cursor++] = new BoneWeight1 { boneIndex = influence.Bone, weight = influence.Weight };
                 }
-                mesh.boneWeights = weights;
+                using var counts = new NativeArray<byte>(sizes, Allocator.Temp);
+                using var values = new NativeArray<BoneWeight1>(weights, Allocator.Temp);
+                mesh.SetBoneWeights(counts, values);
             }
 
             var shapeWeights = new List<float>();
@@ -125,7 +114,6 @@ namespace Unilacrum.Unity
             if (deformation.Bones.Count != 0)
             {
                 renderer.bones = deformation.Bones.Select(bone => IdMap[bone.NodeId].transform).ToArray();
-                renderer.quality = SkinQuality.Bone4;
             }
             if (deformation.RootBoneId is { } root) renderer.rootBone = IdMap[root].transform;
             for (int i = 0; i < shapeWeights.Count; i++) renderer.SetBlendShapeWeight(i, shapeWeights[i]);

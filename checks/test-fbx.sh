@@ -67,6 +67,24 @@ META
     import_model "$work/Remapped.fbx" "$p/Remapped.ulac"
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Deformed.fbx"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
+    python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Weights.fbx" Weights
+    import_model "$p/Assets/Weights.fbx" "$p/Weights.ulac"
+    for options in "2 0.001" "6 0.001" "6 0.1" "6 0.45" "6 0"; do
+        read -r limit minimum <<< "$options"
+        name="Weights${limit}_${minimum}"
+        cp "$p/Assets/Weights.fbx" "$p/Assets/$name.fbx"
+        cat > "$p/Assets/$name.fbx.meta" <<META
+fileFormatVersion: 2
+guid: $(printf '600000000000000000000000%08d' "$limit${minimum//./}")
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    skinWeightsMode: 1
+    maxBonesPerVertex: $limit
+    minBoneWeight: $minimum
+META
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     for shape in Slide Out Split Authored; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         if [[ $shape == Authored ]]; then
