@@ -1,0 +1,109 @@
+"""Generate an original T-pose hierarchy in centimetres."""
+from pathlib import Path
+import sys
+
+assets = Path(sys.argv[1])
+bones = [
+    ("Hips", "Rig", 0, 95, 0),
+    ("Spine", "Hips", 0, 18, 0),
+    ("Chest", "Spine", 0, 20, 0),
+    ("Neck", "Chest", 0, 20, 0),
+    ("Head", "Neck", 0, 12, 0),
+]
+for side, x in [("Left", 1), ("Right", -1)]:
+    bones.extend([
+        (side+"UpperLeg", "Hips", x*10, -5, 0),
+        (side+"LowerLeg", side+"UpperLeg", 0, -42, 2),
+        (side+"Foot", side+"LowerLeg", 0, -40, -2),
+        (side+"Toes", side+"Foot", 0, -5, 15),
+        (side+"Shoulder", "Chest", x*6, 15, 0),
+        (side+"UpperArm", side+"Shoulder", x*13, 0, 0),
+        (side+"LowerArm", side+"UpperArm", x*29, 0, 0),
+        (side+"Hand", side+"LowerArm", x*26, 0, 0),
+    ])
+sample = (assets / "Sample.fbx").read_text()
+text = sample.split("Definitions:")[0]
+mesh = sample[sample.index("    Geometry:"):sample.index("    Model: 1,")]
+text += f'''Definitions:  {{
+    Version: 100
+    Count: {4+2*len(bones)}
+    ObjectType: "Geometry" {{
+        Count: 1
+    }}
+    ObjectType: "GlobalSettings" {{
+        Count: 1
+    }}
+    ObjectType: "Model" {{
+        Count: {2+len(bones)}
+    }}
+    ObjectType: "NodeAttribute" {{
+        Count: {len(bones)}
+    }}
+}}
+Objects:  {{
+{mesh}    Model: 50, "Model::Body", "Mesh" {{
+        Version: 232
+    }}
+    Model: 1, "Model::Rig", "Null" {{
+        Version: 232
+    }}
+'''
+ids = {"Rig": 1}
+links = '    C: "OO",1,0\n    C: "OO",50,1\n    C: "OO",98765,50\n'
+for i, (name, parent, x, y, z) in enumerate(bones, 2):
+    ids[name] = i
+    text += f'''    Model: {i}, "Model::{name}", "Null" {{
+        Version: 232
+        Properties70:  {{
+            P: "Lcl Translation", "Lcl Translation", "", "A",{x},{y},{z}
+        }}
+    }}
+    NodeAttribute: {100+i}, "NodeAttribute::{name}", "Null" {{
+        TypeFlags: "Null"
+    }}
+'''
+    links += f'    C: "OO",{i},{ids[parent]}\n    C: "OO",{100+i},{i}\n'
+(assets / "Human.fbx").write_text(text + "}\nConnections:  {\n" + links + "}\n")
+(assets / "Human.fbx.meta").write_text("""fileFormatVersion: 2
+guid: aa1206b410664937ae11077735999fff
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 3
+  avatarSetup: 1
+""")
+
+with (assets / "Human.fbx.meta").open("a") as meta:
+    meta.write("""  humanDescription:
+    serializedVersion: 3
+    human:
+""")
+    for name, *_ in bones:
+        meta.write(f"""    - boneName: {name}
+      humanName: {name}
+      limit:
+        min: {{x: -25, y: -30, z: -15}}
+        max: {{x: 25, y: 30, z: 15}}
+        value: {{x: 0, y: 0, z: 0}}
+        length: 0
+        modified: {int(name == 'Neck')}
+""")
+    meta.write("    skeleton:\n")
+    for name, parent, x, y, z in [("Human", "", 0, 0, 0), ("Body", "Human", 0, 0, 0), *bones]:
+        root = name == "Human"
+        meta.write(f"""    - name: {name}
+      parentName: {'Human' if parent == 'Rig' else parent}
+      position: {{x: {-x/100}, y: {y/100}, z: {z/100}}}
+      rotation: {{x: 0, y: 0, z: {int(root)}, w: {int(not root)}}}
+      scale: {{x: 1, y: 1, z: 1}}
+""")
+    meta.write("""    armTwist: 0.34
+    foreArmTwist: 0.41
+    upperLegTwist: 0.47
+    legTwist: 0.55
+    armStretch: 0.07
+    legStretch: 0.08
+    feetSpacing: 0.02
+    globalScale: 1
+    hasTranslationDoF: 1
+    skeletonHasParents: 1
+""")

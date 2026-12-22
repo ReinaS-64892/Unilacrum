@@ -170,6 +170,8 @@ META
         import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
     done
     python3 checks/FbxFixtures/animated.py "$p/Assets"
+    python3 checks/FbxFixtures/humanoid.py "$p/Assets"
+    import_model "$p/Assets/Human.fbx" "$p/Human.ulac"
     for model in Sample Deformed Animated VisibilityOnlyShape VisibilityOnlySkin; do
         for mode in 0 1 2 3; do
             name="Generic$model$mode"
@@ -216,6 +218,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     -logFile "$work/verify.log" -executeMethod "$verify"
 if [[ $backend == ufbx ]]; then
     grep -F DEFORMATION_OK "$work/verify.log"
+    grep -F HUMANOID_OK "$work/verify.log"
     grep -F AVATARS_OK "$work/verify.log"
     grep -F COLLIDERS_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"

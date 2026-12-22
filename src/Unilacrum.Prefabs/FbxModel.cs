@@ -133,7 +133,6 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         void Visit(Node node, string name, string? parent)
         {
             var item = result.AddNode(FormattableString.Invariant($"node-{result.Nodes.Count}"), name, parent);
-            if (parent == null) avatar?.Apply(item, false);
             SetTransform(item, node, source, units, axes);
             if (node.HasMeshes)
             {
@@ -160,6 +159,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         }
 
         Visit(root, rootName, null);
+        avatar?.Apply(result);
         result.Validate();
         return result;
     }
@@ -295,11 +295,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record MaterialLink(string Guid, long FileId, int Type);
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime);
-    internal sealed record RigSettings(string Name, string Motion, string? SourceGuid = null, long FileId = 0, int Type = 3)
+    internal sealed record RigSettings(string Name, string Motion, string? SourceGuid = null, long FileId = 0, int Type = 3, YamlMapping? Humanoid = null)
     {
-        internal void Apply(SceneNode root, bool cull)
+        internal void Apply(SceneDocument scene)
         {
-            if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
+            var root = scene.Nodes.Single(n => n.ParentId == null);
+            bool cull = scene.Nodes.Any(n => n.Deformation != null);
+            if (Humanoid != null) root.HumanoidAvatar = FbxHumanoid.Read(Name, Humanoid, cull);
+            else if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
             else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
         }
     }
@@ -388,6 +391,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     throw new InvalidDataException("Invalid ModelImporter avatar reference.");
                 avatar = new RigSettings("", "", guid, id, type);
             }
+            else if (GetSetting(importer, "animationType") == "3" && GetSetting(importer, "avatarSetup") == "1")
+                avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar", "", Humanoid: importer);
             if (readModelExtras) animation = ReadAnimationSettings(importer);
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
         }

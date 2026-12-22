@@ -99,6 +99,7 @@ message Node {
   sint64 mesh_collider_file_id = 24; // Reserved YAML identity, zero for a new collider.
   GenericAvatar generic_avatar = 25; // 1.22. Build from this node's transform hierarchy.
   AvatarSource generic_avatar_source = 26; // 1.23. Import-only CopyFromOther reference.
+  HumanoidAvatar humanoid_avatar = 27; // 1.24. Human mapping, limits and reference pose.
 }
 
 message Deformation {
@@ -216,4 +217,37 @@ message AvatarSource {
   string guid = 1;
   sint64 file_id = 2;
   int32 type = 3;
+}
+
+message HumanoidAvatar {
+  string name = 1;
+  repeated HumanBone human = 2;
+  repeated SkeletonBone skeleton = 3;
+  float arm_twist = 4;
+  float fore_arm_twist = 5;
+  float upper_leg_twist = 6;
+  float leg_twist = 7;
+  float arm_stretch = 8;
+  float leg_stretch = 9;
+  float feet_spacing = 10;
+  bool translation_dof = 11;
+  bool cull_update_transforms = 12;
+}
+
+message HumanBone {
+  string bone_name = 1;
+  string human_name = 2;
+  bool modified = 3;
+  repeated float min = 4;
+  repeated float max = 5;
+  repeated float center = 6;
+  float axis_length = 7;
+}
+
+message SkeletonBone {
+  string name = 1;
+  string parent_name = 2;
+  repeated float position = 3;
+  repeated float rotation = 4;
+  repeated float scale = 5;
 }

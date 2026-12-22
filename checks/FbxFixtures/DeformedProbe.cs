@@ -188,10 +188,83 @@ public static class DeformedProbe
         Debug.Log("AVATARS_OK");
     }
 
+    private static void VerifyHumanoid()
+    {
+        const string path = "Assets/Human.fbx";
+        var original = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<Animator>();
+        using var input = File.OpenRead("Human.ulac");
+        var scene = ScenePackage.Read(input);
+        using var copy = UnityScene.Export(scene);
+        var actual = copy.Roots.Single().GetComponent<Animator>();
+        if (!original || !original.avatar || !original.avatar.isHuman || !original.avatar.isValid ||
+            !actual || !actual.avatar || !actual.avatar.isHuman || !actual.avatar.isValid ||
+            actual.avatar.name != original.avatar.name || actual.applyRootMotion != original.applyRootMotion ||
+            actual.cullingMode != original.cullingMode)
+            throw new InvalidDataException("Humanoid animator mismatch.");
+        var expected = original.avatar.humanDescription;
+        var restored = actual.avatar.humanDescription;
+        CheckNumber(original.humanScale, actual.humanScale, "human scale");
+        CheckNumber(expected.upperArmTwist, restored.upperArmTwist, "upper arm twist");
+        CheckNumber(expected.lowerArmTwist, restored.lowerArmTwist, "lower arm twist");
+        CheckNumber(expected.upperLegTwist, restored.upperLegTwist, "upper leg twist");
+        CheckNumber(expected.lowerLegTwist, restored.lowerLegTwist, "lower leg twist");
+        CheckNumber(expected.armStretch, restored.armStretch, "arm stretch");
+        CheckNumber(expected.legStretch, restored.legStretch, "leg stretch");
+        CheckNumber(expected.feetSpacing, restored.feetSpacing, "feet spacing");
+        if (expected.hasTranslationDoF != restored.hasTranslationDoF || expected.human.Length != restored.human.Length ||
+            expected.skeleton.Length != restored.skeleton.Length)
+            throw new InvalidDataException($"Humanoid count mismatch {expected.human.Length}/{restored.human.Length} {expected.skeleton.Length}/{restored.skeleton.Length}.");
+        foreach (var b in expected.human)
+        {
+            var other = restored.human.Single(h => h.humanName == b.humanName);
+            if (other.boneName != b.boneName || other.limit.useDefaultValues != b.limit.useDefaultValues)
+                throw new InvalidDataException($"Humanoid mapping mismatch for {b.humanName}.");
+            if (!b.limit.useDefaultValues)
+            {
+                CheckVector(b.limit.min, other.limit.min, "limit min");
+                CheckVector(b.limit.max, other.limit.max, "limit max");
+                CheckVector(b.limit.center, other.limit.center, "limit center");
+                CheckNumber(b.limit.axisLength, other.limit.axisLength, "limit axis");
+            }
+        }
+        foreach (var b in expected.skeleton)
+        {
+            var other = restored.skeleton.Single(t => t.name == b.name);
+            CheckVector(b.position, other.position, b.name + " position");
+            CheckVector(b.scale, other.scale, b.name + " scale");
+            CheckNumber(1, Mathf.Abs(Quaternion.Dot(b.rotation, other.rotation)), b.name + " rotation");
+        }
+        if (expected.human.Length != 21 || expected.skeleton.Length != 23 ||
+            expected.human.Single(h => h.humanName == "Neck").limit.useDefaultValues)
+            throw new InvalidDataException("Expected explicit humanoid mapping and custom neck limits.");
+        var instance = UnityEngine.Object.Instantiate(original.gameObject);
+        try
+        {
+            using var referencePose = new HumanPoseHandler(original.avatar, instance.transform);
+            using var restoredPose = new HumanPoseHandler(actual.avatar, actual.transform);
+            var pose = new HumanPose { bodyRotation = Quaternion.identity, muscles = new float[HumanTrait.MuscleCount] };
+            for (int i = 0; i < pose.muscles.Length; i++) pose.muscles[i] = .2f * Mathf.Sin(i);
+            referencePose.SetHumanPose(ref pose);
+            restoredPose.SetHumanPose(ref pose);
+            var transforms = actual.GetComponentsInChildren<Transform>(true).ToDictionary(t => t.name);
+            foreach (var t in instance.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == instance.transform) continue;
+                var other = transforms[t.name];
+                CheckVector(t.position, other.position, t.name + " posed position");
+                CheckNumber(1, Mathf.Abs(Quaternion.Dot(t.rotation, other.rotation)), t.name + " posed rotation");
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(instance); }
+        NumericChecks.Report("humanoid");
+        Debug.Log("HUMANOID_OK");
+    }
+
     public static void VerifyAll()
     {
         FbxProbe.Verify();
         VerifyAvatars();
+        VerifyHumanoid();
         foreach (string name in new[] { "ColliderSample", "ColliderMulti", "ColliderDeformed" })
         {
             bool expected = name != "ColliderDeformed";

@@ -18,6 +18,40 @@ namespace Unilacrum.Unity
         private readonly Dictionary<string, Mesh> meshes = new();
         private readonly List<UnityEngine.Object> avatars = new();
 
+        internal void AttachHumanoid(GameObject root, SceneHumanoidAvatar rig)
+        {
+            static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+            var description = new HumanDescription
+            {
+                human = rig.Human.Select(b => new HumanBone
+                {
+                    humanName = b.HumanName, boneName = b.BoneName,
+                    limit = new HumanLimit { useDefaultValues = b.UseDefaultValues, min = V(b.Min),
+                        max = V(b.Max), center = V(b.Center), axisLength = b.AxisLength }
+                }).ToArray(),
+                skeleton = rig.Skeleton.Select(b => new SkeletonBone
+                {
+                    name = b.Name, position = V(b.Position), scale = V(b.Scale),
+                    rotation = new Quaternion(b.Rotation.X, b.Rotation.Y, b.Rotation.Z, b.Rotation.W)
+                }).ToArray(),
+                upperArmTwist = rig.ArmTwist, lowerArmTwist = rig.ForeArmTwist,
+                upperLegTwist = rig.UpperLegTwist, lowerLegTwist = rig.LegTwist,
+                armStretch = rig.ArmStretch, legStretch = rig.LegStretch, feetSpacing = rig.FeetSpacing,
+                hasTranslationDoF = rig.TranslationDoF
+            };
+            var avatar = AvatarBuilder.BuildHumanAvatar(root, description);
+            if (!avatar) throw new InvalidOperationException($"Cannot build avatar '{rig.Name}'.");
+            avatars.Add(avatar);
+            if (!avatar.isValid || !avatar.isHuman)
+                throw new InvalidOperationException($"Invalid humanoid avatar '{rig.Name}'.");
+            avatar.name = rig.Name;
+            var animator = root.AddComponent<Animator>();
+            animator.avatar = avatar;
+            animator.applyRootMotion = true;
+            animator.cullingMode = rig.CullUpdateTransforms
+                ? AnimatorCullingMode.CullUpdateTransforms : AnimatorCullingMode.AlwaysAnimate;
+        }
+
         internal void AttachAvatar(GameObject root, SceneGenericAvatar rig)
         {
             var avatar = AvatarBuilder.BuildGenericAvatar(root, rig.RootMotionTransform);
@@ -429,7 +463,10 @@ namespace Unilacrum.Unity
                         result.AttachSkinned(map[node.Id], meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]),
                             shader, deformation, node.RendererEnabled);
                 foreach (var node in ordered)
+                {
                     if (node.GenericAvatar is { } rig) result.AttachAvatar(map[node.Id], rig);
+                    if (node.HumanoidAvatar is { } human) result.AttachHumanoid(map[node.Id], human);
+                }
                 return result;
             }
             catch

@@ -58,8 +58,8 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("Texture and opacity export is unsupported.");
             if (ordered.Any(n => n.MeshCollider))
                 throw new NotSupportedException("MeshCollider export requires UnityScene.Export or SceneYaml.Export.");
-            if (ordered.Any(n => n.GenericAvatar != null))
-                throw new NotSupportedException("Generic avatar export requires UnityScene.Export.");
+            if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
+                throw new NotSupportedException("Avatar export requires UnityScene.Export.");
             if (ordered.Any(n => n.Camera != null))
                 throw new NotSupportedException("Embedded camera export requires UnityScene.Export.");
             if (ordered.Any(n => n.Light != null))

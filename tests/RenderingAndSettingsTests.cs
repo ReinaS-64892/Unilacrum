@@ -23,6 +23,46 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void HumanoidPreservesExplicitMappingAndReferencePose()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("rig", "Rig");
+        scene.AddNode("pelvis", "Pelvis", "rig");
+        var zero = System.Numerics.Vector3.Zero;
+        var one = System.Numerics.Vector3.One;
+        var rotation = System.Numerics.Quaternion.Identity;
+        var bone = new SceneHumanBone("Pelvis", "Hips", false, -one, one, one * .1f, .4f);
+        var root = new SceneSkeletonBone("Rig", zero, rotation, one);
+        var hips = new SceneSkeletonBone("Pelvis", one, rotation, one, "Rig");
+        node.HumanoidAvatar = new SceneHumanoidAvatar("Avatar", [bone], [root, hips],
+            armTwist: .25f, feetSpacing: .15f, translationDoF: true, cullUpdateTransforms: true);
+        var copy = Package(scene, 24);
+        var rig = Assert.IsType<SceneHumanoidAvatar>(copy.Nodes.Single(n => n.Id == "rig").HumanoidAvatar);
+        var mapping = Assert.Single(rig.Human);
+        Assert.Equal("Hips", mapping.HumanName);
+        Assert.Equal("Pelvis", mapping.BoneName);
+        Assert.False(mapping.UseDefaultValues);
+        Assert.Equal(-one, mapping.Min);
+        Assert.Equal(one, mapping.Max);
+        Assert.Equal(one * .1f, mapping.Center);
+        Assert.Equal(.4f, mapping.AxisLength);
+        Assert.Equal("Rig", rig.Skeleton[1].ParentName);
+        Assert.Equal(one, rig.Skeleton[1].Position);
+        Assert.Equal(.25f, rig.ArmTwist);
+        Assert.Equal(.15f, rig.FeetSpacing);
+        Assert.True(rig.TranslationDoF);
+        Assert.True(rig.CullUpdateTransforms);
+        Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Rig.prefab"));
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(copy,
+            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        Assert.Throws<InvalidDataException>(() => new SceneSkeletonBone("Hips", zero, default, one));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanoidAvatar("A", [bone, bone], [root, hips]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanoidAvatar("A", [bone], [root, hips], feetSpacing: float.NaN));
+        node.GenericAvatar = new SceneGenericAvatar("Other");
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
     public void GenericAvatarSourceIsAnExternalImporterDependency()
     {
         var scene = new SceneDocument();

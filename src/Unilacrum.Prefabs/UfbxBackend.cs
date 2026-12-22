@@ -170,7 +170,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
                 foreach (var child in ordered) queue.Enqueue(child);
             }
-            avatar?.Apply(result.Nodes.Single(n => n.ParentId == null), result.Nodes.Any(n => n.Deformation != null));
+            avatar?.Apply(result);
             if (animation.Enabled) ReadAnimations(synthetic);
             result.Validate();
             return result;

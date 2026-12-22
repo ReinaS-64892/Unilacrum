@@ -263,6 +263,12 @@ namespace Unilacrum
         {
             foreach (var node in nodes)
             {
+                if (node.HumanoidAvatar != null)
+                {
+                    if (node.GenericAvatar != null || node.GenericAvatarSource != null)
+                        throw new InvalidDataException("Conflicting humanoid and generic avatars.");
+                    if (Manifest.Minor < 24) Manifest.Minor = 24;
+                }
                 if (node.GenericAvatarSource != null)
                 {
                     if (node.GenericAvatar != null)
