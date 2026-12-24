@@ -279,6 +279,7 @@ message TextureBinding {
   bool clamp_u = 6;
   bool clamp_v = 7;
   bool embedded = 8;
+  repeated float material_scale_offset = 9; // 1.43. Optional scale.xy, offset.xy for the shader.
 }
 
 message Light {

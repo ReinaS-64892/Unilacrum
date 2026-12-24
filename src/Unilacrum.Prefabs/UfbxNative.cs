@@ -14,7 +14,7 @@ internal static class UfbxNative
     internal static extern int ul_texture_count(IntPtr scene, int material);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ul_texture_binding(IntPtr scene, int material, int slot,
+    internal static extern int ul_texture_transforms(IntPtr scene, int material, int slot,
         out IntPtr property, out IntPtr file, out IntPtr uv, out int flags, [Out] float[] matrix);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

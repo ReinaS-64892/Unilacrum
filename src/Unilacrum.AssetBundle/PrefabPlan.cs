@@ -74,7 +74,7 @@ namespace Unilacrum.AssetBundle
                     throw new NotSupportedException("Expected one texture per material property.");
                 foreach (var binding in material.Textures)
                 {
-                    if (binding.Property is not ("DiffuseColor" or "EmissiveColor") || binding.UVToTexture.M12 != 0 || binding.UVToTexture.M21 != 0)
+                    if (binding.Property is not ("DiffuseColor" or "EmissiveColor") || binding.MaterialUVTransform.M12 != 0 || binding.MaterialUVTransform.M21 != 0)
                         throw new NotSupportedException("Expected a diffuse or emission texture with UV scale and offset.");
                     if (!images.ContainsKey(binding.Id))
                         throw new NotSupportedException($"Supply pixels for '{binding.Id}' using SceneDocument.AddTexture.");

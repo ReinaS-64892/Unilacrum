@@ -80,6 +80,25 @@ public static class TextureProbe
                 throw new InvalidDataException($"Emission map differs for {name}.");
             Debug.Log("EMISSION_MAP_OK " + name);
         }
+        foreach (string name in new[] { "TileDiffuse", "TileMirror", "TileZero", "GlowTile" })
+        {
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
+                .GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            using var input = File.OpenRead(name + ".ulac");
+            var mapped = ScenePackage.Read(input);
+            var binding = mapped.Materials.Values.Single().Textures.Single();
+            if (name == "TileDiffuse" && binding.UVToTexture.M12 == 0)
+                throw new InvalidDataException("Lost the source texture rotation.");
+            UnityScene.CaptureTexture(mapped, binding.Id, grid);
+            using var result = UnityScene.Export(mapped, null, original.shader);
+            var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            var property = name == "GlowTile" ? "_EmissionMap" : "_MainTex";
+            if (!copy.GetTexture(property) || original.GetTexture(property) != grid ||
+                copy.GetTextureOffset(property) != original.GetTextureOffset(property) ||
+                copy.GetTextureScale(property) != original.GetTextureScale(property))
+                throw new InvalidDataException($"Material UV transform differs for {name}.");
+            Debug.Log("UV_TRANSFORM_OK " + name);
+        }
         Debug.Log("TEXTURE_OK");
     }
 }

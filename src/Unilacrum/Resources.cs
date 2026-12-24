@@ -185,6 +185,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
+                if (Manifest.Minor < 43 && mat.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
                 if (mat.HasSmoothness && Manifest.Minor < 42) Manifest.Minor = 42;
                 if (mat.HasEmissionMode && Manifest.Minor < 41) Manifest.Minor = 41;
                 if (mat.EmissionColor.Count > 0 && Manifest.Minor < 40) Manifest.Minor = 40;
@@ -297,6 +298,7 @@ namespace Unilacrum
             if (emissionColor is { } e) data.EmissionColor.Add(new[] { e.X, e.Y, e.Z, e.W });
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (Manifest.Minor < 43 && data.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
             if (smoothness.HasValue && Manifest.Minor < 42) Manifest.Minor = 42;
             if (mode.HasValue && Manifest.Minor < 41) Manifest.Minor = 41;
             if (emissionColor != null && Manifest.Minor < 40) Manifest.Minor = 40;

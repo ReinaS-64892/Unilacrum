@@ -454,7 +454,7 @@ namespace Unilacrum.Unity
         private readonly Dictionary<string, Texture2D> ownedTextures = new();
         internal void BindImage(Material material, SceneTextureBinding binding, SceneTexture image)
         {
-            var m = binding.UVToTexture;
+            var m = binding.MaterialUVTransform;
             if (binding.Property is not ("DiffuseColor" or "EmissiveColor") || m.M12 != 0 || m.M21 != 0)
                 throw new NotSupportedException("Provide a texture callback for custom texture connections or rotated UVs.");
             if (!ownedTextures.TryGetValue(image.Id, out var texture))

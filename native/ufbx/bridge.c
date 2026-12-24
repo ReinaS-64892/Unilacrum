@@ -507,7 +507,7 @@ UL_API int UL_CALL ul_texture_count(void *handle, int material)
 }
 
 // Borrowed strings stay valid until ul_free. Never resolve or open an FBX path.
-UL_API int UL_CALL ul_texture_binding(void *handle, int material, int slot,
+UL_API int UL_CALL ul_texture_transforms(void *handle, int material, int slot,
     const char **property, const char **file, const char **uv, int *flags, float *matrix)
 {
     const ufbx_scene *s = handle;
@@ -531,6 +531,13 @@ UL_API int UL_CALL ul_texture_binding(void *handle, int material, int slot,
     matrix[3] = (float)m->m11;
     matrix[4] = (float)m->m03;
     matrix[5] = (float)m->m13;
+    // Standard uses the FBX property values directly, before pivots and rotation.
+    ufbx_vec3 scale = ufbx_find_vec3(&t->props, "Scaling", (ufbx_vec3){ .x=1, .y=1, .z=1 });
+    ufbx_vec3 offset = ufbx_find_vec3(&t->props, "Translation", ufbx_zero_vec3);
+    matrix[6] = (float)scale.x;
+    matrix[7] = (float)scale.y;
+    matrix[8] = (float)offset.x;
+    matrix[9] = (float)offset.y;
     return to_int(t->typed_id);
 }
 

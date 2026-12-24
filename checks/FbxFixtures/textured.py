@@ -65,3 +65,23 @@ ModelImporter:
   materials:
     materialImportMode: {mode}
 """)
+
+# Standard reads tiling and offset directly, including negative and zero axes.
+for index, (name, mode, u, v, rotation) in enumerate([
+        ("TileDiffuse", 2, 2, 3, 45), ("TileMirror", 1, -2, 0.5, 0),
+        ("TileZero", 2, 0, 0, 0), ("GlowTile", 2, 0.5, 3, 90)]):
+    text = source.replace('P: "UVSet"', f'''P: "Translation", "Vector3D", "Vector", "",0.25,-0.125,0
+            P: "Scaling", "Vector3D", "Vector", "",{u},{v},1
+            P: "Rotation", "Vector3D", "Vector", "",0,0,{rotation}
+            P: "TextureRotationPivot", "Vector3D", "Vector", "",0.5,0.5,0
+            P: "UVSet"''')
+    if name == "GlowTile":
+        text = text.replace('950,900,"DiffuseColor"', '950,900,"EmissiveColor"')
+    (root / f"{name}.fbx").write_text(text)
+    (root / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 55aabbbbbbbbbbbbbbbbbbbbbbbbbb1{index}
+ModelImporter:
+  serializedVersion: 22200
+  materials:
+    materialImportMode: {mode}
+""")

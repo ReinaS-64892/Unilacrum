@@ -65,6 +65,24 @@ public class ResourceTests
     }
 
     [Fact]
+    public void MaterialTilingPreservesTheOriginalAffineTransform()
+    {
+        var scene = new SceneDocument();
+        var matrix = Matrix3x2.CreateRotation(.5f);
+        var transform = new Vector4(-2, 0, .25f, -.125f);
+        var binding = new SceneTextureBinding("grid", "DiffuseColor", "Grid.png", "UVMap", matrix, transform);
+        scene.AddMaterial("texture", Vector3.One, [binding]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 43);
+        var saved = Assert.Single(copy.Materials["texture"].Textures);
+        Assert.Equal(matrix, saved.UVToTexture);
+        Assert.Equal(new Matrix3x2(-2, 0, 0, 0, .25f, -.125f), saved.MaterialUVTransform);
+        Assert.Throws<InvalidDataException>(() => new SceneTextureBinding(
+            "grid", "DiffuseColor", "Grid.png", "UVMap", matrix, new Vector4(float.NaN)));
+    }
+
+    [Fact]
     public void TextureBindingsAndOpacitySurviveExchange()
     {
         var scene = new SceneDocument();
@@ -81,6 +99,7 @@ public class ResourceTests
         Assert.Equal(("a", "DiffuseColor", "image.png", "uv"),
             (texture.Id, texture.Property, texture.FileName, texture.UVSet));
         Assert.Equal(matrix, texture.UVToTexture);
+        Assert.Equal(matrix, texture.MaterialUVTransform);
         Assert.True(texture.ClampU && !texture.ClampV && texture.Embedded);
         Assert.Throws<NotSupportedException>(() => Unilacrum.Yaml.SceneYaml.Export(copy, "Image.prefab"));
         Assert.Throws<InvalidDataException>(() => scene.AddMaterial("bad", Vector3.One, [], float.NaN));

@@ -91,7 +91,7 @@ namespace Unilacrum.AssetBundle
             {
                 Text(w, binding.Property == "EmissiveColor" ? "_EmissionMap" : "_MainTex");
                 Reference(w, plan.Textures[binding.Id]);
-                var uv = binding.UVToTexture;
+                var uv = binding.MaterialUVTransform;
                 w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
             }
             w.Write(0); // Ints

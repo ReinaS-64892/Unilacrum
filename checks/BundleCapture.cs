@@ -11,14 +11,14 @@ static class BundleCapture
         var material = root.GetComponentInChildren<MeshRenderer>().sharedMaterial;
         var shader = material.shader.name;
         // Resolving the imported map updates Unity’s lazy EmissiveIsBlack flag.
-        if (fixture != "Textured" && material.HasProperty("_EmissionMap"))
+        if (fixture.StartsWith("Glow") && material.HasProperty("_EmissionMap"))
             _ = material.GetTexture("_EmissionMap");
         var copy = new Material(material);
         try
         {
             // Headless builds can omit shader property metadata.
             copy.shader = Shader.Find(shader);
-            bool emission = fixture != "Textured";
+            bool emission = fixture.StartsWith("Glow");
             string property = emission ? "_EmissionMap" : "_MainTex";
             var image = copy.GetTexture(property) as Texture2D;
             if (emission)

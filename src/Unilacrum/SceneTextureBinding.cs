@@ -11,6 +11,7 @@ namespace Unilacrum
         public string FileName { get; }
         public string UVSet { get; }
         public Matrix3x2 UVToTexture { get; }
+        public Matrix3x2 MaterialUVTransform { get; }
         public bool ClampU { get; }
         public bool ClampV { get; }
         public bool Embedded { get; }
@@ -29,26 +30,49 @@ namespace Unilacrum
             Property = property;
             FileName = fileName;
             UVSet = uvSet;
-            UVToTexture = uvToTexture;
+            UVToTexture = MaterialUVTransform = uvToTexture;
             ClampU = clampU;
             ClampV = clampV;
             Embedded = embedded;
         }
 
-        internal Wire.TextureBinding ToWire() => new Wire.TextureBinding
+        public SceneTextureBinding(string id, string property, string fileName, string uvSet,
+            Matrix3x2 uvToTexture, Vector4 materialScaleOffset,
+            bool clampU = false, bool clampV = false, bool embedded = false)
+            : this(id, property, fileName, uvSet, uvToTexture, clampU, clampV, embedded)
         {
-            Id = Id, Property = Property, FileName = FileName, UvSet = UVSet,
-            UvToTexture = { UVToTexture.M11, UVToTexture.M12, UVToTexture.M21, UVToTexture.M22,
-                UVToTexture.M31, UVToTexture.M32 },
-            ClampU = ClampU, ClampV = ClampV, Embedded = Embedded
-        };
+            var v = materialScaleOffset;
+            if (!float.IsFinite(v.X) || !float.IsFinite(v.Y) || !float.IsFinite(v.Z) || !float.IsFinite(v.W))
+                throw new InvalidDataException("Invalid material texture scale or offset.");
+            MaterialUVTransform = new Matrix3x2(v.X, 0, 0, v.Y, v.Z, v.W);
+        }
+
+        internal Wire.TextureBinding ToWire()
+        {
+            var data = new Wire.TextureBinding
+            {
+                Id = Id, Property = Property, FileName = FileName, UvSet = UVSet,
+                UvToTexture = { UVToTexture.M11, UVToTexture.M12, UVToTexture.M21, UVToTexture.M22,
+                    UVToTexture.M31, UVToTexture.M32 },
+                ClampU = ClampU, ClampV = ClampV, Embedded = Embedded
+            };
+            var m = MaterialUVTransform;
+            if (m != UVToTexture) data.MaterialScaleOffset.Add(new[] { m.M11, m.M22, m.M31, m.M32 });
+            return data;
+        }
 
         internal static SceneTextureBinding FromWire(Wire.TextureBinding data)
         {
             var m = data.UvToTexture;
             if (m.Count != 6) throw new InvalidDataException("Expected a 2D affine UV transform.");
+            var matrix = new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]);
+            var v = data.MaterialScaleOffset;
+            if (v.Count == 0)
+                return new SceneTextureBinding(data.Id, data.Property, data.FileName, data.UvSet,
+                    matrix, data.ClampU, data.ClampV, data.Embedded);
+            if (v.Count != 4) throw new InvalidDataException("Expected material texture scale and offset.");
             return new SceneTextureBinding(data.Id, data.Property, data.FileName, data.UvSet,
-                new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]), data.ClampU, data.ClampV, data.Embedded);
+                matrix, new Vector4(v[0], v[1], v[2], v[3]), data.ClampU, data.ClampV, data.Embedded);
         }
     }
 }

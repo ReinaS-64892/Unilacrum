@@ -218,15 +218,15 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (count < 0) throw new InvalidDataException("Invalid FBX texture count.");
                 for (int i = 0; i < count; i++)
                 {
-                    var m = new float[6];
-                    int texture = ul_texture_binding(scene, index, i, out var property, out var file,
+                    var m = new float[10];
+                    int texture = ul_texture_transforms(scene, index, i, out var property, out var file,
                         out var uv, out var flags, m);
                     if (texture < 0) throw new NotSupportedException("Expected a file texture.");
                     string path = Marshal.PtrToStringUTF8(file) ?? "";
                     string name = Path.GetFileName(path.Replace('\\', '/'));
                     bindings.Add(new SceneTextureBinding($"texture-{texture}", Text(property), name,
                         Marshal.PtrToStringUTF8(uv) ?? "", new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]),
-                        (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
+                        new Vector4(m[6], m[7], m[8], m[9]), (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
                 }
                 // Legacy keeps the diffuse tint and bakes mapped emission.
                 color = materialMode != "1" && bindings.Any(b => b.Property == "DiffuseColor")

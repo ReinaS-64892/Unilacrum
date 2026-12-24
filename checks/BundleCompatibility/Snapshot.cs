@@ -12,7 +12,7 @@ namespace BundleCompatibility
             _ => 1
         };
 
-        public static readonly string[] Textured = { "Textured", "GlowMap", "GlowDual", "GlowDark", "GlowLegacy" };
+        public static readonly string[] Textured = { "Textured", "GlowMap", "GlowDual", "GlowDark", "GlowLegacy", "TileDiffuse", "TileMirror", "TileZero", "GlowTile" };
 
         public static readonly string[] Skinned =
         {
