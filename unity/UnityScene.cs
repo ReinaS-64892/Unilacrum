@@ -514,7 +514,7 @@ namespace Unilacrum.Unity
         private static Vector3[] ToUnityDeltas(IReadOnlyList<N.Vector3> deltas) => deltas.Count == 0 ? null :
             deltas.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
 
-        private Mesh GetMesh(SceneMesh source)
+        internal Mesh GetMesh(SceneMesh source)
         {
             if (!meshes.TryGetValue(source.Id, out var mesh))
             {
@@ -994,6 +994,8 @@ namespace Unilacrum.Unity
                     }
                     if (node.MeshId.Length != 0)
                     {
+                        if (node.RetainedMeshFilterId.Length != 0)
+                            obj.AddComponent<MeshFilter>().sharedMesh = result.GetMesh(meshes[node.RetainedMeshFilterId]);
                         if (node.Deformation == null)
                             result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader, node.RendererEnabled);
                         if (node.MeshCollider) obj.AddComponent<MeshCollider>().sharedMesh = obj.GetComponent<MeshFilter>().sharedMesh;

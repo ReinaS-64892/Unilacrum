@@ -210,6 +210,7 @@ message HierarchyOptimization {
 }
 
 message Node {
+  string retained_mesh_filter_id = 34; // 1.68. MeshFilter retained alongside a skinned renderer.
   HierarchyOptimization hierarchy_optimization = 33;
   LegacyPlayer legacy_player = 32;
   repeated TransformConstraint constraints = 31;

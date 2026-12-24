@@ -93,6 +93,8 @@ namespace Unilacrum
         }
 
         public string MeshId { get => Data.MeshId; set => Data.MeshId = value; }
+        /// <summary>Separate mesh retained by a MeshFilter on a skinned renderer node.</summary>
+        public string RetainedMeshFilterId { get => Data.RetainedMeshFilterId; set => Data.RetainedMeshFilterId = value; }
         /// <summary>Attach a default non-convex MeshCollider using this static mesh.</summary>
         public bool MeshCollider { get => Data.MeshCollider; set => Data.MeshCollider = value; }
         /// <summary>Enabled state of the embedded mesh renderer, independent of GameObject activity.</summary>

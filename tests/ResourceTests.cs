@@ -107,6 +107,26 @@ public class ResourceTests
     }
 
     [Fact]
+    public void SkinnedNodeRetainsASeparateMeshFilterReference()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Arm");
+        node.MeshId = scene.AddMesh("skin", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        node.RetainedMeshFilterId = scene.AddMesh("filter", Points, [0, 1, 2]).Id;
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.SetDeformation([new SceneBone(node.Id, Matrix4x4.Identity)],
+            Enumerable.Range(0, 3).Select(i => new SceneInfluence(i, 0, 1)), []);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 68).Roots.Single();
+        Assert.Equal("filter", copy.RetainedMeshFilterId);
+        Assert.Equal("skin", copy.MeshId);
+        node.RetainedMeshFilterId = "missing";
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
     public void MeshFilterCanRetainBlendShapesWithoutSkinning()
     {
         var scene = new SceneDocument();

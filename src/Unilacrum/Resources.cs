@@ -414,6 +414,12 @@ namespace Unilacrum
                     if (Manifest.Minor < 23) Manifest.Minor = 23;
                 }
                 if (node.GenericAvatar != null && Manifest.Minor < 22) Manifest.Minor = 22;
+                if (node.RetainedMeshFilterId.Length != 0)
+                {
+                    if (node.Deformation is not { StaticMeshBounds: null } || !meshes.ContainsKey(node.RetainedMeshFilterId))
+                        throw new InvalidDataException($"Expected a skinned renderer and a resolved MeshFilter on '{node.Id}'.");
+                    if (Manifest.Minor < 68) Manifest.Minor = 68;
+                }
                 if (node.MeshCollider)
                 {
                     if (node.MeshId.Length == 0 || node.Deformation != null)
