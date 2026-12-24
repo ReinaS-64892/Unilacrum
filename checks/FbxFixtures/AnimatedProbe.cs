@@ -1279,7 +1279,7 @@ public static class AnimatedProbe
 
     private static void VerifyMasks()
     {
-        foreach (string asset in new[] { "Masked", "MaskOnly" })
+        foreach (string asset in new[] { "Masked", "MaskOnly", "CopiedMask" })
         {
             string path = $"Assets/{asset}.fbx";
             var clips = Clips(path);
@@ -1292,6 +1292,10 @@ public static class AnimatedProbe
             {
                 var clip = clips.Single(c => c.name == animation.Name);
                 var config = settings.Single(c => c.name == clip.name);
+                if (asset == "CopiedMask" &&
+                    (!config.maskSource || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(config.maskSource, out string guid, out long id) ||
+                     animation.Mask.Source?.Guid != guid || animation.Mask.Source.FileId != id || animation.Mask.Source.Type != 2))
+                    throw new InvalidDataException($"Lost source mask reference in {clip.name}.");
                 var bindings = AnimationUtility.GetCurveBindings(clip);
                 if (animation.Events.Count != clip.events.Length ||
                     animation.Transforms.Count != bindings.Where(b => b.type == typeof(Transform)).Select(b => b.path).Distinct().Count() ||

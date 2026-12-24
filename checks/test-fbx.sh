@@ -309,6 +309,7 @@ META
     import_model "$p/Assets/Signals.fbx" "$p/Signals.ulac"
     import_model "$p/Assets/Parametric.fbx" "$p/Parametric.ulac"
     import_model "$p/Assets/Masked.fbx" "$p/Masked.ulac"
+    import_model "$p/Assets/CopiedMask.fbx" "$p/CopiedMask.ulac"
     import_model "$p/Assets/MaskOnly.fbx" "$p/MaskOnly.ulac"
     for name in SharedBoth SharedReverse SharedFirst SharedSecond AddPose AddShift AddMixed AddLamp LoopArm LoopTurn LoopTilt LoopHeight LoopFree LoopLamp LoopPath LoopVisible Travel Heading Lift ChildTravel PathTravel SoloTravel StillTravel StartTravel DefaultTravel MixedTravel ZMotion Projection ProjectionRaw ProjectionFine MotionLamp MotionColors MotionCam MotionSensor EmptyTake Constant Split BlinkThree BlinkRise BlinkFraction BlinkDark BlinkSkin BlinkParent BlinkIndependent BlinkIgnored; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"

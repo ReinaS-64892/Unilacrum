@@ -424,6 +424,8 @@ Transform の相対パスと重み、外部マスクへの参照を保持する�
 BlendShape のカーブも残す。マスクで全カーブが消えた場合もクリップを保持し、
 イベントがなければ長さは 1 秒になる。
 `UnityScene.CreateAvatarMask(clip.Mask)` で生成したマスクは呼び出し元で破棄する。
+`CopyFromOther` でもクリップに保存済みのパスと部位設定を使用する。Unity 6000.0.67f1 で
+参照先と保存済みの設定が異なる自作 FBX を使い、参照情報、カーブ、再生時の姿勢を照合した。
 外部マスク本体の読み込みと Humanoid の筋肉カーブへの適用は未対応。
 
 Unity では `UnityScene.Export` の戻り値を使い、

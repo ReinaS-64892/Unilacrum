@@ -292,8 +292,28 @@ meta = (directory / "Split.fbx.meta").read_text().replace(
 
 # Compare path selection independently of BlendShape animation.
 animated = (directory / "Animated.fbx").read_text()
+# CopyFromOther uses the clip's saved paths even when the source mask differs.
+mask_guid = "678659fa49fd46dba374ccd11a3e0001"
+(directory / "Source.mask").write_text(f"""%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!319 &31900000
+AvatarMask:
+  m_Name: Source
+  m_Mask: {"01000000" * 13}
+  m_Elements:
+  - m_Path: Arm
+    m_Weight: 1
+  - m_Path: Body
+    m_Weight: 0
+""")
+(directory / "Source.mask.meta").write_text(f"""fileFormatVersion: 2
+guid: {mask_guid}
+NativeFormatImporter:
+  mainObjectFileID: 31900000
+""")
 body_mask = "01000000" * 5 + "00000000" + "01000000" * 7
 for asset, guid, data in [
+    ("CopiedMask", "91de1153542a40e88ebc822093703b39", animated),
     ("Masked", "a74c9f4b2815441485cadc910b1c232a", animated),
     ("MaskOnly", "51c0bf89c94145899d66fd84fbc3f790",
      replace_once(animated, '    C: "OP",949,948,"d|DeformPercent"', '')),
@@ -319,12 +339,14 @@ ModelImporter:
 {marker}      takeName: Motion
       firstFrame: 0
       lastFrame: 18
-      maskType: 0
+      maskType: {int(asset == "CopiedMask")}
       bodyMask: {body_mask}
       transformMask:"""
         meta += "\n" if paths else " []\n"
         for path, weight in paths:
             meta += f"      - path: {path}\n        weight: {weight}\n"
+    if asset == "CopiedMask":
+        meta = meta.replace("      bodyMask:", f"      maskSource: {{fileID: 31900000, guid: {mask_guid}, type: 2}}\n      bodyMask:")
     (directory / f"{asset}.fbx.meta").write_text(meta)
 
 (directory / "Parametric.fbx").write_text(animated)
