@@ -66,17 +66,19 @@ namespace Unilacrum
         public IReadOnlyList<SceneInfluence> Influences { get; }
         public IReadOnlyList<SceneBlendFrame> Frames { get; }
         public string? RootBoneId { get; }
+        public SceneSkinnedRenderer? Renderer { get; }
 
         internal SceneDeformation(IEnumerable<SceneBone> bones, IEnumerable<SceneInfluence> influences,
-            IEnumerable<SceneBlendFrame> frames, string? rootBoneId)
+            IEnumerable<SceneBlendFrame> frames, string? rootBoneId, SceneSkinnedRenderer? renderer)
         {
+            Renderer = renderer;
             Bones = Array.AsReadOnly(bones.ToArray());
             Influences = Array.AsReadOnly(influences.ToArray());
             Frames = Array.AsReadOnly(frames.ToArray());
             RootBoneId = string.IsNullOrEmpty(rootBoneId) ? null : rootBoneId;
         }
 
-        internal bool IsEmpty => Bones.Count == 0 && Influences.Count == 0 && Frames.Count == 0 && RootBoneId == null;
+        internal bool IsEmpty => Bones.Count == 0 && Influences.Count == 0 && Frames.Count == 0 && RootBoneId == null && Renderer == null;
 
         internal static SceneDeformation? FromWire(Wire.Deformation? data)
         {
@@ -84,13 +86,14 @@ namespace Unilacrum
             var deformation = new SceneDeformation(data.Bones.Select(ReadBone),
                 data.Influences.Select(i => new SceneInfluence(i.Vertex, i.Bone, i.Weight)),
                 data.Frames.Select(f => new SceneBlendFrame(f.Name, f.NameOccurrence, f.FrameWeight, BlendDeltas.Read(f.DeltaVertices, f.SparseVertices),
-                    BlendDeltas.Read(f.DeltaNormals, f.SparseNormals), BlendDeltas.Read(f.DeltaTangents, f.SparseTangents), f.Weight)), data.RootBoneId);
+                    BlendDeltas.Read(f.DeltaNormals, f.SparseNormals), BlendDeltas.Read(f.DeltaTangents, f.SparseTangents), f.Weight)), data.RootBoneId,
+                data.Renderer == null ? null : SceneSkinnedRenderer.FromWire(data.Renderer));
             return deformation.IsEmpty ? null : deformation;
         }
 
         internal Wire.Deformation ToWire()
         {
-            var data = new Wire.Deformation { RootBoneId = RootBoneId ?? "" };
+            var data = new Wire.Deformation { RootBoneId = RootBoneId ?? "", Renderer = Renderer?.ToWire() };
             foreach (var bone in Bones)
             {
                 var entry = new Wire.Deformation.Types.Bone { NodeId = bone.NodeId };
@@ -136,9 +139,13 @@ namespace Unilacrum
         public SceneDeformation? Deformation { get; private set; }
 
         public void SetDeformation(IEnumerable<SceneBone> bones, IEnumerable<SceneInfluence> influences,
-            IEnumerable<SceneBlendFrame> frames, string? rootBoneId = null)
+            IEnumerable<SceneBlendFrame> frames, string? rootBoneId = null) =>
+            SetDeformation(bones, influences, frames, rootBoneId, null);
+
+        public void SetDeformation(IEnumerable<SceneBone> bones, IEnumerable<SceneInfluence> influences,
+            IEnumerable<SceneBlendFrame> frames, string? rootBoneId, SceneSkinnedRenderer? renderer)
         {
-            var deformation = new SceneDeformation(bones, influences, frames, rootBoneId);
+            var deformation = new SceneDeformation(bones, influences, frames, rootBoneId, renderer);
             Data.Deformation = deformation.IsEmpty ? null : deformation.ToWire();
             Deformation = deformation.IsEmpty ? null : deformation;
         }
@@ -163,6 +170,7 @@ namespace Unilacrum
                     if (!Finite(bone.BindPose))
                         throw new InvalidDataException($"Non-finite bind pose for '{bone.NodeId}' on '{node.Id}'.");
                 }
+                if (deformation.Renderer != null && Manifest.Minor < 59) Manifest.Minor = 59;
                 ValidateInfluences(node.Id, deformation, mesh.Vertices.Count);
                 ValidateFrames(node.Id, deformation.Frames, mesh.Vertices.Count);
                 if (Manifest.Minor < 37 && deformation.Frames.Any(f => f.NameOccurrence != 0))
