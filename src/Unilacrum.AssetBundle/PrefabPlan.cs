@@ -16,6 +16,7 @@ namespace Unilacrum.AssetBundle
         public long ParentTransform { get; }
         public long SkinnedMeshRenderer { get; }
         public long MeshFilter { get; }
+        public long FilterMesh { get; }
         public long MeshRenderer { get; }
         public long MeshCollider { get; }
         public long Camera { get; }
@@ -24,7 +25,7 @@ namespace Unilacrum.AssetBundle
         public IReadOnlyList<long> MaterialSlots { get; }
         public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned, long camera, long light)
+        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned, long camera, long light, long retainedMesh)
         {
             Camera = camera;
             Light = light;
@@ -34,12 +35,15 @@ namespace Unilacrum.AssetBundle
             MaterialSlots = Array.AsReadOnly(materialSlots);
             if (skinned)
             {
-                SkinnedMeshRenderer = gameObject + 2;
+                FilterMesh = retainedMesh;
+                if (retainedMesh != 0) MeshFilter = gameObject + 2;
+                SkinnedMeshRenderer = gameObject + (retainedMesh == 0 ? 2 : 3);
                 Mesh = mesh;
             }
             else if (mesh != 0)
             {
                 MeshFilter = gameObject + 2;
+                FilterMesh = mesh;
                 MeshRenderer = gameObject + 3;
                 if (collider) MeshCollider = gameObject + 4;
                 Mesh = mesh;
@@ -114,12 +118,14 @@ namespace Unilacrum.AssetBundle
                 long gameObject = next;
                 bool skinned = node.Deformation is { StaticMeshBounds: null };
                 next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
+                if (node.RetainedMeshFilterId.Length != 0) next++;
                 long camera = node.Camera == null ? 0 : next++;
                 long light = node.Light == null ? 0 : next++;
                 // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
                 long mesh = node.Deformation != null ? next++ : Resource(meshes, node.MeshId);
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
-                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned, camera, light));
+                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned, camera, light,
+                    Resource(meshes, node.RetainedMeshFilterId)));
             }
             var textures = new Dictionary<string, long>();
             var resources = scene.Materials;

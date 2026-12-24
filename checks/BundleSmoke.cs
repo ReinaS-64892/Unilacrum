@@ -87,6 +87,12 @@ public static class BundleSmoke
                 mesh.bindposeCount != 0 || mesh.blendShapeCount != 1 || mesh.GetBlendShapeName(0) != "Raise" ||
                 mesh.bounds != new Bounds(Vector3.one * .5f, Vector3.one))
                 throw new InvalidDataException("Static blend shape mesh or renderer changed.");
+            var dual = root.transform.Find("Dual");
+            var retained = dual.GetComponent<MeshFilter>().sharedMesh;
+            var skin = dual.GetComponent<SkinnedMeshRenderer>();
+            if (dual.GetComponent<MeshRenderer>() || retained == skin.sharedMesh ||
+                retained.bounds.size.x != 2 || skin.sharedMesh.bounds.size.x != 1 || skin.bones[0] != dual)
+                throw new InvalidDataException("MeshFilter and skinned mesh references changed.");
             var delta = new Vector3[mesh.vertexCount];
             mesh.GetBlendShapeFrameVertices(0, 0, delta, null, null);
             if (delta[1] != Vector3.forward) throw new InvalidDataException("Static shape lost its vertex offset.");
