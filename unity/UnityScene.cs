@@ -177,7 +177,7 @@ namespace Unilacrum.Unity
             if (!double.IsFinite(time)) throw new ArgumentOutOfRangeException(nameof(time));
             long cycles = 0;
             if (playback) (time, cycles) = clip.PlaybackTime(time);
-            bool blend = playback && clip.LoopTime && clip.LoopPose && clip.Duration > 0;
+            bool blend = playback && !clip.Legacy && clip.LoopTime && clip.LoopPose && clip.Duration > 0;
             float fraction = blend ? (float)(time / clip.Duration) : 0;
             float Correct(float value, IReadOnlyList<float> samples) =>
                 blend ? value + fraction * (samples[0] - samples[samples.Count - 1]) : value;
@@ -746,6 +746,24 @@ namespace Unilacrum.Unity
             constraint.locked = true;
             constraint.constraintActive = data.Active;
             return (Component)constraint;
+        }
+
+        /// <summary>Attach caller-owned Legacy clips in importer order to a restored model.</summary>
+        public static Animation AttachLegacyAnimation(GameObject root, IReadOnlyList<AnimationClip> clips)
+        {
+            if (!root) throw new ArgumentNullException(nameof(root));
+            if (clips == null || clips.Count == 0 || clips.Any(c => !c || !c.legacy) ||
+                clips.Select(c => c.name).Distinct(StringComparer.Ordinal).Count() != clips.Count)
+                throw new ArgumentException("Expected uniquely named Legacy clips.", nameof(clips));
+            if (root.GetComponent<Animation>() || root.GetComponent<Animator>())
+                throw new InvalidOperationException("The root already has an animation component.");
+            var player = root.AddComponent<Animation>();
+            foreach (var clip in clips) player.AddClip(clip, clip.name);
+            player.clip = clips[0];
+            player.playAutomatically = true;
+            player.cullingType = root.GetComponentInChildren<Renderer>(true)
+                ? AnimationCullingType.BasedOnRenderers : AnimationCullingType.AlwaysAnimate;
+            return player;
         }
 
         public static AnimationCurve CreateAnimatorCurve(AnimatorCurve curve)

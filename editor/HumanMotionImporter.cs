@@ -223,7 +223,7 @@ namespace Unilacrum.Editor
                 Array.Empty<TransformTrack>(), null, take, clip.isLooping, null, null,
                 clip.events.Select(e => ReadEvent(e, clip.length, duration)), null, null, null,
                 includePlaybackSettings ? root : null, includePlaybackSettings && settings.loopBlend,
-                includePlaybackSettings ? settings.cycleOffset : 0);
+                includePlaybackSettings ? settings.cycleOffset : 0).WithPlayback(clip.legacy, (ClipWrap)clip.wrapMode);
         }
 
         private static SceneAnimationEvent ReadEvent(AnimationEvent marker, float length, double duration)
@@ -270,6 +270,7 @@ namespace Unilacrum.Editor
                 throw new InvalidDataException("The additive reference does not match the animation.");
             scene.SetImportedCurves(index, Read(clip),
                 reference?.UsesPreview == true ? Read(settings.additiveReferencePoseClip) : null);
+            scene.SetPlayback(index, clip.legacy, (ClipWrap)clip.wrapMode);
         }
 
         internal static AnimatorCurve ReadCurve(string name, AnimationCurve curve)

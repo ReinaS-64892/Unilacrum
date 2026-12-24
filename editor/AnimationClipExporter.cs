@@ -63,7 +63,7 @@ namespace Unilacrum.Editor
         private static AnimationClip Build(SceneAnimation source, AnimationClip preview,
             Func<ResourceReference, UnityEngine.Object> resolveResource)
         {
-            if (source.ImportedCurves.Count == 0)
+            if (!source.HasImportedCurves)
                 throw new InvalidDataException("Expected imported Editor curves.");
             var bindings = new EditorCurveBinding[source.ImportedCurves.Count];
             var curves = new AnimationCurve[bindings.Length];
@@ -104,7 +104,11 @@ namespace Unilacrum.Editor
                 curve.keys = keys;
             }
             var events = UnityScene.CreateAnimationEvents(source, resolveResource);
-            var clip = new AnimationClip { name = source.Name, frameRate = (float)source.FrameRate };
+            var clip = new AnimationClip
+            {
+                name = source.Name, frameRate = (float)source.FrameRate,
+                legacy = source.Legacy, wrapMode = (WrapMode)source.WrapMode
+            };
             try
             {
                 AnimationUtility.SetEditorCurves(clip, bindings, curves);
