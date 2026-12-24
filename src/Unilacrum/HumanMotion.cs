@@ -94,9 +94,12 @@ namespace Unilacrum
             return name;
         }
 
+        internal bool HasOmittedChannels { get; }
+
         internal SceneHumanPose Evaluate(double time)
         {
-            float V(string name) => bindings[name].Evaluate(time);
+            float V(string name) => bindings.TryGetValue(name, out var curve) ? curve.Evaluate(time)
+                : name.EndsWith("Q.w", StringComparison.Ordinal) ? 1f : 0f;
             Vector3 Position(string prefix) => new Vector3(V(prefix + "T.x"), V(prefix + "T.y"), V(prefix + "T.z"));
             Quaternion Rotation(string prefix) => Quaternion.Normalize(new Quaternion(
                 V(prefix + "Q.x"), V(prefix + "Q.y"), V(prefix + "Q.z"), V(prefix + "Q.w")));
@@ -142,7 +145,13 @@ namespace Unilacrum
             for (int i = -1; i < Samples[0].Goals.Count; i++)
             {
                 string prefix = i < 0 ? "Root" : ((HumanGoal)i).ToString();
-                foreach (var suffix in new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" })
+                var suffixes = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" };
+                if (!suffixes.Any(s => bindings.ContainsKey(prefix + s)))
+                {
+                    HasOmittedChannels = true;
+                    continue;
+                }
+                foreach (var suffix in suffixes)
                     if (!bindings.TryGetValue(prefix + suffix, out var channel) || channel.Keys.Count == 0)
                         throw new InvalidDataException("Missing Humanoid curve " + prefix + suffix);
             }

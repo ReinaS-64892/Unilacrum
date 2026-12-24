@@ -6,6 +6,38 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void MaskedHumanChannelsStayAbsentAndSampleNeutralPoses()
+    {
+        var goals = Enumerable.Repeat(new SceneHumanGoal(Vector3.Zero, Quaternion.Identity), 4);
+        var pose = new SceneHumanPose(Vector3.Zero, Quaternion.Identity, [0], goals);
+        var curves = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" }
+            .Select(n => new AnimatorCurve("LeftHand" + n, [new AnimatorKey(0, n == "Q.w" ? 1 : 0, 0, 0)]))
+            .ToArray();
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Jaw Close"], [pose], curves.Skip(1)));
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        scene.AddAnimation(new SceneAnimation("Masked", 0, 1, 1, []).WithHumanMotion(
+            new SceneHumanMotion(["Jaw Close"], [pose, pose], curves)));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 64 }, prefix);
+        }
+        bytes.Position = 0;
+        var clip = ScenePackage.Read(bytes).Animations.Single();
+        Assert.Equal(curves.Select(c => c.Name), clip.HumanMotion.SourceCurves.Select(c => c.Name));
+        var sample = clip.SampleHumanPose(.25);
+        Assert.Equal(Vector3.Zero, sample.BodyPosition);
+        Assert.Equal(Quaternion.Identity, sample.BodyRotation);
+        Assert.Equal(Quaternion.Identity, sample.GetGoal(HumanGoal.RightHand).Rotation);
+    }
+
+    [Fact]
     public void HumanSourceCurvesRoundTripAndDriveSubframes()
     {
         var pose = new SceneHumanPose(Vector3.Zero, Quaternion.Identity, [0]);

@@ -351,6 +351,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            HumanMotion?.HasOmittedChannels == true ? 64u :
             Legacy || WrapMode != ClipWrap.Default || HasImportedCurves && ImportedCurves.Count == 0 ? 60u :
             RootSettings.Mirror || RootSettings.HeightFromFeet ? 57u :
             HumanMotion?.RootMotion.Count > 0 ? 56u :
