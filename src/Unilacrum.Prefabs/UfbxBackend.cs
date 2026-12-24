@@ -45,7 +45,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, calculateNormals;
-        readonly string normalMode, smoothingSource;
+        readonly string normalMode, smoothingSource, materialMode;
         readonly float smoothingCosine;
         readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.RigSettings? avatar;
@@ -66,7 +66,8 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            var (settings, basis, importAnimation, remaps, rig) = FbxModel.ImportSettings(file, readModelExtras: true);
+            var (settings, basis, importAnimation, remaps, rig, mode) = FbxModel.ImportSettings(file, readModelExtras: true);
+            materialMode = mode;
             avatar = rig;
             links = remaps;
             animation = importAnimation;
@@ -187,8 +188,12 @@ public sealed class UfbxBackend : IModelImportBackend
 
         string Material(Node n, int slot)
         {
-            int index = n.Slots == 0 ? -1 : ul_slot(scene, n.Index, slot);
-            if (n.Slots > 0 && index < 0) throw new InvalidDataException("Invalid material slot.");
+            int index = -1;
+            if (materialMode != "0" && n.Slots > 0)
+            {
+                index = ul_slot(scene, n.Index, slot);
+                if (index < 0) throw new InvalidDataException("Invalid material slot.");
+            }
             if (materials.TryGetValue(index, out var previous)) return previous;
             var color = Vector3.One;
             float opacity = 1;
@@ -202,8 +207,8 @@ public sealed class UfbxBackend : IModelImportBackend
                     return external.Id;
                 }
                 var rgba = new float[4];
-                if (ul_material(scene, index, rgba) != 1)
-                    throw new NotSupportedException("Missing FBX diffuse material.");
+                if (ul_material_color(scene, index, materialMode == "1" ? 1 : 0, rgba) != 1)
+                    throw new InvalidDataException("Invalid FBX material.");
                 opacity = rgba[3];
                 int count = ul_texture_count(scene, index);
                 if (count < 0) throw new InvalidDataException("Invalid FBX texture count.");

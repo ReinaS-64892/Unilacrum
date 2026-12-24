@@ -286,6 +286,15 @@ ufbx は .meta の externalObjects で名前が一致する UnityEngine:Material
 
 ファイルテクスチャは `SceneMaterial.Textures` に接続先プロパティ、テクスチャ ID、
 ファイル名、UV セット、UV 変換行列、軸ごとのクランプ指定、埋め込みの有無を記録する。
+FBX の .meta で `materials.materialImportMode: 0` を指定すると、Assimp と ufbx は
+サブメッシュを維持し、各スロットで同じ白いマテリアルを共有する。
+ufbx の Lambert マテリアルでは、旧方式の 1 は拡散色をそのまま使い、2（既定）は
+`DiffuseFactor` を掛ける。拡散色を省いた場合は各成分 0.8、係数の省略時は 1 とする。
+透明度は `TransparencyFactor` が 0 または 1 のときに `TransparentColor` の赤成分を参照し、
+この値も 1 なら不透明として扱う。2 では明示された `Opacity` が優先される。
+自作 FBX の色とアルファを Unity 6000.0.67f1 で比較した。RGB が 0〜1 を超える場合は
+抽象表現の範囲外で、シェーダーの描画設定は再現しない。
+
 ufbx の `model-to-scene` は画像を自動で開かない。参照にディレクトリ名は含めず、
 `Embedded` は元の FBX への埋め込みを表す。拡散マップがある場合は自作 FBX の Unity 取り込み結果に合わせて白を掛ける。
 

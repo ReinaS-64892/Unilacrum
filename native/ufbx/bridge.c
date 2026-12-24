@@ -149,18 +149,25 @@ UL_API int UL_CALL ul_slot(void *handle, int index, int slot)
     return material ? to_int(material->typed_id) : -1;
 }
 
-UL_API int UL_CALL ul_material(void *handle, int index, float *rgba)
+UL_API int UL_CALL ul_material_color(void *handle, int index, int legacy, float *rgba)
 {
     const ufbx_scene *scene = handle;
     if (!scene || !valid_index(index, scene->materials.count) || !rgba) return 0;
     const ufbx_material *material = scene->materials.data[index];
-    if (!material->fbx.diffuse_color.has_value && !material->textures.count) return 0;
-
-    ufbx_vec3 color = material->fbx.diffuse_color.value_vec3;
-    ufbx_real factor = material->fbx.diffuse_factor.value_real;
-    ufbx_real opacity = material->pbr.opacity.has_value ? material->pbr.opacity.value_real :
-        1 - material->fbx.transparency_factor.value_real;
-    opacity = ufbx_find_real(&material->props, "Opacity", opacity);
+    ufbx_vec3 color = material->fbx.diffuse_color.has_value
+        ? material->fbx.diffuse_color.value_vec3 : (ufbx_vec3){ .x = 0.8, .y = 0.8, .z = 0.8 };
+    ufbx_real factor = !legacy && material->fbx.diffuse_factor.has_value
+        ? material->fbx.diffuse_factor.value_real : 1;
+    // Unity falls back to TransparentColor.r at either factor endpoint.
+    // A fully transparent fallback also denotes an unset value.
+    ufbx_real transparency = material->fbx.transparency_factor.value_real;
+    if (transparency == 0 || transparency == 1)
+        transparency = material->fbx.transparency_color.value_vec3.x;
+    ufbx_real opacity = transparency == 1 ? 1 : 1 - transparency;
+    if (!legacy) {
+        if (material->pbr.opacity.has_value) opacity = material->pbr.opacity.value_real;
+        opacity = ufbx_find_real(&material->props, "Opacity", opacity);
+    }
     rgba[0] = (float)(color.x * factor);
     rgba[1] = (float)(color.y * factor);
     rgba[2] = (float)(color.z * factor);

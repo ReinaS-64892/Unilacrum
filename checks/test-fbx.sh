@@ -41,6 +41,7 @@ python3 checks/FbxFixtures/check.py "$p" "$cli"
 # Import both with Unity metadata and directly from a fresh FBX.
 python3 checks/FbxFixtures/colored.py "$p/Assets/Sample.fbx" "$p/Assets/Colored.fbx"
 python3 checks/FbxFixtures/multi.py "$p/Assets/Colored.fbx" "$p/Assets/Multi.fbx"
+python3 checks/FbxFixtures/material_modes.py "$p/Assets"
 import_model() {
     LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         dotnet "$cli" model-to-scene "$1" "$2" --backend "$backend"
@@ -64,7 +65,7 @@ fi
 python3 checks/FbxFixtures/axes.py "$p/Assets"
 bases=()
 for file in "$p"/Assets/Basis_*.fbx "$p"/Assets/Baked_*.fbx; do bases+=("$(basename "$file" .fbx)"); done
-for name in ColliderSample ColliderMulti Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
+for name in MatMode0None ColliderSample ColliderMulti Sample Binary Colored Multi SwapSample SwapColored SwapMulti Disabled "${bases[@]}"; do
     mkdir "$p/Assets/Embedded$name"
     import_model "$p/Assets/$name.fbx" "$work/$name.ulac"
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
@@ -78,6 +79,9 @@ if [[ $backend == ufbx ]]; then
     import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
     python3 checks/FbxFixtures/edge_materials.py "$p/Assets"
+    for model in "$p"/Assets/MatMode[12]*.fbx; do
+        import_model "$model" "$p/$(basename "$model" .fbx).ulac"
+    done
     python3 checks/FbxFixtures/quads.py "$p/Assets"
     python3 checks/FbxFixtures/ngons.py "$p/Assets"
     for polygon in "$p"/Assets/CalcNormal*.fbx "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do

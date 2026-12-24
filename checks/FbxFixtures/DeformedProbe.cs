@@ -559,6 +559,16 @@ public static class DeformedProbe
     public static void VerifyAll()
     {
         FbxProbe.Verify();
+        foreach (int mode in new[] { 1, 2 })
+            foreach (string variant in new[] { "Factor", "NoColor", "NoFactor", "Transparency", "Opacity",
+                                             "Tint", "Endpoint", "EndpointTint", "Both", "Zero" })
+            {
+                string name = $"MatMode{mode}{variant}";
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+                using var input = File.OpenRead(name + ".ulac");
+                using var result = UnityScene.Export(ScenePackage.Read(input));
+                TriangleFixture.Compare(name, asset, result.Roots.Single(), m => m.color);
+            }
         VerifyAvatars();
         VerifyHumanoidSource("SourceSnapshot");
         Debug.Log("HUMAN_SOURCE_OK");

@@ -131,7 +131,7 @@ public static class FbxProbe
             for (int i = 0; i < a.childCount; i++) Compare(a.GetChild(i), b.GetChild(i));
         }
         Compare(original.transform, flat.transform);
-        foreach (var name in new[] { "ColliderSample", "ColliderMulti", "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
+        foreach (var name in new[] { "MatMode0None", "ColliderSample", "ColliderMulti", "Sample", "Binary", "Colored", "Multi", "SwapSample", "SwapColored", "SwapMulti", "Disabled" }) VerifyEmbedded(name);
         NumericChecks.Report("static");
         var bases = Directory.GetFiles("Assets", "Basis_*.fbx");
         if (bases.Length != 49) throw new InvalidDataException("Expected all axis permutations and one multi-root model.");

@@ -28,13 +28,15 @@ internal static class TriangleFixture
         var reference = original.sharedMesh;
         var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
         var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
-        bool multi = name is "Multi" or "SwapMulti" or "ColliderMulti";
+        bool multi = name.StartsWith("MatMode") || name is "Multi" or "SwapMulti" or "ColliderMulti";
         bool colored = name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
         int slots = multi ? 2 : 1;
         if (!mesh || !reference || mesh.subMeshCount != slots || reference.subMeshCount != slots ||
             materials.Length != slots || colors.Length != slots)
             throw new InvalidDataException($"Unexpected resources or slot count for {name}.");
 
+        if (name == "MatMode0None" && (colors[0] != colors[1] || materials[0] != materials[1]))
+            throw new InvalidDataException("Disabled material import should reuse one default material.");
         int count = slots * 3;
         int uvCount = multi ? 8 : colored ? 1 : 0;
         if (mesh.vertexCount != count || mesh.normals.Length != count || mesh.tangents.Length != count ||

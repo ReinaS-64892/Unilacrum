@@ -102,7 +102,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace, _, _, avatar) = ImportSettings(file);
+        var (settings, tangentSpace, _, _, avatar, materialMode) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -113,19 +113,19 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
         return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
             units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1",
-            settings: settings, avatar: avatar);
+            settings: settings, avatar: avatar, importMaterials: materialMode != "0");
     }
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
         bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null,
-        RigSettings? avatar = null)
+        RigSettings? avatar = null, bool importMaterials = true)
     {
         CheckStaticHierarchy(source, settings);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
             throw new NotSupportedException("Animated or morphed models are unsupported.");
-        if (source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
+        if (importMaterials && source.HasTextures) throw new NotSupportedException("Textured materials are unsupported.");
         FbxAxes? axes = fbx ? ReadAxes(source, settings) : null;
-        var colors = source.Materials.Select(DiffuseColor).ToArray();
+        var colors = importMaterials ? source.Materials.Select(DiffuseColor).ToArray() : new[] { Vector3.One };
         var result = new SceneDocument();
         var meshes = new HashSet<string>();
         var materials = new HashSet<int>();
@@ -143,7 +143,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 var materialIds = new List<string>(nodeMeshes.Length);
                 foreach (var mesh in nodeMeshes)
                 {
-                    int index = mesh.MaterialIndex;
+                    int index = importMaterials ? mesh.MaterialIndex : 0;
                     if ((uint)index >= (uint)colors.Length) throw new InvalidDataException("Invalid model material index.");
                     var materialId = FormattableString.Invariant($"material-{index}");
                     if (materials.Add(index)) result.AddMaterial(materialId, colors[index]);
@@ -486,10 +486,11 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
-        Dictionary<string, MaterialLink> Links, RigSettings? Avatar) ImportSettings(string file, bool readModelExtras = false)
+        Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode) ImportSettings(string file, bool readModelExtras = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
+        string materialMode = "2";
         RigSettings? avatar = null;
         var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
         var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
@@ -501,6 +502,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
                 meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
                 throw new InvalidDataException("Expected ModelImporter metadata.");
+            materialMode = GetSetting(importer.Values("materials").SingleOrDefault() as YamlMapping, "materialImportMode") ?? "2";
             var remaps = importer.Values("externalObjects").SingleOrDefault();
             if (remaps is YamlSequence list && readModelExtras)
             {
@@ -545,7 +547,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
         }
 
-        return (settings, tangentSpace, animation, links, avatar);
+        return (settings, tangentSpace, animation, links, avatar, materialMode);
     }
 
     private static void ValidateExtension(string file)
