@@ -160,7 +160,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         meshes.Add(n.Mesh, geometry = ReadGeometry(n.Mesh));
                     item.MeshId = geometry.Mesh.Id;
                     item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
-                    if (geometry.Skin || geometry.Blends > 0)
+                    if (geometry.Skin || geometry.Channels.Count > 0)
                         Deform(item, n.Mesh, geometry);
                     else
                     {
@@ -556,16 +556,12 @@ public sealed class UfbxBackend : IModelImportBackend
                         var values = Read(node.Index, -2, -1, () => buffer[0]);
                         if (values != null) visibility.Add(new VisibilityTrack(Id(node.Index), values));
                     }
-                    for (int d = 0; d < meshes[m].Blends; d++)
+                    // Reuse the complete mesh channel order, including unkeyed namesakes.
+                    foreach (var channel in meshes[m].Channels)
                     {
-                        int channels = ul_shapes(scene, m, d);
-                        for (int c = 0; c < channels; c++)
-                        {
-                            var weights = Read(m, d, c, () => buffer[0]);
-                            if (weights == null) continue;
-                            string shape = Text(ul_shape(scene, m, d, c, out _, out _));
-                            shapes.Add(new BlendShapeTrack(Id(node.Index), shape, weights));
-                        }
+                        var weights = Read(m, channel.Deformer, channel.Index, () => buffer[0]);
+                        if (weights != null)
+                            shapes.Add(new BlendShapeTrack(Id(node.Index), channel.Name, channel.NameOccurrence, weights));
                     }
                 }
                 // Even an explicit event list does not cause an unkeyed take to be imported.
@@ -594,7 +590,9 @@ public sealed class UfbxBackend : IModelImportBackend
             }
         }
 
-        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin, int Blends, List<SceneBlendFrame> Frames);
+        readonly record struct BlendChannel(int Deformer, int Index, string Name, int NameOccurrence);
+        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin,
+            List<BlendChannel> Channels, List<SceneBlendFrame> Frames);
 
         readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Color, float Orientation);
 
@@ -738,7 +736,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 GenerateTangents(positions, ns, uv.FirstOrDefault(), indices, ts);
             var copies = new List<int>();
             int length = positions.Length;
-            var frames = ReadFrames(m, info[5], corners, positions, ns, calculateMikk ? uv[0] : null,
+            var channels = new List<BlendChannel>();
+            var frames = ReadFrames(m, info[5], channels, corners, positions, ns, calculateMikk ? uv[0] : null,
                 perCorner, indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies);
             if (copies.Count != 0)
             {
@@ -770,7 +769,7 @@ public sealed class UfbxBackend : IModelImportBackend
             }
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
                 uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
-            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, info[5], frames);
+            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, channels, frames);
         }
 
         void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
@@ -928,7 +927,7 @@ public sealed class UfbxBackend : IModelImportBackend
             return result;
         }
 
-        List<SceneBlendFrame> ReadFrames(int m, int blends, int[] vertices, Vector3[] positions,
+        List<SceneBlendFrame> ReadFrames(int m, int blends, List<BlendChannel> bindings, int[] vertices, Vector3[] positions,
             Vector3[] ns, Vector2[]? uv, Vector4[]? baseTangents, List<int> indices, int[] starts, List<int> copies)
         {
             var frames = new List<SceneBlendFrame>();
@@ -959,6 +958,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (count <= 0) throw new InvalidDataException("Missing blend shape frame.");
                     int occurrence = occurrences.GetValueOrDefault(label);
                     occurrences[label] = occurrence + 1;
+                    bindings.Add(new BlendChannel(d, c, label, occurrence));
                     for (int i = 0; i < count; i++)
                     {
                         var xyz = new float[checked(length * 3)];

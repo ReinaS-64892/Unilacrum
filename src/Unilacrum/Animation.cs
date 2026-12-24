@@ -63,10 +63,16 @@ namespace Unilacrum
     {
         public string NodeId { get; }
         public string ShapeName { get; }
+        /// <summary>Source channel ordinal among equal names, including unkeyed channels.</summary>
+        public int NameOccurrence { get; }
         public IReadOnlyList<float> Samples { get; }
 
         public BlendShapeTrack(string nodeId, string shapeName, IEnumerable<float> samples)
+            : this(nodeId, shapeName, 0, samples) { }
+
+        public BlendShapeTrack(string nodeId, string shapeName, int nameOccurrence, IEnumerable<float> samples)
         {
+            NameOccurrence = nameOccurrence;
             NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
             ShapeName = shapeName ?? throw new ArgumentNullException(nameof(shapeName));
             Samples = Array.AsReadOnly(samples.ToArray());
@@ -183,6 +189,8 @@ namespace Unilacrum
         public double FrameRate { get; }
         public IReadOnlyList<TransformTrack> Transforms { get; }
         public IReadOnlyList<BlendShapeTrack> BlendShapes { get; }
+        /// <summary>One track per renderer and shape name, applied to the first matching channel by Unity.</summary>
+        public IReadOnlyList<BlendShapeTrack> EffectiveBlendShapes { get; }
         public IReadOnlyList<VisibilityTrack> Visibility { get; }
         public IReadOnlyList<PropertyTrack> Properties { get; }
         public int SampleCount { get; }
@@ -237,6 +245,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            BlendShapes.Any(t => t.NameOccurrence != 0) ? 38u :
             HumanMotion?.SourceCurves.Count > 0 || AnimatorCurves.Any(c => c.PreWrap > CurveWrap.ClampForever || c.PostWrap > CurveWrap.ClampForever) ? 35u :
             HumanMotion != null ? (HumanMotion.Samples[0].Goals.Count != 0 ? 34u : 33u) :
             AdditiveReference != null ? 32u :
@@ -339,6 +348,12 @@ namespace Unilacrum
             Visibility = visibility == null ? Array.Empty<VisibilityTrack>() : Array.AsReadOnly(visibility.ToArray());
             Properties = properties == null ? Array.Empty<PropertyTrack>() : Array.AsReadOnly(properties.ToArray());
             ValidateTracks();
+            // Unity samples the last keyed channel of each name, even when the
+            // animation curves are connected in the opposite order.
+            EffectiveBlendShapes = BlendShapes.Any(t => t.NameOccurrence != 0)
+                ? Array.AsReadOnly(BlendShapes.GroupBy(t => (t.NodeId, t.ShapeName))
+                    .Select(g => g.OrderBy(t => t.NameOccurrence).Last()).ToArray())
+                : BlendShapes;
         }
 
         public static int GetSampleCount(double duration, double frameRate)
@@ -417,7 +432,7 @@ namespace Unilacrum
             CheckLayerWeight(weight);
             var source = AdditiveReference?.Source ?? this;
             var reference = source == this ? track : source.BlendShapes.SingleOrDefault(t =>
-                t.NodeId == track.NodeId && t.ShapeName == track.ShapeName)
+                t.NodeId == track.NodeId && t.ShapeName == track.ShapeName && t.NameOccurrence == track.NameOccurrence)
                 ?? throw new InvalidDataException("Missing additive blend shape reference.");
             return basis + (Sample(track, time) - source.Sample(reference, AdditiveReference?.SampleTime ?? 0)) * weight;
         }
@@ -527,11 +542,11 @@ namespace Unilacrum
                 if (string.IsNullOrWhiteSpace(track.NodeId) || !renderers.Add(track.NodeId) ||
                     track.Samples.Count != SampleCount || !track.Samples.All(float.IsFinite))
                     throw new InvalidDataException($"Invalid visibility track for '{track.NodeId}' in animation '{Name}'.");
-            var shapeTargets = new HashSet<(string NodeId, string ShapeName)>();
+            var shapeTargets = new HashSet<(string NodeId, string ShapeName, int NameOccurrence)>();
             foreach (var track in BlendShapes)
             {
                 if (string.IsNullOrWhiteSpace(track.NodeId) || string.IsNullOrWhiteSpace(track.ShapeName) ||
-                    !shapeTargets.Add((track.NodeId, track.ShapeName)) || track.Samples.Count != SampleCount ||
+                    track.NameOccurrence < 0 || !shapeTargets.Add((track.NodeId, track.ShapeName, track.NameOccurrence)) || track.Samples.Count != SampleCount ||
                     !track.Samples.All(float.IsFinite))
                     throw new InvalidDataException($"Invalid blend shape track '{track.ShapeName}' for '{track.NodeId}' in animation '{Name}'.");
             }
@@ -543,7 +558,7 @@ namespace Unilacrum
         {
             var clip = new SceneAnimation(data.Name, data.StartTime, data.Duration, data.FrameRate,
                 data.Transforms.Select(track => new TransformTrack(track.NodeId, ReadTransforms(track.Samples))),
-                data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.Samples)),
+                data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.NameOccurrence, track.Samples)),
                 data.TakeName, data.LoopTime,
                 data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)),
                 data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes)),
@@ -614,7 +629,7 @@ namespace Unilacrum
             }
             foreach (var track in BlendShapes)
             {
-                var entry = new Wire.Animation.Types.BlendShapeTrack { NodeId = track.NodeId, ShapeName = track.ShapeName };
+                var entry = new Wire.Animation.Types.BlendShapeTrack { NodeId = track.NodeId, ShapeName = track.ShapeName, NameOccurrence = track.NameOccurrence };
                 entry.Samples.AddRange(track.Samples);
                 data.BlendShapes.Add(entry);
             }
@@ -731,7 +746,7 @@ namespace Unilacrum
                         throw new InvalidDataException($"Unresolved renderer '{track.NodeId}' in animation '{clip.Name}'.");
                 foreach (var track in clip.BlendShapes)
                     if (!targets.TryGetValue(track.NodeId, out var node) || node.Deformation == null ||
-                        !node.Deformation.Frames.Any(frame => frame.Name == track.ShapeName))
+                        !node.Deformation.Frames.Any(frame => frame.Name == track.ShapeName && frame.NameOccurrence == track.NameOccurrence))
                         throw new InvalidDataException($"Unresolved blend shape '{track.ShapeName}' on '{track.NodeId}' in animation '{clip.Name}'.");
             }
         }

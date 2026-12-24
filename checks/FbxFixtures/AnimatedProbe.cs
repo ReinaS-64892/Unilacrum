@@ -15,8 +15,55 @@ public static class AnimatedProbe
     private const float RotationTolerance = 0.05f;
     private const float WeightTolerance = 0.001f;
 
+    // The imported model can contain duplicate names that Mesh.AddBlendShapeFrame
+    // cannot construct. Compare the abstract binding directly to a sampled clone.
+    public static void VerifySharedShapes()
+    {
+        foreach (string mode in new[] { "Both", "Reverse", "First", "Second" })
+        {
+            string path = $"Assets/Shared{mode}.fbx";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                .Single(a => !a.name.StartsWith("__preview__", StringComparison.Ordinal));
+            using var input = File.OpenRead($"Shared{mode}.ulac");
+            var scene = ScenePackage.Read(input);
+            var animation = scene.Animations.Single();
+            int count = mode is "First" or "Second" ? 1 : 2;
+            var bindings = AnimationUtility.GetCurveBindings(clip).Where(b => b.propertyName == "blendShape.Raise").ToArray();
+            if (bindings.Length != count || animation.BlendShapes.Count != count)
+                throw new InvalidDataException($"Missing shared bindings in {mode}.");
+            var effective = animation.EffectiveBlendShapes.Single();
+            var frames = scene.Nodes.Single(n => n.Id == effective.NodeId).Deformation.Frames;
+            if (effective.NameOccurrence != (mode == "First" ? 0 : 1) || effective.ShapeName != "Raise")
+                throw new InvalidDataException($"Unexpected active shape in {mode}.");
+            var instance = UnityEngine.Object.Instantiate(source);
+            try
+            {
+                var renderer = instance.GetComponentInChildren<SkinnedMeshRenderer>();
+                if (renderer.sharedMesh.GetBlendShapeIndex(effective.ShapeName) != 0)
+                    throw new InvalidDataException("Expected name lookup to resolve the first shape.");
+                for (int i = 0; i <= 60; i++)
+                {
+                    float time = i / 60f;
+                    clip.SampleAnimation(instance, time);
+                    foreach (var track in animation.BlendShapes)
+                    {
+                        float authored = track.NameOccurrence == 0 ? 10 + time * 20 : 20 + time * 60;
+                        Check(animation.Sample(track, time), authored, WeightTolerance, mode + " source");
+                    }
+                    Check(animation.Sample(effective, time), renderer.GetBlendShapeWeight(0), WeightTolerance, mode + " applied");
+                    Check(frames[1].Weight, renderer.GetBlendShapeWeight(1), WeightTolerance, mode + " untouched");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(instance); }
+        }
+        NumericChecks.Report("shared-shapes");
+        Debug.Log("SHARED_SHAPES_OK");
+    }
+
     public static void Verify()
     {
+        VerifySharedShapes();
         var source = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath);
         if (!source) throw new InvalidDataException($"Could not load {SourcePath}.");
         var clip = AssetDatabase.LoadAllAssetsAtPath(SourcePath).OfType<AnimationClip>()

@@ -546,3 +546,27 @@ ModelImporter:
     (directory / "Grip.fbx.meta").read_text()
     .replace("548a97de", "648a97de")
     .replace("animationCompression: 0", "animationCompression: 1"))
+
+# The second channel can be the only keyed one. Its ordinal still counts the first.
+def shared_motion():
+    source = (directory / "SharedName.fbx").read_text()
+    # Reserve 940..949 for the animation objects.
+    for old in (940, 941, 942):
+        source = source.replace(str(old), str(old + 100))
+    curves = [
+        ("DeformPercent", {"DeformPercent": 10}, "DeformPercent", 30, 932, "DeformPercent"),
+        ("DeformPercent", {"DeformPercent": 20}, "DeformPercent", 80, 1042, "DeformPercent"),
+    ]
+    for mode in ("Both", "Reverse", "First", "Second"):
+        tracks = [("T", {"X": 0, "Y": 200, "Z": 0}, "X", 100, 2, "Lcl Translation"),
+                  ("R", {"X": 0, "Y": 0, "Z": 0}, "Z", 30, 2, "Lcl Rotation")]
+        tracks.extend(reversed(curves) if mode == "Reverse" else curves)
+        data = animate(source, 18, tracks)
+        if mode == "First":
+            data = replace_once(data, '    C: "OP",948,1042,"DeformPercent"\n', '')
+        elif mode == "Second":
+            data = replace_once(data, '    C: "OP",946,932,"DeformPercent"\n', '')
+        (directory / f"Shared{mode}.fbx").write_text(data)
+
+
+shared_motion()

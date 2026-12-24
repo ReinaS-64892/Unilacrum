@@ -644,6 +644,43 @@ public class AnimationTests
     }
 
     [Fact]
+    public void DuplicateShapeTracksRoundTripWithSourceIdentityAndEffectiveBinding()
+    {
+        var scene = new SceneDocument();
+        AddModel(scene);
+        Vector3[] positions = [Vector3.Zero, Vector3.UnitY, Vector3.Zero];
+        scene.Nodes.Single().SetDeformation([], [], [
+            new("smile", 100, positions), new("smile", 1, 100, positions)]);
+        var first = new BlendShapeTrack("model", "smile", [10, 30]);
+        var second = new BlendShapeTrack("model", "smile", 1, [20, 80]);
+        var preview = new SceneAnimation("source", 0, 1, 1, [], [first, second]);
+        scene.AddAnimation(new SceneAnimation("clip", 0, 1, 1, [], [second, first]).WithAdditiveReference(0, preview));
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
+        using (var manifest = zip.GetEntry("manifest.pb")!.Open())
+        {
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 38 }, prefix);
+        }
+        stream.Position = 0;
+        var clip = ScenePackage.Read(stream).Animations.Single();
+        Assert.Equal(new[] { 1, 0 }, clip.BlendShapes.Select(t => t.NameOccurrence));
+        var active = Assert.Single(clip.EffectiveBlendShapes);
+        Assert.Equal(1, active.NameOccurrence);
+        Assert.Equal(50f, clip.Sample(active, .5));
+        Assert.Equal(30f, clip.SampleAdditive(active, .5, 0, 1));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("invalid", 0, 1, 1, [], [second, second]));
+        Assert.Throws<InvalidDataException>(() => new SceneAnimation("invalid", 0, 1, 1, [],
+            [new BlendShapeTrack("model", "smile", -1, [0, 0])]));
+        scene.AddAnimation(new SceneAnimation("unresolved", 0, 1, 1, [],
+            [new BlendShapeTrack("model", "smile", 2, [0, 0])]));
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
     public void RejectsUnresolvedNodeAndBlendShapeTargets()
     {
         var scene = new SceneDocument();

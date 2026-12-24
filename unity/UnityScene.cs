@@ -254,7 +254,7 @@ namespace Unilacrum.Unity
             }
 
             var weights = new List<(SkinnedMeshRenderer Renderer, int Index, float Weight)>();
-            foreach (var track in clip.BlendShapes)
+            foreach (var track in clip.EffectiveBlendShapes)
             {
                 var renderer = Resolve(track.NodeId).GetComponent<SkinnedMeshRenderer>();
                 var mesh = renderer ? renderer.sharedMesh : null;

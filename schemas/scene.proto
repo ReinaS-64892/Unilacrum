@@ -150,6 +150,7 @@ message Animation {
     string node_id = 1;
     string shape_name = 2;
     repeated float samples = 3; // Renderer weights in percent.
+    int32 name_occurrence = 4; // Source channel ordinal among equal names (1.38).
   }
 }
 
