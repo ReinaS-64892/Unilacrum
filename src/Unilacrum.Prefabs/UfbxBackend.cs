@@ -210,7 +210,9 @@ public sealed class UfbxBackend : IModelImportBackend
                         Marshal.PtrToStringUTF8(uv) ?? "", new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]),
                         (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
                 }
-                color = new Vector3(rgba[0], rgba[1], rgba[2]);
+                // Unity imports the diffuse map without multiplying it by the FBX fallback color.
+                color = bindings.Any(b => b.Property == "DiffuseColor")
+                    ? Vector3.One : new Vector3(rgba[0], rgba[1], rgba[2]);
             }
             string id = result.AddMaterial($"material-{index}", color, bindings, opacity).Id;
             materials.Add(index, id);

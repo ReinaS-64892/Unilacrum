@@ -52,16 +52,43 @@ namespace Unilacrum.AssetBundle
             Reference(w, 0); Reference(w, 0);
         }
 
-        static void Material(BinaryWriter w, SceneMaterial material)
+        static void Texture(BinaryWriter w, SceneTexture image)
+        {
+            Text(w, image.Name);
+            w.Write(0); // Keep alpha
+            w.Write(image.Width); w.Write(image.Height); w.Write(image.Rgba32.Length);
+            w.Write(0); w.Write(4); w.Write(image.MipCount); // No stripped levels, RGBA32
+            w.Write(true); w.Write(false); w.Write(true); Align(w, 4);
+            Text(w, "");
+            w.Write(0L); // No streaming
+            w.Write(1); w.Write(2); // One 2D image
+            w.Write((int)image.Filter); w.Write(image.Aniso); w.Write(image.MipBias);
+            w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(0);
+            w.Write(0); w.Write(image.Linear ? 0 : 1);
+            w.Write(0); // No platform blob
+            w.Write(image.Rgba32.Length); w.Write(image.Rgba32);
+            w.Write(0L); w.Write(0); Text(w, "");
+        }
+
+        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan)
         {
             Text(w, material.Id);
-            w.Write(1); w.Write(10755L); // Unlit/Color in the built-in resource file
+            bool textured = material.Textures.Count != 0;
+            w.Write(1); w.Write(textured ? 46L : 10755L); // Built-in Standard or Unlit/Color
             w.Write(0L); // Keywords
             w.Write(4); // Lightmap flags
             w.Write(0); // Instancing and double-sided GI
             w.Write(-1); // Default queue
             w.Write(0L); // Tags and disabled passes
-            w.Write(0); w.Write(0); w.Write(0); // Textures, ints, floats
+            w.Write(material.Textures.Count);
+            foreach (var binding in material.Textures)
+            {
+                Text(w, "_MainTex");
+                Reference(w, plan.Textures[binding.Id]);
+                var uv = binding.UVToTexture;
+                w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
+            }
+            w.Write(0); w.Write(0); // Ints, floats
             w.Write(1);
             Text(w, "_Color");
             Vector(w, material.BaseColor);

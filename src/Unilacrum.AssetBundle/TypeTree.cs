@@ -135,6 +135,7 @@ namespace Unilacrum.AssetBundle
                 case 4: tree.Field("Transform", "Base", -1, Variable, tree.Transform, 2); break;
                 case 21: tree.Field("Material", "Base", -1, Variable, tree.Material, 8); break;
                 case 23: tree.Field("MeshRenderer", "Base", -1, Variable, tree.Renderer); break;
+                case 28: tree.Field("Texture2D", "Base", -1, Variable, tree.Texture, 3); break;
                 case 33: tree.Field("MeshFilter", "Base", 24, 0, tree.Filter); break;
                 case 43: tree.Field("Mesh", "Base", -1, Variable, tree.Mesh, 11); break;
                 case 64: tree.Field("MeshCollider", "Base", 56, Variable, tree.Collider, 5); break;

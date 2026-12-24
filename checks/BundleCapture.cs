@@ -6,6 +6,34 @@ using UnityEngine;
 
 static class BundleCapture
 {
+    public static Snapshot Textured(string asset, GameObject root)
+    {
+        var material = root.GetComponentInChildren<MeshRenderer>().sharedMaterial;
+        var shader = material.shader.name;
+        var copy = new Material(material);
+        try
+        {
+            // Headless builds can omit shader property metadata.
+            copy.shader = Shader.Find(shader);
+            var image = copy.mainTexture as Texture2D;
+            if (!image || !image.isReadable || image.width != 2 || image.height != 2)
+                throw new InvalidDataException("Missing readable Grid texture in " + asset);
+            var color = copy.color;
+            var scale = copy.mainTextureScale;
+            var offset = copy.mainTextureOffset;
+            return new Snapshot
+            {
+                asset = asset, imageName = image.name,
+                imageSettings = new[] { image.width, image.height, image.mipmapCount, image.isDataSRGB ? 1 : 0,
+                    (int)image.wrapModeU, (int)image.wrapModeV, (int)image.filterMode, image.anisoLevel },
+                pixels = image.GetPixels32().SelectMany(c => new[] { (int)c.r, c.g, c.b, c.a }).ToArray(),
+                uvTransform = new[] { scale.x, scale.y, offset.x, offset.y, image.mipMapBias },
+                materials = { new Surface { shader = shader, color = new[] { color.r, color.g, color.b, color.a } } }
+            };
+        }
+        finally { Object.DestroyImmediate(copy); }
+    }
+
     public static Snapshot Read(string asset, GameObject root)
     {
         if (!root) throw new InvalidDataException("Missing GameObject: " + asset);

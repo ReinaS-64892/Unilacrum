@@ -16,6 +16,10 @@ namespace BundleCompatibility
         public void Compare(Snapshot a, Snapshot b)
         {
             Equal("asset", a.asset, b.asset);
+            Equal("imageName", a.imageName, b.imageName);
+            Items<int>("imageSettings", a.imageSettings, b.imageSettings, Equal);
+            Items<int>("pixels", a.pixels, b.pixels, Equal);
+            Items("uvTransform", a.uvTransform, b.uvTransform, Near);
             Items<string>("skinNames", a.skinNames, b.skinNames, Equal);
             Items<int>("skinCounts", a.skinCounts, b.skinCounts, Equal);
             Items("bindPoses", a.bindPoses, b.bindPoses, Near);

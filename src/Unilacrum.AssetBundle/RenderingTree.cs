@@ -94,6 +94,41 @@ namespace Unilacrum.AssetBundle
             Pointer("Mesh", "m_EnlightenVertexStream", 1);
         }
 
+        void Texture()
+        {
+            Text("m_Name", 0x80001);
+            Field("bool", "m_IsAlphaChannelOptional", 1, Align);
+            Field("int", "m_Width", 4, 16);
+            Field("int", "m_Height", 4, 16);
+            Field("unsigned int", "m_CompleteImageSize", 4, 16);
+            Field("int", "m_MipsStripped", 4, 16);
+            Field("int", "m_TextureFormat", 4, 1);
+            Field("int", "m_MipCount", 4, 16);
+            Field("bool", "m_IsReadable", 1);
+            Field("bool", "m_IsPreProcessed", 1, 1);
+            Field("bool", "m_IgnoreMipmapLimit", 1, Align);
+            Text("m_MipmapLimitGroupName");
+            Field("bool", "m_StreamingMipmaps", 1, Align);
+            Field("int", "m_StreamingMipmapsPriority", 4, Align);
+            Field("int", "m_ImageCount", 4, 16);
+            Field("int", "m_TextureDimension", 4, 1);
+            Field("GLTextureSettings", "m_TextureSettings", 24, 0, () =>
+            {
+                Field("int", "m_FilterMode", 4);
+                Field("int", "m_Aniso", 4);
+                Field("float", "m_MipBias", 4);
+                foreach (string axis in new[] { "U", "V", "W" }) Field("int", "m_Wrap" + axis, 4);
+            }, 2);
+            Field("int", "m_LightmapFormat", 4);
+            Field("int", "m_ColorSpace", 4);
+            ListField("m_PlatformBlob", () => Field("UInt8", "data", 1), 0);
+            Field("TypelessData", "image data", -1, Align | 1, () =>
+            {
+                Field("int", "size", 4, 1); Field("UInt8", "data", 1, 1);
+            });
+            StreamInfo();
+        }
+
         void Material()
         {
             void Property(string name, Action value) => Field("map", name, -1, Variable,
@@ -215,6 +250,11 @@ namespace Unilacrum.AssetBundle
             Bytes("m_BakedConvexCollisionMesh"); Bytes("m_BakedTriangleCollisionMesh");
             Field("float", "m_MeshMetrics[0]", 4);
             Field("float", "m_MeshMetrics[1]", 4, Align);
+            StreamInfo();
+        }
+
+        void StreamInfo()
+        {
             Field("StreamingInfo", "m_StreamData", -1, Variable, () =>
             {
                 Field("UInt64", "offset", 8); Field("unsigned int", "size", 4); Text("path");

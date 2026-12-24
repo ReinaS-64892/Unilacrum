@@ -7,6 +7,9 @@ namespace BundleCompatibility
     public sealed class Snapshot
     {
         public string asset;
+        public string imageName = "";
+        public int[] imageSettings = Array.Empty<int>(), pixels = Array.Empty<int>();
+        public float[] uvTransform = Array.Empty<float>();
         public string[] skinNames = Array.Empty<string>();
         public int[] skinCounts = Array.Empty<int>();
         public float[] bindPoses = Array.Empty<float>(), boneWeights = Array.Empty<float>();

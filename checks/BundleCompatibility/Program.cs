@@ -38,6 +38,13 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
         throw new InvalidDataException("Missing FBX transform hierarchy.");
     scenes.Add(stand);
+    using var texFile = File.OpenRead(Path.Combine(work, "Textured.input.ulac"));
+    var textured = ScenePackage.Read(texFile);
+    var binding = textured.Materials.Values.Single().Textures.Single();
+    if (binding.FileName != "Grid.png") throw new InvalidDataException("Unexpected texture binding.");
+    // Explicit bottom-up pixels of the four-color image in textured.py.
+    textured.AddTexture(binding.Id, "Grid", 2, 2, Convert.FromHexString("0000FFFFFFFFFFFFFF0000FF00FF00FF"));
+    scenes.Add(textured);
     foreach (string fixture in new[] { "Colored", "Multi", "ColliderMulti" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
@@ -84,7 +91,7 @@ foreach (var scene in scenes)
         }
     }
     // Skinned fixtures use the FBX itself as the reference for pose and mesh observations.
-    if (scene.Nodes.Any(n => n.Deformation != null)) continue;
+    if (scene.Textures.Count != 0 || scene.Nodes.Any(n => n.Deformation != null)) continue;
     var snapshot = Expected(scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));

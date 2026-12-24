@@ -46,8 +46,8 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti",
+                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured",
                     "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape" })
                     Verify(work, fixture, report);
             }
@@ -114,11 +114,23 @@ public static class BundleSmoke
         }
 
         string asset;
-        if (skin)
+        Snapshot Capture(GameObject model, string path) => fixture == "Textured" ? BundleCapture.Textured(path, model) :
+            skin ? SkinFixture.Read(path, model) : BundleCapture.Read(path, model);
+        if (fixture == "Textured")
+        {
+            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Grid.png");
+            importer.isReadable = true;
+            importer.mipmapEnabled = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.anisoLevel = 1;
+            importer.SaveAndReimport();
+        }
+        if (skin || fixture == "Textured")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
-            Add("unity-fbx", SkinFixture.Read(asset, source));
+            Add("unity-fbx", Capture(source, asset));
             var instance = UnityEngine.Object.Instantiate(source);
             try
             {
@@ -137,7 +149,7 @@ public static class BundleSmoke
         if (fixture == "Stand")
             Add("unity-fbx", BundleCapture.Read(asset, AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Stand.fbx")));
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
-        Add("import", skin ? SkinFixture.Read(asset, prefab) : BundleCapture.Read(asset, prefab));
+        Add("import", Capture(prefab, asset));
         if (fixture == "Room") RoomFixture.Check(prefab);
         var builders = new IFixtureBuilder[]
         {
@@ -157,7 +169,7 @@ public static class BundleSmoke
                 if (names.Length != 1 || !string.Equals(asset, names[0], StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"Unexpected asset list for {fixture} from {builder.Name}");
                 var root = bundle.LoadAsset<GameObject>(asset);
-                Add(builder.Name, skin ? SkinFixture.Read(asset, root) : BundleCapture.Read(asset, root));
+                Add(builder.Name, Capture(root, asset));
                 if (fixture == "Room") RoomFixture.Check(root);
                 if (fixture is "Colored" or "Multi" or "ColliderMulti")
                 {
@@ -175,6 +187,7 @@ public static class BundleSmoke
             }
             finally { bundle.Unload(true); }
         }
+        if (fixture == "Textured") Debug.Log("TEXTURE_BUNDLE_OK");
         if (skin) Debug.Log("SKIN_BUNDLE_OK " + fixture);
     }
 }

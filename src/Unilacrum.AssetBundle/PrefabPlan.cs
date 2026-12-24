@@ -52,6 +52,7 @@ namespace Unilacrum.AssetBundle
         public long BundleId => 1;
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
         public IReadOnlyDictionary<string, long> Meshes { get; }
+        public IReadOnlyDictionary<string, long> Textures { get; }
         public IReadOnlyDictionary<string, long> Materials { get; }
 
         public PrefabPlan(SceneDocument scene, BundleTarget target)
@@ -62,8 +63,19 @@ namespace Unilacrum.AssetBundle
             var ordered = scene.Validate();
             if (scene.Materials.Values.Any(m => m.External != null))
                 throw new NotSupportedException("External materials require a resolver.");
-            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1))
-                throw new NotSupportedException("Texture and opacity export is unsupported.");
+            var images = scene.Textures;
+            foreach (var material in scene.Materials.Values)
+            {
+                if (material.Opacity != 1 || material.Textures.Count > 1)
+                    throw new NotSupportedException("Expected an opaque material with at most one diffuse texture.");
+                foreach (var binding in material.Textures)
+                {
+                    if (binding.Property != "DiffuseColor" || binding.UVToTexture.M12 != 0 || binding.UVToTexture.M21 != 0)
+                        throw new NotSupportedException("Expected a diffuse texture with UV scale and offset.");
+                    if (!images.ContainsKey(binding.Id))
+                        throw new NotSupportedException($"Supply pixels for '{binding.Id}' using SceneDocument.AddTexture.");
+                }
+            }
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
                 throw new NotSupportedException("Avatar export requires UnityScene.Export.");
             if (ordered.Any(n => n.Camera != null))
@@ -101,6 +113,11 @@ namespace Unilacrum.AssetBundle
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
                     node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned));
             }
+            var textures = new Dictionary<string, long>();
+            var resources = scene.Materials;
+            foreach (string id in materials.Keys)
+                foreach (var binding in resources[id].Textures) Resource(textures, binding.Id);
+            Textures = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(textures);
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);
             Materials = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(materials);

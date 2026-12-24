@@ -449,6 +449,19 @@ namespace Unilacrum.Unity
 
         internal Func<ResourceReference, UnityEngine.Object> ResolveResource { private get; set; }
 
+        private readonly Dictionary<string, Texture2D> ownedTextures = new();
+        internal void BindImage(Material material, SceneTextureBinding binding, SceneTexture image)
+        {
+            var m = binding.UVToTexture;
+            if (binding.Property != "DiffuseColor" || m.M12 != 0 || m.M21 != 0)
+                throw new NotSupportedException("Provide a texture callback for custom texture connections or rotated UVs.");
+            if (!ownedTextures.TryGetValue(image.Id, out var texture))
+                ownedTextures.Add(image.Id, texture = UnityScene.CreateTexture(image));
+            material.mainTexture = texture;
+            material.mainTextureScale = new Vector2(m.M11, m.M22);
+            material.mainTextureOffset = new Vector2(m.M31, m.M32);
+        }
+
         internal Action<Material, SceneTextureBinding> BindTexture { private get; set; }
 
         private Material GetMaterial(SceneMaterial color, Shader shader)
@@ -483,6 +496,7 @@ namespace Unilacrum.Unity
             foreach (var mesh in deformedMeshes) Release(mesh);
             foreach (var mesh in meshes.Values) Release(mesh);
             foreach (var material in materials.Values) Release(material);
+            foreach (var image in ownedTextures.Values) Release(image);
         }
 
         internal static void Release(UnityEngine.Object obj)
@@ -514,7 +528,7 @@ namespace Unilacrum.Unity
     }
 
     // Call from the Unity main thread during play. Dispose the result when removing the scene.
-    public static class UnityScene
+    public static partial class UnityScene
     {
         public static AnimationCurve CreateAnimatorCurve(AnimatorCurve curve)
         {
@@ -575,8 +589,11 @@ namespace Unilacrum.Unity
             Action<Material, SceneTextureBinding> bindTexture)
         {
             var ordered = scene.Validate();
-            if (scene.Materials.Values.Any(m => m.Textures.Count != 0) && (bindTexture == null || !shader))
-                throw new NotSupportedException("Provide a shader and texture binding callback for textured materials.");
+            var images = scene.Textures;
+            bool textured = scene.Materials.Values.Any(m => m.Textures.Count != 0);
+            if (textured && (!shader || (bindTexture == null && scene.Materials.Values.Any(m =>
+                m.Textures.Count > 1 || m.Textures.Any(t => !images.ContainsKey(t.Id))))))
+                throw new NotSupportedException("Provide a shader and embedded diffuse images or a texture binding callback.");
             if (scene.Settings.Count != 0)
                 throw new NotSupportedException("Use SceneYaml.Export with a .unity file to preserve scene settings.");
             if (scene.PrefabInstances.Count != 0)
@@ -592,6 +609,8 @@ namespace Unilacrum.Unity
             var map = new Dictionary<string, GameObject>();
             var roots = new List<GameObject>();
             var result = new ExportResult(roots, map, scene.Animations) { ResolveResource = resolve, BindTexture = bindTexture };
+            if (textured && bindTexture == null)
+                result.BindTexture = (material, binding) => result.BindImage(material, binding, images[binding.Id]);
             var meshes = scene.Meshes;
             var materials = scene.Materials;
             if (!shader && meshes.Count != 0)

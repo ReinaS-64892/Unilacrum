@@ -20,7 +20,23 @@ message Scene {
   repeated unilacrum.yaml.v1.Document settings = 6; // 1.5. Scene-global settings in source order.
   repeated unilacrum.behaviour.v1.BehaviourSchema behaviours = 7; // 1.6. One per distinct resolved script.
   repeated Animation animations = 8; // 1.10. Sampled animation clips in source order.
+  repeated Texture2D textures = 10; // 1.36. Optional image resources keyed by TextureBinding.id.
   repeated Animation animation_previews = 9; // 1.32. Shared source takes, excluded from playable clips.
+}
+
+message Texture2D {
+  string id = 1;
+  string name = 2;
+  int32 width = 3;
+  int32 height = 4;
+  bytes rgba32 = 5; // Largest mip first, rows bottom to top, no padding.
+  int32 mip_count = 6;
+  bool linear = 7;
+  int32 wrap_u = 8;
+  int32 wrap_v = 9;
+  int32 filter = 10;
+  int32 aniso = 11;
+  float mip_bias = 12;
 }
 
 message Animation {

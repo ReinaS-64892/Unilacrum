@@ -27,6 +27,8 @@ if [[ ${2:-} == ufbx ]]; then
     python3 checks/FbxFixtures/create.py "$work/fbx"
     python3 checks/FbxFixtures/colored.py "$work/fbx/Sample.fbx" "$work/fbx/Colored.fbx"
     python3 checks/FbxFixtures/multi.py "$work/fbx/Colored.fbx" "$work/fbx/Multi.fbx"
+    python3 checks/FbxFixtures/textured.py "$work/fbx"
+    cp "$work/fbx/"{Textured.fbx,Grid.png} "$p/Assets/"
     cp checks/FbxFixtures/Stand.fbx{,.meta} "$p/Assets/"
     export LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     dotnet build -c Release src/Unilacrum.Cli
@@ -59,7 +61,7 @@ META
     cp "$p/Assets/Deformed.fbx" "$work/fbx/"
     python3 checks/FbxFixtures/visibility.py "$work/fbx"
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
-    for model in Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
+    for model in Textured Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi
@@ -72,6 +74,7 @@ grep -F "\"target\": \"$expected\"" "$work/compatibility.json"
 echo "Report: $work/compatibility.json"
 if [[ ${2:-} == ufbx ]]; then
     grep -F '"expected": "unity-fbx"' "$work/compatibility.json" >/dev/null
+    grep -F "TEXTURE_BUNDLE_OK" "$work/editor.log"
     for model in Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
         grep -F "SKIN_BUNDLE_OK $model" "$work/editor.log"
     done

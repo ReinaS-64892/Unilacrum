@@ -8,6 +8,63 @@ public class ResourceTests
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
     [Fact]
+    public void EmbeddedRgbaTextureKeepsMipLevelsAndSharedBinding()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Grid");
+        scene.AddMesh("triangle", Points, [0, 1, 2]);
+        var binding = new SceneTextureBinding("grid", "DiffuseColor", "Grid.png", "UVMap", Matrix3x2.Identity);
+        foreach (var name in new[] { "left", "right" })
+        {
+            var node = root.CreateChild(name);
+            node.MeshId = "triangle";
+            node.MaterialId = scene.AddMaterial(name, Vector3.One, [binding]).Id;
+        }
+        var target = Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64;
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(scene, target));
+        var pixels = Enumerable.Range(0, 20).Select(i => (byte)i).ToArray();
+        scene.AddTexture("grid", "Grid", 2, 2, pixels, 2, true, TextureWrap.Clamp, TextureWrap.Mirror,
+            TextureFilter.Trilinear, 4, -.5f);
+        pixels[0] = 42;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+        using (var stream = zip.GetEntry("manifest.pb").Open())
+        {
+            var prefix = new byte[4];
+            stream.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 36 }, prefix);
+        }
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        var image = copy.Textures["grid"];
+        Assert.Equal("Grid", image.Name);
+        Assert.Equal((2, 2, 2, true), (image.Width, image.Height, image.MipCount, image.Linear));
+        Assert.Equal((TextureWrap.Clamp, TextureWrap.Mirror, TextureFilter.Trilinear, 4, -.5f),
+            (image.WrapU, image.WrapV, image.Filter, image.Aniso, image.MipBias));
+        Assert.Equal(Enumerable.Range(0, 20).Select(i => (byte)i), image.Rgba32.ToArray());
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, target);
+        Assert.Equal("grid", Assert.Single(plan.Textures).Key);
+        using var bundle = new MemoryStream();
+        Unilacrum.AssetBundle.PrefabBundleWriter.Write(bundle, copy, "grid", target);
+        Assert.True(bundle.Length > 0);
+        Assert.Throws<InvalidDataException>(() => copy.AddTexture("grid", "Other", 1, 1, new byte[4]));
+    }
+
+    [Fact]
+    public void RejectsInvalidTextureDataBeforeRegistration()
+    {
+        var scene = new SceneDocument();
+        Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 0, 1, []));
+        Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 1, 1, new byte[8], 2));
+        Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", int.MaxValue, int.MaxValue, []));
+        Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 2, 2, new byte[16], 2));
+        Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 1, 1, new byte[4], mipBias: float.NaN));
+        Assert.Empty(scene.Textures);
+    }
+
+    [Fact]
     public void TextureBindingsAndOpacitySurviveExchange()
     {
         var scene = new SceneDocument();

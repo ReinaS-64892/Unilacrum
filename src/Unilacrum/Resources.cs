@@ -149,6 +149,9 @@ namespace Unilacrum
 
         private void LoadResources()
         {
+            foreach (var image in Data.Textures)
+                Register(textures, image.Id, new SceneTexture(image));
+            if (Data.Textures.Count > 0 && Manifest.Minor < 36) Manifest.Minor = 36;
             foreach (var mesh in Data.Meshes)
             {
                 var resource = Register(meshes, mesh.Id, new SceneMesh(mesh));
