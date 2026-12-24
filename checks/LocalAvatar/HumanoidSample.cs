@@ -1,0 +1,128 @@
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDKBase;
+
+public static class HumanoidSample
+{
+    public const string ScenePath = "Assets/Humanoid.unity";
+    public const string ShapeName = "Open";
+    public const int VisemeCount = 15;
+    public static readonly Vector3 ViewPosition = new Vector3(.125f, 1.6f, .25f);
+    public static readonly Vector2 TextureScale = new Vector2(.5f, .75f);
+    public static readonly Vector2 TextureOffset = new Vector2(.125f, .25f);
+    public static readonly Color FirstColor = new Color(.5f, .75f, 1, 1);
+    public static readonly Color SecondColor = new Color(1, .5f, .25f, 1);
+    public static readonly Color32[] Pixels = {
+        new Color32(255, 32, 64, 255), new Color32(0, 255, 96, 192),
+        new Color32(64, 96, 255, 128), new Color32(255, 224, 128, 64)
+    };
+
+    public static void Create()
+    {
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var root = new GameObject("Sample");
+        Transform Joint(string name, Transform parent, float x, float y, float z = 0)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.localPosition = new Vector3(x, y, z);
+            return t;
+        }
+        var hips = Joint("Hips", root.transform, 0, .95f);
+        var spine = Joint("Spine", hips, 0, .18f);
+        var chest = Joint("Chest", spine, 0, .2f);
+        var neck = Joint("Neck", chest, 0, .2f);
+        Joint("Head", neck, 0, .12f);
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            int x = side == "Left" ? 1 : -1;
+            var thigh = Joint(side + "UpperLeg", hips, x * .1f, -.05f);
+            var leg = Joint(side + "LowerLeg", thigh, 0, -.42f, .02f);
+            var foot = Joint(side + "Foot", leg, 0, -.4f, -.02f);
+            Joint(side + "Toes", foot, 0, -.05f, .15f);
+            var shoulder = Joint(side + "Shoulder", chest, x * .06f, .15f);
+            var arm = Joint(side + "UpperArm", shoulder, x * .13f, 0);
+            var elbow = Joint(side + "LowerArm", arm, x * .29f, 0);
+            Joint(side + "Hand", elbow, x * .26f, 0);
+        }
+        var bones = root.GetComponentsInChildren<Transform>();
+        var desc = new HumanDescription {
+            skeleton = bones.Select(t => new SkeletonBone {
+                name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
+            }).ToArray(),
+            human = bones.Skip(1).Select(t => new HumanBone {
+                boneName = t.name, humanName = t.name, limit = new HumanLimit { useDefaultValues = true }
+            }).ToArray(),
+            upperArmTwist = .5f, lowerArmTwist = .5f, upperLegTwist = .5f, lowerLegTwist = .5f,
+            armStretch = .05f, legStretch = .05f
+        };
+        var avatar = AvatarBuilder.BuildHumanAvatar(root, desc);
+        if (!avatar || !avatar.isHuman || !avatar.isValid) throw new InvalidDataException("Invalid sample rig.");
+        avatar.name = "LocalTestRig";
+        AssetDatabase.CreateAsset(avatar, "Assets/LocalTestRig.asset");
+        var animator = root.AddComponent<Animator>();
+        animator.avatar = avatar;
+        animator.Rebind();
+        var head = animator.GetBoneTransform(HumanBodyBones.Head);
+        if (!head || animator.humanScale <= 0 || head.position.y <= hips.position.y)
+            throw new InvalidDataException("Expected an upright Humanoid rig.");
+        var body = new GameObject("Body").transform;
+        body.SetParent(root.transform, false);
+
+        var mesh = new Mesh { name = "HumanoidTriangle" };
+        mesh.vertices = new[] {
+            new Vector3(-.25f, .875f, .125f), new Vector3(.25f, .875f, .125f), new Vector3(0, 1.375f, .125f)
+        };
+        mesh.uv = new[] { Vector2.zero, Vector2.right, Vector2.up };
+        mesh.triangles = new[] { 0, 1, 2 };
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        mesh.bindposes = new[] { hips.worldToLocalMatrix * body.localToWorldMatrix };
+        var hipWeight = new BoneWeight { boneIndex0 = 0, weight0 = 1 };
+        mesh.boneWeights = new[] { hipWeight, hipWeight, hipWeight };
+        mesh.AddBlendShapeFrame(ShapeName, 100,
+            new[] { Vector3.zero, Vector3.zero, new Vector3(0, .125f, 0) }, null, null);
+        AssetDatabase.CreateAsset(mesh, "Assets/HumanoidTriangle.asset");
+
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "HumanoidDiffuse" };
+        texture.wrapModeU = TextureWrapMode.Clamp;
+        texture.wrapModeV = TextureWrapMode.Repeat;
+        texture.SetPixels32(Pixels);
+        texture.Apply();
+        AssetDatabase.CreateAsset(texture, "Assets/HumanoidDiffuse.asset");
+
+        var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarDiffuse.shader");
+        if (!shader) throw new InvalidDataException("Missing the sample's AvatarDiffuse shader.");
+        var first = new Material(shader) { name = "HumanoidTextured" };
+        first.SetColor("_Color", FirstColor);
+        first.SetTexture("_MainTex", texture);
+        first.SetTextureScale("_MainTex", TextureScale);
+        first.SetTextureOffset("_MainTex", TextureOffset);
+        AssetDatabase.CreateAsset(first, "Assets/HumanoidTextured.mat");
+        var second = new Material(shader) { name = "HumanoidSolid" };
+        second.SetColor("_Color", SecondColor);
+        AssetDatabase.CreateAsset(second, "Assets/HumanoidSolid.mat");
+
+        var skin = body.gameObject.AddComponent<SkinnedMeshRenderer>();
+        skin.sharedMesh = mesh;
+        skin.rootBone = hips;
+        skin.bones = new[] { hips };
+        // The second material deliberately shares the only submesh.
+        skin.sharedMaterials = new[] { first, second };
+        skin.SetBlendShapeWeight(0, 25);
+        root.AddComponent<VRC.Core.PipelineManager>();
+        var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+        descriptor.ViewPosition = ViewPosition;
+        descriptor.lipSync = VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape;
+        descriptor.VisemeSkinnedMesh = skin;
+        descriptor.VisemeBlendShapes = Enumerable.Repeat(ShapeName, VisemeCount).ToArray();
+
+        AssetDatabase.SaveAssets();
+        if (!EditorSceneManager.SaveScene(scene, ScenePath))
+            throw new IOException("Cannot save the Humanoid sample scene.");
+    }
+}

@@ -1650,3 +1650,13 @@ bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/lo
 この工程は .NET だけで実行できる。Win64 向けに新しい識別子で圧縮し、成功時のみ
 `UnilacrumAvatarDirect.vrca` を置き換える。上記のリンクを設定した場合は SDK Test Avatars
 から `UnilacrumAvatarDirect` を選ぶ。非公開データを含む .ulac と .vrca は共有・コミットしない。
+
+自作の Humanoid でこの経路を検査するには次を実行する。
+
+```bash
+VRC_PACKAGES=/path/to/UnityProject/Packages bash checks/LocalAvatar/verify-humanoid.sh
+```
+
+一時プロジェクトに骨格とスキン付き三角形を作成し、SDK ビルド、.ulac への保存、
+独自 Writer での出力まで実行する。その場で作った独自出力だけを Unity Editor の公開 API で開き、
+ボーン、視点、口形、既定レイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
