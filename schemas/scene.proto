@@ -228,6 +228,7 @@ message Deformation {
     SparseDeltas sparse_vertices = 7;
     SparseDeltas sparse_normals = 8;
     SparseDeltas sparse_tangents = 9;
+    int32 name_occurrence = 10; // Zero-based channel ordinal among equal names (1.37).
     float weight = 6; // Current renderer weight in percent, shared by frames of a shape.
   }
 }

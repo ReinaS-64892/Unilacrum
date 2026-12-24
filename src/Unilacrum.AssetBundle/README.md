@@ -58,11 +58,12 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 Transform を参照する。静的メッシュの共有表は `PrefabPlan.Meshes`、ノードごとの参照先は
 `NodeReferences.Mesh` で確認できる。バインドポーズは行列を転置して出力する。
 4本を超えるウェイトは可変長配列を追加し、上位4本だけの頂点チャンネルも生成する。
-BlendShape はチャンネル別にフレームをまとめ、位置・法線・接線のいずれかが変化する頂点を記録する。
+BlendShape は名前と同名内での出現順でチャンネルを区別し、位置・法線・接線のいずれかが変化する頂点を記録する。
 境界は実行時に再計算する設定を使い、ボーンは明示的に参照する。最適化された Avatar 用の
 パスハッシュによるボーン再解決には対応しない。
 
 Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti、
 Textured、Cam、SimpleCam、Lamp、LampLimits、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape、
-Joined、DifferentSkin、DifferentShape、Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Joined、DifferentSkin、DifferentShape、Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween、
+ShapeFallback、ShapeWeights、SharedName の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

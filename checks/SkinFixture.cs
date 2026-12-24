@@ -27,7 +27,7 @@ static class SkinFixture
             {
                 "Joined" => 4,
                 "DifferentSkin" or "DifferentShape" or "Converge" or "NormalSplit" => 5,
-                "Diverge" or "LaterSplit" or "EarlySplit" or "Inbetween" => 6,
+                "Diverge" or "LaterSplit" or "EarlySplit" or "Inbetween" or "ShapeFallback" or "ShapeWeights" or "SharedName" => 6,
                 _ => 3
             };
             if (!renderer.enabled ||
@@ -97,7 +97,7 @@ static class SkinFixture
             for (int channel = 0; channel < shapeCount; channel++)
             {
                 string name = mesh.GetBlendShapeName(channel);
-                if (mesh.GetBlendShapeIndex(name) != channel) throw new InvalidDataException("Shape lookup failed.");
+                if (mesh.GetBlendShapeIndex(name) != (prefab.name == "SharedName" ? 0 : channel)) throw new InvalidDataException("Shape lookup failed.");
                 names.Add(name);
                 shapes.Add(renderer.GetBlendShapeWeight(channel));
                 int frames = mesh.GetBlendShapeFrameCount(channel);

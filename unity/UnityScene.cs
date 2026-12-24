@@ -346,6 +346,8 @@ namespace Unilacrum.Unity
         internal void AttachSkinned(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors,
             Shader shader, SceneDeformation deformation, bool enabled)
         {
+            if (deformation.Frames.Any(frame => frame.NameOccurrence != 0))
+                throw new NotSupportedException("Mesh.AddBlendShapeFrame cannot distinguish duplicate channel names. Use standalone bundle export.");
             var mesh = UnityEngine.Object.Instantiate(GetMesh(source));
             deformedMeshes.Add(mesh);
             mesh.name = source.Id;

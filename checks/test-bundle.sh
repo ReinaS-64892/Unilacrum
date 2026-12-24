@@ -63,10 +63,11 @@ META
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
     python3 checks/FbxFixtures/weld.py "$work/fbx"
     shapes=(Joined DifferentSkin DifferentShape Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween)
-    skinned=(Deformed Weights VisibilityOnlySkin VisibilityOnlyShape "${shapes[@]}")
+    skinned=(Deformed Weights VisibilityOnlySkin VisibilityOnlyShape ShapeFallback ShapeWeights SharedName "${shapes[@]}")
     for kind in "${shapes[@]}"; do
         python3 checks/FbxFixtures/deformed.py "$work/fbx/Weld.fbx" "$p/Assets/$kind.fbx" "$kind"
     done
+    python3 checks/FbxFixtures/shape_names.py "$p/Assets/LaterSplit.fbx" "$p/Assets"
     cat > "$p/Assets/NormalSplit.fbx.meta" <<'META'
 fileFormatVersion: 2
 guid: 5555555555555555555555555555555b

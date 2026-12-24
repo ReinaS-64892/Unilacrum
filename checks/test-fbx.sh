@@ -158,6 +158,10 @@ META
         fi
         import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
     done
+    python3 checks/FbxFixtures/shape_names.py "$p/Assets/FlexLaterSplit.fbx" "$p/Assets"
+    for name in ShapeFallback ShapeWeights SharedName; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     cp "$p/Assets/FlexJoined.fbx" "$p/Assets/Separate.fbx"
     cat > "$p/Assets/Separate.fbx.meta" <<META
 fileFormatVersion: 2

@@ -19,7 +19,7 @@ namespace Unilacrum.AssetBundle
             Reference(w, item.Mesh);
             w.Write(skin.Bones.Count);
             foreach (var bone in skin.Bones) Reference(w, plan.Nodes[bone.NodeId].Transform);
-            var shapes = skin.Frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToArray();
+            var shapes = skin.Frames.GroupBy(frame => (frame.Name, frame.NameOccurrence)).ToArray();
             w.Write(shapes.Length);
             foreach (var group in shapes) w.Write(group.First().Weight);
             Reference(w, skin.RootBoneId == null ? 0 : plan.Nodes[skin.RootBoneId].Transform);
@@ -45,7 +45,7 @@ namespace Unilacrum.AssetBundle
 
         static void WriteShapes(BinaryWriter w, SceneDeformation skin)
         {
-            var groups = skin.Frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToArray();
+            var groups = skin.Frames.GroupBy(frame => (frame.Name, frame.NameOccurrence)).ToArray();
             var frames = groups.SelectMany(g => g).ToArray();
             var starts = new int[frames.Length + 1];
             long countOffset = w.BaseStream.Position;
@@ -83,8 +83,8 @@ namespace Unilacrum.AssetBundle
             int first = 0;
             foreach (var group in groups)
             {
-                Text(w, group.Key);
-                w.Write(ShapeHash(group.Key));
+                Text(w, group.Key.Name);
+                w.Write(ShapeHash(group.Key.Name));
                 w.Write(first);
                 w.Write(group.Count());
                 first += group.Count();

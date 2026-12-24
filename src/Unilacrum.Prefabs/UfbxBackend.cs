@@ -764,7 +764,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 for (int i = 0; i < frames.Count; i++)
                 {
                     var f = frames[i];
-                    frames[i] = new SceneBlendFrame(f.Name, f.FrameWeight, f.DeltaVertices.Select(axes.Direction),
+                    frames[i] = new SceneBlendFrame(f.Name, f.NameOccurrence, f.FrameWeight, f.DeltaVertices.Select(axes.Direction),
                         f.DeltaNormals.Select(axes.Direction), f.DeltaTangents.Select(axes.Direction), f.Weight);
                 }
             }
@@ -948,6 +948,7 @@ public sealed class UfbxBackend : IModelImportBackend
             var normalChanges = new List<(int Frame, int Corner, Vector3 Value)>();
             var tangentChanges = new List<(int Frame, int Corner, Vector3 Value)>();
             var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns, original, uv);
+            var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int d = 0; d < blends; d++)
             {
                 int channels = ul_shapes(scene, m, d);
@@ -956,6 +957,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 {
                     string label = Text(ul_shape(scene, m, d, c, out int count, out float current));
                     if (count <= 0) throw new InvalidDataException("Missing blend shape frame.");
+                    int occurrence = occurrences.GetValueOrDefault(label);
+                    occurrences[label] = occurrence + 1;
                     for (int i = 0; i < count; i++)
                     {
                         var xyz = new float[checked(length * 3)];
@@ -1029,7 +1032,7 @@ public sealed class UfbxBackend : IModelImportBackend
                                 return new Vector3(delta.X, delta.Y, delta.Z);
                             }, baseTangents);
                         }
-                        frames.Add(new SceneBlendFrame(label, target, deltas, dn, dt, current));
+                        frames.Add(new SceneBlendFrame(label, occurrence, target, deltas, dn, dt, current));
                     }
                 }
             }
@@ -1052,7 +1055,7 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < frames.Count; i++)
             {
                 var frame = frames[i];
-                frames[i] = new SceneBlendFrame(frame.Name, frame.FrameWeight,
+                frames[i] = new SceneBlendFrame(frame.Name, frame.NameOccurrence, frame.FrameWeight,
                     Expand(frame.DeltaVertices, length, copies),
                     Restore(frame.DeltaNormals, i, normalChanges, ref normalIndex),
                     frame.DeltaTangents.Count == 0 ? null : Restore(frame.DeltaTangents, i, tangentChanges, ref tangentIndex),

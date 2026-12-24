@@ -68,7 +68,15 @@ UL_API const char *ul_shape(ufbx_scene *s, int m, int d, int shape, int *frames,
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);
     if (!channel || !frames || !weight) return NULL;
     *frames = (int)channel->keyframes.count;
-    *weight = (float)(channel->weight * 100);
+    // The Editor uses an explicit property, but ignores a standalone FBX
+    // DeformPercent field (ufbx promotes that field to a value without flags).
+    const ufbx_prop *prop = ufbx_find_prop(&channel->props, UFBX_DeformPercent);
+    *weight = prop && (prop->flags & (UFBX_PROP_FLAG_VALUE_REAL | UFBX_PROP_FLAG_VALUE_INT))
+        ? (float)prop->value_real : 0.0f;
+    if (!channel->name.length && channel->keyframes.count) {
+        const ufbx_blend_shape *first = channel->keyframes.data[0].shape;
+        if (first && first->name.length) return first->name.data;
+    }
     return channel->name.data;
 }
 

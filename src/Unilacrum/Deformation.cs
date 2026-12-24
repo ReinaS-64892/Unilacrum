@@ -35,6 +35,8 @@ namespace Unilacrum
     public sealed class SceneBlendFrame
     {
         public string Name { get; }
+        /// <summary>Zero for the first channel of this name. Shared by all its frames.</summary>
+        public int NameOccurrence { get; }
         public float FrameWeight { get; }
         public IReadOnlyList<Vector3> DeltaVertices { get; }
         public IReadOnlyList<Vector3> DeltaNormals { get; }
@@ -43,8 +45,13 @@ namespace Unilacrum
 
         public SceneBlendFrame(string name, float frameWeight, IEnumerable<Vector3> deltaVertices,
             IEnumerable<Vector3>? deltaNormals = null, IEnumerable<Vector3>? deltaTangents = null, float weight = 0)
+            : this(name, 0, frameWeight, deltaVertices, deltaNormals, deltaTangents, weight) { }
+
+        public SceneBlendFrame(string name, int nameOccurrence, float frameWeight, IEnumerable<Vector3> deltaVertices,
+            IEnumerable<Vector3>? deltaNormals = null, IEnumerable<Vector3>? deltaTangents = null, float weight = 0)
         {
             Name = name ?? throw new ArgumentNullException(nameof(name));
+            NameOccurrence = nameOccurrence;
             FrameWeight = frameWeight;
             DeltaVertices = BlendDeltas.Freeze(deltaVertices);
             DeltaNormals = deltaNormals == null ? Array.Empty<Vector3>() : BlendDeltas.Freeze(deltaNormals);
@@ -76,7 +83,7 @@ namespace Unilacrum
             if (data == null) return null;
             var deformation = new SceneDeformation(data.Bones.Select(ReadBone),
                 data.Influences.Select(i => new SceneInfluence(i.Vertex, i.Bone, i.Weight)),
-                data.Frames.Select(f => new SceneBlendFrame(f.Name, f.FrameWeight, BlendDeltas.Read(f.DeltaVertices, f.SparseVertices),
+                data.Frames.Select(f => new SceneBlendFrame(f.Name, f.NameOccurrence, f.FrameWeight, BlendDeltas.Read(f.DeltaVertices, f.SparseVertices),
                     BlendDeltas.Read(f.DeltaNormals, f.SparseNormals), BlendDeltas.Read(f.DeltaTangents, f.SparseTangents), f.Weight)), data.RootBoneId);
             return deformation.IsEmpty ? null : deformation;
         }
@@ -104,7 +111,7 @@ namespace Unilacrum
             {
                 var entry = new Wire.Deformation.Types.BlendFrame
                 {
-                    Name = frame.Name, FrameWeight = frame.FrameWeight, Weight = frame.Weight
+                    Name = frame.Name, NameOccurrence = frame.NameOccurrence, FrameWeight = frame.FrameWeight, Weight = frame.Weight
                 };
                 entry.SparseVertices = BlendDeltas.Write(entry.DeltaVertices, frame.DeltaVertices);
                 entry.SparseNormals = BlendDeltas.Write(entry.DeltaNormals, frame.DeltaNormals);
@@ -158,6 +165,8 @@ namespace Unilacrum
                 }
                 ValidateInfluences(node.Id, deformation, mesh.Vertices.Count);
                 ValidateFrames(node.Id, deformation.Frames, mesh.Vertices.Count);
+                if (Manifest.Minor < 37 && deformation.Frames.Any(f => f.NameOccurrence != 0))
+                    Manifest.Minor = 37;
                 if (Manifest.Minor < 13 && node.Data.Deformation.Frames.Any(f =>
                     f.SparseVertices != null || f.SparseNormals != null || f.SparseTangents != null))
                     Manifest.Minor = 13;
@@ -187,7 +196,7 @@ namespace Unilacrum
 
         private static void ValidateFrames(string nodeId, IReadOnlyList<SceneBlendFrame> frames, int vertexCount)
         {
-            var previous = new Dictionary<string, SceneBlendFrame>(StringComparer.Ordinal);
+            var previous = new Dictionary<(string, int), SceneBlendFrame>();
             foreach (var frame in frames)
             {
                 if (string.IsNullOrWhiteSpace(frame.Name) || !float.IsFinite(frame.FrameWeight) || !float.IsFinite(frame.Weight) ||
@@ -195,10 +204,14 @@ namespace Unilacrum
                     !ValidDeltas(frame.DeltaNormals, vertexCount, optional: true) ||
                     !ValidDeltas(frame.DeltaTangents, vertexCount, optional: true))
                     throw new InvalidDataException($"Invalid blend frame '{frame.Name}' on '{nodeId}'.");
-                if (previous.TryGetValue(frame.Name, out var prior) &&
+                var key = (frame.Name, frame.NameOccurrence);
+                if (frame.NameOccurrence < 0 || (frame.NameOccurrence > 0 &&
+                    !previous.ContainsKey((frame.Name, frame.NameOccurrence - 1))))
+                    throw new InvalidDataException($"Invalid channel occurrence for blend shape '{frame.Name}' on '{nodeId}'.");
+                if (previous.TryGetValue(key, out var prior) &&
                     (prior.FrameWeight >= frame.FrameWeight || prior.Weight != frame.Weight))
                     throw new InvalidDataException($"Inconsistent frame order or renderer weight for blend shape '{frame.Name}' on '{nodeId}'.");
-                previous[frame.Name] = frame;
+                previous[key] = frame;
             }
         }
 

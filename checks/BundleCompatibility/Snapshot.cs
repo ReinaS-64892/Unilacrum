@@ -8,7 +8,7 @@ namespace BundleCompatibility
         public static int ShapeCount(string name) => name switch
         {
             "VisibilityOnlySkin" => 0,
-            "LaterSplit" or "EarlySplit" or "NormalSplit" => 2,
+            "LaterSplit" or "EarlySplit" or "NormalSplit" or "ShapeFallback" or "ShapeWeights" or "SharedName" => 2,
             _ => 1
         };
 
@@ -16,7 +16,7 @@ namespace BundleCompatibility
         {
             "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape",
             "Joined", "DifferentSkin", "DifferentShape", "Converge", "Diverge",
-            "LaterSplit", "EarlySplit", "NormalSplit", "Inbetween"
+            "LaterSplit", "EarlySplit", "NormalSplit", "Inbetween", "ShapeFallback", "ShapeWeights", "SharedName"
         };
     }
 

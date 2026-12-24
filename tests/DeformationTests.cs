@@ -15,6 +15,36 @@ public class DeformationTests
     }
 
     [Fact]
+    public void DuplicateShapeNamesRetainIndependentFrameSequencesAndWeights()
+    {
+        var scene = CreateScene(out var node);
+        Vector3[] values = [Vector3.Zero, Vector3.UnitX, Vector3.UnitY];
+        node.SetDeformation([], [], [
+            new("Smile", 50, values, weight: 25),
+            new("Smile", 100, values, weight: 25),
+            new("Smile", 1, 100, values, weight: 75)]);
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
+        using (var manifest = zip.GetEntry("manifest.pb")!.Open())
+        {
+            var prefix = new byte[4];
+            manifest.ReadExactly(prefix);
+            Assert.Equal(new byte[] { 8, 1, 16, 37 }, prefix);
+        }
+        stream.Position = 0;
+        var frames = ScenePackage.Read(stream).Nodes.Single().Deformation.Frames;
+        Assert.Equal(new[] { (0, 50f, 25f), (0, 100f, 25f), (1, 100f, 75f) },
+            frames.Select(f => (f.NameOccurrence, f.FrameWeight, f.Weight)));
+        foreach (int invalid in new[] { -1, 1, 2 })
+        {
+            node.SetDeformation([], [], [new("Smile", invalid, 100, values)]);
+            Assert.Throws<InvalidDataException>(() => scene.Validate());
+        }
+    }
+
+    [Fact]
     public void SparseFramesPreserveTinyDeltasEmptyChannelsAndRandomAccess()
     {
         var scene = new SceneDocument();

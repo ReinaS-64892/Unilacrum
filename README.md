@@ -453,6 +453,14 @@ ScenePackage.Write(output, scene, ScenePackage.LargeSceneLimit);
 var restored = ScenePackage.Read(input, ScenePackage.LargeSceneLimit);
 ```
 
+ufbx は BlendShape チャンネルの名前が空の場合に最初の形状の名前を使う。
+初期ウェイトには明示的な `DeformPercent` プロパティを使い、同名の単独フィールドだけの場合は 0 とする。
+同じメッシュに同名のチャンネルがある場合、`SceneBlendFrame.NameOccurrence` に同名内での出現順を 0 から記録する。
+同じチャンネルの各フレームは同じ番号を持つ。独自 Bundle は同名のまま各チャンネルを保持する。
+Unity の名前検索は先頭のチャンネルを返す。`Mesh.AddBlendShapeFrame` では同名の別チャンネルを
+作り分けられないため、`UnityScene.Export` は同名チャンネルがある場合にエラーを返す。
+アニメーションのターゲット指定は名前のみで、同名チャンネルを個別に指定する機能には未対応。
+
 BlendShape の位置・法線・接線差分は、各チャンネルで 64 頂点以上かつ半数以上が
 ゼロなら、非ゼロの頂点番号と値を保存する。微小な非ゼロ値は丸めない。指定のないチャンネルと
 全頂点の差分がゼロのチャンネルは区別する。読み込み時も頂点番号から値を引ける。
@@ -922,7 +930,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は同名の別 BlendShape チャンネルを含む場合に最低 1.37、画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。
@@ -1083,22 +1091,23 @@ Stand で21組比較する。FBX と Prefab の比較ではアセットのパス
 インスタンスの両方の三角形にレイを当て、交点と法線を確認する。この照合の許容値は 1e-4 で、結果は editor.log の `FBX_NUMERIC bundle-` 行に記録する。
 
 変形の検証では Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape、Joined、DifferentSkin、DifferentShape、
-Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween を各15組比較する。
+Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween、ShapeFallback、ShapeWeights、SharedName を各15組比較する。
 Joined、DifferentSkin、DifferentShape は、同じ位置の別の制御点を統合する場合と、ウェイトまたはシェイプ差分が異なるため分離する場合を扱う。
 Converge と Diverge では変形によって接線の向きが近づく場合と離れる場合の基底接線も比較する。
 LaterSplit と EarlySplit は頂点の分割を伴う変形の順序を入れ替えて接線差分を確認し、
 NormalSplit では接線を無効にして法線差分を確認する。Inbetween は1チャンネルに重み 50、100 の2フレームを持つ。
-この13例では Unity が直接取り込んだ FBX を基準に、そこから Editor で作った Prefab、
+ShapeFallback、ShapeWeights、SharedName は名前の補完、初期ウェイト、異なるデフォーマーにある同名のチャンネルを照合する。
+この16例では Unity が直接取り込んだ FBX を基準に、そこから Editor で作った Prefab、
 その Unity 製 Bundle 2種と、ufbx → .ulac 経由の独自 Bundle 2種を比較する。
 対象はボーンとルートの対応、バインドポーズ、頂点ごとのウェイト、BlendShape のフレームと
 位置・法線・接線差分、`BakeMesh` で得た変形後の頂点。各ボーンを動かし、シェイプがある場合は
 各チャンネルの重みを 0、25、50、75、100 と変える。複数ある場合は全チャンネルを同時に 50 にした場合も照合する。
-材質や画面の描画結果はこの13例の比較に含まない。
+材質や画面の描画結果はこの16例の比較に含まない。
 Textured では自作の 2×2 画像を使い、同じ6通りで画素の並び、色空間、サンプラー設定、UV 変換と拡散色を照合する。
 Cam と SimpleCam は物理カメラの取り込み設定を切り替え、各5台の投影とレンズ設定を比較する。
 Lamp と LampLimits では各5灯の種類、色、強度、単位、範囲、内外の照射角、影、面の寸法を比較する。各例で階層、姿勢と
 属性が未指定のノードも照合する。付随するメッシュの形状と材質はこの4例の比較に含めない。
-ufbx 指定時は全体で396組、うち236組が独自出力を含む。
+ufbx 指定時は全体で441組、うち263組が独自出力を含む。
 
 静的モデルの階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、

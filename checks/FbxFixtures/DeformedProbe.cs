@@ -871,6 +871,27 @@ public static class DeformedProbe
                     throw new InvalidDataException("Expected separate control points with weld disabled.");
             }
         }
+        foreach (string name in new[] { "ShapeFallback", "ShapeWeights" })
+        {
+            string path = $"Assets/{name}.fbx";
+            using var input = File.OpenRead(name + ".ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            Compare(Observe(AssetDatabase.LoadAssetAtPath<GameObject>(path), path), Observe(copy.Roots.Single(), path));
+        }
+        using (var input = File.OpenRead("SharedName.ulac"))
+        {
+            var scene = ScenePackage.Read(input);
+            var frames = scene.Nodes.Single(n => n.Deformation != null).Deformation.Frames;
+            if (!frames.Select(f => (f.Name, f.NameOccurrence, f.Weight))
+                .SequenceEqual(new[] { ("Raise", 0, 35f), ("Raise", 1, 65f) }))
+                throw new InvalidDataException("Duplicate shape channels lost identity.");
+            try
+            {
+                using var copy = UnityScene.Export(scene);
+                throw new InvalidDataException("Expected direct Mesh export to reject duplicate shape names.");
+            }
+            catch (NotSupportedException ex) when (ex.Message.Contains("duplicate channel names")) { }
+        }
         Debug.Log("DEFORMED_WELD_OK");
         foreach (var kind in new[] { "Slide", "Out", "Split", "Authored", "Zero", "Missing", "NoTangents", "Tiny", "Above" })
         {
