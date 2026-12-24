@@ -237,7 +237,7 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/A
 | バックエンド | 形式 | 検証範囲 |
 | --- | --- | --- |
 | assimp（既定） | FBX、OBJ、Collada (.dae) | 静的 FBX の Unity 比較、単体の OBJ・DAE の三角形と面の向きの .NET テスト |
-| ufbx（任意） | FBX | 静的モデルに加え、線形スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform とシェイプのアニメーション |
+| ufbx（任意） | FBX | 静的モデルに加え、スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform とシェイプのアニメーション |
 
 ```csharp
 var importer = new Unilacrum.Prefabs.ModelImporter();
@@ -268,6 +268,12 @@ LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 シェイプの各フレームを保持する。UnityScene.Export は SkinnedMeshRenderer を構築し、
 全ノードの作成後にボーンを接続する。ランタイム出力では `Mesh.SetBoneWeights` を使い、
 頂点あたり最大255本までの影響を渡す。描画時のスキニング品質は Unity の設定に従う。
+ufbx は FBX の `SkinningType` が `Linear`、`Rigid`、`DualQuaternion`、`Blend` の場合に、
+各クラスターのバインド姿勢とボーンウェイトを取り込む。Unity 6000.0.67f1 で自作 FBX と
+再出力したモデルの関節を移動・回転し、`SkinnedMeshRenderer.BakeMesh` の頂点位置を照合した。
+FBX 固有の二重四元数による変形や、線形変形との混合率 `BlendWeights` は再現しない。
+同じメッシュに複数のスキンが接続されている場合は、最初に接続されたスキンのボーンと
+ウェイトを使う。後続のスキンだけが影響する頂点も、先頭のスキンの未割当頂点として扱う。
 ufbx は標準設定で上位4本を保持し、`.meta` の `skinWeightsMode: 1` では
 `maxBonesPerVertex` と `minBoneWeight` を適用する。2本目以降の下限は自作 FBX で観測した
 0.001 と指定値の大きい方を使う。残したウェイトは合計1に正規化し、未割当の頂点は先頭のボーンに割り当てる。
@@ -322,6 +328,16 @@ Built-in Standard では既定で発光 RGB が非ゼロの場合に `_EMISSION`
 通常方式は係数 0 で Disabled、それ以外は Realtime、旧方式は Baked になる。
 Disabled でも発光マップは保持する。発光色の YAML 出力には未対応。
 
+ufbx は `DiffuseColor`、`EmissiveColor`、`NormalMap`、`Bump` の各プロパティに
+複数のファイルテクスチャが直接接続されている場合、最初の接続を保持する。
+同じプロパティにファイルと `LayeredTexture` が混在する場合は、接続順にかかわらず
+直接接続されたファイルを優先する。画像のない空のレイヤーは無視する。
+通常方式と旧方式の両方で、接続順を反転した自作 FBX の画像と UV 設定を照合した。
+
+`LayeredTexture` では先頭に接続されたファイルテクスチャを使い、画像名、UV 変換、
+タイリングとオフセットを保持する。Unity 6000.0.67f1 の Built-in Standard で拡散、発光、
+NormalMap、Bump の割り当てを検証した。複数画像の合成や各層の混合率は保持しない。
+
 ufbx は FBX の `NormalMap` と `Bump` を Built-in Standard の `_BumpMap` に割り当てる。
 両方ある場合、通常方式では Bump、旧方式では NormalMap の接続を保持する。
 `SceneMaterial.NormalScale` は通常方式では BumpFactor（既定 1、ゼロや負の値も可）、
@@ -340,8 +356,13 @@ Unity では `UnityScene.CaptureTexture(scene, binding.Id, readableTexture)` で
 
 `UnityScene.Export(scene, null, Shader.Find("Standard"))` は収録した拡散・発光・法線の各画像を ID ごとに共有し、
 `ExportResult.Dispose()` で解放する。`bindTexture` を渡すとホスト側の割り当てを優先する。
-Opacity は色のアルファに渡す。Built-in の Standard では Opacity が 1 未満の場合に
-Transparent モードを設定する。描画キューは 3000、ブレンド係数は One と OneMinusSrcAlpha、
+Opacity は色のアルファに渡す。Built-in Standard の Transparent モードは
+`SceneMaterial.IsTransparent` で表す。Opacity が 1 未満の場合のほか、
+`scene.AddStandardMaterial("glass", Vector3.One, 0, forceTransparent: true)` でも有効になる。
+ufbx は `TransparentColor` に画像が接続されている場合、アルファが 1 でも透過描画を有効にする。
+この画像や、Unity の Standard に割り当てられない Phong の鏡面色、反射色、環境色、
+ディスプレイスメントなどの画像は、マテリアルのテクスチャ参照に含めない。
+描画キューは 3000、ブレンド係数は One と OneMinusSrcAlpha、
 深度書き込みは無効。URP やカスタムシェーダーの透過設定は呼び出し側で行う。
 テクスチャや不透明度の YAML 出力は未対応。
 
@@ -373,7 +394,14 @@ ufbx は `clipAnimations[].events[].time` を、指定した元のフレーム�
 変換や `SampleAnimation` による姿勢の評価でイベントは発火しない。
 
 `SceneAnimation.AnimatorCurves` には `.meta` の `clipAnimations[].curves` に指定した
-ルート Animator のパラメーター名とカーブを保持する。ufbx は指定区間の長さ（最低 1 フレーム）で
+ルート Animator のパラメーター名とカーブを保持する。
+`animations.importAnimatedCustomProperties: 1` の場合、ufbx は FBX ノードのユーザー定義の
+数値プロパティからもルート Animator のカーブを生成する。同名のカーブを個別に保存し、
+数値プロパティだけのテイクも取り込む。bool、int、文字列、ベクトル、階層区切りの
+`|` を含むプロパティ名は対象外。クリップの範囲でサンプリングし、圧縮を有効にした場合は
+直線部分の中間キーを省略する。任意の曲線で Unity と同じキー数になることは保証しない。
+
+.meta のカーブについて、ufbx は指定区間の長さ（最低 1 フレーム）で
 正規化時刻を秒に、左右の接線を秒あたりの傾きに変換する。最終キーがテイク末尾を越える場合も
 その時刻までクリップを延長する。FBX 自体にアニメーションキーがない場合はクリップを作らない。
 
@@ -406,6 +434,15 @@ Unity 6000.0 の `AnimationClip.SampleAnimation` に合わせて、カメラの
 センサー寸法だけを変えた場合、Unity のクリップ再生では `fieldOfView` の取得値が
 初期値のまま残るが、公開プロパティ経由で復元すると更新される。テストではこの差を
 `FBX_FOV_CACHE` として個別に記録し、投影行列の全要素を照合する。
+
+ufbx は FBX のマテリアルの色と不透明度、標準設定では発光色も
+`SceneAnimation.Properties` に保存する。`PropertyTrack.MaterialSlot` は対象ノードの
+`MaterialIds` 内の位置を示す。マテリアル以外のカーブでは −1 になる。
+`SampleAnimation` は共有マテリアルを維持し、MeshRenderer の MaterialPropertyBlock に
+`_Color` と `_EmissionColor` を適用する。同一成分に複数のカーブがある場合は最後の値が残る。
+標準設定の透明度カーブでは値だけを反転し、傾きは透明度のまま保持する。
+Unity 6000.0.67f1 ではスキニングされたモデルでもカーブが MeshRenderer に結び付いたため、
+そのカーブは保存し、SkinnedMeshRenderer の再生時には適用しない。
 
 非物理カメラでは焦点距離指定と水平・垂直画角指定の透視投影を垂直画角に変換する。
 平行投影では画角と FBX の注視点までの距離からサイズを計算する。Unity 6000.0 の
@@ -459,6 +496,27 @@ Unity では `result.SampleAdditiveReference(clip)` で明示された参照姿�
 ルート移動の分離は行わない。Generic の自作モデルで Unity の `AnimationLayerMixerPlayable`
 による加算結果と位置・回転・スケール・BlendShape・ライトを照合している。
 
+Editor から切り出しクリップをまとめて取り込むときは、同じテイクを参照するクリップを
+`AnimationCurveImporter.ImportAll` に一緒に渡す。既存の ufbx 変換結果に
+`AnimationCurveImporter.Attach` でカーブを追加すると、共有プレビューのカーブも更新される。
+
+```csharp
+// clips はプレビューを除いたインポート済み AnimationClip の配列。
+var slices = AnimationCurveImporter.ImportAll(clips);
+foreach (var slice in slices) scene.AddAnimation(slice);
+
+// 外部の参照クリップを使う場合は CreateAll でプレビューも受け取る。
+var restored = AnimationClipExporter.CreateAll(slices, out var previews);
+```
+
+復元したクリップとプレビューはどちらも呼び出し側が所有する。アセット化する場合は
+プレビューも保存し、使用後に破棄する場合は両方の配列の各要素を破棄する。
+検証では開始時刻を 1 秒ずらしたテイク、範囲外と小数の参照フレームを含む
+36 クリップで、2 通りの取り込み経路から復元した加算レイヤーを重み 0、0.5、1 で照合する。
+Humanoid では `HumanMotionImporter.Import` が参照元の姿勢も取り込む。
+`clip.AdditiveReference.Source.SampleHumanPose(clip.AdditiveReference.SampleTime)` で
+基準姿勢を取得できる。クリップ内外の 2 ケースで参照時刻と筋肉値を照合した。
+
 ### Generic のループ再生
 
 Unity ラッパーには時刻指定の方法が 2 つある。
@@ -473,12 +531,45 @@ Unity ラッパーには時刻指定の方法が 2 つある。
 
 モーションのフレーム間は隣接するキーから位置と四元数成分の傾きを近似し、
 3 次補間後に回転を正規化する。前後のキーが揃わない端の区間は位置を線形補間し、回転を球面線形補間する。
-Unity のキー削減後の複雑な軌道、Animator Controller の遷移やレイヤー合成、
-Humanoid のルートモーションには未対応。
+Unity のキー削減後の複雑な軌道、Animator Controller の遷移やレイヤー合成には未対応。
 
-FBX 本体の元のカーブや接線、
-Unity の AnimationClip アセット生成には未対応。アニメーションを含むシーンの YAML 出力と
-独自 Bundle 出力はデータの欠落を防ぐため拒否する。
+Unity Editor では、インポート済みの AnimationClip から公開 API で取得できる数値カーブを、
+同じ長さの既存クリップに追加して保存できる。
+
+```csharp
+Unilacrum.Editor.AnimationCurveImporter.Attach(scene, index, clip);
+ScenePackage.Write(output, scene);
+```
+
+`scene.Animations[index].ImportedCurves` はルートからのパス、コンポーネント型名、
+プロパティ名、離散フラグ、キーの時刻、値、左右の接線と重み、ラップ設定を保持する。
+`binding.Curve.Evaluate(seconds)` でクリップ先頭からの秒数を指定して個別に評価できる。
+既存の再生用トラックやイベント、再生設定は変更しない。
+
+**インポート済みの数値カーブから AnimationClip を作る**
+
+Unity Editor で FBX のサブアセットを指定すると、モデル階層がなくてもクリップを保存できる。
+`AnimationCurveImporter.Import` は数値カーブ、イベント、ループとルートの設定をまとめて読み取る。
+`AnimationClipExporter.Create` は保存した `ImportedCurves` を使って編集可能なクリップを生成する。
+
+```csharp
+// using Unilacrum.Editor;
+var animation = AnimationCurveImporter.Import(clip);
+scene.AddAnimation(animation);
+ScenePackage.Write(output, scene);
+
+// 読み込み側。アセット参照を含むイベントがある場合は第 2 引数に解決関数を渡す。
+var restored = ScenePackage.Read(input).Animations[index];
+var rebuilt = AnimationClipExporter.Create(restored);
+AssetDatabase.CreateAsset(rebuilt, AssetDatabase.GenerateUniqueAssetPath("Assets/Restored.anim"));
+```
+
+イベントのオブジェクト引数は永続アセットの GUID と fileID で保持する。参照が解決できない場合は
+例外になる。クリップをアセットに保存しない場合は使用後に呼び出し側で破棄する。
+Transform、GameObject、Animator、MeshRenderer、SkinnedMeshRenderer、ライト、カメラ、
+Unity の標準制約の数値カーブに対応する。CLI のサンプル列だけからのクリップ生成、
+オブジェクト参照カーブ、FBX 本体の元の接線の復元には未対応。
+アニメーションを含むシーンの YAML 出力と独自 Bundle 出力はデータの欠落を防ぐため拒否する。
 
 複数の頂点カラー層がある場合、ufbx は Unity の Mesh 用に先頭の層を使う。
 各成分は 0〜1 に収めて 8 ビットに丸め、アルファを含む丸め後の値で頂点の統合を判定する。
@@ -533,6 +624,25 @@ ufbx バックエンドでは `normalImportMode: 1` の指定時と、Import 指
 一辺を三面・四面が共有する場合、角度指定では逆向きの辺を出現順に組み合わせてから角度を判定する。
 法線計算には FBX の面順を使い、描画用の三角形はマテリアルの初出順にまとめる。
 二つのマテリアルを交互に割り当てた自作 FBX で、法線、接線、スロットごとの三角形と色を照合した。
+Assimp と ufbx は、FBX のメッシュノード名に `_LOD0`、`_LOD1` などの連続した番号がある場合、
+モデルのルートに `SceneNode.Lods` を設定する。異なる名前のメッシュも同じ番号なら同一段階にまとめる。
+対象は 0 から 7 までで、0 から始まらない場合、欠番がある場合、1 段だけの場合はグループを作らない。
+`SceneLod.RendererIds` はレンダラーを持つノードの ID、
+`ScreenRelativeTransitionHeight` は画面の高さに対する切り替え比率を表す。
+.meta の meshes.lODScreenPercentages の要素数が段数に一致する場合は指定の比率を使い、
+一致しない場合は全段に既定値を使う。
+`SetLods` で段階を置き換え、空の配列で解除できる。
+
+`UnityScene.Export` はレンダラーの作成後に LODGroup を構築し、表示範囲を再計算する。
+0〜1 を外れる有限の比率も .ulac に保存し、Unity 出力時に 0〜1 に制限する。
+Unity 6000.0.67f1 が 7 段以上の FBX に設定する末尾の 0.01 は直前の値より大きく、
+`LODGroup.SetLODs` では設定できない。この場合も .ulac には元の比率を保存し、
+Unity 出力時だけ直前の値より 1 段階小さい float に調整する。
+Unity 6000.0.67f1 では、自作 FBX のルートまたは子に `LodGroup` 属性を設定しても、
+名前に段階番号がない場合はグループが作られず、属性の距離とパーセント指定も切り替え比率に反映されなかった。
+`_LOD 1` や `_LOD+1` も認識し、同じ段階のレンダラーは名前で並べ替える前の FBX 階層を深さ優先でたどった順に保存する。
+LOD を含むシーンの YAML 出力と独自 AssetBundle 出力は未対応。
+
 ufbx は FBX の静的な Visibility と Visibility Inheritance を評価し、
 MeshRenderer の表示状態を `SceneNode.RendererEnabled` として保持する。
 GameObject の `Active` は変更しない。Unity 6000.0 の自作モデルとの比較に合わせて、
@@ -549,11 +659,47 @@ Unity 出力ではどちらの Renderer にも明示した表示状態を反映�
 静的メッシュの YAML 出力には `m_Enabled` を書き、無効な Renderer の YAML 再取り込みでは
 従来通りリンクされたコンポーネントとして保持する。
 
+### メッシュの名前・読み取り設定とライトマップ UV
+
+`SceneMesh.Name` はリソース ID と独立した表示名。共有メッシュでは階層を並べ替える前に
+最初にその形状を使うノードの名前を採用する。従来のパッケージでは ID を表示名として扱う。
+FBX の `animations.isReadable` を `SceneMesh.IsReadable` に反映し、Unity 出力では
+コライダーやスキニングの準備後に CPU 側のコピーを解放する。パッケージの頂点データは保持する。
+`meshes.indexFormat: 2` は小さいメッシュでも 32 ビットを使う。
+頂点数が 65535 を超えた場合も 32 ビットを使う。16 ビットを強制してメッシュを分割する処理は未対応。
+
+`generateSecondaryUV: 1` を指定すると、ufbx と Assimp は同一平面上で隣り合う面をまとめ、
+投影後の領域を共通の縮尺で並べて UV1 を生成する。元の UV1 があれば置き換える。
+ufbx では分離した頂点のスキンウェイトと BlendShape の差分も複製する。
+島の分け方と配置は Unity と異なり、Unity が焼き込んだライトマップの再利用には適さない。
+圧縮後の座標や既存のライトマップに対応する UV が必要な場合は、Editor でインポート済みの Mesh を取り込む。
+
+```csharp
+// scene 内の既存ノードに新しいメッシュを割り当てる。サブメッシュに対応するマテリアルは別途設定する。
+node.MeshId = UnityScene.CaptureMesh(scene, meshId, mesh).Id;
+// SkinnedMeshRenderer の場合。nodeIds は元の Transform から scene のノード ID への対応表。
+UnityScene.CaptureDeformation(node, renderer, t => nodeIds[t]);
+```
+
+`CaptureMesh` は位置、法線、接線、色、2 次元 UV0〜7、三角形と四角形のサブメッシュを保持する。
+`SceneDeformation.Renderer` は `Mesh.bounds` と `SkinnedMeshRenderer.localBounds` を別々に保持し、
+スキニング品質、画面外更新、スキンのモーションベクトル設定も保存する。
+ufbx は各 BlendShape フレームの変位を含め、ボーンごとに影響する頂点の境界をルート座標系で合成する。
+`CaptureDeformation` には同じ Mesh を使うレンダラーを渡す。Read/Write が無効な場合は
+Editor の非再生時に取得する。インポート設定やアセット本体は変更しない。
+
+ufbx は UV セットが 8 個を超える場合もメッシュを取り込み、先頭 8 個を UV0〜7 に保持する。
+10 個の異なる UV セットを持つ自作 FBX で Unity 6000.0.67f1 の各チャンネルと照合した。
 FBX の `swapUVChannels: 1` では、Assimp と ufbx のどちらも UV0 と UV1 が両方あれば交換し、
 交換後の UV0 を接線計算に使う。UV2 以降は変更しない。
 UV0 を持つ既定設定（`tangentImportMode: 3`）では頂点統合の前に MikkTSpace で各コーナーの接線を計算し、
 向きや符号が分かれる箇所で頂点を分割する。四角形は接線計算には元の面を渡し、
-描画用には入力順の 1 番目と 3 番目の頂点を結んで三角形に分割する。
+既定では入力順の 1 番目と 3 番目の頂点を結んで三角形に分割する。
+ufbx では点と線、頂点位置が重なる三角形を除外し、位置が異なる一直線上の三角形は残す。
+面が残らない場合も、頂点数とインデックス数が 0 のメッシュを保持してレンダラーを復元する。
+ufbx で `keepQuads: 1` を指定すると、マテリアルと面の種類の組み合わせを初出順にサブメッシュに分ける。
+`SceneMesh.QuadSubMeshes` に四角形のサブメッシュ番号を保存し、`UnityScene.Export` で
+三角形 ABC、ACD の組から四角形 ABCD を復元する。YAML と独自 Bundle では三角形のまま出力する。
 五角形以上は座標の幅が最大の軸で両端の頂点を選び、それらを結ぶ直線から最も遠い頂点とで三角形を作る。
 その三角形の法線から投影軸を選び、座標順に両端から三角形を切り出す。
 凹んだ角が投影軸に沿って局所的な極値をとる場合は、隣の座標にある頂点と結んで面を二分してから分割を試みる。
@@ -564,9 +710,11 @@ UV や法線、接線などが上記の条件を満たせば頂点を共有す�
 Unity と頂点数や頂点順序が異なる場合がある。
 `blendShapeNormalImportMode: 0` では FBX の制御点ごとに指定された法線差分を基底法線に加え、正規化する。
 このモードで法線差分がない場合や各成分の絶対値がすべて 0.000001 以下の場合は、
-移動した頂点に変形後の三角形の面法線を使い、必要に応じて頂点を分割する。
+移動した頂点では、変形後の面の隣り合う二辺から法線を求め、必要に応じて頂点を分割する。
+四角形では描画用の対角線を除き、その頂点に接する元の二辺を使う。
 この境界は Unity 6000.0 の自作 FBX で確認した。
 計算モードでは、移動した頂点を含む面の頂点で法線を再計算する。
+四角形では分割後の二つの三角形の外積を足し、四隅すべてに同じ面法線を加算する。
 UV0 と MikkTSpace を使う場合はフレームごとに接線差分も計算する。
 各コーナーの元の接線に差分を加えた方向で頂点の共有を判定する。
 変形後の向きが離れて頂点を分割するときは、分割先にその面の基底接線を割り当て、
@@ -575,8 +723,7 @@ UV0 と MikkTSpace を使う場合はフレームごとに接線差分も計算�
 分割先のコーナーの差分を使う。浮動小数点の丸めによって境界付近で分割結果が変わる場合がある。
 `blendShapeNormalImportMode: 2` では位置差分だけを保持し、`importBlendShapes: 0` では
 シェイプとそのアニメーションを省く。非平面の多角形や平滑化の境界では
-Unity と法線・接線・頂点の共有関係が異なる場合がある。複雑な平滑化、非線形スキン、
-レイヤーテクスチャの再現は未対応。
+Unity と法線・接線・頂点の共有関係が異なる場合がある。複雑な平滑化の完全な再現は未対応。
 
 Humanoid（`animationType: 3`、`avatarSetup: 1`）では、`.meta` の
 `humanDescription.human` と `skeleton` が両方ある場合、ルートの
@@ -606,6 +753,31 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
 Prefab YAML と独自 AssetBundle への Humanoid Avatar 出力には未対応。
 
+**Humanoid のルートモーションを含めて再生する**
+
+Unity Editor で、対象クリップと有効な Humanoid Avatar を持つ Animator を指定する。
+`ImportPlayback` は一時的な Transform 階層で単一の AnimationClipPlayable を評価する。
+各フレームで開始地点からの移動量を `humanScale` で正規化し、回転とともに
+`HumanMotion.RootMotion` に記録する。身体の姿勢と筋肉値は移動後のルートを基準に保存する。
+
+```csharp
+// Editor で取り込み、必要に応じて .ulac に保存する。
+var animation = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(clip, animator);
+scene.AddAnimation(animation);
+
+// 実行時は再生開始時のワールド座標を一度だけ記録する。
+var root = target.Roots.Single().transform;
+var origin = new UnityEngine.Pose(root.position, root.rotation);
+// シーク時には同じ origin を渡す。
+HumanMotion.ApplyPlayback(target, targetScene.Roots.Single().Id, animation, elapsed, origin);
+```
+
+`SampleHumanRoot(seconds)` は 1 周内の移動と回転を返す。フレーム間は位置を線形補間し、
+回転を球面線形補間する。`ApplyPlayback` は再生先の体格に合わせて移動量を調整し、
+ループ時は負の時刻を含めて周回ごとの移動と旋回を合成する。体格の違いによって腰の位置に微差が出る。
+イベントを保持し、姿勢の計測中には発火させない。IK 目標と元のカーブは生成しない。数値カーブを併せて残すには
+`AnimationCurveImporter.Attach` を使う。CLI 単体での Humanoid ルート移動の推定は未対応。
+
 **Unity Editor でインポート済みの Humanoid クリップから姿勢を取り込む**
 
 Animation モジュールが有効なプロジェクトでは、配布パッケージの
@@ -614,7 +786,7 @@ FBX のサブアセットとして Unity が生成した `AnimationClip` を渡�
 元のリグやシーンを生成せず、公開 API で見える Animator カーブを直接評価する。
 
 ```csharp
-// clip は対象の AnimationClip。新規のシーンに姿勢だけを追加する例。
+// clip は対象の AnimationClip。新規のシーンに姿勢とイベントを追加する例。
 var scene = new SceneDocument();
 scene.AddNode("rig", "Rig");
 scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clip));
@@ -625,7 +797,7 @@ var motion = Unilacrum.Editor.HumanMotionImporter.Read(clip, existing.Animations
 existing.SetHumanMotion(index, motion);
 ```
 
-`Import` はクリップ名、長さ、フレームレート、ループの有無と姿勢を取り込む。
+`Import` はクリップ名、長さ、フレームレート、ループ・ルートの設定、イベントと姿勢を取り込む。
 `Read` は既存クリップの時刻列に合わせ、端数のある最終フレームも含める。
 指のカーブ名（例 `LeftHand.Index.1 Stretched`）は筋肉名（`Left Index 1 Stretched`）に対応付ける。
 カーブのない筋肉はゼロ。RootT・RootQ は必須で、手足の IK 目標は全組または省略に対応する。
@@ -634,7 +806,7 @@ existing.SetHumanMotion(index, motion);
 `SampleHumanPose` はフレーム間で保存したカーブを評価する。浮動小数点演算や重み付き接線の
 計算により Unity と微差が生じる場合がある。容量を抑えるには `preserveCurves: false` で
 姿勢サンプルだけを保存し、フレーム間は位置・筋肉を線形補間、回転を球面線形補間する。
-この API の対象外となるボーンのローカルカーブ、イベント、メッシュなどを残すには
+この API の対象外となるボーンのローカルカーブ、メッシュなどを残すには
 既存の FBX 変換結果に `SetHumanMotion` で姿勢を追加する。
 
 **Humanoid の姿勢を体格の異なるリグに適用する**
@@ -698,23 +870,52 @@ Unity 6000.0 の自作 FBX と同様に復元先に Avatar や Animator を追�
 参照先 FBX の読み込みや、その骨格に基づくアニメーションの再計算は行わない。
 この参照は `.ulac` に保存し、Prefab YAML や AssetBundle には出力しない。
 
+ufbx は .meta の `animations.importConstraints: 1` が指定されたとき、
+FBX の位置・回転・スケール・親・エイム制約を `SceneNode.Constraints` に取り込む。
+`importAnimation: 0` でも制約の設定は取り込む。各制約は有効状態、重み、対象軸、初期値、
+オフセット、順序付きの参照先ノード ID と個別の重みを保持する。
+`UnityScene.Export` は全ノード作成後に PositionConstraint、RotationConstraint、ScaleConstraint を復元する。
+ParentConstraint は位置と回転の対象軸と初期値を別々に持ち、参照先ごとに位置と回転のオフセットを保存する。
+AimConstraint は照準方向、上方向、ワールド空間の上方向とその決定方法、参照ノードを保持する。
+制約全体と参照先ごとの重み、位置・回転・スケールのオフセット、エイム制約の照準方向・上方向・
+ワールド空間の上方向は `PropertyTrack` でアニメーションを保持する。`ConstraintIndex` はノード内の制約、
+`SourceIndex` はその制約の参照先を指定する。該当しないインデックスは −1。
+親制約の回転オフセットはアニメーション時にラジアンから度に変換し、変換後の角度を補間する。
+制約付きモデルの YAML 出力と独自 Bundle 出力は未対応。
+
 ufbx は静的なカメラを `SceneNode.Camera` に取り込み、`UnityScene.Export` で復元する。
 透視・平行投影、クリップ面、垂直画角、平行投影サイズ、物理カメラの有効状態、
 焦点距離、センサー寸法、レンズシフト、フォーカス距離、ゲートフィットを保持する。
 焦点距離指定のカメラでは `importPhysicalCameras: 0` で物理カメラを無効にしても
 レンズ情報を保持する。平行投影サイズは FBX のカメラ位置と注視点の距離と画角から求める。
+クリップ面の距離が負の場合、近面は 0.3、遠面は 1000 を初期値とする。
+モデルの縮尺を適用後、透視投影の近面は 0.01 以上、両面の間隔は 0.01 以上、
+フォーカス距離は 0.1 以上に補正する。垂直画角は 0.00001〜179 度に収める。
+平行投影サイズは画角の補正前に計算し、負の値も保持する。
+非物理カメラでは焦点距離が 0 以下でも元の値を保持する。
 ローカル回転には Y 軸の −90 度回転を合成する。独自 Bundle は静的な Camera を出力する。
-ターゲットの追従とカメラ付きシーンの YAML 出力には未対応。
+カメラの `LookAtProperty` は `SceneNode.LookAt` に注視先のノード ID を保持し、
+`UnityScene.Export` で単一ソース、重み 1 の `LookAtConstraint` に復元する。
+`UpVectorProperty` がある場合は上方向を決めるノード ID、ない場合は初期ロール角を保存する。
+ロール角のアニメーションは `AnimatedProperty.LookAtRoll` に取り込む。
+注視制約を含むシーンの独自 Bundle 出力と、カメラまたは注視制約を含むシーンの YAML 出力は未対応。
 
 ufbx は静的なライトを `SceneNode.Light` に取り込み、`UnityScene.Export` で復元する。
 Unity 6000.0 との比較に基づき、FBX の Point、Directional、Spot、Area、Volume を
 それぞれ Point、Directional、Spot、Rectangle、Directional に変換する。
 RGB、強度、範囲、外側の照射角、ハードシャドウの有無を保持し、ローカル回転に X 軸の
-90 度回転を合成する。既定の属性が未指定の場合はライトを付けず、元の回転を保つ。
+90 度回転を合成する。カメラとライトはノードの `DefaultAttributeIndex` が指す属性を使う。
+番号はメッシュを含む属性の接続順で 0 から数える。既定の属性がメッシュならその形状を使い、
+それ以外の場合は最初に接続されたメッシュを使う。ライトやカメラとメッシュは共存できる。
+Assimp の静的 FBX 取り込みでは、マテリアル別に分割された同名のメッシュをまとめて扱うため、
+同名の別形状を区別できない。異なる形状に同名を使う場合は ufbx を利用する。
+番号が未指定、負、範囲外の場合はカメラやライトを付けず、元の回転を保つ。
+アニメーションのプロパティも選択した属性から読み取り、非選択の属性にしかキーがない場合は
+クリップを作成しない。
 静的なライトでは負の強度は 0、範囲が 0 以下なら 10 とする。`OuterAngle` の省略時は 45 度、
 0 以下なら 30 度、正なら 1〜179 度に制限する。自作 FBX での Unity の取り込み結果に合わせ、
 `SceneLight.InnerSpotAngle` は 21.80208 度と外角の小さい方を使う。
-`InnerAngle` を直接反映する処理、面光源の寸法、複数属性の選択には未対応。
+`InnerAngle` を直接反映する処理と面光源の寸法指定には未対応。
 独自 Bundle は静的な Light を出力する。ライト付きシーンの YAML 出力はエラーにする。
 
 Assimp と ufbx は、ModelImporter の `meshes` で `importCameras: 0` または
@@ -731,6 +932,9 @@ dotnet run -c Release --project src/Unilacrum.Cli -- scene-to-yaml Model.ulac Mo
 C# では `Unilacrum.Prefabs.FbxModel.ImportStatic("Model.fbx")` が SceneDocument を返す。
 Unity 未導入の環境でも使える。入力は静的モデル。隣に .meta があれば
 globalScale、useFileScale、preserveHierarchy、sortHierarchyByName、法線・接線の無効化設定を参照する。
+FBX の同名ノードは既定で兄弟ごとに解決し、既存の名前を避けて末尾の重複から連番を付ける。
+.meta の nodeNameCollisionStrategy が 0 の場合は階層全体で名前を区別する。
+sortHierarchyByName が有効な場合、連番を付けた後に Z2、Z10 のような自然順に並べる。
 変換後の .ulac は元の FBX を参照せず、Prefab 出力時に .asset と .mat を生成する。
 
 Assimp と ufbx は FBX の CoordAxis、UpAxis、FrontAxis と各符号を読み、
@@ -991,7 +1195,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は法線マップ強度を明示した場合に最低 1.44、マテリアル用の拡縮とオフセットを別に保存する場合に最低 1.43、光沢を明示した場合に最低 1.42、発光モードを明示した場合に最低 1.41、発光色を含む場合に最低 1.40、1 を超えるマテリアルの RGB 成分を含む場合に最低 1.39、同名の2番目以降の BlendShape にアニメーションがある場合に最低 1.38、同名の別 BlendShape チャンネルを含む場合に最低 1.37、画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) はスキン付きレンダラーの境界と描画設定を含む場合に最低 1.59、メッシュの独立した表示名、CPU コピーの解放または明示的な 32 ビット指定を含む場合に最低 1.58、左右反転または足元基準の高さ設定を含む場合に最低 1.57、Humanoid のルートモーションを含む場合に最低 1.56、インポート後の数値カーブを含む場合に最低 1.55、空メッシュを含む場合に最低 1.54、四角形サブメッシュを含む場合に最低 1.53、マテリアルのアニメーションを含む場合に最低 1.52、制約のアニメーションを含む場合に最低 1.51、親制約またはエイム制約を含む場合に最低 1.50、位置・回転・スケール制約を含む場合に最低 1.49、注視制約を含む場合に最低 1.48、負の平行投影サイズまたは 0 以下の焦点距離を含む場合に最低 1.47、LOD グループを含む場合に最低 1.46、不透明度 1 で透過描画を指定した場合に最低 1.45、法線マップ強度を明示した場合に最低 1.44、マテリアル用の拡縮とオフセットを別に保存する場合に最低 1.43、光沢を明示した場合に最低 1.42、発光モードを明示した場合に最低 1.41、発光色を含む場合に最低 1.40、1 を超えるマテリアルの RGB 成分を含む場合に最低 1.39、同名の2番目以降の BlendShape にアニメーションがある場合に最低 1.38、同名の別 BlendShape チャンネルを含む場合に最低 1.37、画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。
