@@ -29,6 +29,27 @@ public class ResourceTests
     }
 
     [Fact]
+    public void ClipBoundsSurvivePlaybackChangesAndCanBeCleared()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        var bounds = new SceneBounds(new Vector3(-3, 1, 2), new Vector3(4, 5, 0));
+        var clip = new SceneAnimation("Move", 0, 1, 30, []);
+        scene.AddAnimation(clip.WithPlayback(true, ClipWrap.Once, bounds));
+        scene.AddAnimation(clip);
+        scene.SetPlayback(0, true, ClipWrap.Loop);
+        scene.SetPlayback(1, true, ClipWrap.Once, bounds);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 66);
+        Assert.All(copy.Animations, c => Assert.Equal(bounds, c.LocalBounds));
+        copy.SetPlayback(1, false, ClipWrap.Default, default);
+        using var cleared = new MemoryStream();
+        ScenePackage.Write(cleared, copy);
+        Assert.Equal(default(SceneBounds), ReadPackage(cleared, 66).Animations[1].LocalBounds);
+    }
+
+    [Fact]
     public void LegacyPlayersKeepClipOrderAndAllowSameNamesOnSeparateNodes()
     {
         var scene = new SceneDocument();

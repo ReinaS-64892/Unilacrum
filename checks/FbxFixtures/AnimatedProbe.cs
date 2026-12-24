@@ -250,7 +250,7 @@ public static class AnimatedProbe
                     foreach (AnimationState state in original)
                     {
                         var rebuilt = copy.GetClip(state.clip.name);
-                        if (!rebuilt || !AnimationUtility.GetCurveBindings(state.clip).ToHashSet()
+                        if (!rebuilt || state.clip.localBounds != rebuilt.localBounds || !AnimationUtility.GetCurveBindings(state.clip).ToHashSet()
                             .SetEquals(AnimationUtility.GetCurveBindings(rebuilt)))
                             throw new InvalidDataException(name + " Legacy bindings on " + node.Name);
                     }
@@ -292,6 +292,9 @@ public static class AnimatedProbe
             var copies = Unilacrum.Editor.AnimationClipExporter.CreateAll(saved.Animations, out var previews);
             try
             {
+                foreach (var copy in copies)
+                    if (copy.localBounds != originals.Single(c => c.name == copy.name).localBounds)
+                        throw new InvalidDataException(name + " changed Legacy clip bounds");
                 var player = source ? UnityScene.AttachLegacyAnimation(model.Roots.Single(), copies) : null;
                 if (source && (player.clip.name != source.clip.name || player.cullingType != source.cullingType ||
                     player.playAutomatically != source.playAutomatically || player.GetClipCount() != source.GetClipCount()))

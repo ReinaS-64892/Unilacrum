@@ -66,6 +66,7 @@ message Animation {
   bool legacy = 21;
   uint32 wrap_mode = 22; // 0 Default, 1 Once, 2 Loop, 4 PingPong, 8 ClampForever.
   bool empty_bindings = 23; // Editor capture completed with no scalar curves.
+  repeated float local_bounds = 24; // 1.66. Clip center XYZ and extents XYZ. Absent for zero bounds.
   message BoundCurve {
     string path = 1;
     string component_type = 2;

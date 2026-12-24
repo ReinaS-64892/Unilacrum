@@ -142,6 +142,10 @@ namespace Unilacrum.Editor
                     settings.additiveReferencePoseTime = (float)reference.Time;
                 }
                 AnimationUtility.SetAnimationClipSettings(clip, settings);
+                var center = source.LocalBounds.Center;
+                var extents = source.LocalBounds.Extents;
+                clip.localBounds = new Bounds(new Vector3(center.X, center.Y, center.Z),
+                    2 * new Vector3(extents.X, extents.Y, extents.Z));
                 return clip;
             }
             catch

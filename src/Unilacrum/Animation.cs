@@ -286,12 +286,18 @@ namespace Unilacrum
         public bool Legacy { get; private set; }
         public ClipWrap WrapMode { get; private set; }
 
-        public SceneAnimation WithPlayback(bool legacy, ClipWrap wrapMode)
+        public SceneBounds LocalBounds { get; private set; }
+        private bool HasBounds => LocalBounds.Center != Vector3.Zero || LocalBounds.Extents != Vector3.Zero;
+
+        public SceneAnimation WithPlayback(bool legacy, ClipWrap wrapMode) => WithPlayback(legacy, wrapMode, LocalBounds);
+
+        public SceneAnimation WithPlayback(bool legacy, ClipWrap wrapMode, SceneBounds localBounds)
         {
             if (!Enum.IsDefined(typeof(ClipWrap), wrapMode)) throw new InvalidDataException("Invalid clip wrap mode.");
             var copy = (SceneAnimation)MemberwiseClone();
             copy.Legacy = legacy;
             copy.WrapMode = wrapMode;
+            copy.LocalBounds = localBounds;
             if (AdditiveReference is { UsesPreview: false } reference)
                 copy.AdditiveReference = new AdditiveReferencePose(reference.Frame, copy, null);
             return copy;
@@ -351,6 +357,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            HasBounds ? 66u :
             HumanMotion != null && ImportedCurves.Any(c => c.SharesCurve(HumanMotion)) ? 65u :
             HumanMotion?.HasOmittedChannels == true ? 64u :
             Legacy || WrapMode != ClipWrap.Default || HasImportedCurves && ImportedCurves.Count == 0 ? 60u :
@@ -699,6 +706,7 @@ namespace Unilacrum
                     ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
                 RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
             if (data.Legacy || data.WrapMode != 0) clip = clip.WithPlayback(data.Legacy, (ClipWrap)data.WrapMode);
+            if (data.LocalBounds.Count != 0) clip.LocalBounds = SceneBounds.FromWire(data.LocalBounds);
             if (data.EmptyBindings && data.ImportedCurves.Count != 0) throw new InvalidDataException("Conflicting curve presence.");
             if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
             clip.HasImportedCurves = data.EmptyBindings || data.ImportedCurves.Count != 0;
@@ -738,6 +746,7 @@ namespace Unilacrum
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };
+            if (HasBounds) data.LocalBounds.Add(LocalBounds.ToWire());
             WriteBindings(data);
             foreach (var track in Transforms) data.Transforms.Add(WriteTrack(track));
             if (Motion != null)
@@ -829,9 +838,15 @@ namespace Unilacrum
 
         public IReadOnlyList<SceneAnimation> Animations { get; }
 
-        public void SetPlayback(int animationIndex, bool legacy, ClipWrap wrapMode)
+        public void SetPlayback(int animationIndex, bool legacy, ClipWrap wrapMode) =>
+            SetPlayback(animationIndex, legacy, wrapMode, animations[animationIndex].LocalBounds);
+
+        public void SetPlayback(int animationIndex, bool legacy, ClipWrap wrapMode, SceneBounds localBounds)
         {
-            var clip = animations[animationIndex].WithPlayback(legacy, wrapMode);
+            var clip = animations[animationIndex].WithPlayback(legacy, wrapMode, localBounds);
+            var bounds = Data.Animations[animationIndex].LocalBounds;
+            bounds.Clear();
+            if (localBounds.Center != Vector3.Zero || localBounds.Extents != Vector3.Zero) bounds.Add(localBounds.ToWire());
             Data.Animations[animationIndex].Legacy = legacy;
             Data.Animations[animationIndex].WrapMode = (uint)wrapMode;
             animations[animationIndex] = clip;
