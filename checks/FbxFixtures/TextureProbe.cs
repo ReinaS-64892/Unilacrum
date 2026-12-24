@@ -103,6 +103,118 @@ public static class TextureProbe
                 throw new InvalidDataException($"Material UV transform differs for {name}.");
             Debug.Log("UV_TRANSFORM_OK " + name);
         }
+        var upperImporter = (TextureImporter)AssetImporter.GetAtPath("Assets/Upper.png");
+        upperImporter.isReadable = true;
+        upperImporter.textureCompression = TextureImporterCompression.Uncompressed;
+        upperImporter.SaveAndReimport();
+        var upper = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Upper.png");
+        foreach (string name in new[] { "Layered10", "Layered11", "Layered20", "Layered21",
+            "LayeredEmissiveColor", "LayeredNormalMap", "LayeredBump" })
+        {
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
+                .GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            using var input = File.OpenRead(name + ".ulac");
+            var mapped = ScenePackage.Read(input);
+            var links = mapped.Materials.Values.Single().Textures;
+            var extra = name == "LayeredEmissiveColor" ? "_EmissionMap" :
+                name is "LayeredNormalMap" or "LayeredBump" ? "_BumpMap" : null;
+            if (links.Count != (extra == null ? 1 : 2) ||
+                original.mainTexture != (name.EndsWith("1") ? upper : grid) ||
+                (extra != null && original.GetTexture(extra) != upper))
+                throw new InvalidDataException($"Unexpected layer selection for {name}.");
+            foreach (var linkInfo in links)
+            {
+                var slot = linkInfo.Property == "DiffuseColor" ? "_MainTex" : extra;
+                var image = (Texture2D)original.GetTexture(slot);
+                if (linkInfo.FileName != image.name + ".png" || linkInfo.UVToTexture.M12 == 0)
+                    throw new InvalidDataException($"Layer binding differs for {name}.");
+                UnityScene.CaptureTexture(mapped, linkInfo.Id, image);
+            }
+            using var result = UnityScene.Export(mapped, null, original.shader);
+            var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            if (copy.color != original.color || copy.GetColor("_EmissionColor") != original.GetColor("_EmissionColor"))
+                throw new InvalidDataException($"Layer tint differs for {name}.");
+            foreach (var slot in new[] { "_MainTex", "_EmissionMap", "_BumpMap" })
+                if ((bool)copy.GetTexture(slot) != (bool)original.GetTexture(slot) ||
+                    copy.GetTextureScale(slot) != original.GetTextureScale(slot) ||
+                    copy.GetTextureOffset(slot) != original.GetTextureOffset(slot))
+                    throw new InvalidDataException($"Layer transform differs for {name} {slot}.");
+            Debug.Log("LAYERED_OK " + name);
+        }
+        foreach (string property in new[] { "DiffuseColor", "EmissiveColor", "NormalMap", "Bump" })
+        foreach (int mode in new[] { 1, 2 })
+        foreach (int reverse in new[] { 0, 1 })
+        {
+            string name = $"Direct{property}{mode}{reverse}";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
+                .GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            string slot = property == "DiffuseColor" ? "_MainTex" :
+                property == "EmissiveColor" ? "_EmissionMap" : "_BumpMap";
+            var image = reverse == 0 ? grid : upper;
+            using var input = File.OpenRead(name + ".ulac");
+            var mapped = ScenePackage.Read(input);
+            var binding = mapped.Materials.Values.Single().Textures.Single();
+            if (original.GetTexture(slot) != image || binding.FileName != image.name + ".png" ||
+                binding.Property != property)
+                throw new InvalidDataException($"Texture selection differs for {name}.");
+            UnityScene.CaptureTexture(mapped, binding.Id, image);
+            using var result = UnityScene.Export(mapped, null, original.shader);
+            var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            if (!copy.GetTexture(slot) || copy.GetTextureScale(slot) != original.GetTextureScale(slot) ||
+                copy.GetTextureOffset(slot) != original.GetTextureOffset(slot) || copy.color != original.color)
+                throw new InvalidDataException($"Direct binding differs for {name}.");
+            Debug.Log("DIRECT_OK " + name);
+        }
+        foreach (var prop in new[] { "SpecularColor", "SpecularFactor", "Shininess", "ShininessExponent",
+            "ReflectionColor", "ReflectionFactor", "TransparentColor", "TransparencyFactor", "Opacity",
+            "AmbientColor", "AmbientFactor", "DiffuseFactor", "EmissiveFactor", "DisplacementColor",
+            "VectorDisplacementColor" })
+        foreach (int mode in new[] { 1, 2 })
+        {
+            string name = $"TexSlot{mode}{prop}";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
+                .GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            using var input = File.OpenRead(name + ".ulac");
+            var mapped = ScenePackage.Read(input);
+            var material = mapped.Materials.Values.Single();
+            using var result = UnityScene.Export(mapped, null, original.shader);
+            var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            if (material.Textures.Count != 0 || material.IsTransparent != (prop == "TransparentColor") ||
+                original.GetTexturePropertyNames().Any(slot => original.GetTexture(slot) || copy.GetTexture(slot)) ||
+                original.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON") != material.IsTransparent ||
+                original.color != copy.color || copy.color.a != 1 || copy.renderQueue != original.renderQueue)
+                throw new InvalidDataException($"Unexpected Standard texture or blending for {name}.");
+            if (material.IsTransparent) TriangleFixture.CheckTransparent(name, original, copy);
+            Debug.Log("TEX_SLOT_OK " + name);
+        }
+        foreach (string kind in new[] { "First", "Last", "Empty", "EmptyGlow", "EmptyDirect" })
+        foreach (int mode in new[] { 1, 2 })
+        {
+            string name = $"MixedMap{kind}{mode}";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
+                .GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            using var input = File.OpenRead(name + ".ulac");
+            var mapped = ScenePackage.Read(input);
+            var links = mapped.Materials.Values.Single().Textures;
+            bool direct = kind is not ("Empty" or "EmptyGlow");
+            if (original.mainTexture != (direct ? upper : null) || links.Count != (direct ? 1 : 0))
+                throw new InvalidDataException($"Unexpected binding count or source image for {name}.");
+            if (direct)
+            {
+                var binding = links.Single();
+                if (binding.FileName != "Upper.png" || binding.Property != "DiffuseColor")
+                    throw new InvalidDataException($"Expected direct file in {name}.");
+                UnityScene.CaptureTexture(mapped, binding.Id, upper);
+            }
+            using var result = UnityScene.Export(mapped, null, original.shader);
+            var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            if ((bool)copy.mainTexture != direct || copy.mainTextureScale != original.mainTextureScale ||
+                copy.mainTextureOffset != original.mainTextureOffset || copy.color != original.color ||
+                copy.GetColor("_EmissionColor") != original.GetColor("_EmissionColor") ||
+                copy.IsKeywordEnabled("_EMISSION") != original.IsKeywordEnabled("_EMISSION"))
+                throw new InvalidDataException($"Mixed texture material differs for {name}.");
+            Debug.Log("MIXED_MAP_OK " + name);
+        }
         Debug.Log("TEXTURE_OK");
     }
 }

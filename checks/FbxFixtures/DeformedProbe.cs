@@ -1,3 +1,5 @@
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -76,6 +78,111 @@ public static class DeformedProbe
         File.WriteAllText("deformation.json", JsonUtility.ToJson(observation, true));
     }
 
+    private static void VerifyConstraints()
+    {
+        static (Axis axes, Vector3 rest, Vector3 offset) Values(IConstraint c) => c switch
+        {
+            PositionConstraint p => (p.translationAxis, p.translationAtRest, p.translationOffset),
+            RotationConstraint r => (r.rotationAxis, r.rotationAtRest, r.rotationOffset),
+            ParentConstraint parent => (parent.translationAxis, parent.translationAtRest, Vector3.zero),
+            AimConstraint aim => (aim.rotationAxis, aim.rotationAtRest, aim.rotationOffset),
+            ScaleConstraint s => (s.scalingAxis, s.scaleAtRest, s.scaleOffset),
+            _ => throw new InvalidDataException("Unexpected transform constraint.")
+        };
+        for (int i = 0; i < 22; i++)
+        {
+            string name = "Follow" + i;
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var stream = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(stream));
+            var root = result.Roots.Single();
+            var left = source.GetComponentsInChildren<IConstraint>(true);
+            var right = root.GetComponentsInChildren<IConstraint>(true);
+            if (left.Length != (i / 3 == 1 || i == 15 ? 0 : 1) || right.Length != left.Length)
+                throw new InvalidDataException($"{name} constraint count {left.Length} != {right.Length}.");
+            if (left.Length == 0) continue;
+            var a = left.Single();
+            var b = right.Single();
+            var x = Values(a);
+            var y = Values(b);
+            if (a.GetType() != b.GetType() || ((Component)a).name != ((Component)b).name ||
+                a.constraintActive != b.constraintActive || a.locked != b.locked ||
+                Mathf.Abs(a.weight - b.weight) > Tolerance || x.axes != y.axes ||
+                Vector3.Distance(x.rest, y.rest) > (a is RotationConstraint or AimConstraint ? .001f : Tolerance) || Vector3.Distance(x.offset, y.offset) > Tolerance ||
+                a.sourceCount != 2 || a.sourceCount != b.sourceCount)
+                throw new InvalidDataException($"{name} constraint differs {x} vs {y}, rest error {Vector3.Distance(x.rest, y.rest)}, weight {a.weight}/{b.weight}, active {a.constraintActive}/{b.constraintActive}, sources {a.sourceCount}/{b.sourceCount}.");
+            if (a is ParentConstraint pa && b is ParentConstraint pb)
+            {
+                if (pa.rotationAxis != pb.rotationAxis || Vector3.Distance(pa.rotationAtRest, pb.rotationAtRest) > .001f)
+                    throw new InvalidDataException($"{name} parent rotation differs.");
+                for (int j = 0; j < pa.sourceCount; j++)
+                    if (Vector3.Distance(pa.GetTranslationOffset(j), pb.GetTranslationOffset(j)) > Tolerance ||
+                        Vector3.Distance(pa.GetRotationOffset(j), pb.GetRotationOffset(j)) > Tolerance)
+                        throw new InvalidDataException($"{name} parent offset {j} differs.");
+            }
+            if (a is AimConstraint aa && b is AimConstraint ab &&
+                (aa.aimVector != ab.aimVector || aa.upVector != ab.upVector || aa.worldUpVector != ab.worldUpVector ||
+                 aa.worldUpType != ab.worldUpType || (aa.worldUpObject ? root.transform : null) != ab.worldUpObject))
+                throw new InvalidDataException($"{name} aim differs {aa.worldUpType}/{ab.worldUpType}.");
+            for (int j = 0; j < a.sourceCount; j++)
+                if (a.GetSource(j).sourceTransform.name != b.GetSource(j).sourceTransform.name ||
+                    Mathf.Abs(a.GetSource(j).weight - b.GetSource(j).weight) > Tolerance)
+                    throw new InvalidDataException($"{name} constraint source {j} differs.");
+        }
+        Debug.Log("TRANSFORM_CONSTRAINTS_OK");
+    }
+
+    private static void VerifyLookAt()
+    {
+        for (int i = 0; i < 9; i++)
+        {
+            string name = "Aimed" + i;
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var stream = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(stream));
+            var root = result.Roots.Single();
+            var constraints = source.GetComponentsInChildren<LookAtConstraint>(true);
+            if (constraints.Length != (i == 0 || i >= 4 ? 5 : 0) ||
+                constraints.Length != root.GetComponentsInChildren<LookAtConstraint>(true).Length)
+                throw new InvalidDataException($"Unexpected look-at count for {name}.");
+            foreach (var a in constraints)
+            {
+                var b = root.transform.Find(a.name).GetComponent<LookAtConstraint>();
+                if (!b || a.enabled != b.enabled || a.constraintActive != b.constraintActive ||
+                    a.locked != b.locked || a.weight != b.weight || a.sourceCount != 1 || b.sourceCount != 1 ||
+                    a.GetSource(0).weight != b.GetSource(0).weight ||
+                    root.transform.Find(a.GetSource(0).sourceTransform.name) != b.GetSource(0).sourceTransform ||
+                    a.useUpObject != b.useUpObject || a.roll != b.roll ||
+                    (a.worldUpObject ? root.transform.Find(a.worldUpObject.name) : null) != b.worldUpObject ||
+                    a.rotationAtRest != b.rotationAtRest || a.rotationOffset != b.rotationOffset ||
+                    Quaternion.Angle(a.transform.localRotation, b.transform.localRotation) > .01f)
+                    throw new InvalidDataException($"Look-at mismatch for {name}/{a.name}.");
+            }
+            if (i == 8)
+            {
+                var clip = AssetDatabase.LoadAllAssetsAtPath($"Assets/{name}.fbx").OfType<AnimationClip>()
+                    .Single(c => !c.name.StartsWith("__preview__"));
+                var clone = UnityEngine.Object.Instantiate(source);
+                try
+                {
+                    foreach (float time in new[] { 0f, .25f, .5f, .75f, 1f })
+                    {
+                        clip.SampleAnimation(clone, time);
+                        result.SampleAnimation(result.Animations.Single(), time);
+                        var a = clone.transform.Find("Cam1").GetComponent<LookAtConstraint>();
+                        var b = root.transform.Find("Cam1").GetComponent<LookAtConstraint>();
+                        if (Vector3.Distance(a.GetSource(0).sourceTransform.position,
+                                b.GetSource(0).sourceTransform.position) > Tolerance ||
+                            Vector3.Distance(a.worldUpObject.position, b.worldUpObject.position) > Tolerance)
+                            throw new InvalidDataException($"Moving look-at reference mismatch at {time}.");
+                    }
+                }
+                finally { UnityEngine.Object.DestroyImmediate(clone); }
+            }
+        }
+        Debug.Log("LOOK_AT_OK");
+    }
+
     private static void VerifyCameras(string name)
     {
         var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
@@ -108,6 +215,62 @@ public static class DeformedProbe
         }
         NumericChecks.Report(name);
         Debug.Log($"CAMERAS_OK {name}");
+    }
+
+    private static void VerifyAttributes()
+    {
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AttrPairs.fbx");
+        using var input = File.OpenRead("AttrPairs.ulac");
+        using var copy = UnityScene.Export(ScenePackage.Read(input));
+        var root = copy.Roots.Single();
+        for (int i = 0; i < 22; i++)
+        {
+            var name = $"Node{i:00}";
+            var a = source.transform.Find(name);
+            var b = root.transform.Find(name);
+            if (!a || !b || Quaternion.Angle(a.localRotation, b.localRotation) > .01f ||
+                (bool)a.GetComponent<MeshRenderer>() != (bool)b.GetComponent<MeshRenderer>())
+                throw new InvalidDataException($"Unexpected transform or mesh at {name}.");
+            var light = a.GetComponents<Light>().SingleOrDefault();
+            var restoredLight = b.GetComponents<Light>().SingleOrDefault();
+            var camera = a.GetComponents<Camera>().SingleOrDefault();
+            var restoredCamera = b.GetComponents<Camera>().SingleOrDefault();
+            if ((bool)light != (bool)restoredLight || (bool)camera != (bool)restoredCamera ||
+                (light && (light.type != restoredLight.type || Mathf.Abs(light.intensity - restoredLight.intensity) > Tolerance)) ||
+                (camera && Mathf.Abs(camera.focalLength - restoredCamera.focalLength) > Tolerance))
+                throw new InvalidDataException($"Unexpected default attribute at {name}.");
+        }
+        foreach (string prefix in new[] { "MeshPair", "SkinPair" })
+        for (int reverse = 0; reverse <= 1; reverse++)
+        for (int selection = 0; selection <= 3; selection++)
+        {
+            string name = $"{prefix}{reverse}{selection}";
+            string path = $"Assets/{name}.fbx";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            using var stream = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(stream);
+            using var result = UnityScene.Export(scene);
+            var restored = result.Roots.Single();
+            var renderer = original.GetComponentsInChildren<Renderer>().Single();
+            if (scene.Meshes.Count != 1 || renderer.GetType() != restored.GetComponentsInChildren<Renderer>().Single().GetType())
+                throw new InvalidDataException($"Wrong mesh selection in {name}.");
+            if (renderer is SkinnedMeshRenderer)
+                Compare(Observe(original, path), Observe(restored, path));
+            else
+                TriangleFixture.Compare(name, original, restored, material => material.color);
+            if (prefix == "MeshPair")
+            {
+                using var other = File.OpenRead(name + ".assimp.ulac");
+                using var assimp = UnityScene.Export(ScenePackage.Read(other));
+                TriangleFixture.Compare(name + ".assimp", original, assimp.Roots.Single(), material => material.color);
+            }
+        }
+        // Assimp splits one FBX geometry by material. Keep both submeshes.
+        using var multiInput = File.OpenRead("Multi.assimp.ulac");
+        using var multi = UnityScene.Export(ScenePackage.Read(multiInput));
+        TriangleFixture.Compare("Multi", AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Multi.fbx"),
+            multi.Roots.Single(), material => material.color);
+        Debug.Log("ATTRIBUTES_OK");
     }
 
     private static void VerifyLights(string name)
@@ -355,6 +518,79 @@ public static class DeformedProbe
         NumericChecks.Report("weighted-evaluation");
     }
 
+    private static void VerifyHumanPlayback()
+    {
+        float maxRoot = 0, maxHips = 0;
+        foreach (var model in new[] { "HumanTravel", "HumanLoop", "HumanTurn", "HumanMirror", "Stride", "Wave" })
+        {
+            string path = "Assets/" + model + ".fbx";
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
+                .Single(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal));
+            var rig = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<Animator>();
+            var scene = new SceneDocument();
+            scene.AddNode("rig", "Rig");
+            var playback = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(clip, rig);
+            if (model == "HumanLoop" || model == "HumanTurn" || model == "HumanMirror")
+            {
+                if (clip.events.Length != 2) throw new InvalidDataException("Missing Humanoid events.");
+                AnimatedProbe.VerifyEditorEvents(clip, playback, Unilacrum.Editor.HumanMotionImporter.Import(clip));
+            }
+            scene.AddAnimation(playback);
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, scene);
+            bytes.Position = 0;
+            var saved = ScenePackage.Read(bytes).Animations.Single();
+            if (saved.LoopTime != (model == "HumanLoop" || model == "HumanTurn" || model == "HumanMirror") || saved.HumanMotion.RootMotion.Count != 31 ||
+                (model == "HumanTurn" && Math.Abs(saved.SampleHumanRoot(1).Rotation.Y) < .5f) ||
+                (model.StartsWith("Human") && saved.SampleHumanRoot(1).Position.Length() < 1))
+                throw new InvalidDataException("Missing Humanoid displacement or loop flag.");
+            foreach (var targetName in new[] { "AutoHuman", "TallHuman" })
+            {
+                using var input = File.OpenRead(targetName + ".ulac");
+                var document = ScenePackage.Read(input);
+                using var result = UnityScene.Export(document);
+                var target = result.Roots.Single().GetComponent<Animator>();
+                var origin = new Pose(target.transform.position, target.transform.rotation);
+                var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + targetName + ".fbx"));
+                var graph = PlayableGraph.Create();
+                try
+                {
+                    var animator = source.GetComponent<Animator>();
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    animator.applyRootMotion = true;
+                    animator.fireEvents = false;
+                    var playable = AnimationClipPlayable.Create(graph, clip);
+                    AnimationPlayableOutput.Create(graph, "Test", animator).SetSourcePlayable(playable);
+                    graph.Play();
+                    foreach (double time in new[] { 0, .2, .417, .5, .9, 1, 1.5, -.5, 2.5, .3, 0 })
+                    {
+                        playable.SetTime(time);
+                        graph.Evaluate(0);
+                        HumanMotion.ApplyPlayback(result, document.Roots.Single().Id, saved, time, origin);
+                        string label = model + "/" + targetName + " " + time;
+                        maxRoot = Mathf.Max(maxRoot, Vector3.Distance(source.transform.position, target.transform.position));
+                        CheckVector(source.transform.position, target.transform.position, label + " root position");
+                        CheckBoneRotation(source.transform.rotation, target.transform.rotation, label + " root rotation");
+                        var a = animator.GetBoneTransform(HumanBodyBones.Hips);
+                        var b = target.GetBoneTransform(HumanBodyBones.Hips);
+                        // Retargeting the sampled muscles can shift the pelvis slightly with different proportions.
+                        float limit = targetName == "AutoHuman" ? Tolerance : .003f;
+                        maxHips = Mathf.Max(maxHips, Vector3.Distance(a.position, b.position));
+                        if (Vector3.Distance(a.position, b.position) > limit)
+                            throw new InvalidDataException($"{label} hips differ by {Vector3.Distance(a.position, b.position)}.");
+                        CheckBoneRotation(a.rotation, b.rotation, label + " hips rotation");
+                    }
+                }
+                finally
+                {
+                    graph.Destroy();
+                    UnityEngine.Object.DestroyImmediate(source);
+                }
+            }
+        }
+        Debug.Log($"HUMAN_PLAYBACK_OK maxRoot={maxRoot} maxHips={maxHips}");
+    }
+
     private static void VerifyReducedGrip()
     {
         const string path = "Assets/GripReduced.fbx";
@@ -556,9 +792,263 @@ public static class DeformedProbe
         Debug.Log("HUMAN_MOTION_OK " + model);
     }
 
+    private static void VerifyPrimitives()
+    {
+        for (int i = 0; i < 17; i++)
+        {
+            string name = "Primitive" + i;
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var input = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(input));
+            var target = result.Roots.Single();
+            var a = source.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var b = target.GetComponentInChildren<MeshFilter>().sharedMesh;
+            if (source.GetComponentInChildren<MeshRenderer>().sharedMaterials.Length !=
+                target.GetComponentInChildren<MeshRenderer>().sharedMaterials.Length ||
+                a.vertexCount != b.vertexCount || a.subMeshCount != b.subMeshCount ||
+                a.GetTopology(0) != b.GetTopology(0) || a.GetIndexCount(0) != b.GetIndexCount(0))
+                throw new InvalidDataException($"{name} renderer or mesh differs.");
+            var left = a.triangles;
+            var right = b.triangles;
+            for (int k = 0; k < left.Length; k++)
+                if (Vector3.Distance(a.vertices[left[k]], b.vertices[right[k]]) > Tolerance)
+                    throw new InvalidDataException($"{name} corner differs at {k}.");
+        }
+        Debug.Log("PRIMITIVES_OK");
+    }
+
+    private static void VerifySkinBounds()
+    {
+        var models = new[] { "Deformed", "Animated", "Weights", "FlexJoined", "FlexSplit", "ShapeWeights",
+            "VisibilityOnlyShape", "VisibilityOnlySkin", "ZMotion", "LoopArm", "Travel", "Lift", "MeshFlags8",
+            "Signals", "SkinPair00", "FlexInbetween", "FlexLaterSplit", "FlexQuad300", "SkinOverlap",
+            "Weights6_0", "SkinRigid" };
+        foreach (string name in models.Concat(Enumerable.Range(0, 8).Select(i => "Bound" + i))
+            .Concat(Enumerable.Range(0, 3).Select(i => "BoundMove" + i)))
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
+            var original = asset.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            using var result = UnityScene.Export(scene);
+            var copy = result.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (original.quality != copy.quality || original.updateWhenOffscreen != copy.updateWhenOffscreen ||
+                original.skinnedMotionVectors != copy.skinnedMotionVectors)
+                throw new InvalidDataException(name + " skinned renderer flags differ.");
+            CheckVector(original.sharedMesh.bounds.center, copy.sharedMesh.bounds.center, name + " mesh center");
+            CheckVector(original.sharedMesh.bounds.extents, copy.sharedMesh.bounds.extents, name + " mesh extents");
+            CheckVector(original.localBounds.center, copy.localBounds.center, name + " renderer center");
+            CheckVector(original.localBounds.extents, copy.localBounds.extents, name + " renderer extents");
+            if (name != "Deformed") continue;
+
+            copy.quality = SkinQuality.Bone2;
+            copy.skinnedMotionVectors = false;
+            copy.localBounds = new Bounds(new Vector3(-2, 1, 3), new Vector3(4, 6, 8));
+            var node = scene.Nodes.Single(n => n.Deformation != null);
+            UnityScene.CaptureDeformation(node, copy, t => scene.Nodes.Single(n => n.Name == t.name).Id);
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, scene);
+            bytes.Position = 0;
+            using var captured = UnityScene.Export(ScenePackage.Read(bytes));
+            var restored = captured.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (restored.quality != copy.quality || restored.skinnedMotionVectors ||
+                restored.localBounds != copy.localBounds || restored.sharedMesh.bounds != copy.sharedMesh.bounds)
+                throw new InvalidDataException(name + " custom skinned renderer settings differ.");
+        }
+        Debug.Log("SKIN_BOUNDS_OK");
+    }
+
+    private static void VerifyMeshSettings()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            string name = "MeshFlags" + i;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
+            var skin = asset.GetComponentInChildren<SkinnedMeshRenderer>();
+            var original = skin ? skin.sharedMesh : asset.GetComponentInChildren<MeshFilter>().sharedMesh;
+            bool generate = i < 5 || i >= 8;
+            if (original.isReadable != (i % 2 == 1) ||
+                (original.indexFormat == UnityEngine.Rendering.IndexFormat.UInt32) != (i % 3 == 2))
+                throw new InvalidDataException(name + " unexpected source flags.");
+            void CheckFlags(Mesh mesh)
+            {
+                if (mesh.name != original.name || mesh.isReadable != original.isReadable || mesh.indexFormat != original.indexFormat ||
+                    mesh.uv2.Length != original.uv2.Length && !generate)
+                    throw new InvalidDataException(name + " CPU access, index width or UV count differs.");
+            }
+            foreach (string suffix in new[] { "", ".assimp" })
+            {
+                if (suffix != "" && i is not (0 or 1 or 2 or 6 or 7)) continue;
+                using var file = File.OpenRead(name + suffix + ".ulac");
+                var scene = ScenePackage.Read(file);
+                using var output = UnityScene.Export(scene);
+                var root = output.Roots.Single();
+                var mesh = skin ? root.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh :
+                    root.GetComponentInChildren<MeshFilter>().sharedMesh;
+                CheckFlags(mesh);
+                if (generate)
+                {
+                    var uv = mesh.uv2;
+                    if (original.uv2.Length != original.vertexCount || uv.Length != mesh.vertexCount ||
+                        uv.Any(v => v.x <= 0 || v.x >= 1 || v.y <= 0 || v.y >= 1))
+                        throw new InvalidDataException(name + " invalid lightmap coordinates.");
+                    var min = new List<Vector2>();
+                    var max = new List<Vector2>();
+                    for (int part = 0; part < mesh.subMeshCount; part++)
+                    {
+                        var indices = mesh.GetIndices(part);
+                        int width = mesh.GetTopology(part) == MeshTopology.Quads ? 4 : 3;
+                        for (int k = 0; k < indices.Length; k += width)
+                        {
+                            var face = indices.Skip(k).Take(width).Select(j => uv[j]).ToArray();
+                            var a = face[1] - face[0];
+                            var b = face[2] - face[0];
+                            if (Mathf.Abs(a.x * b.y - b.x * a.y) < .00001f)
+                                throw new InvalidDataException(name + " collapsed lightmap face.");
+                            min.Add(face.Aggregate(Vector2.Min));
+                            max.Add(face.Aggregate(Vector2.Max));
+                        }
+                    }
+                    if ((i == 1 || i == 4 || i == 8) && !(max[0].x < min[1].x || max[1].x < min[0].x ||
+                        max[0].y < min[1].y || max[1].y < min[0].y))
+                        throw new InvalidDataException(name + " overlapping lightmap islands.");
+                    if (i == 8 && mesh.vertexCount != 6 || i == 9 && mesh.vertexCount != 4)
+                        throw new InvalidDataException(name + " unexpected lightmap vertex split " + mesh.vertexCount);
+                }
+                if (skin)
+                {
+                    var map = original.vertices.Select(v => Array.FindIndex(mesh.vertices, p => p == v)).ToArray();
+                    if (map.Contains(-1)) throw new InvalidDataException(name + " missing skinned position.");
+                    VerifySkinPose(name, asset, root.GetComponentInChildren<SkinnedMeshRenderer>(), map, true);
+                }
+                if (suffix != "") continue;
+                var node = scene.Nodes.Single(n => n.MeshId.Length != 0);
+                node.MeshId = UnityScene.CaptureMesh(scene, "captured", original).Id;
+                if (skin) UnityScene.CaptureDeformation(node, skin, t => scene.Nodes.Single(n => n.Name == t.name).Id);
+                using var bytes = new MemoryStream();
+                ScenePackage.Write(bytes, scene);
+                bytes.Position = 0;
+                using var restored = UnityScene.Export(ScenePackage.Read(bytes));
+                var copy = skin ? restored.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh :
+                    restored.Roots.Single().GetComponentInChildren<MeshFilter>().sharedMesh;
+                CheckFlags(copy);
+                if (skin)
+                    VerifySkinPose(name + " captured", asset, restored.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>(),
+                        Enumerable.Range(0, original.vertexCount).ToArray(), true);
+                if (!copy.vertices.SequenceEqual(original.vertices) || copy.blendShapeCount != original.blendShapeCount ||
+                    !copy.bindposes.SequenceEqual(original.bindposes) || copy.subMeshCount != original.subMeshCount)
+                    throw new InvalidDataException(name + " captured mesh geometry differs.");
+                for (int part = 0; part < original.subMeshCount; part++)
+                    if (original.GetTopology(part) != copy.GetTopology(part) || !original.GetIndices(part).SequenceEqual(copy.GetIndices(part)))
+                        throw new InvalidDataException(name + " captured topology differs.");
+                var left = new List<Vector2>();
+                var right = new List<Vector2>();
+                for (int channel = 0; channel < 8; channel++)
+                {
+                    original.GetUVs(channel, left);
+                    copy.GetUVs(channel, right);
+                    if (!left.SequenceEqual(right)) throw new InvalidDataException(name + " captured UV" + channel + " differs.");
+                }
+            }
+        }
+        Debug.Log("MESH_SETTINGS_OK");
+    }
+
+    private static void VerifyKeepQuads()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            string name = "KeepQuad" + i;
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var input = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(input));
+            var target = result.Roots.Single();
+            var a = source.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var b = target.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var expected = source.GetComponentInChildren<Renderer>().sharedMaterials;
+            var actual = target.GetComponentInChildren<Renderer>().sharedMaterials;
+            if (a.subMeshCount != b.subMeshCount || expected.Length != actual.Length)
+                throw new InvalidDataException($"{name} submesh or material count differs.");
+            for (int j = 0; j < a.subMeshCount; j++)
+            {
+                var left = a.GetIndices(j);
+                var right = b.GetIndices(j);
+                if (a.GetTopology(j) != b.GetTopology(j) || left.Length != right.Length ||
+                    Vector4.Distance(expected[j].color, actual[j].color) > Tolerance)
+                    throw new InvalidDataException($"{name} topology or material differs at {j}.");
+                for (int k = 0; k < left.Length; k++)
+                    if (Vector3.Distance(a.vertices[left[k]], b.vertices[right[k]]) > Tolerance ||
+                        Vector3.Distance(a.normals[left[k]], b.normals[right[k]]) > Tolerance ||
+                        (i >= 8 && Vector2.Distance(a.uv[left[k]], b.uv[right[k]]) > Tolerance))
+                        throw new InvalidDataException($"{name} corner differs at {j}/{k}.");
+            }
+        }
+        Debug.Log("KEEP_QUADS_OK");
+    }
+
+    private static void VerifyLods()
+    {
+        var cases = new[] { "Diff", "Bare", "NoUnder", "More", "Missing", "Partial", "Nested",
+            "Parent", "Digit", "NoZero", "Gap", "Low", "Other", "Custom0", "Custom1", "Custom2", "Custom3", "Custom4",
+            "Space", "Order", "Deep", "Signed" };
+        foreach (string kind in cases.Concat(Enumerable.Range(1, 9).Select(i => i.ToString()))
+            .Concat(Enumerable.Range(0, 8).Select(i => "Native" + i)))
+        foreach (string suffix in new[] { "", ".assimp" })
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Level{kind}.fbx");
+            string name = "Level" + kind + suffix;
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            var stored = scene.Roots.Single().Lods;
+            using var result = UnityScene.Export(scene);
+            var originalNames = source.GetComponentsInChildren<MeshFilter>(true).Select(m => m.sharedMesh.name).OrderBy(n => n);
+            var copiedNames = result.Roots.Single().GetComponentsInChildren<MeshFilter>(true).Select(m => m.sharedMesh.name).OrderBy(n => n);
+            if (!originalNames.SequenceEqual(copiedNames))
+                throw new InvalidDataException($"{name} mesh names differ: {string.Join(",", originalNames)} vs {string.Join(",", copiedNames)}.");
+            var expected = source.GetComponentsInChildren<LODGroup>(true).SingleOrDefault();
+            var actual = result.Roots.Single().GetComponentsInChildren<LODGroup>(true).SingleOrDefault();
+            if ((bool)expected != (bool)actual || (kind == "2" && !expected))
+                throw new InvalidDataException($"LOD group presence differs for {name}.");
+            if (!expected) continue;
+            if (expected.name != actual.name || expected.lodCount != actual.lodCount ||
+                Vector3.Distance(expected.localReferencePoint, actual.localReferencePoint) > Tolerance ||
+                Mathf.Abs(expected.size - actual.size) > Tolerance)
+                throw new InvalidDataException($"LOD bounds or count differ for {name}: {expected.localReferencePoint}/{expected.size} vs {actual.localReferencePoint}/{actual.size}.");
+            var left = expected.GetLODs();
+            var right = actual.GetLODs();
+            for (int i = 0; i < left.Length; i++)
+            {
+                float height = left[i].screenRelativeTransitionHeight;
+                float exported = right[i].screenRelativeTransitionHeight;
+                if (stored[i].ScreenRelativeTransitionHeight != height ||
+                    !left[i].renderers.Select(r => r.name).SequenceEqual(right[i].renderers.Select(r => r.name)))
+                    throw new InvalidDataException($"LOD {i} differs for {name}.");
+                if (i > 0 && height >= left[i - 1].screenRelativeTransitionHeight)
+                {
+                    float previous = left[i - 1].screenRelativeTransitionHeight;
+                    if (!(exported < previous && previous - exported < 1e-8f))
+                        throw new InvalidDataException($"Unexpected adjusted threshold for {name}.");
+                }
+                else if (exported != Mathf.Clamp01(height)) throw new InvalidDataException($"LOD threshold differs for {name}.");
+            }
+        }
+        Debug.Log("LOD_GROUPS_OK");
+    }
+
     public static void VerifyAll()
     {
         FbxProbe.Verify();
+        VerifyPrimitives();
+        VerifySkinBounds();
+        VerifyMeshSettings();
+        VerifyKeepQuads();
+        VerifyLods();
+        AnimatedProbe.VerifyNames();
+        VerifyAttributes();
+        using (var input = File.OpenRead("ExtraUV.ulac"))
+        using (var result = UnityScene.Export(ScenePackage.Read(input)))
+            TriangleFixture.Compare("ExtraUV", AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ExtraUV.fbx"),
+                result.Roots.Single(), m => m.color);
         foreach (int mode in new[] { 1, 2 })
             foreach (string variant in new[] { "Factor", "NoColor", "NoFactor", "Transparency", "Opacity",
                                              "Tint", "Endpoint", "EndpointTint", "Both", "Zero", "Hdr",
@@ -581,6 +1071,7 @@ public static class DeformedProbe
         VerifyHumanMotion("Stride");
         VerifyHumanMotion("Reach");
         VerifyHumanMotion("Grip");
+        VerifyHumanPlayback();
         VerifyReducedGrip();
         VerifyCurveWeights();
         VerifyHumanMotion("OffsetGoals");
@@ -618,6 +1109,13 @@ public static class DeformedProbe
         VerifyCameras("BakeCam");
         VerifyCameras("Cam");
         VerifyCameras("SimpleCam");
+        VerifyLookAt();
+        VerifyConstraints();
+        foreach (string kind in new[] { "Reverse", "Close", "Negative", "Small", "Tiny", "Wide", "Zero", "NegLens" })
+        {
+            VerifyCameras("CamLimit" + kind);
+            VerifyCameras("CamLimitSimple" + kind);
+        }
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);
         VerifyWeights("Weights6_0.001", 6);
@@ -767,7 +1265,12 @@ public static class DeformedProbe
             }
         }
 
-        // Move all six joints on disposable instances, including low-weight bones.
+        VerifySkinPose(name, asset, actual, vertexMap);
+    }
+
+    private static void VerifySkinPose(string name, GameObject asset, SkinnedMeshRenderer actual, int[] vertexMap, bool blend = false)
+    {
+        // Rotate joints independently so mixed influences exercise the deformation method.
         var reference = UnityEngine.Object.Instantiate(asset);
         var bakedSource = new Mesh();
         var bakedCopy = new Mesh();
@@ -776,9 +1279,15 @@ public static class DeformedProbe
             var original = reference.GetComponentInChildren<SkinnedMeshRenderer>();
             foreach (var renderer in new[] { original, actual })
             {
+                if (blend)
+                    for (int i = 0; i < renderer.sharedMesh.blendShapeCount; i++)
+                        renderer.SetBlendShapeWeight(i, 75);
                 var bones = renderer.bones.OrderBy(bone => bone.name, StringComparer.Ordinal).ToArray();
                 for (int k = 0; k < bones.Length; k++)
+                {
                     bones[k].localPosition += new Vector3(0.01f * k, 0, 0.02f * (k + 1));
+                    bones[k].localRotation *= Quaternion.Euler(13 * k, 20 * (k + 1), -7 * k);
+                }
             }
             original.BakeMesh(bakedSource);
             actual.BakeMesh(bakedCopy);
@@ -889,6 +1398,22 @@ public static class DeformedProbe
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
         var actual = Observe(exported.Roots[0], PackagePath);
         Compare(expected, actual);
+        foreach (string name in new[] { "SkinRigid", "SkinDualQuaternion", "SkinBlend",
+            "SkinSplit", "SkinSplitReverse", "SkinOverlap", "SkinOverlapReverse" })
+        {
+            string path = $"Assets/{name}.fbx";
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            int boneCount = name is "SkinSplit" or "SkinSplitReverse" or "SkinOverlapReverse" ? 1 : 2;
+            var reference = Observe(asset, path, boneCount);
+            using var input = File.OpenRead(name + ".ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            var root = copy.Roots.Single();
+            var restored = Observe(root, path, boneCount);
+            Compare(reference, restored);
+            var map = reference.positions.Select(p => Array.FindIndex(restored.positions, q => p == q)).ToArray();
+            VerifySkinPose(name, asset, root.GetComponentInChildren<SkinnedMeshRenderer>(), map);
+            Debug.Log("SKIN_METHOD_OK " + name);
+        }
         using var bakedInput = File.OpenRead("BakeDeformed.ulac");
         using var bakedCopy = UnityScene.Export(ScenePackage.Read(bakedInput));
         const string bakedPath = "Assets/BakeDeformed.fbx";
@@ -969,6 +1494,21 @@ public static class DeformedProbe
                 throw new InvalidDataException("Expected one authored shape normal offset.");
             Compare(reference, Observe(copy.Roots.Single(), source));
         }
+        for (int tangent = 2; tangent <= 3; tangent++)
+        for (int mode = 0; mode <= 1; mode++)
+        for (int corner = 0; corner < 4; corner++)
+        {
+            string name = $"FlexQuad{tangent}{mode}{corner}";
+            string source = $"Assets/{name}.fbx";
+            var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(source), source);
+            using var input = File.OpenRead(name + ".ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            var frame = reference.blendShapes.Single().frames.Single();
+            if (reference.positions.Length != 4 || reference.tangents.Length != (tangent == 2 ? 0 : 4) ||
+                frame.deltaNormals.Count(n => n.magnitude > Tolerance) != (mode == 0 ? 1 : 4))
+                throw new InvalidDataException($"Unexpected quad deformation in {name}.");
+            Compare(reference, Observe(copy.Roots.Single(), source));
+        }
         foreach (var mode in new[] { "NoNormals", "NoShapes" })
         {
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Flex{mode}.fbx");
@@ -992,7 +1532,7 @@ public static class DeformedProbe
         Debug.Log("DEFORMATION_OK");
     }
 
-    private static Observation Observe(GameObject root, string path)
+    private static Observation Observe(GameObject root, string path, int boneCount = 2)
     {
         if (!root) throw new InvalidDataException($"Could not load {path}.");
         var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -1004,9 +1544,9 @@ public static class DeformedProbe
         var bones = renderer.bones;
         var bindposes = mesh.bindposes;
         var weights = mesh.boneWeights;
-        if (bones.Length != 2 || bones.Any(bone => !bone) || bindposes.Length != bones.Length ||
+        if (bones.Length != boneCount || bones.Any(bone => !bone) || bindposes.Length != bones.Length ||
             weights.Length != mesh.vertexCount || weights.Any(weight => weight.weight0 <= 0))
-            throw new InvalidDataException($"Expected two bones and weights for each vertex in {path}.");
+            throw new InvalidDataException($"Expected {boneCount} bones and weights for each vertex in {path}.");
         if (mesh.blendShapeCount == 0)
             throw new InvalidDataException($"Expected a blend shape in {path}.");
 

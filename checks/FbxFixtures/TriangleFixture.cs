@@ -40,7 +40,7 @@ internal static class TriangleFixture
         finally { Object.DestroyImmediate(copy); }
     }
 
-    static void CheckTransparent(string name, Material original, Material result)
+    public static void CheckTransparent(string name, Material original, Material result)
     {
         var copy = new Material(result);
         try
@@ -69,8 +69,8 @@ internal static class TriangleFixture
         var reference = original.sharedMesh;
         var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
         var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
-        bool multi = name.StartsWith("MatMode") || name is "Multi" or "SwapMulti" or "ColliderMulti";
-        bool colored = name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
+        bool multi = name.StartsWith("MatMode") || name is "Multi" or "SwapMulti" or "ColliderMulti" or "ExtraUV";
+        bool colored = name.StartsWith("TexSlot") || name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
         int slots = multi ? 2 : 1;
         if (!mesh || !reference || mesh.subMeshCount != slots || reference.subMeshCount != slots ||
             materials.Length != slots || colors.Length != slots)
@@ -102,7 +102,7 @@ internal static class TriangleFixture
                 finally { Object.DestroyImmediate(saved); }
             }
             if (name.Contains("Glow")) CheckEmission(name, colors[slot], materials[slot]);
-            if (colors[slot].color.a < 1) CheckTransparent(name, colors[slot], materials[slot]);
+            if (colors[slot].color.a < 1 || name.EndsWith("TransparentColor")) CheckTransparent(name, colors[slot], materials[slot]);
             int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
             if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");
             // A cyclic shift of the first corner is harmless. Reversing winding is not.

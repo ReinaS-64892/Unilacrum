@@ -71,11 +71,34 @@ for name in MatMode0None ColliderSample ColliderMulti Sample Binary Colored Mult
     dotnet "$cli" scene-to-yaml "$work/$name.ulac" "$p/Assets/Embedded$name/$name.prefab"
 done
 if [[ $backend == ufbx ]]; then
+    python3 checks/FbxFixtures/multi.py "$p/Assets/Colored.fbx" "$p/Assets/ExtraUV.fbx" 10
+    import_model "$p/Assets/ExtraUV.fbx" "$p/ExtraUV.ulac"
+    python3 checks/FbxFixtures/primitives.py "$p/Assets"
+    for name in Primitive{0..16}; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
+    python3 checks/FbxFixtures/keep_quads.py "$p/Assets"
+    for name in KeepQuad{0..9}; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
+    python3 checks/FbxFixtures/lods.py "$p/Assets"
+    for model in "$p"/Assets/Level*.fbx; do
+        name=$(basename "$model" .fbx)
+        import_model "$model" "$p/$name.ulac"
+        dotnet "$cli" model-to-scene "$model" "$p/$name.assimp.ulac" --backend assimp
+    done
     python3 checks/FbxFixtures/color_layers.py "$p/Assets"
     mkdir "$p/Assets/EmbeddedLayers"
     import_model "$p/Assets/Layers.fbx" "$work/Layers.ulac"
     dotnet "$cli" scene-to-yaml "$work/Layers.ulac" "$p/Assets/EmbeddedLayers/Layers.prefab"
     python3 checks/FbxFixtures/textured.py "$p/Assets"
+    python3 checks/FbxFixtures/layered.py "$p/Assets"
+    for model in "$p"/Assets/Direct*.fbx "$p"/Assets/MixedMap*.fbx "$p"/Assets/TexSlot*.fbx; do
+        import_model "$model" "$p/$(basename "$model" .fbx).ulac"
+    done
+    for model in Layered10 Layered11 Layered20 Layered21 LayeredEmissiveColor LayeredNormalMap LayeredBump; do
+        import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
+    done
     for model in Textured GlowMap GlowDual GlowDark GlowLegacy TileDiffuse TileMirror TileZero GlowTile BumpNormal BumpZero BumpBoth BumpLegacy; do
         import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
     done
@@ -109,6 +132,10 @@ META
     collider_fixture Deformed 3
     import_model "$p/Assets/ColliderDeformed.fbx" "$work/ColliderDeformed.ulac"
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
+    python3 checks/FbxFixtures/skin_modes.py "$p/Assets"
+    for name in SkinRigid SkinDualQuaternion SkinBlend SkinSplit SkinSplitReverse SkinOverlap SkinOverlapReverse; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     python3 checks/FbxFixtures/deformed.py "$p/Assets/Sample.fbx" "$p/Assets/Weights.fbx" Weights
     import_model "$p/Assets/Weights.fbx" "$p/Weights.ulac"
     for options in "2 0.001" "6 0.001" "6 0.1" "6 0.45" "6 0"; do
@@ -128,7 +155,7 @@ META
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/cameras.py "$p/Assets"
-    for name in Cam SimpleCam; do
+    for name in Cam SimpleCam CamLimit{,Simple}{Reverse,Close,Negative,Small,Tiny,Wide,Zero,NegLens}; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/lights.py "$p/Assets"
@@ -137,6 +164,24 @@ META
     python3 checks/FbxFixtures/visibility.py "$p/Assets"
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
+    done
+    for tangent in 2 3; do
+        for mode in 0 1; do
+            for corner in 0 1 2 3; do
+                name="FlexQuad$tangent$mode$corner"
+                python3 checks/FbxFixtures/deformed.py "$p/Assets/QuadSquare.fbx" "$p/Assets/$name.fbx" "Quad$corner"
+                cat > "$p/Assets/$name.fbx.meta" <<META
+fileFormatVersion: 2
+guid: 33221155555555555555555555555$tangent$mode$corner
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    blendShapeNormalImportMode: $mode
+    tangentImportMode: $tangent
+META
+                import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+            done
+        done
     done
     for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
@@ -164,6 +209,13 @@ META
             fi
         fi
         import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
+    done
+    python3 checks/FbxFixtures/mesh_settings.py "$p/Assets"
+    for name in MeshFlags{0..9}; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
+    for name in MeshFlags{0,1,2,6,7}; do
+        backend=assimp import_model "$p/Assets/$name.fbx" "$p/$name.assimp.ulac"
     done
     python3 checks/FbxFixtures/shape_names.py "$p/Assets/FlexLaterSplit.fbx" "$p/Assets"
     for name in ShapeFallback ShapeWeights SharedName; do
@@ -193,7 +245,26 @@ META
         import_model "$p/Assets/Flex$mode.fbx" "$p/Flex$mode.ulac"
     done
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
+    python3 checks/FbxFixtures/constraints.py "$p/Assets"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
+    python3 checks/FbxFixtures/look_at.py "$p/Assets"
+    for name in Bound{0..7} BoundMove{0..2} Aimed{0..8} Follow{0..21} MotionFollow{0..8} CustomMotion{0..12} MaterialMotion{0..8} OneMat{0..23} MultiMotion{0..15}; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
+    python3 checks/FbxFixtures/node_names.py "$p/Assets"
+    for model in "$p"/Assets/NodeNames[0-7][0-3].fbx; do
+        name=$(basename "$model" .fbx)
+        import_model "$model" "$p/$name.ulac"
+        dotnet "$cli" model-to-scene "$model" "$p/$name.assimp.ulac" --backend assimp
+    done
+    import_model "$p/Assets/NamedMotion.fbx" "$p/NamedMotion.ulac"
+    python3 checks/FbxFixtures/attributes.py "$p/Assets"
+    for name in Multi MeshPair{0,1}{0..3}; do
+        dotnet "$cli" model-to-scene "$p/Assets/$name.fbx" "$p/$name.assimp.ulac" --backend assimp
+    done
+    for name in AttrPairs Attr{Motion,Idle,Reverse}{Cam,Lamp} {Mesh,Skin}Pair{0,1}{0..3}; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     for model in Wave Stride Reach OffsetGoals Grip Human AutoHuman TallHuman PrefixHuman SideHuman NestedHuman ScaledHuman AposeHuman OffsetHuman BentHuman MildHuman FingerHuman JointHuman PartialHuman CurlHuman SingleSpine ShortChest UpperTorso NumberedTorso LowShoulders Torso{4..11} SourceSnapshot; do
         import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
     done
@@ -225,6 +296,7 @@ META
         printf "fileFormatVersion: 2\nguid: %s\nModelImporter:\n  serializedVersion: 22200\n  meshes:\n    bakeAxisConversion: 1\n" "$(printf "Bake%s" "$name" | md5sum | cut -c1-32)" > "$p/Assets/Bake$name.fbx.meta"
         import_model "$p/Assets/Bake$name.fbx" "$p/Bake$name.ulac"
     done
+    import_model "$p/Assets/HumanMirror.fbx" "$p/HumanMirror.ulac"
     import_model "$p/Assets/Animated.fbx" "$p/Animated.ulac"
     import_model "$p/Assets/NoKeys.fbx" "$p/NoKeys.ulac"
     import_model "$p/Assets/Signals.fbx" "$p/Signals.ulac"
@@ -238,7 +310,7 @@ META
     out=unity/bin/Release/netstandard2.1
     cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
     mkdir -p "$p/Assets/Editor/Importer"
-    cp editor/HumanMotionImporter.cs packaging/Unilacrum.Editor.asmdef "$p/Assets/Editor/Importer/"
+    cp editor/{HumanMotionImporter,AnimationClipExporter}.cs packaging/Unilacrum.Editor.asmdef "$p/Assets/Editor/Importer/"
     cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe,TextureProbe}.cs "$p/Assets/Editor/"
     verify=DeformedProbe.VerifyAll
 else
@@ -257,6 +329,7 @@ if [[ $backend == ufbx ]]; then
     grep -F "HUMAN_MOTION_OK Reach" "$work/verify.log"
     grep -F "HUMAN_MOTION_OK OffsetGoals" "$work/verify.log"
     grep -F "HUMAN_MOTION_OK Grip" "$work/verify.log"
+    grep -F HUMAN_PLAYBACK_OK "$work/verify.log"
     grep -F "REDUCED_GRIP_OK" "$work/verify.log"
     grep -F HUMANOID_OK "$work/verify.log"
     grep -F AVATARS_OK "$work/verify.log"
@@ -266,12 +339,27 @@ if [[ $backend == ufbx ]]; then
     grep -F CAMERAS_OK "$work/verify.log"
     grep -F SHARED_SHAPES_OK "$work/verify.log"
     grep -F ANIMATION_OK "$work/verify.log"
+    grep -F MATERIAL_MOTION_OK "$work/verify.log"
+    grep -F CUSTOM_PROPERTIES_OK "$work/verify.log"
+    grep -F CONSTRAINT_MOTION_OK "$work/verify.log"
+    grep -F TRANSFORM_CONSTRAINTS_OK "$work/verify.log"
+    grep -F LOOK_AT_OK "$work/verify.log"
+    grep -F CLIP_SETTINGS_OK "$work/verify.log"
+    grep -F CLIP_EXPORT_OK "$work/verify.log"
+    grep -F IMPORTED_CURVES_OK "$work/verify.log"
+    grep -F PRIMITIVES_OK "$work/verify.log"
+    grep -F MESH_SETTINGS_OK "$work/verify.log"
+    grep -F SKIN_BOUNDS_OK "$work/verify.log"
+    grep -F KEEP_QUADS_OK "$work/verify.log"
+    grep -F LOD_GROUPS_OK "$work/verify.log"
+    grep -F FBX_NAMES_OK "$work/verify.log"
     grep -F CLIP_SELECTION_OK "$work/verify.log"
     grep -F EVENTS_OK "$work/verify.log"
     grep -F MOTION_OK "$work/verify.log"
     grep -F LOOP_OK "$work/verify.log"
-    grep -F ADDITIVE_OK "$work/verify.log"
-    grep -F CURVES_OK "$work/verify.log"
+    grep -Fx ADDITIVE_OK "$work/verify.log"
+    grep -Fx HUMAN_ADDITIVE_OK "$work/verify.log"
+    grep -Fx CURVES_OK "$work/verify.log"
     grep -F MASKS_OK "$work/verify.log"
     grep -F REMAP_OK "$work/verify.log"
     grep -F TEXTURE_OK "$work/verify.log"
