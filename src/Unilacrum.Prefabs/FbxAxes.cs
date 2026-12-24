@@ -8,6 +8,7 @@ internal readonly struct FbxAxes
     private readonly Matrix4x4 position;
     private readonly Quaternion rotation;
     private readonly float determinant;
+    public bool ReversesWinding => Bake && determinant < 0;
     public bool Bake { get; }
 
     // Signed, one-based axes. The FBX front axis points opposite the viewing direction.

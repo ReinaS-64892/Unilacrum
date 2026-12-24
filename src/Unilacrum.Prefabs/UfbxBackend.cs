@@ -16,17 +16,23 @@ public sealed class UfbxBackend : IModelImportBackend
     {
         if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected .fbx.");
+        var options = FbxModel.ImportSettings(file, readModelExtras: true);
         var bytes = File.ReadAllBytes(file);
         var error = new byte[1024];
         IntPtr handle;
-        try { handle = ul_load(bytes, (nuint)bytes.Length, error, (nuint)error.Length); }
+        try
+        {
+            handle = options.Animation is { Enabled: true, CustomProperties: true }
+                ? ul_load_custom(bytes, (nuint)bytes.Length, error, (nuint)error.Length)
+                : ul_load(bytes, (nuint)bytes.Length, error, (nuint)error.Length);
+        }
         catch (DllNotFoundException e)
         {
             throw new NotSupportedException("Build native/ufbx/build.sh and add native/ufbx/bin to LD_LIBRARY_PATH.", e);
         }
         if (handle == IntPtr.Zero)
             throw new InvalidDataException(Encoding.UTF8.GetString(error).TrimEnd('\0'));
-        try { return new Projection(handle, file).Read(); }
+        try { return new Projection(handle, file, options).Read(); }
         catch (EntryPointNotFoundException e)
         {
             throw new NotSupportedException("Rebuild the ufbx bridge with native/ufbx/build.sh and check LD_LIBRARY_PATH.", e);
@@ -47,26 +53,33 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, calculateNormals;
         readonly string normalMode, smoothingSource, materialMode;
         readonly float smoothingCosine;
+        readonly bool readable, wide;
         readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.RigSettings? avatar;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
         readonly Dictionary<int, string> materials = new();
+        readonly Yaml.YamlMapping? meshSettings;
         readonly Node[] nodes;
+        readonly ILookup<int, int> byParent;
         readonly Dictionary<int, SceneLight> lights = new();
         readonly Dictionary<int, SceneCamera> cameras = new();
+        readonly HashSet<int> aimed = new();
         readonly Dictionary<int, (int Mode, float Distance)> lenses = new();
         readonly Dictionary<string, FbxModel.MaterialLink> links;
 
         static string Id(int index) => $"node-{index}";
         static string Text(IntPtr str) => Marshal.PtrToStringUTF8(str) ?? throw new InvalidDataException("Missing FBX name.");
 
-        public Projection(IntPtr scene, string file)
+        public Projection(IntPtr scene, string file, FbxModel.ModelSettings options)
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            var (settings, basis, importAnimation, remaps, rig, mode) = FbxModel.ImportSettings(file, readModelExtras: true);
+            var (settings, basis, importAnimation, remaps, rig, mode, readAccess) = options;
+            readable = readAccess;
+            wide = FbxModel.GetSetting(settings, "indexFormat") == "2";
+            meshSettings = settings;
             materialMode = mode;
             avatar = rig;
             links = remaps;
@@ -139,14 +152,25 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
                 nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);
             }
+            var order = new int[nodes.Length];
+            if (ul_sibling_order(scene, nodes.Length, order) == 0)
+                throw new InvalidDataException("Invalid FBX sibling order.");
+            byParent = nodes.OrderBy(n => order[n.Index]).ToLookup(n => n.Parent, n => n.Index);
+            var names = FbxNodeNames.Resolve(nodes.Single(n => n.Synthetic).Index, i => nodes[i].Name,
+                i => byParent[i], Setting("nodeNameCollisionStrategy") == "0");
+            foreach (var (index, label) in names)
+                nodes[index] = nodes[index] with { Name = label };
         }
+
+        IEnumerable<Node> Children(int index) => byParent[index].Select(i => nodes[i]);
 
         public SceneDocument Read()
         {
             var synthetic = nodes.Single(n => n.Synthetic);
-            var children = nodes.ToLookup(n => n.Parent);
-            var top = children[synthetic.Index].ToArray();
+            var top = Children(synthetic.Index).ToArray();
             var root = !preserve && top.Length == 1 ? top[0] : synthetic;
+            var meshNames = FbxNodeNames.MeshNames(root, n => Children(n.Index), n => n.Mesh, n => n.Name);
+            var lodNodes = new Dictionary<int, SceneNode>();
             var visibility = new int[nodes.Length];
             var queue = new Queue<Node>();
             queue.Enqueue(root);
@@ -159,27 +183,39 @@ public sealed class UfbxBackend : IModelImportBackend
                 var local = Local(n, synthetic, n.Trs);
                 item.Light = lights.GetValueOrDefault(n.Index);
                 item.Camera = cameras.GetValueOrDefault(n.Index);
+                if (item.Camera != null)
+                {
+                    int target = ul_camera_target(scene, n.Index, out int up, out float roll);
+                    if (target >= 0)
+                    {
+                        aimed.Add(n.Index);
+                        item.LookAt = new SceneLookAt(Id(target), up >= 0 ? Id(up) : "", roll);
+                    }
+                }
                 item.LocalPosition = local.Position;
                 item.LocalRotation = local.Rotation;
                 item.LocalScale = local.Scale;
                 if (n.Mesh >= 0)
                 {
                     if (!meshes.TryGetValue(n.Mesh, out var geometry))
-                        meshes.Add(n.Mesh, geometry = ReadGeometry(n.Mesh));
+                        meshes.Add(n.Mesh, geometry = ReadGeometry(n.Mesh, meshNames[n.Mesh]));
                     item.MeshId = geometry.Mesh.Id;
+                    if (item.Name.Contains("_LOD", StringComparison.Ordinal)) lodNodes.Add(n.Index, item);
                     item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
                     if (geometry.Skin || geometry.Channels.Count > 0)
-                        Deform(item, n.Mesh, geometry);
+                        Deform(item, n, geometry);
                     else
                     {
                         item.MeshCollider = addColliders;
                         item.RendererEnabled = visibility[n.Index] != 0;
                     }
                 }
-                var ordered = children[n.Index];
-                if (sort) ordered = ordered.OrderBy(c => c.Name, StringComparer.Ordinal);
+                var ordered = Children(n.Index);
+                if (sort) ordered = ordered.OrderBy(c => c.Name, FbxNodeNames.Order);
                 foreach (var child in ordered) queue.Enqueue(child);
             }
+            if (animation.Constraints) ReadConstraints();
+            FbxModel.ImportLods(result, meshSettings, root.Index, i => byParent[i], lodNodes);
             avatar?.Apply(result);
             if (animation.Enabled) ReadAnimations(synthetic, root);
             result.Validate();
@@ -197,6 +233,7 @@ public sealed class UfbxBackend : IModelImportBackend
             if (materials.TryGetValue(index, out var previous)) return previous;
             var color = Vector3.One;
             float opacity = 1;
+            bool forceTransparent = false;
             Vector4? emission = null;
             SceneEmissionMode? emissionMode = null;
             float? smoothness = null, normalScale = null;
@@ -221,10 +258,25 @@ public sealed class UfbxBackend : IModelImportBackend
                     var m = new float[10];
                     int texture = ul_texture_transforms(scene, index, i, out var property, out var file,
                         out var uv, out var flags, m);
+                    if (texture == -2) continue; // Empty layer or superseded by a direct file.
                     if (texture < 0) throw new NotSupportedException("Expected a file texture.");
+                    // Standard takes the first connection per FBX property in both import modes.
+                    string propertyName = Text(property);
+                    // Standard uses this connection to select blending without sampling its image.
+                    if (propertyName == "TransparentColor")
+                    {
+                        forceTransparent = true;
+                        continue;
+                    }
+                    if (propertyName is "SpecularColor" or "SpecularFactor" or "Shininess" or "ShininessExponent" or
+                        "ReflectionColor" or "ReflectionFactor" or "TransparencyFactor" or "Opacity" or
+                        "AmbientColor" or "AmbientFactor" or "DiffuseFactor" or "EmissiveFactor" or
+                        "DisplacementColor" or "VectorDisplacementColor") continue;
+                    if (propertyName is "DiffuseColor" or "EmissiveColor" or "NormalMap" or "Bump" &&
+                        bindings.Any(binding => binding.Property == propertyName)) continue;
                     string path = Marshal.PtrToStringUTF8(file) ?? "";
                     string name = Path.GetFileName(path.Replace('\\', '/'));
-                    bindings.Add(new SceneTextureBinding($"texture-{texture}", Text(property), name,
+                    bindings.Add(new SceneTextureBinding($"texture-{texture}", propertyName, name,
                         Marshal.PtrToStringUTF8(uv) ?? "", new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]),
                         new Vector4(m[6], m[7], m[8], m[9]), (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
                 }
@@ -249,17 +301,95 @@ public sealed class UfbxBackend : IModelImportBackend
                         bindings.RemoveAll(b => b.IsNormalMap && b.Property != preferred);
                     normalScale = legacy ? 1 : bump;
                 }
-                if (phong != 0 || emission.HasValue || opacity < 1 || bindings.Count != 0)
+                if (forceTransparent || phong != 0 || emission.HasValue || opacity < 1 || bindings.Count != 0)
                     smoothness = materialMode == "1" ? 0 : MathF.Sqrt(shininess / 100f);
             }
             string key = $"material-{index}";
-            string id = normalScale is float scale
-                ? result.AddStandardMaterial(key, color, smoothness ?? 0, scale, bindings, opacity, emission, emissionMode).Id
-                : smoothness.HasValue
-                    ? result.AddStandardMaterial(key, color, smoothness.Value, bindings, opacity, emission, emissionMode).Id
-                    : result.AddHdrMaterial(key, color, bindings, opacity).Id;
+            string id = smoothness.HasValue
+                ? result.AddStandardMaterial(key, color, smoothness.Value, forceTransparent, bindings, opacity,
+                    emission, emissionMode, normalScale).Id
+                : result.AddHdrMaterial(key, color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;
+        }
+
+        readonly List<(int Index, SceneNode Owner, int Slot)> constraintBindings = new();
+
+        float ConstraintValue(AnimatedProperty property, ConstraintKind kind, float[] values)
+        {
+            float v = values[0];
+            if (property <= AnimatedProperty.ConstraintSourceWeight) return v * .01f;
+            if (property <= AnimatedProperty.TranslationOffsetZ)
+                return property == AnimatedProperty.TranslationOffsetX ? -v * scale : v * scale;
+            if (property > AnimatedProperty.RotationOffsetZ) return v;
+
+            // Only animated parent offsets use radians. Unity folds X into [-90,90]
+            // and adjusts the other two angles to keep the same orientation.
+            double unit = kind == ConstraintKind.Parent ? 1 : Math.PI / 180;
+            double x = values[1] * unit;
+            if (property == AnimatedProperty.RotationOffsetX)
+                return (float)(Math.Asin(Math.Sin(x)) * (180 / Math.PI));
+            double angle = -v * unit + (Math.Cos(x) < 0 ? Math.PI : 0);
+            return (float)(Math.IEEERemainder(angle, 2 * Math.PI) * (180 / Math.PI));
+        }
+
+        void ReadConstraints()
+        {
+            int count = ul_count(scene, 7);
+            if (count <= 0) return;
+            var objects = result.Nodes.ToDictionary(n => n.Id);
+            var groups = new Dictionary<SceneNode, List<SceneConstraint>>();
+            var info = new int[6];
+            var values = new float[13];
+            var sourceValues = new float[7];
+            for (int i = 0; i < count; i++)
+            {
+                int type = ul_transform_constraint(scene, i, info, values);
+                if (type == 0) continue;
+                if (type < 0 || info[1] < 0 || !objects.TryGetValue(Id(info[0]), out var owner))
+                    throw new InvalidDataException("Invalid FBX constraint.");
+                var kind = (ConstraintKind)type;
+                var sources = new (string, float)[info[1]];
+                var offsets = kind == ConstraintKind.Parent ? new (Vector3, Vector3)[sources.Length] : null;
+                for (int j = 0; j < sources.Length; j++)
+                {
+                    int source = ul_transform_source(scene, i, j, sourceValues);
+                    if (source < 0) throw new InvalidDataException("Invalid FBX constraint source.");
+                    sources[j] = (Id(source), sourceValues[0]);
+                    if (offsets != null)
+                        offsets[j] = (new Vector3(-sourceValues[1], sourceValues[2], sourceValues[3]) * scale,
+                            new Vector3(sourceValues[4], -sourceValues[5], -sourceValues[6]));
+                }
+                var parent = offsets == null ? null : new ParentSettings((ConstraintAxes)info[4],
+                    RestAngles(owner.LocalRotation), offsets);
+                var aim = kind != ConstraintKind.Aim ? null : new AimSettings(
+                    new Vector3(-values[4], values[5], values[6]), new Vector3(values[7], values[8], values[9]),
+                    new Vector3(values[10], values[11], values[12]), (ConstraintWorldUp)info[4],
+                    info[5] < 0 ? "" : Id(info[5]));
+                var (rest, offset) = kind switch
+                {
+                    ConstraintKind.Position => (owner.LocalPosition, new Vector3(-values[1], values[2], values[3]) * scale),
+                    ConstraintKind.Parent => (owner.LocalPosition, Vector3.Zero),
+                    ConstraintKind.Rotation or ConstraintKind.Aim => (RestAngles(owner.LocalRotation), new Vector3(values[1], -values[2], -values[3])),
+                    ConstraintKind.Scale => (owner.LocalScale, new Vector3(values[1], values[2], values[3])),
+                    _ => throw new InvalidDataException("Unknown FBX constraint kind.")
+                };
+                if (!groups.TryGetValue(owner, out var list)) groups.Add(owner, list = new());
+                constraintBindings.Add((i, owner, list.Count));
+                list.Add(new SceneConstraint(kind, (ConstraintAxes)info[2], info[3] != 0, values[0], rest, offset, sources, parent, aim));
+            }
+            foreach (var (node, constraints) in groups) node.SetConstraints(constraints);
+        }
+
+        // Unity stores the rest orientation as signed Z-X-Y Euler angles.
+        static Vector3 RestAngles(Quaternion rotation)
+        {
+            var m = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation));
+            float x = MathF.Asin(Math.Clamp(-m.M32, -1, 1));
+            var angles = MathF.Abs(m.M32) < .999999f
+                ? new Vector3(x, MathF.Atan2(m.M31, m.M33), MathF.Atan2(m.M12, m.M22))
+                : new Vector3(x, MathF.Atan2(-m.M13, m.M11), 0);
+            return angles * (180 / MathF.PI);
         }
 
         SceneCamera? ReadCamera(int index, bool physical)
@@ -276,16 +406,29 @@ public sealed class UfbxBackend : IModelImportBackend
                 0 => .00001f,
                 1 => (float)(360 / Math.PI * Math.Atan(Math.Tan(v[7] * Math.PI / 360) * v[3] / v[2])),
                 2 => v[7],
-                3 => (float)(360 / Math.PI * Math.Atan(sensor.Y / (2 * v[6]))),
+                3 => v[6] == 0 ? 0 : (float)(360 / Math.PI * Math.Atan(sensor.Y / (2 * v[6]))),
                 _ => throw new NotSupportedException("Unsupported FBX camera aperture mode.")
             };
             // Half the frustum height at the FBX interest point, also stored for perspective cameras.
             float size = v[13] == 0 ? 5 : v[10] == 0 ? 0 :
-                (float)(v[13] * scale * Math.Tan(vertical * Math.PI / 360));
+                v[13] * scale * MathF.Tan(vertical * (MathF.PI / 360));
             bool usePhysical = physical && v[10] == 3 && v[12] != 0;
             lenses.Add(index, ((int)v[10], v[13]));
-            return new SceneCamera(!usePhysical && v[11] == 1, usePhysical, v[0] * scale, v[1] * scale,
-                vertical, size, v[6], sensor, shift, v[8] * scale, (CameraGateFit)v[9]);
+            bool orthographic = !usePhysical && v[11] == 1;
+            // Negative clip distances leave the Camera defaults in place. The
+            // minimum spacing and perspective near limit apply in Unity units.
+            float near = v[0] < 0 ? .3f : v[0] * scale;
+            if (!orthographic) near = Math.Max(.01f, near);
+            float far = Math.Max(near + .01f, v[1] < 0 ? 1000 : v[1] * scale);
+            float focal = v[6];
+            if (usePhysical)
+            {
+                focal = Math.Max(focal, sensor.Y / (2 * MathF.Tan(179 * MathF.PI / 360)));
+                vertical = (float)(360 / Math.PI * Math.Atan(sensor.Y / (2 * focal)));
+            }
+            return new SceneCamera(orthographic, usePhysical, near, far,
+                Math.Clamp(vertical, .00001f, 179), size, focal, sensor, shift, Math.Max(.1f, v[8] * scale),
+                (CameraGateFit)v[9]);
         }
 
         SceneTransformSample Local(Node node, Node synthetic, float[] t)
@@ -409,11 +552,10 @@ public sealed class UfbxBackend : IModelImportBackend
         Node? FindMotionNode(Node root)
         {
             if (animation.MotionNode.Length == 0) return null;
-            var children = nodes.ToLookup(n => n.Parent);
             Node? current = root;
             foreach (var name in animation.MotionNode.Split('/'))
             {
-                current = children[current.Index].FirstOrDefault(n => n.Name == name);
+                current = Children(current.Index).FirstOrDefault(n => n.Name == name);
                 if (current == null) return null;
             }
             return current;
@@ -479,6 +621,54 @@ public sealed class UfbxBackend : IModelImportBackend
             return new TransformTrack(Id(source.Index), samples);
         }
 
+        AnimatorCurve CustomCurve(string name, float[] values, double duration, double rate)
+        {
+            int last = values.Length - 1;
+            double Time(int k) => k == last ? duration : k / rate;
+            AnimatorKey Key(int k)
+            {
+                int a = Math.Max(0, k - 1), b = Math.Min(last, k + 1);
+                float slope = a == b ? 0 : (float)((values[b] - values[a]) / (Time(b) - Time(a)));
+                return new AnimatorKey(Time(k), values[k], slope, slope);
+            }
+            var frames = Enumerable.Range(0, values.Length);
+            if (animation.ReductionError > 0 && last > 1)
+            {
+                // Keep both neighbours of each bend. Their slopes delimit the
+                // Hermite segment without changing the adjacent straight runs.
+                var keep = new bool[values.Length];
+                keep[0] = keep[last] = true;
+                for (int k = 1; k < last; k++)
+                {
+                    double t = (Time(k) - Time(k - 1)) / (Time(k + 1) - Time(k - 1));
+                    double linear = values[k - 1] + t * (values[k + 1] - values[k - 1]);
+                    if (Math.Abs(values[k] - linear) > 1e-6 * Math.Max(1, Math.Abs(values[k])))
+                        keep[k - 1] = keep[k] = keep[k + 1] = true;
+                }
+                // Small local errors can accumulate across long spans. Retain a
+                // whole span if its reconstructed keys leave the sample tolerance.
+                int first = 0;
+                for (int end = 1; end <= last; end++)
+                {
+                    if (!keep[end]) continue;
+                    var left = Key(first);
+                    var right = Key(end);
+                    double span = right.Time - left.Time;
+                    for (int k = first + 1; k < end; k++)
+                    {
+                        double restored = PropertyTrack.Hermite(left.Value, right.Value, left.OutSlope, right.InSlope,
+                            span, (Time(k) - left.Time) / span);
+                        if (Math.Abs(restored - values[k]) <= 1e-5 * Math.Max(1, Math.Abs(values[k]))) continue;
+                        Array.Fill(keep, true, first, end - first);
+                        break;
+                    }
+                    first = end;
+                }
+                frames = frames.Where(k => keep[k]);
+            }
+            return new AnimatorCurve(name, frames.Select(Key));
+        }
+
         void ReadAnimations(Node synthetic, Node root)
         {
             var rootBone = avatar is { Motion.Length: > 0 }
@@ -532,11 +722,19 @@ public sealed class UfbxBackend : IModelImportBackend
                 var shapes = new List<BlendShapeTrack>();
                 var visibility = new List<VisibilityTrack>();
                 var properties = new List<PropertyTrack>();
+                var custom = new List<AnimatorCurve>();
                 var buffer = new float[10];
 
-                T[]? Read<T>(int target, int d, int c, Func<T> value)
+                T[]? Read<T>(int target, int d, int c, Func<T> value, int source = -1)
                 {
-                    int keyed = ul_sample_v4(scene, i, target, d, c, start, null);
+                    int Sample(double time, float[]? output) => d == -6
+                        ? ul_sample_material(scene, i, target, c, source, time, output)
+                        : d == -5
+                        ? ul_sample_custom(scene, i, target, c, time, output)
+                        : d == -4
+                        ? ul_sample_constraint(scene, i, target, source, c, time, output)
+                        : ul_sample_v4(scene, i, target, d, c, time, output);
+                    int keyed = Sample(start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
                     if (d == -1 && active != null && !Included(Id(target), active))
@@ -544,22 +742,85 @@ public sealed class UfbxBackend : IModelImportBackend
                         masked = true;
                         return null;
                     }
-                    remaining -= (long)count * (d == -1 ? 40 : d == -3 && c >= 15 ? 12 : 4);
+                    remaining -= (long)count * (d is -1 or -5 ? 40 : d == -3 && c >= 15 ? 12 : 4);
                     if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
                     var samples = new T[count];
                     for (int k = 0; k < count; k++)
                     {
                         double time = k == count - 1 ? clip.End : Math.Min(clip.End, start + k / rate);
-                        if (ul_sample_v4(scene, i, target, d, c, time, buffer) != 1)
+                        if (Sample(time, buffer) != 1)
                             throw new InvalidDataException("Failed to evaluate FBX animation.");
                         samples[k] = value();
                     }
                     return samples;
                 }
 
+                void MaterialChannels(Node node, int slot, int material)
+                {
+                    bool legacy = materialMode == "1";
+                    int diffuse = ul_material_keys(scene, i, material, 0);
+                    int emission = legacy ? 0 : ul_material_keys(scene, i, material, 1);
+                    int factor = ul_material_keys(scene, i, material, 2);
+                    int transparent = ul_material_keys(scene, i, material, 3);
+                    if ((diffuse | emission | factor | transparent) == 0) return;
+                    if ((diffuse | emission | factor | transparent) < 0)
+                        throw new InvalidDataException("Invalid animated FBX material.");
+
+                    string id = Id(node.Index);
+                    void Add(AnimatedProperty property, float[] samples)
+                    {
+                        if (!legacy && property == AnimatedProperty.MaterialAlpha)
+                        {
+                            // Unity inverts the transparency values but retains the
+                            // original transparency slopes on the opacity curve.
+                            remaining -= 8L * count;
+                            if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+                            var slopes = new float[count];
+                            double Time(int k) => k == count - 1 ? duration : k / rate;
+                            for (int k = 0; k < count; k++)
+                            {
+                                int a = Math.Max(0, k - 1), b = Math.Min(count - 1, k + 1);
+                                if (b != a) slopes[k] = (float)((samples[a] - samples[b]) / (Time(b) - Time(a)));
+                            }
+                            properties.Add(new PropertyTrack(id, property, samples, Enumerable.Range(0, count),
+                                slopes, materialSlot: slot));
+                        }
+                        else properties.Add(new PropertyTrack(id, property, samples, [], [], materialSlot: slot));
+                    }
+
+                    bool fill = !legacy && (factor | transparent) != 0;
+                    var color = fill ? result.Materials[materials[material]].BaseColor : default;
+                    for (int axis = 0; axis < 3; axis++)
+                    {
+                        if (fill)
+                        {
+                            remaining -= 4L * count;
+                            if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+                            Add(AnimatedProperty.MaterialRed + axis, Enumerable.Repeat(color[axis], count).ToArray());
+                        }
+                        else if ((diffuse & (1 << axis)) != 0)
+                            Add(AnimatedProperty.MaterialRed + axis, Read(material, -6, 0, () => buffer[0], axis)!);
+                        if ((emission & (1 << axis)) != 0)
+                            Add(AnimatedProperty.EmissionRed + axis, Read(material, -6, 1, () => buffer[0], axis)!);
+                    }
+                    if (((factor | transparent) & 1) != 0)
+                        Add(AnimatedProperty.MaterialAlpha, Read(material, -6, factor != 0 ? 2 : 3, () => 1 - buffer[0], 0)!);
+                }
+
                 foreach (var node in nodes)
                 {
                     if (node.Synthetic) continue;
+                    if (animation.CustomProperties && !emptyRange)
+                    {
+                        int cursor = 0;
+                        while (true)
+                        {
+                            var name = ul_next_custom(scene, i, node.Index, ref cursor);
+                            if (name == IntPtr.Zero) break;
+                            var values = Read(node.Index, -5, cursor - 1, () => buffer[0]);
+                            if (values != null) custom.Add(CustomCurve(Text(name), values, duration, rate));
+                        }
+                    }
                     var track = Read(node.Index, -1, -1, () => Local(node, synthetic, buffer));
                     if (track != null) transforms.Add(new TransformTrack(Id(node.Index), track));
                     void AddChannel(AnimatedProperty property)
@@ -589,6 +850,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         }
                         AddChannel(AnimatedProperty.CameraNearClipCurve);
                         AddChannel(AnimatedProperty.CameraFarClipCurve);
+                        if (aimed.Contains(node.Index)) AddChannel(AnimatedProperty.LookAtRoll);
                     }
                     int m = node.Mesh;
                     if (m < 0) continue;
@@ -596,6 +858,16 @@ public sealed class UfbxBackend : IModelImportBackend
                     {
                         var values = Read(node.Index, -2, -1, () => buffer[0]);
                         if (values != null) visibility.Add(new VisibilityTrack(Id(node.Index), values));
+                    }
+                    if (materialMode != "0" && node.Slots != 0 && (materialMode == "1" || ul_material_layer(scene, m) != 0))
+                    {
+                        var slots = meshes[m].Slots;
+                        // Legacy bindings follow FBX connections. Standard bindings
+                        // follow submesh order. The last binding wins on playback.
+                        IEnumerable<int> order = Enumerable.Range(0, slots.Length);
+                        if (materialMode == "1") order = order.OrderBy(slot => slots[slot]);
+                        foreach (int slot in order)
+                            MaterialChannels(node, slot, ul_slot(scene, node.Index, slots[slot]));
                     }
                     // Reuse the complete mesh channel order, including unkeyed namesakes.
                     foreach (var channel in meshes[m].Channels)
@@ -605,8 +877,59 @@ public sealed class UfbxBackend : IModelImportBackend
                             shapes.Add(new BlendShapeTrack(Id(node.Index), channel.Name, channel.NameOccurrence, weights));
                     }
                 }
+                foreach (var (index, owner, slot) in constraintBindings)
+                {
+                    var constraint = owner.Constraints[slot];
+                    void Add(AnimatedProperty property, int source = -1)
+                    {
+                        var values = Read(index, -4, (int)property,
+                            () => ConstraintValue(property, constraint.Kind, buffer), source);
+                        if (values == null) return;
+                        if (property is >= AnimatedProperty.RotationOffsetX and <= AnimatedProperty.RotationOffsetZ)
+                        {
+                            // The importer differentiates the converted Euler samples, including
+                            // discontinuities when an angle crosses the principal range.
+                            remaining -= 8L * count;
+                            if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+                            var slopes = new float[count];
+                            double Time(int k) => k == count - 1 ? duration : k / rate;
+                            for (int k = 0; k < count; k++)
+                            {
+                                int a = Math.Max(0, k - 1), b = Math.Min(count - 1, k + 1);
+                                if (b != a) slopes[k] = (float)((values[b] - values[a]) / (Time(b) - Time(a)));
+                            }
+                            properties.Add(new PropertyTrack(owner.Id, property, values,
+                                Enumerable.Range(0, count), slopes, slot, source));
+                        }
+                        else properties.Add(new PropertyTrack(owner.Id, property, values, [], [], slot, source));
+                    }
+                    void Vector(AnimatedProperty first, int source = -1)
+                    {
+                        for (int axis = 0; axis < 3; axis++) Add(first + axis, source);
+                    }
+                    Add(AnimatedProperty.ConstraintWeight);
+                    for (int j = 0; j < constraint.Sources.Count; j++)
+                    {
+                        Add(AnimatedProperty.ConstraintSourceWeight, j);
+                        if (constraint.Kind != ConstraintKind.Parent) continue;
+                        Vector(AnimatedProperty.TranslationOffsetX, j);
+                        Vector(AnimatedProperty.RotationOffsetX, j);
+                    }
+                    switch (constraint.Kind)
+                    {
+                        case ConstraintKind.Position: Vector(AnimatedProperty.TranslationOffsetX); break;
+                        case ConstraintKind.Rotation: Vector(AnimatedProperty.RotationOffsetX); break;
+                        case ConstraintKind.Scale: Vector(AnimatedProperty.ScaleOffsetX); break;
+                        case ConstraintKind.Aim:
+                            Vector(AnimatedProperty.RotationOffsetX);
+                            Vector(AnimatedProperty.AimVectorX);
+                            Vector(AnimatedProperty.UpVectorX);
+                            Vector(AnimatedProperty.WorldUpVectorX);
+                            break;
+                    }
+                }
                 // Even an explicit event list does not cause an unkeyed take to be imported.
-                if (transforms.Count + shapes.Count + visibility.Count + properties.Count == 0)
+                if (transforms.Count + shapes.Count + visibility.Count + properties.Count + custom.Count == 0)
                 {
                     if (!masked) return null;
                     emptyRange = true;
@@ -626,7 +949,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         rootBone == null ? null : ReadMotion(clip, root, synthetic, rootBone, true, count, ref remaining),
                         motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
                 return new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
-                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves, motion, clip.RootSettings,
+                    clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves.Concat(custom), motion, clip.RootSettings,
                     clip.LoopPose, clip.CycleOffset);
             }
         }
@@ -652,13 +975,61 @@ public sealed class UfbxBackend : IModelImportBackend
             return true;
         }
 
-        Geometry ReadGeometry(int m)
+        // The Editor snaps small Mikk components on both sides of a shape
+        // before subtracting its base tangent, not on the delta itself.
+        static void CleanTangents(Vector4[] tangents)
+        {
+            static float Snap(float v) => Math.Abs(v) < .001f ? 0 : v;
+            for (int i = 0; i < tangents.Length; i++)
+            {
+                var t = tangents[i];
+                var xyz = new Vector3(Snap(t.X), Snap(t.Y), Snap(t.Z));
+                if (xyz != new Vector3(t.X, t.Y, t.Z) && xyz != Vector3.Zero)
+                    tangents[i] = new Vector4(Vector3.Normalize(xyz), t.W);
+            }
+        }
+
+        // Keep collinear triangles with distinct positions. A quad with a collapsed
+        // edge becomes a triangle, while a collapsed diagonal removes the whole face.
+        static int RemoveCollapsedFaces(int[] raw, byte[] quadStart, Vector3[] positions)
+        {
+            Vector3 Point(int face, int corner) => positions[raw[face * 4 + corner]];
+            bool Triangle(int i) => Point(i, 1) != Point(i, 2) && Point(i, 2) != Point(i, 3)
+                && Point(i, 3) != Point(i, 1);
+            int written = 0;
+            void Keep(int i, bool quad)
+            {
+                if (i != written) Array.Copy(raw, i * 4, raw, written * 4, 4);
+                quadStart[written++] = (byte)(quad ? 1 : 0);
+            }
+            for (int i = 0; i < quadStart.Length; i++)
+            {
+                if (quadStart[i] == 0)
+                {
+                    if (Triangle(i)) Keep(i, false);
+                    continue;
+                }
+                // The native bridge emits ACD and ABC.
+                if (Point(i, 3) != Point(i + 1, 2))
+                {
+                    bool second = Triangle(i + 1);
+                    if (Triangle(i)) Keep(i, second);
+                    if (second) Keep(i + 1, false);
+                }
+                i++;
+            }
+            return written;
+        }
+
+        Geometry ReadGeometry(int m, string meshName)
         {
             var info = new int[8];
-            if (ul_mesh(scene, m, info) == 0 || info[0] < 3 || info[1] < 1)
-                throw new InvalidDataException("Missing FBX triangles.");
-            if (info[2] > 8 || info[4] > 1 || info[6] == 0)
-                throw new NotSupportedException("Expected normals, up to eight UV sets and at most one skin.");
+            Geometry EmptyMesh() => new(result.AddMesh($"mesh-{m}", [], [], null, null, null, null, null, null, null, readable, wide, meshName), [], [0], false, [], []);
+            if (ul_mesh(scene, m, info) == 0)
+                throw new InvalidDataException("Invalid FBX mesh.");
+            if (info[1] == 0) return EmptyMesh();
+            if (info[6] == 0)
+                throw new NotSupportedException("Expected FBX mesh normals.");
             if (!importShapes) info[5] = 0;
             var corners = new int[info[0]];
             var positions = new Vector3[corners.Length];
@@ -666,7 +1037,8 @@ public sealed class UfbxBackend : IModelImportBackend
             var ts = tangents ? new Vector4[corners.Length] : null;
             // Unity exposes the primary color layer even when the FBX has additional sets.
             var colors = info[3] > 0 ? new Vector4[corners.Length] : null;
-            var uv = Enumerable.Range(0, info[2]).Select(_ => new Vector2[corners.Length]).ToArray();
+            // ul_corner exposes the first eight UV sets, matching Unity Mesh channels.
+            var uv = Enumerable.Range(0, Math.Min(info[2], 8)).Select(_ => new Vector2[corners.Length]).ToArray();
             bool calculateMikk = mikk && uv.Length != 0;
             var data = new float[32];
             // The Editor compares packed Color32 values when welding FBX corners.
@@ -693,8 +1065,12 @@ public sealed class UfbxBackend : IModelImportBackend
             var quadStart = new byte[info[1]];
             if (ul_mesh_triangles(scene, m, raw, quadStart, info[1]) != info[1])
                 throw new InvalidDataException("Could not triangulate FBX polygons.");
+            int triangleCount = RemoveCollapsedFaces(raw, quadStart, positions);
+            if (triangleCount == 0) return EmptyMesh();
             // Unity orders slots by first use in the polygon stream.
-            var groups = Enumerable.Range(0, info[1]).GroupBy(i => raw[i*4]).ToArray();
+            bool keepQuads = FbxModel.GetSetting(meshSettings, "keepQuads") == "1";
+            var groups = Enumerable.Range(0, triangleCount).GroupBy(i => (
+                Slot: raw[i*4], Quad: keepQuads && (quadStart[i] != 0 || i > 0 && quadStart[i-1] != 0))).ToArray();
             var indices = new List<int>();
             var starts = new List<int>();
             bool generateNormals = normals && (calculateNormals || info[6] == 2);
@@ -709,7 +1085,7 @@ public sealed class UfbxBackend : IModelImportBackend
             // Smoothing pairs edges in FBX polygon order, before separating material slots.
             if (generateNormals)
             {
-                for (int k = 0; k < info[1]; k++) AppendTriangle(k, true);
+                for (int k = 0; k < triangleCount; k++) AppendTriangle(k, true);
                 starts.Add(indices.Count);
                 GenerateNormals(m, positions, indices, starts, ns);
             }
@@ -717,9 +1093,10 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 indices.Clear();
                 starts.Clear();
+                bool trackFaces = keepQuads || calculateMikk || (shapeNormals && info[5] > 0);
                 foreach (var group in groups)
-                    foreach (int k in group) AppendTriangle(k, calculateMikk);
-                if (calculateMikk) starts.Add(indices.Count);
+                    foreach (int k in group) AppendTriangle(k, trackFaces);
+                if (trackFaces) starts.Add(indices.Count);
             }
             // MikkTSpace uses exact source attributes to identify tangent groups.
             // Even a small normal difference can split both ends of a shared edge.
@@ -730,6 +1107,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (ul_mikk_faces(positions.Length, indices.Count, indices.ToArray(), starts.Count - 1,
                         starts.ToArray(), positions, ns, uv[0], perCorner) != 1)
                     throw new InvalidDataException("Cannot generate MikkTSpace tangents.");
+                CleanTangents(perCorner);
             }
             for (int i = 0; i < ns.Length; i++)
                 if (ns[i].LengthSquared() > 0) ns[i] = Vector3.Normalize(ns[i]);
@@ -747,13 +1125,17 @@ public sealed class UfbxBackend : IModelImportBackend
                 var sources = new List<int>();
                 var retained = new List<Vector4>();
                 float orientation = 0;
+                int face = 0;
                 for (int k = 0; k < indices.Count; k++)
                 {
                     int i = indices[k];
                     Vector4 tangent = perCorner?[k] ?? ts?[i] ?? default;
                     if (perCorner != null || info[7] != 0) orientation = tangent.W;
-                    else if (k % 3 == 0 && ts != null && uv.Length != 0)
+                    else if (ts != null && uv.Length != 0 && (keepQuads ? k == starts[face] : k % 3 == 0))
                     {
+                        // A folded UV quad must share its diagonal even when the two
+                        // triangles have opposite UV orientations.
+                        if (keepQuads) face++;
                         var a = uv[0][i];
                         var b = uv[0][indices[k+1]] - a;
                         var c = uv[0][indices[k+2]] - a;
@@ -813,8 +1195,6 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (colors != null) colors = Expand(colors, length, copies);
                 for (int i = 0; i < uv.Length; i++) uv[i] = Expand(uv[i], length, copies);
             }
-            var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
-                .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
             if (axes.Bake)
             {
                 axes.BakeMesh(positions, ns, ts, indices, mikk && uv.Length == 0 && info[7] == 0);
@@ -825,9 +1205,55 @@ public sealed class UfbxBackend : IModelImportBackend
                         f.DeltaNormals.Select(axes.Direction), f.DeltaTangents.Select(axes.Direction), f.Weight);
                 }
             }
+            var quadSubMeshes = new List<int>();
+            int offset = 0;
+            for (int i = 0; i < groups.Length; i++)
+            {
+                int end = offset + groups[i].Count() * 3;
+                if (groups[i].Key.Quad)
+                {
+                    quadSubMeshes.Add(i);
+                    // Mirroring produces ACB, ADC. Exchange the triangles to restore ADC, ACB.
+                    if (axes.ReversesWinding)
+                        for (int j = offset; j < end; j += 6)
+                            for (int k = j; k < j + 3; k++)
+                                (indices[k], indices[k + 3]) = (indices[k + 3], indices[k]);
+                }
+                offset = end;
+            }
+            Vector2[]? lightmap = null;
+            if (meshSettings != null && FbxModel.GetSetting(meshSettings, "generateSecondaryUV") == "1")
+            {
+                var quads = new HashSet<int>();
+                offset = 0;
+                foreach (var group in groups)
+                {
+                    int end = offset + group.Count() * 3;
+                    if (group.Key.Quad)
+                        for (int j = offset; j < end; j += 6) quads.Add(j);
+                    offset = end;
+                }
+                var map = SecondaryUV.Generate(meshSettings, positions, indices, quads, out lightmap);
+                T[] Remap<T>(IReadOnlyList<T> values) => values.Count == 0 ? [] : map.Select(i => values[i]).ToArray();
+                positions = Remap(positions);
+                corners = Remap(corners);
+                ns = Remap(ns);
+                if (ts != null) ts = Remap(ts);
+                if (colors != null) colors = Remap(colors);
+                for (int i = 0; i < uv.Length; i++) uv[i] = Remap(uv[i]);
+                for (int i = 0; i < frames.Count; i++)
+                {
+                    var f = frames[i];
+                    frames[i] = new SceneBlendFrame(f.Name, f.NameOccurrence, f.FrameWeight, Remap(f.DeltaVertices),
+                        Remap(f.DeltaNormals), Remap(f.DeltaTangents), f.Weight);
+                }
+            }
+            var extra = Enumerable.Range(1, Math.Max(0, uv.Length-1))
+                .ToDictionary(i => i, i => (IReadOnlyList<Vector2>)uv[i]);
+            if (lightmap != null) extra[1] = lightmap;
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
-                uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra);
-            return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, channels, frames);
+                uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra, quadSubMeshes, readable, wide, meshName);
+            return new Geometry(mesh, corners, groups.Select(g => g.Key.Slot).ToArray(), info[4] > 0, channels, frames);
         }
 
         // Quads reach the renderer as ABC, ACD. Use the original boundary
@@ -1024,15 +1450,17 @@ public sealed class UfbxBackend : IModelImportBackend
             return count == ReadInfluences(mesh, b, right) && left[..count].SequenceEqual(right[..count]);
         }
 
-        void Deform(SceneNode item, int m, Geometry geometry)
+        void Deform(SceneNode item, Node node, Geometry geometry)
         {
+            int m = node.Mesh;
+            var palette = new List<int>();
             var bones = new List<SceneBone>();
             var weights = new List<SceneInfluence>();
             int root = -1;
             if (geometry.Skin)
             {
                 int count = ul_bones(scene, m);
-                if (count <= 0) throw new NotSupportedException("Expected a linear skin with bones.");
+                if (count <= 0) throw new NotSupportedException("Expected a skin with bones.");
                 var matrix = new float[12];
                 for (int i = 0; i < count; i++)
                 {
@@ -1044,6 +1472,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         -matrix[3], matrix[4], matrix[5], 0,
                         -matrix[6], matrix[7], matrix[8], 0,
                         -matrix[9]*scale, matrix[10]*scale, matrix[11]*scale, 1);
+                    palette.Add(index);
                     bones.Add(new SceneBone(Id(index), axes.BindPose(pose)));
                     root = i == 0 ? index : CommonAncestor(root, index);
                 }
@@ -1056,7 +1485,82 @@ public sealed class UfbxBackend : IModelImportBackend
                         weights.Add(new SceneInfluence(i, influences[j].Bone, influences[j].Weight));
                 }
             }
-            item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root));
+            item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root),
+                SkinBounds(geometry, bones, weights, palette, root, node.Index));
+        }
+
+        SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneBone> bones,
+            List<SceneInfluence> weights, List<int> palette, int root, int renderer)
+        {
+            // Blend shape displacements expand the bounds even at zero initial weight.
+            var vertices = geometry.Mesh.Vertices;
+            var min = vertices.ToArray();
+            var max = vertices.ToArray();
+            foreach (var frame in geometry.Frames)
+            {
+                int i = 0;
+                foreach (var delta in frame.DeltaVertices)
+                {
+                    var p = vertices[i] + delta;
+                    min[i] = Vector3.Min(min[i], p);
+                    max[i] = Vector3.Max(max[i], p);
+                    i++;
+                }
+            }
+            var mesh = Bounds(min.Aggregate(Vector3.Min), max.Aggregate(Vector3.Max));
+            if (bones.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, true);
+
+            // Enclose all vertices affected by each bone separately, regardless of weight.
+            var low = Enumerable.Repeat(new Vector3(float.MaxValue), bones.Count).ToArray();
+            var high = Enumerable.Repeat(new Vector3(float.MinValue), bones.Count).ToArray();
+            foreach (var w in weights)
+            {
+                int b = w.Bone;
+                Include(ref low[b], ref high[b], Bounds(min[w.Vertex], max[w.Vertex]), bones[b].BindPose);
+            }
+            var synthetic = nodes.Single(n => n.Synthetic);
+            var transforms = new Dictionary<int, Matrix4x4> { [root] = Matrix4x4.Identity };
+            Matrix4x4 ToRoot(int index)
+            {
+                if (transforms.TryGetValue(index, out var transform)) return transform;
+                var path = new Stack<int>();
+                while (!transforms.TryGetValue(index, out transform))
+                {
+                    path.Push(index);
+                    index = nodes[index].Parent;
+                }
+                while (path.TryPop(out int next))
+                {
+                    var n = nodes[next];
+                    var pose = Local(n, synthetic, n.Trs);
+                    transform = Matrix4x4.CreateScale(pose.Scale) * Matrix4x4.CreateFromQuaternion(pose.Rotation)
+                        * Matrix4x4.CreateTranslation(pose.Position) * transform;
+                    transforms.Add(next, transform);
+                }
+                return transform;
+            }
+            var inverse = Matrix4x4.Identity;
+            if (nodes[root].Synthetic && !Matrix4x4.Invert(ToRoot(renderer), out inverse))
+                return new SceneSkinnedRenderer(mesh, mesh, true);
+            var lower = new Vector3(float.MaxValue);
+            var upper = new Vector3(float.MinValue);
+            for (int i = 0; i < bones.Count; i++)
+                if (low[i].X <= high[i].X)
+                    Include(ref lower, ref upper, Bounds(low[i], high[i]), ToRoot(palette[i]) * inverse);
+            return new SceneSkinnedRenderer(mesh, Bounds(lower, upper), false);
+
+            static SceneBounds Bounds(Vector3 a, Vector3 b) => new(a * .5f + b * .5f, b * .5f - a * .5f);
+
+            static void Include(ref Vector3 low, ref Vector3 high, SceneBounds bounds, Matrix4x4 m)
+            {
+                var center = Vector3.Transform(bounds.Center, m);
+                var e = bounds.Extents;
+                var size = Vector3.Abs(new Vector3(m.M11, m.M12, m.M13)) * e.X
+                         + Vector3.Abs(new Vector3(m.M21, m.M22, m.M23)) * e.Y
+                         + Vector3.Abs(new Vector3(m.M31, m.M32, m.M33)) * e.Z;
+                low = Vector3.Min(low, center - size);
+                high = Vector3.Max(high, center + size);
+            }
         }
 
         int CommonAncestor(int a, int b)
@@ -1092,12 +1596,24 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (ul_mikk_faces(p.Length, corners.Length, corners, starts.Length - 1,
                         starts, p, n, texcoords, result) != 1)
                     throw new InvalidDataException("Cannot generate blend shape tangents.");
+                CleanTangents(result);
                 return result;
             }
             // A later channel may separate corners that share a vertex in this frame.
             // Keep only deviations from each retained representative until topology is final.
             var normalChanges = new List<(int Frame, int Corner, Vector3 Value)>();
             var tangentChanges = new List<(int Frame, int Corner, Vector3 Value)>();
+            // A rendered quad has corners [a,b,c,a,c,d]. Its diagonal is not
+            // a face boundary for either imported or calculated shape normals.
+            int[]? quadByTriangle = null;
+            if (importShapeNormals && starts.Length - 1 < original.Length / 3)
+            {
+                quadByTriangle = new int[original.Length / 3];
+                Array.Fill(quadByTriangle, -1);
+                for (int f = 0; f + 1 < starts.Length; f++)
+                    if (starts[f+1] - starts[f] == 6)
+                        quadByTriangle[starts[f]/3] = quadByTriangle[starts[f]/3+1] = starts[f];
+            }
             var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns, original, uv);
             var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int d = 0; d < blends; d++)
@@ -1147,6 +1663,20 @@ public sealed class UfbxBackend : IModelImportBackend
                                 {
                                     int v = original[k];
                                     if (!fallback[v]) return offsets[v];
+                                    int q = quadByTriangle?[k / 3] ?? -1;
+                                    if (q >= 0)
+                                    {
+                                        var (next, previous) = (k - q) switch
+                                        {
+                                            0 or 3 => (1, 5),
+                                            1 => (2, 0),
+                                            2 or 4 => (5, 1),
+                                            _ => (0, 2)
+                                        };
+                                        var point = Point(v);
+                                        var corner = Vector3.Cross(Point(original[q+next]) - point, Point(original[q+previous]) - point);
+                                        return corner.LengthSquared() > 0 ? Vector3.Normalize(corner) - ns[v] : Vector3.Zero;
+                                    }
                                     int first = k - k % 3;
                                     var a = Point(original[first]);
                                     var face = Vector3.Cross(Point(original[first+1]) - a, Point(original[first+2]) - a);
@@ -1154,7 +1684,7 @@ public sealed class UfbxBackend : IModelImportBackend
                                 });
                             }
                         }
-                        else if (shapeNormals) dn = NormalDeltas(positions, ns, original, deltas);
+                        else if (shapeNormals) dn = NormalDeltas(positions, ns, original, starts, deltas);
                         Vector3[]? dt = null;
                         if (basis != null && dn != null)
                         {
@@ -1265,18 +1795,27 @@ public sealed class UfbxBackend : IModelImportBackend
             return saved.ToArray();
         }
 
-        static Vector3[] NormalDeltas(Vector3[] positions, Vector3[] ns, int[] indices, Vector3[] deltas)
+        static Vector3[] NormalDeltas(Vector3[] positions, Vector3[] ns, int[] indices, int[] starts, Vector3[] deltas)
         {
             var result = new Vector3[deltas.Length];
             var affected = new bool[deltas.Length];
             Vector3 Point(int i) => positions[i] + deltas[i];
-            for (int i = 0; i < indices.Length; i += 3)
+            for (int f = 0; f + 1 < starts.Length; f++)
             {
+                int i = starts[f];
                 int a = indices[i], b = indices[i+1], c = indices[i+2];
+                bool quad = starts[f+1] - i == 6;
+                int d = quad ? indices[i+5] : a;
                 // Preserve authored normals outside the moved vertices' one-ring.
-                if (deltas[a] != Vector3.Zero || deltas[b] != Vector3.Zero || deltas[c] != Vector3.Zero)
-                    affected[a] = affected[b] = affected[c] = true;
+                if (deltas[a] != Vector3.Zero || deltas[b] != Vector3.Zero ||
+                    deltas[c] != Vector3.Zero || deltas[d] != Vector3.Zero)
+                    affected[a] = affected[b] = affected[c] = affected[d] = true;
                 var normal = Vector3.Cross(Point(b) - Point(a), Point(c) - Point(a));
+                if (quad)
+                {
+                    normal += Vector3.Cross(Point(c) - Point(a), Point(d) - Point(a));
+                    result[d] += normal;
+                }
                 result[a] += normal;
                 result[b] += normal;
                 result[c] += normal;
