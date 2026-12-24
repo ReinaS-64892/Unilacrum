@@ -1,0 +1,195 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using K4os.Compression.LZ4;
+
+namespace Unilacrum.AssetBundle
+{
+    // Single, opaque, unlit pass of checks/LocalAvatar/Beacon.shader on D3D11.
+    // Only the two authored stages come from the scene. No shader asset or
+    // serialized player object is used as a template.
+    public static partial class PrefabBundleWriter
+    {
+        const string BeaconShaderName = "Unilacrum/Beacon";
+        const int VertexProgram = 15, FragmentProgram = 17;
+        const int GlobalsSize = 144; // Two 4x4 matrices followed by a color.
+
+        static void BeaconShader(BinaryWriter w, ObjectSnapshot shader)
+        {
+            if (shader.TypeName != "Shader" || shader.Key != BeaconShaderName)
+                throw new InvalidDataException("Expected the Beacon shader snapshot.");
+            ReadOnlyMemory<byte> Program(string stage)
+            {
+                var fields = shader.Fields.Where(f => f.Name == stage).ToArray();
+                if (fields.Length != 1) throw new InvalidDataException($"Expected exactly one {stage} stage.");
+                var field = fields[0];
+                var bytes = field.GetValue<ReadOnlyMemory<byte>>();
+                if (field.TypeName != "D3D11" || bytes.IsEmpty)
+                    throw new InvalidDataException("Expected a compiled D3D11 stage.");
+                return bytes;
+            }
+            byte[] blob = ShaderProgramBlob(Program("Vertex"), Program("Fragment"));
+            Text(w, "");
+            w.Write(1); // One color property
+            Text(w, "_Color"); Text(w, "Color");
+            w.Write(0); // Attributes
+            w.Write(0); // Color
+            w.Write(0); // Flags
+            for (int i = 0; i < 4; i++) w.Write(1f);
+            Text(w, ""); w.Write(1); // No texture
+
+            w.Write(1); // Subshaders
+            w.Write(1); // Passes
+            w.Write(4); // Names in ordinal order, values index the parameter layout
+            Text(w, "$Globals"); w.Write(0);
+            Text(w, "_Color"); w.Write(3);
+            Text(w, "unity_MatrixVP"); w.Write(2);
+            Text(w, "unity_ObjectToWorld"); w.Write(1);
+            w.Write(0); // Normal pass
+            OpaquePassState(w);
+            w.Write(6); // Vertex and fragment programs
+            ShaderStage(w, VertexProgram, 1);
+            ShaderStage(w, FragmentProgram, 2);
+            // Geometry, hull, domain and ray tracing have empty program and parameter lists.
+            for (int i = 0; i < 4; i++) w.Write(new byte[12 * 4]);
+            w.Write(0); // No instancing variants
+            Text(w, ""); Text(w, ""); Text(w, "");
+            w.Write(0); // Pass tags
+            w.Write(0); // Subshader tags
+            w.Write(0); // LOD
+
+            w.Write(0); // No keyword variants
+            w.Write(0); // Keyword flags
+            Text(w, BeaconShaderName);
+            Text(w, ""); Text(w, ""); // No custom editor or fallback
+            w.Write(0); w.Write(0); w.Write(0); // Dependencies, pipeline editors, flags
+
+            var compressed = new byte[LZ4Codec.MaximumOutputSize(blob.Length)];
+            int size = LZ4Codec.Encode(blob, compressed, LZ4Level.L09_HC);
+            if (size <= 0) throw new InvalidDataException("Cannot encode shader programs.");
+            w.Write(1); w.Write(4); // Single D3D platform
+            foreach (int value in new[] { 0, size, blob.Length })
+            {
+                w.Write(1); w.Write(1); w.Write(value); // One segment per platform
+            }
+            w.Write(size); w.Write(compressed, 0, size);
+            Align(w, 4);
+            w.Write(1); w.Write(2); // Two stages
+            w.Write(0); w.Write(0); // No dependencies or non-modifiable textures
+            w.Write(1); // Baked
+            w.Write(Guid.NewGuid().ToByteArray());
+        }
+
+        static void OpaquePassState(BinaryWriter w)
+        {
+            void Scalar(float value, string name = "<noninit>")
+            {
+                w.Write(value); Text(w, name);
+            }
+            Text(w, "");
+            for (int target = 0; target < 8; target++)
+            {
+                Scalar(1); Scalar(0); Scalar(1); Scalar(0); // Src, dst
+                Scalar(0); Scalar(0); Scalar(15); // Add, all color channels
+            }
+            w.Write(0); // Shared blend state
+            Scalar(1); Scalar(4); Scalar(1); Scalar(2); // Depth clip, LEqual, write, cull back
+            Scalar(0); Scalar(0); Scalar(0); Scalar(0);
+            for (int i = 0; i < 3; i++)
+            {
+                Scalar(0); Scalar(0); Scalar(0); Scalar(8); // Stencil keep, always
+            }
+            Scalar(255); Scalar(255); Scalar(0);
+            Scalar(0, "unity_FogStart"); Scalar(0, "unity_FogEnd"); Scalar(0, "unity_FogDensity");
+            Scalar(0); Scalar(0); Scalar(0); Scalar(0); Text(w, "unity_FogColor");
+            w.Write(-1); // No fog override
+            w.Write(0); // Program ID
+            w.Write(0); w.Write(0); w.Write(0); // No tags, LOD or lighting
+        }
+
+        static void ShaderStage(BinaryWriter w, int type, int blobIndex)
+        {
+            void SharedTier()
+            {
+                w.Write(4);
+                w.Write(0); w.Write(0); w.Write(0); // No tier-specific lists
+                w.Write(1); // One program shared across tiers
+            }
+            w.Write(0); // No editor subprograms
+            SharedTier();
+            w.Write(blobIndex);
+            w.Write(0); // Keywords
+            w.Write(0xfebL); // Shader target 3.5
+            w.Write(type);
+            SharedTier();
+            w.Write(0); // Common parameter blob
+
+            // Bind only the part of the shared constant buffer used by this stage.
+            void Parameter(int name, int offset)
+            {
+                w.Write(name); w.Write(offset); w.Write(0);
+                w.Write((byte)0); w.Write((byte)4);
+                Align(w, 4);
+            }
+            w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+            w.Write(1); w.Write(0); // $Globals
+            bool vertex = type == VertexProgram;
+            w.Write(vertex ? 2 : 0);
+            if (vertex) { Parameter(1, 0); Parameter(2, 64); }
+            w.Write(vertex ? 0 : 1);
+            if (!vertex) Parameter(3, 128);
+            w.Write(0); w.Write(GlobalsSize); w.Write(1); // No structs, partial constant buffer
+            w.Write(1); w.Write(0); w.Write(0); w.Write(1); // b0
+            w.Write(0); w.Write(0); // UAVs and samplers
+            w.Write(0); // No keyword mask
+        }
+
+        static byte[] ShaderProgramBlob(ReadOnlyMemory<byte> vertex, ReadOnlyMemory<byte> fragment)
+        {
+            const int version = 202012090;
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream, Encoding.UTF8, true);
+            w.Write(3); // Parameter block and two programs, with offset, length and segment.
+            w.Write(new byte[3 * 12]);
+            int index = 0;
+            void Block(Action write)
+            {
+                int start = checked((int)stream.Position);
+                write();
+                int end = checked((int)stream.Position);
+                stream.Position = 4 + index++ * 12;
+                w.Write(start); w.Write(end - start); w.Write(0);
+                stream.Position = end;
+            }
+            Block(() =>
+            {
+                w.Write(version);
+                w.Write(2); // Global parameters and constant buffer
+                w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+                Text(w, "$Globals"); w.Write(GlobalsSize);
+                w.Write(0); w.Write(0); w.Write(0);
+            });
+            void Stage(int type, ReadOnlyMemory<byte> program)
+            {
+                bool position = type == VertexProgram;
+                w.Write(version); w.Write(type);
+                w.Write(position ? 8 : 0);
+                w.Write(0); w.Write(0); w.Write(position ? 2 : 0);
+                w.Write(0); // Keywords
+                w.Write(program.Length); w.Write(program.Span);
+                Align(w, 4);
+                if (position)
+                {
+                    w.Write(1); w.Write(1); // One vertex attribute
+                    w.Write(0); // POSITION to channel 0
+                }
+                else w.Write(0);
+                w.Write(0);
+            }
+            Block(() => Stage(VertexProgram, vertex));
+            Block(() => Stage(FragmentProgram, fragment));
+            return stream.ToArray();
+        }
+    }
+}

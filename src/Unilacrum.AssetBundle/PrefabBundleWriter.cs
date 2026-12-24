@@ -31,6 +31,10 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the Generic rig.");
             if (avatar?.TestMarker != null && rig == null)
                 throw new InvalidDataException("This Local Test profile expects a captured Generic rig.");
+            root.Snapshots.TryGetValue(BeaconShaderName, out var shader);
+            if (shader != null && (target != BundleTarget.StandaloneWindows64 || avatar == null ||
+                plan.Materials.Count != 1 || plan.Textures.Count != 0))
+                throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
                 throw new ArgumentException("Expected a simple prefab name.");
             var nodes = scene.Nodes.OrderBy(n => plan.Nodes[n.Id].GameObject).ToArray();
@@ -50,6 +54,8 @@ namespace Unilacrum.AssetBundle
             if (avatar != null)
                 preload = preload.Concat(Enumerable.Range(0, 2 * scriptCount + (rig == null ? 1 : 2))
                     .Select(offset => first + offset)).ToArray();
+            long shaderId = shader == null ? 0 : preload.Max() + 1;
+            if (shader != null) preload = preload.Append(shaderId).ToArray();
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
@@ -222,13 +228,15 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Meshes)
                 Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));
             foreach (var pair in plan.Materials)
-                Record(pair.Value, 21, () => Material(body, materials[pair.Key], plan));
+                Record(pair.Value, 21, () => Material(body, materials[pair.Key], plan, shaderId));
+            if (shader != null)
+                Record(shaderId, 48, () => BeaconShader(body, shader));
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data, first, scripts);
+            var file = SerializedFile(plan, classes, records, data, first, scripts, shader == null && plan.Materials.Count != 0);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
 
@@ -242,7 +250,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
-            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts)
+            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts, bool builtins)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -278,8 +286,8 @@ namespace Unilacrum.AssetBundle
                 Align(writer, 4);
                 writer.Write(firstScript + i);
             }
-            writer.Write(plan.Materials.Count == 0 ? 0 : 1);
-            if (plan.Materials.Count != 0)
+            writer.Write(builtins ? 1 : 0);
+            if (builtins)
             {
                 writer.Write((byte)0);
                 writer.Write(new byte[16]);

@@ -70,12 +70,22 @@ namespace Unilacrum.AssetBundle
             w.Write(0L); w.Write(0); Text(w, "");
         }
 
-        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan)
+        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId)
         {
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
             bool transparent = material.IsTransparent;
-            w.Write(1); w.Write(textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue ? 46L : 10755L); // Built-in Standard or Unlit/Color
+            bool standard = textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue;
+            if (shaderId != 0)
+            {
+                if (standard) throw new NotSupportedException("The Beacon shader supports only opaque solid colors.");
+                Reference(w, shaderId);
+            }
+            else
+            {
+                w.Write(1);
+                w.Write(standard ? 46L : 10755L); // Built-in Standard or Unlit/Color
+            }
             w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
             if (material.EmitsLight) Text(w, "_EMISSION");

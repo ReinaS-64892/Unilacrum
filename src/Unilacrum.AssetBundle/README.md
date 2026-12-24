@@ -50,7 +50,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 FBX インポートで生成した MeshCollider は非凸・非トリガー、既定の物理マテリアルと
 クッキング設定で出力し、MeshFilter と Mesh を共有する。Physics モジュールを有効にした
 Unity Editor で読み込み、両サブメッシュに対するレイの交点と法線を確認する。
-単色マテリアルは組み込みリソースの Unlit/Color を外部参照し、シェーダー本体は同梱しない。
+通常の単色マテリアルは組み込みリソースの Unlit/Color を外部参照する。
 拡散画像付きの不透明な材質には組み込み Standard を参照し、RGBA32 の全ミップを Texture2D に格納する。
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
 外部マテリアルとアニメーションクリップの生成には対応しない。
@@ -59,6 +59,13 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 保存したシーンから生成できる。Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を記録する。
 Local Test 用には視点とコンポーネント参照に加え、既定レイヤーと口形の空配列も明示する。
 スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元や Humanoid 出力は対象外。
+
+Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
+[Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを
+単一の Shader として書き出す。初回のコンパイルには
+[ShaderData.Pass.CompileVariant](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.Pass.CompileVariant.html)
+を使う。対象は Direct3D 11、不透明な単色マテリアル 1 個、位置変換と `_Color` のみ。
+定数バッファーと頂点属性はこのシェーダー専用で、他のシェーダーや描画 API は扱わない。
 
 静的な Camera と Light は同一ノードにも配置できる。FBX から取り込んだ投影方式やレンズ設定、
 ライトの種類、色、強度、範囲、外側の照射角、影の指定を反映する。

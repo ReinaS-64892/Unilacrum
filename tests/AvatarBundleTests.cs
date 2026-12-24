@@ -43,6 +43,22 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void RejectsAnIncompleteOrWrongPlatformShaderBeforePublishing()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Beacon");
+        root.MeshId = scene.AddMesh("face", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+        root.MaterialId = scene.AddMaterial("tint", Vector3.One).Id;
+        root.AddSnapshot(new ObjectSnapshot("Unilacrum/Beacon", "Shader", []));
+        using var output = new MemoryStream();
+        void Write(BundleTarget target) => PrefabBundleWriter.Write(output, scene, "beacon", target,
+            BundleCompression.Lz4HC, Profile());
+        Assert.Throws<NotSupportedException>(() => Write(BundleTarget.StandaloneLinux64));
+        Assert.Contains("Vertex", Assert.Throws<InvalidDataException>(() => Write(BundleTarget.StandaloneWindows64)).Message);
+        Assert.Equal(0, output.Length);
+    }
+
+    [Fact]
     public void RejectsInvalidScriptNamesViewpointsAndPaths()
     {
         Assert.Throws<ArgumentException>(() => new AvatarProfile.Script("path/other.dll", "Example", "Sample"));
