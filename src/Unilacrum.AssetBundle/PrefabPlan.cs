@@ -82,6 +82,8 @@ namespace Unilacrum.AssetBundle
             }
             if (ordered.Any(n => n.LookAt != null || n.Constraints.Count != 0))
                 throw new NotSupportedException("Constraint export requires UnityScene.Export.");
+            if (ordered.Any(n => n.LegacyPlayer != null))
+                throw new NotSupportedException("Legacy animation export requires UnityScene.Export.");
             if (ordered.Any(n => n.Lods.Count != 0))
                 throw new NotSupportedException("LOD group export requires UnityScene.Export.");
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))

@@ -7,6 +7,28 @@ using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
+    public sealed class SceneLegacyPlayer
+    {
+        public IReadOnlyList<int> Clips { get; }
+        public bool BasedOnRenderers { get; }
+
+        public SceneLegacyPlayer(IEnumerable<int> clips, bool basedOnRenderers)
+        {
+            Clips = Array.AsReadOnly(clips.ToArray());
+            BasedOnRenderers = basedOnRenderers;
+        }
+    }
+
+    public sealed partial class SceneNode
+    {
+        public SceneLegacyPlayer? LegacyPlayer
+        {
+            get => Data.LegacyPlayer is { } p ? new SceneLegacyPlayer(p.Clips, p.BasedOnRenderers) : null;
+            set => Data.LegacyPlayer = value == null ? null : new Wire.LegacyPlayer
+                { Clips = { value.Clips }, BasedOnRenderers = value.BasedOnRenderers };
+        }
+    }
+
     public enum ClipWrap { Default = 0, Once = 1, Loop = 2, PingPong = 4, ClampForever = 8 }
 
     public readonly struct SceneTransformSample
@@ -870,6 +892,17 @@ namespace Unilacrum
 
         private void ValidateAnimations()
         {
+            foreach (var node in nodes)
+            {
+                if (node.Data.LegacyPlayer is not { } player) continue;
+                if (node.GenericAvatar != null || node.HumanoidAvatar != null)
+                    throw new InvalidDataException("Legacy animation cannot share a node with an Animator.");
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (int index in player.Clips)
+                    if ((uint)index >= (uint)animations.Count || !animations[index].Legacy || !names.Add(animations[index].Name))
+                        throw new InvalidDataException($"Invalid Legacy clip binding on '{node.Id}'.");
+                Manifest.Minor = Math.Max(Manifest.Minor, 61u);
+            }
             if (animations.Count == 0) return;
             var targets = nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
             foreach (var clip in animations.Concat(previewIds.Keys))

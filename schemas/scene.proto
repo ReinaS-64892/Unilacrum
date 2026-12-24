@@ -195,7 +195,14 @@ message LookAt {
   float roll = 3;
 }
 
+// 1.61. The first clip is the default. A player can exist without clips.
+message LegacyPlayer {
+  repeated int32 clips = 1; // Zero-based indices into Scene.animations.
+  bool based_on_renderers = 2;
+}
+
 message Node {
+  LegacyPlayer legacy_player = 32;
   repeated TransformConstraint constraints = 31;
   LookAt look_at = 30;
   repeated Lod lods = 29; // 1.46. Ordered from highest detail to lowest.

@@ -7,6 +7,35 @@ public class ResourceTests
 {
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
+    [Fact]
+    public void LegacyPlayersKeepClipOrderAndAllowSameNamesOnSeparateNodes()
+    {
+        var scene = new SceneDocument();
+        var root = scene.AddNode("root", "Root");
+        var arm = scene.AddNode("arm", "Arm", root.Id);
+        var body = scene.AddNode("body", "Body", root.Id);
+        root.LegacyPlayer = new SceneLegacyPlayer([], true);
+        arm.LegacyPlayer = new SceneLegacyPlayer([2, 0], false);
+        body.LegacyPlayer = new SceneLegacyPlayer([1], false);
+        foreach (string name in new[] { "Motion", "Motion", "Idle" })
+            scene.AddAnimation(new SceneAnimation(name, 0, 1, 30, []).WithPlayback(true, ClipWrap.Once));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 61).Nodes.ToDictionary(n => n.Id, n => n.LegacyPlayer!);
+        Assert.True(copy["root"].BasedOnRenderers);
+        Assert.Empty(copy["root"].Clips);
+        Assert.False(copy["arm"].BasedOnRenderers);
+        Assert.Equal(new[] { 2, 0 }, copy["arm"].Clips);
+        Assert.Equal(new[] { 1 }, copy["body"].Clips);
+
+        scene.AddAnimation(new SceneAnimation("Generic", 0, 1, 30, []));
+        foreach (var invalid in new[] { new[] { -1 }, new[] { 4 }, new[] { 3 }, new[] { 0, 1 } })
+        {
+            arm.LegacyPlayer = new SceneLegacyPlayer(invalid, false);
+            Assert.Throws<InvalidDataException>(() => scene.Validate());
+        }
+    }
+
     [Theory]
     [InlineData(ClipWrap.Default, 1, 0)]
     [InlineData(ClipWrap.Once, 1, 0)]
