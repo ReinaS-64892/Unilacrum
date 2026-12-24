@@ -34,9 +34,12 @@ namespace Unilacrum.AssetBundle
             if (avatar?.TestMarker != null && rig == null)
                 throw new InvalidDataException("This Local Test profile expects a captured rig.");
             root.Snapshots.TryGetValue(BeaconShaderName, out var shader);
-            if (shader != null && (target != BundleTarget.StandaloneWindows64 || avatar == null ||
-                plan.Materials.Count != 1 || plan.Textures.Count != 0))
+            bool diffuse = root.Snapshots.TryGetValue(DiffuseShaderName, out var diffuseShader);
+            if (shader != null && (diffuse || plan.Materials.Count != 1 || plan.Textures.Count != 0))
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
+            shader ??= diffuseShader;
+            if (shader != null && (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
+                throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
                 throw new ArgumentException("Expected a simple prefab name.");
             var nodes = scene.Nodes.OrderBy(n => plan.Nodes[n.Id].GameObject).ToArray();
@@ -220,9 +223,9 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Meshes)
                 Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));
             foreach (var pair in plan.Materials)
-                Record(pair.Value, 21, () => Material(body, materials[pair.Key], plan, shaderId));
+                Record(pair.Value, 21, () => Material(body, materials[pair.Key], plan, shaderId, diffuse));
             if (shader != null)
-                Record(shaderId, 48, () => BeaconShader(body, shader));
+                Record(shaderId, 48, () => AvatarShader(body, shader));
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));

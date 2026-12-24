@@ -70,15 +70,18 @@ namespace Unilacrum.AssetBundle
             w.Write(0L); w.Write(0); Text(w, "");
         }
 
-        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId)
+        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId, bool diffuse)
         {
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
-            bool transparent = material.IsTransparent;
+            bool transparent = material.IsTransparent && !diffuse;
             bool standard = textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue;
             if (shaderId != 0)
             {
-                if (standard) throw new NotSupportedException("The Beacon shader supports only opaque solid colors.");
+                if (!diffuse && standard) throw new NotSupportedException("The Beacon shader supports only opaque solid colors.");
+                if (diffuse && (material.EmissionColor != null || material.Smoothness.HasValue ||
+                    (textured && (material.Textures.Count != 1 || material.Textures[0].Property != "DiffuseColor"))))
+                    throw new NotSupportedException("AvatarDiffuse supports a single diffuse texture and a tint.");
                 Reference(w, shaderId);
             }
             else

@@ -14,7 +14,7 @@ source checks/LocalAvatar/project.sh
 create_local_avatar_project plain
 add_local_avatar_runtime
 cp checks/LocalAvatar/Beacon.shader "$project/Assets/"
-cp editor/SerializedObjectCapture.cs checks/LocalAvatar/BeaconRig.cs "$project/Assets/Editor/"
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{BeaconRig,LocalAvatarShader}.cs "$project/Assets/Editor/"
 run_local_avatar_editor -logFile "$project/capture.log" -quit -executeMethod BeaconRig.Capture
 test -s "$project/BeaconRig.ulac"
 mkdir -p -- "$(dirname "$destination")"
