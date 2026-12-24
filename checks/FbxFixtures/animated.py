@@ -907,3 +907,24 @@ ModelImporter:
     importLights: {int(j < 3)}
     importCameras: {int(j < 3)}
 """)
+
+# Generic and Humanoid imports retain optional exposed paths on optimized hierarchies.
+for rig, model in enumerate(("Animated", "MixedRig11", "Human", "MixedRig20", "Sample")):
+    human = rig in (2, 3)
+    paths = ("Hips", "Hips/Spine/Chest") if human else ("Arm", "Arm/Tip")
+    alternate = {2: "Chest", 3: "Other/Chest"}.get(rig, "Missing")
+    for case, exposed in enumerate(((), paths[:1], paths[1:], paths, (alternate,))):
+        name = f"Optimized{rig}{case}"
+        (directory / f"{name}.fbx").write_bytes((directory / f"{model}.fbx").read_bytes())
+        meta = (directory / "Human.fbx.meta").read_text() if human else """fileFormatVersion: 2
+guid: aa1206b410664937ae11077735999fff
+ModelImporter:
+  serializedVersion: 22200
+  animationType: 2
+  avatarSetup: 1
+"""
+        meta = meta.replace("aa1206b410664937ae11077735999fff", f"9bdc{rig:026d}{case:02d}")
+        meta += "  animations:\n    optimizeGameObjects: 1\n"
+        if exposed:
+            meta += "    extraExposedTransformPaths:\n" + "".join(f"    - {path}\n" for path in exposed)
+        (directory / f"{name}.fbx.meta").write_text(meta)

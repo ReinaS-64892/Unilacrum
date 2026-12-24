@@ -302,6 +302,166 @@ public static class DeformedProbe
         Debug.Log("LIGHTS_OK");
     }
 
+    private static void VerifyOptimizedRigs()
+    {
+        for (int rig = 0; rig < 5; rig++)
+        for (int variant = 0; variant < 5; variant++)
+        {
+            string name = $"Optimized{rig}{variant}";
+            string path = "Assets/" + name + ".fbx";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            var paths = scene.Roots.Single().OptimizedHierarchyPaths;
+            if (paths == null || !paths.SequenceEqual(importer.extraExposedTransformPaths))
+                throw new InvalidDataException(name + " exposed transform paths");
+            using var full = UnityScene.ExportExpanded(scene);
+            if (full.IdMap.Count != scene.Nodes.Count || !full.Roots.Single().GetComponent<Animator>().hasTransformHierarchy)
+                throw new InvalidDataException(name + " expanded hierarchy");
+            using var result = UnityScene.Export(scene);
+            var copy = result.Roots.Single();
+            var expected = original.GetComponent<Animator>();
+            var actual = copy.GetComponent<Animator>();
+            if (expected.hasTransformHierarchy || actual.hasTransformHierarchy || actual.isHuman != expected.isHuman)
+                throw new InvalidDataException(name + " optimized Animator");
+            Dictionary<string, Transform> Hierarchy(GameObject root) =>
+                root.GetComponentsInChildren<Transform>(true).ToDictionary(t => AnimationUtility.CalculateTransformPath(t, root.transform));
+            var expanded = UnityEngine.Object.Instantiate(original);
+            try
+            {
+                AnimatorUtility.DeoptimizeTransformHierarchy(expanded);
+                var hierarchy = Hierarchy(expanded);
+                if (!hierarchy.Keys.ToHashSet().SetEquals(Hierarchy(full.Roots.Single()).Keys))
+                    throw new InvalidDataException(name + " expanded bone paths");
+                if (rig < 2)
+                {
+                    var renderer = expanded.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                    var node = scene.Nodes.Single(n => n.Deformation != null);
+                    var originalBones = node.Deformation.Bones.Select(b => b.NodeId).ToHashSet();
+                    node.MeshId = UnityScene.CaptureMesh(scene, "captured", renderer.sharedMesh).Id;
+                    UnityScene.CaptureDeformation(node, renderer, t => scene.Nodes.Single(n => n.Name == t.name).Id);
+                    if (!originalBones.SetEquals(node.Deformation.Bones.Select(b => b.NodeId)))
+                        throw new InvalidDataException(name + " expanded skin bindings");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(expanded); }
+            var left = Hierarchy(original);
+            var right = Hierarchy(copy);
+            var exposed = left.Keys.ToHashSet();
+            // Explicit skin bindings remain available on runtime-built meshes.
+            if (rig < 2) exposed.UnionWith(new[] { "Arm", "Tip" });
+            if (!exposed.SetEquals(right.Keys) || !right.Values.Select(t => t.gameObject).ToHashSet().SetEquals(result.IdMap.Values))
+                throw new InvalidDataException(name + " exposed objects " + string.Join(",", left.Keys) + " vs " + string.Join(",", right.Keys));
+            foreach (var pair in left)
+            {
+                var t = right[pair.Key];
+                CheckVector(pair.Value.localPosition, t.localPosition, name + " " + pair.Key + " position");
+                CheckVector(pair.Value.localScale, t.localScale, name + " " + pair.Key + " scale");
+                if (Quaternion.Angle(pair.Value.localRotation, t.localRotation) > .05f)
+                    throw new InvalidDataException(name + " rotation " + pair.Key);
+            }
+            var skin = original.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var restored = copy.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if ((bool)skin != (bool)restored || rig < 2 && (restored.bones.Length != 2 || restored.bones.Any(t => !t)))
+                throw new InvalidDataException(name + " optimized skeleton");
+            if (actual.isHuman && paths.Count != 0)
+            {
+                var human = UnityEngine.Object.Instantiate(original);
+                var motion = AssetDatabase.LoadAllAssetsAtPath("Assets/Wave.fbx").OfType<AnimationClip>()
+                    .Single(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal));
+                var poseGraph = PlayableGraph.Create();
+                try
+                {
+                    var players = new List<AnimationClipPlayable>();
+                    foreach (var animator in new[] { human.GetComponent<Animator>(), actual })
+                    {
+                        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                        var player = AnimationClipPlayable.Create(poseGraph, motion);
+                        players.Add(player);
+                        AnimationPlayableOutput.Create(poseGraph, animator.name, animator).SetSourcePlayable(player);
+                    }
+                    poseGraph.Play();
+                    var bones = Hierarchy(human);
+                    var initial = bones.ToDictionary(pair => pair.Key, pair => pair.Value.rotation);
+                    foreach (double time in new[] { 0, .5, 1 })
+                    {
+                        foreach (var player in players) player.SetTime(time);
+                        poseGraph.Evaluate(0);
+                        foreach (var pair in bones)
+                        {
+                            var target = right[pair.Key];
+                            CheckVector(pair.Value.position, target.position, name + " posed " + pair.Key);
+                            CheckBoneRotation(pair.Value.rotation, target.rotation, name + " posed " + pair.Key);
+                        }
+                    }
+                    if (bones.TryGetValue("Chest", out var chest) && Quaternion.Angle(initial["Chest"], chest.rotation) < .05f)
+                        throw new InvalidDataException(name + " exposed chest did not rotate");
+                }
+                finally
+                {
+                    poseGraph.Destroy();
+                    UnityEngine.Object.DestroyImmediate(human);
+                }
+            }
+            if (rig > 1) continue;
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single(c => c.name == "Motion");
+            Unilacrum.Editor.AnimationCurveImporter.Attach(scene, 0, clip);
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, scene);
+            bytes.Position = 0;
+            var saved = ScenePackage.Read(bytes);
+            using var captured = UnityScene.Export(saved);
+            var rebuilt = Unilacrum.Editor.AnimationClipExporter.Create(saved.Animations.Single());
+            var instance = UnityEngine.Object.Instantiate(original);
+            var graph = PlayableGraph.Create();
+            var a = new Mesh();
+            var b = new Mesh();
+            try
+            {
+                var source = instance.GetComponentInChildren<SkinnedMeshRenderer>();
+                var map = source.sharedMesh.vertices.Select(v => Array.FindIndex(restored.sharedMesh.vertices, w => w == v)).ToArray();
+                var roundTrip = captured.Roots.Single().GetComponent<Animator>();
+                var capturedSkin = roundTrip.GetComponentInChildren<SkinnedMeshRenderer>();
+                var playables = new List<AnimationClipPlayable>();
+                foreach (var animator in new[] { instance.GetComponent<Animator>(), actual, roundTrip })
+                {
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    var playable = AnimationClipPlayable.Create(graph, animator == roundTrip ? rebuilt : clip);
+                    playables.Add(playable);
+                    AnimationPlayableOutput.Create(graph, animator.name, animator).SetSourcePlayable(playable);
+                }
+                graph.Play();
+                Vector3[] start = null;
+                foreach (double time in new[] { 0, .25, .6, 1 })
+                {
+                    foreach (var playable in playables) playable.SetTime(time);
+                    graph.Evaluate(0);
+                    source.BakeMesh(a);
+                    restored.BakeMesh(b);
+                    for (int k = 0; k < map.Length; k++)
+                        CheckVector(source.transform.TransformPoint(a.vertices[k]), restored.transform.TransformPoint(b.vertices[map[k]]), name + " optimized vertex " + k + " at " + time);
+                    capturedSkin.BakeMesh(b);
+                    for (int k = 0; k < map.Length; k++)
+                        CheckVector(source.transform.TransformPoint(a.vertices[k]), capturedSkin.transform.TransformPoint(b.vertices[k]),
+                            name + " captured vertex " + k + " at " + time);
+                    if (start == null) start = a.vertices;
+                    if (time == .6 && start.SequenceEqual(a.vertices))
+                        throw new InvalidDataException(name + " animation did not deform the mesh");
+                }
+            }
+            finally
+            {
+                graph.Destroy();
+                UnityEngine.Object.DestroyImmediate(rebuilt);
+                UnityEngine.Object.DestroyImmediate(a);
+                UnityEngine.Object.DestroyImmediate(b);
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+        }
+        Debug.Log("OPTIMIZED_RIG_OK");
+    }
+
     private static void VerifyMixedRigs()
     {
         for (int rig = 0; rig < 3; rig++)
@@ -1101,6 +1261,7 @@ public static class DeformedProbe
             }
         VerifyAvatars();
         VerifyMixedRigs();
+        VerifyOptimizedRigs();
         VerifyHumanoidSource("SourceSnapshot");
         Debug.Log("HUMAN_SOURCE_OK");
         VerifyHumanoid("Human");

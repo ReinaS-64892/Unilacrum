@@ -8,6 +8,11 @@ Unity 用のシーン交換ライブラリ。参照版は Unity 6000.0.67f1。
 
 スクリプトからは Unilacrum.ScenePackage.Read と Unilacrum.Unity.UnityScene.Export を使う。
 
+階層最適化を指定したモデルを `UnityScene.Export` で復元すると、スキンの変形に必要なボーンは
+Unity のインポート結果より多く残る場合がある。すべてのボーンを直接操作する場合は
+`UnityScene.ExportExpanded(scene)` を使う。最適化済みの FBX のスキンを取得するときは、
+モデルの複製に `AnimatorUtility.DeoptimizeTransformHierarchy` を適用してから取得する。
+
 インポート済みのメッシュは `UnityScene.CaptureMesh(scene, meshId, mesh)` で保存できる。
 スキンや BlendShape がある場合は同じメッシュを使うレンダラーを指定し、
 `UnityScene.CaptureDeformation(node, renderer, t => nodeIds[t])` で骨と頂点の対応、メッシュとレンダラーの境界、スキニング品質、画面外更新、スキンのモーションベクトル設定を保存する。
