@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -20,32 +21,37 @@ namespace Unilacrum.AssetBundle
             var root = scene.Roots.Single();
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
                 throw new ArgumentException("Expected a simple prefab name.");
-            if (scene.Nodes.Count != 1 || root.MeshId.Length != 0 || root.StaticFlags != 0 || root.Tag != "Untagged")
-                throw new NotSupportedException("Only a single untagged Transform without static flags is supported.");
+            var nodes = scene.Nodes.OrderBy(n => plan.Nodes[n.Id].GameObject).ToArray();
+            var children = scene.Nodes.ToLookup(n => n.ParentId);
+            if (nodes.Any(n => n.MeshId.Length != 0 || n.StaticFlags != 0))
+                throw new NotSupportedException("Mesh and static flag export are unsupported.");
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
-            var offsets = new long[3];
-            var sizes = new int[3];
+            var records = new List<RecordInfo>();
 
-            void Record(int index, Action encode)
+            void Record(long path, int type, Action encode)
             {
                 Align(body, 8);
-                offsets[index] = data.Position;
+                long offset = data.Position;
                 encode();
-                sizes[index] = checked((int)(data.Position - offsets[index]));
+                records.Add(new RecordInfo(path, type, offset, checked((int)(data.Position - offset))));
             }
 
-            Record(0, () =>
+            Record(plan.BundleId, 0, () =>
             {
                 Text(body, bundleName);
-                body.Write(2); // Preload table
-                Reference(body, ids.GameObject);
-                Reference(body, ids.Transform);
+                body.Write(checked(nodes.Length * 2)); // Preload table
+                foreach (var node in nodes)
+                {
+                    var item = plan.Nodes[node.Id];
+                    Reference(body, item.GameObject);
+                    Reference(body, item.Transform);
+                }
                 body.Write(1); // Container
                 Text(body, $"assets/{root.Name.ToLowerInvariant()}.prefab");
                 body.Write(0);
-                body.Write(2);
+                body.Write(nodes.Length * 2);
                 Reference(body, ids.GameObject);
                 body.Write(0L); // Empty main asset range
                 Reference(body, 0);
@@ -57,30 +63,54 @@ namespace Unilacrum.AssetBundle
                 body.Write(7); // Path flags
                 body.Write(0);
             });
-            Record(1, () =>
+            foreach (var node in nodes)
             {
-                body.Write(1);
-                Reference(body, ids.Transform);
-                body.Write(root.Layer);
-                Text(body, root.Name);
-                body.Write((ushort)0);
-                body.Write(root.Active);
-            });
-            Record(2, () =>
-            {
-                Reference(body, ids.GameObject);
-                var q = root.LocalRotation;
-                body.Write(q.X); body.Write(q.Y); body.Write(q.Z); body.Write(q.W);
-                Vector(body, root.LocalPosition);
-                Vector(body, root.LocalScale);
-                body.Write(0); // Child count
-                Reference(body, 0);
-            });
-            var file = SerializedFile(plan, ids, offsets, sizes, data);
+                var item = plan.Nodes[node.Id];
+                Record(item.GameObject, 1, () =>
+                {
+                    body.Write(1);
+                    Reference(body, item.Transform);
+                    body.Write(node.Layer);
+                    Text(body, node.Name);
+                    body.Write((ushort)(node.Tag switch
+                    {
+                        "Untagged" => 0,
+                        "Respawn" => 1,
+                        "Finish" => 2,
+                        "MainCamera" => 5,
+                        "Player" => 6,
+                        "GameController" => 7,
+                        _ => throw new NotSupportedException("Unsupported tag " + node.Tag)
+                    }));
+                    body.Write(node.Active);
+                });
+                Record(item.Transform, 2, () =>
+                {
+                    Reference(body, item.GameObject);
+                    var q = node.LocalRotation;
+                    body.Write(q.X); body.Write(q.Y); body.Write(q.Z); body.Write(q.W);
+                    Vector(body, node.LocalPosition);
+                    Vector(body, node.LocalScale);
+                    var nested = children[node.Id];
+                    body.Write(nested.Count());
+                    foreach (var child in nested) Reference(body, plan.Nodes[child.Id].Transform);
+                    Reference(body, item.ParentTransform);
+                });
+            }
+            var file = SerializedFile(plan, records, data);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
 
-        static byte[] SerializedFile(PrefabPlan plan, NodeReferences ids, long[] offsets, int[] sizes, MemoryStream data)
+        private readonly struct RecordInfo
+        {
+            public readonly long Path, Offset;
+            public readonly int Type, Size;
+
+            public RecordInfo(long path, int type, long offset, int size)
+                => (Path, Type, Offset, Size) = (path, type, offset, size);
+        }
+
+        static byte[] SerializedFile(PrefabPlan plan, List<RecordInfo> records, MemoryStream data)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -98,15 +128,14 @@ namespace Unilacrum.AssetBundle
                 writer.Write(new byte[16]);
                 TypeTree.Write(writer, classId);
             }
-            var paths = new[] { plan.BundleId, ids.GameObject, ids.Transform };
-            writer.Write(paths.Length);
-            for (int i = 0; i < paths.Length; i++)
+            writer.Write(records.Count);
+            foreach (var record in records)
             {
                 Align(writer, 4);
-                writer.Write(paths[i]);
-                writer.Write(offsets[i]);
-                writer.Write(sizes[i]);
-                writer.Write(i);
+                writer.Write(record.Path);
+                writer.Write(record.Offset);
+                writer.Write(record.Size);
+                writer.Write(record.Type);
             }
             writer.Write(0); // Scripts
             writer.Write(0); // External files

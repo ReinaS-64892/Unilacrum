@@ -29,13 +29,13 @@ public class PrefabBundleWriterTests
         var root = scene.CreateGameObject("Root");
         using var output = new MemoryStream();
         void Write() => PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneLinux64);
-        root.Tag = "Player";
+        root.Tag = "Custom";
         Assert.Throws<NotSupportedException>(Write);
         root.Tag = "Untagged";
         root.StaticFlags = 1;
         Assert.Throws<NotSupportedException>(Write);
         root.StaticFlags = 0;
-        root.CreateChild("Child");
+        root.CreateChild("Child").StaticFlags = 1;
         Assert.Throws<NotSupportedException>(Write);
         Assert.Empty(output.ToArray());
     }

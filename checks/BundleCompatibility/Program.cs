@@ -17,8 +17,10 @@ child.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .75f);
 child.Layer = 5;
 child.Tag = "Player";
 child.Active = false;
-child.CreateChild("Tip");
-parent.CreateChild("Joint");
+child.CreateChild("Tip").Tag = "Finish";
+parent.CreateChild("Joint").Tag = "Respawn";
+parent.CreateChild("Camera").Tag = "MainCamera";
+parent.CreateChild("Control").Tag = "GameController";
 var minimal = new SceneDocument();
 minimal.CreateGameObject("Root");
 var moved = new SceneDocument();
@@ -37,7 +39,7 @@ foreach (var scene in new[] { minimal, moved, hierarchy, ScenePackage.Read(strea
         JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
     using (var output = File.Open(Path.Combine(work, name + ".ulac"), FileMode.CreateNew))
         ScenePackage.Write(output, scene);
-    if (name is "Root" or "Pivot")
+    if (name != "Room")
     {
         using var input = File.OpenRead(Path.Combine(work, name + ".ulac"));
         var source = ScenePackage.Read(input);

@@ -29,7 +29,7 @@ public static class BundleSmoke
     {
         public string unity = Application.unityVersion;
         public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
-        public string independentBuilder = "Root, Pivot (none, lz4)";
+        public string independentBuilder = "Root, Pivot, Hierarchy (none, lz4)";
         public float tolerance = Comparison.Tolerance;
         public bool passed;
         public string error = "";
@@ -81,7 +81,7 @@ public static class BundleSmoke
         Add("import", BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);
         var builders = new List<IFixtureBuilder> { new EditorBuilder("lz4"), new EditorBuilder("none") };
-        if (fixture == "Root" || fixture == "Pivot")
+        if (fixture != "Room")
         {
             builders.Add(new IndependentBuilder("none"));
             builders.Add(new IndependentBuilder("lz4"));

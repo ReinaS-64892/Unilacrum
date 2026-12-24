@@ -1,7 +1,7 @@
 # Phase 7・8 — 独自 AssetBundle 出力の基盤
 
 対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。
-このライブラリは Unity に依存しない。単体の Transform だけを持つ Prefab を
+このライブラリは Unity に依存しない。Transform 階層だけを持つ Prefab を
 SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuilder.cs)は比較用に維持する。
 
 ## 公開資料と採用範囲
@@ -40,6 +40,6 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 クラスの旧型ハッシュ欄はゼロとし、アーカイブ識別子は生成ごとに変わる。
 シリアライズ対象のルート名は英数字・ハイフン・アンダースコアに限定する。
 
-Root と Pivot の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Root、Pivot、Hierarchy の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player や別バージョン、
-子階層、描画リソースを含む独自出力の互換性は未確認。
+描画リソースを含む独自出力の互換性は未確認。

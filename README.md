@@ -1039,9 +1039,9 @@ Unity Editor がロードしたオブジェクトを公開 API で観測し、�
 - `unity-lz4` と `unity-none` は Unity が今回生成した LZ4 と非圧縮 Bundle のロード結果
 - `unilacrum-lz4` と `unilacrum-none` は .NET で .ulac から直接生成した Bundle のロード結果
 
-単一 Transform の Root と、位置・回転・スケール・レイヤー・有効状態を変えた Pivot では
-6種類を各15組比較する。階層を含む Hierarchy と共有 Mesh・Material を持つ Room は
-独自生成の対象外で、先頭4種類を各6組比較する。合計42組のうち18組が独自出力を含む。
+Root、位置・回転・スケール・レイヤー・有効状態を変えた Pivot、同名の兄弟とタグ付きの子を含む
+Hierarchy では6種類を各15組比較する。共有 Mesh・Material を持つ Room は先頭4種類を6組比較する。
+合計51組のうち27組が独自出力を含む。
 
 階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
@@ -1056,8 +1056,8 @@ Editor の同名シェーダーを指定して保存色を確認する。描画�
 
 ## Phase 7・8 — Unity 非依存の最小 AssetBundle 生成
 
-[Unilacrum.AssetBundle](src/Unilacrum.AssetBundle/README.md) で、単一 GameObject と
-Transform だけの Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
+[Unilacrum.AssetBundle](src/Unilacrum.AssetBundle/README.md) で、GameObject と
+Transform だけで構成した階層付き Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
 
 ```csharp
 using Unilacrum;
@@ -1070,7 +1070,7 @@ PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneWindows64
 ```
 
 既存の .ulac からは CLI で新規ファイルを作れる。圧縮省略時は非圧縮。
-入力例には上記の結合テスト用一時ディレクトリに生成される Root.ulac と Pivot.ulac が使える。
+入力例には上記の結合テスト用一時ディレクトリに生成される Root.ulac、Pivot.ulac、Hierarchy.ulac が使える。
 
 ```sh
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lz4
@@ -1080,7 +1080,8 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Pivot.ulac pivot.bundl
 CLI は出力ファイルの拡張子を除いた名前を小文字化して Bundle 名に使う。
 使用できるのは英数字とハイフン、アンダースコアで、先頭は英数字。
 アセットのパスはルート名から決まり、Root なら `Assets/Root.prefab` でロードできる。
-子、追加コンポーネント、描画リソース参照、静的フラグ、Untagged 以外のタグは未対応。
+タグは Untagged、Respawn、Finish、MainCamera、Player、GameController に対応。
+追加コンポーネント、描画リソース参照、静的フラグは未対応。
 
 ## 開発順と受け入れテスト（計画）
 
