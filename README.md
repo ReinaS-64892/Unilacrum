@@ -579,9 +579,10 @@ Legacy の `SamplePlayback` は Loop で繰り返し、PingPong で往復し、�
 `SceneNode.LegacyPlayer` に各 Animation の有無、カリング設定、クリップの順序を記録する。
 `Clips` は `SceneDocument.Animations` の添字で、先頭が既定クリップ。空のプレイヤーも保持する。
 `legacyGenerateAnimations: 0` ではスキニングを外し、BlendShape は MeshFilter の Mesh に保持する。
-モード 1〜3 ではルートボーンに空きがある場合、そこに SkinnedMeshRenderer を配置し、
-元のメッシュノードには個別の Animation を残す。複数のメッシュが同じ骨を使う場合は、
-既にメッシュを持つノードへの移動を省略する。
+モード 1〜3 でボーンを持つメッシュが 1 個の場合、SkinnedMeshRenderer をルートボーンに
+配置し、元のメッシュノードに個別の Animation を残す。移動先に通常の MeshFilter がある場合は
+そのメッシュを `SceneNode.RetainedMeshFilterId` に保持する。ボーンを持つメッシュが複数ある場合は
+骨格やメッシュを共有していても各ノードにレンダラーを残し、個別にルートボーンを指定する。
 `legacyGenerateAnimations: 2` では、同名でも対象ノードごとに別のクリップになる。
 この場合、Editor でカーブを取得するときは、各ノードに対応する `Animation.GetClip` で元のクリップを選ぶ。
 カーブ取得後のシーンからは次の手順で各プレイヤーに割り当てられる。

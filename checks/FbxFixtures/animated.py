@@ -977,6 +977,56 @@ for i in range(16):
         text = replace_once(text, '    C: "OO",910,98765\n', '')
     path.write_text(text)
 
+# Two mesh instances can share a skeleton or use disjoint bone palettes.
+def legacy_pair(i):
+    def section(start, end):
+        return base_clip[base_clip.index("    " + start):base_clip.index("    " + end)]
+
+    body = section("Model: 4,", "NodeAttribute: 901,")
+    armor = body.replace('4, "Model::Body"', '5, "Model::Armor"').replace("0,400,0", "0,500,0")
+    geo = section("Geometry: 98765,", "Model: 1,").replace("98765", "98764").replace("Triangle", "Armor")
+    geo = geo.replace("100,0,0,0,100", "200,0,0,0,100")
+    skin = section("Deformer: 910,", "Pose: 920,").replace("91", "96").replace("Body", "Armor")
+    text = base_clip.replace(body, armor + body if i < 8 and i & 1 else body + armor)
+    text = text.replace("    Geometry: 98765,", geo + skin + "    Geometry: 98765,")
+    link = '    C: "OO",4,1\n'
+    other = '    C: "OO",5,1\n'
+    text = text.replace(link, other + link if i < 8 and i & 2 else link + other)
+    text = text.replace('    C: "OO",98765,4\n', '''    C: "OO",98765,4
+    C: "OO",98764,5
+    C: "OO",960,98764
+    C: "OO",961,960
+    C: "OO",962,960
+    C: "OO",2,961
+    C: "OO",3,962
+''')
+    text = text.replace("Count: 25", "Count: 30")
+    for kind, count, add in [("Geometry", 2, 1), ("Model", 4, 1), ("Deformer", 5, 3)]:
+        prefix = f'ObjectType: "{kind}" {{\n        Count: '
+        text = replace_once(text, prefix + str(count), prefix + str(count + add))
+    if 8 <= i < 16:
+        if i % 2 == 0:
+            text = text.replace('    C: "OO",960,98764\n', '')
+            if i % 4 == 2:
+                text = text.replace('C: "OO",98764,5', 'C: "OO",98764,2')
+        else:
+            text = text.replace('    C: "OO",961,960\n', '')
+            if i % 4 == 3:
+                text = text.replace('C: "OO",3,2', 'C: "OO",3,1').replace('    C: "OO",912,910\n', '')
+    elif i >= 16:
+        if i % 2 == 0:
+            text = text.replace('    C: "OO",910,98765\n', '')
+        else:
+            text = text.replace('C: "OO",98764,5', 'C: "OO",98765,5')
+    name = f"LegacyPair{i}"
+    mode = 2 if 4 <= i < 8 else 3 if 12 <= i < 16 or i >= 18 else 1
+    legacy_player(name, "Animated", f"438a{i:028d}", mode, 1)
+    (directory / f"{name}.fbx").write_text(text)
+
+
+for i in range(20):
+    legacy_pair(i)
+
 legacy_player("CheckAnimated", "Animated", "7c2175be991e849509dd29cd12ee3719", 4, 0)
 legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
 legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)

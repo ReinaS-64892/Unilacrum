@@ -229,25 +229,29 @@ public sealed class UfbxBackend : IModelImportBackend
             }
             if (animation.Legacy && animation.LegacyGeneration is 1 or 2 or 3)
             {
-                // Older Legacy modes attach the renderer to the skeleton root. The
-                // original mesh node still owns its per-object animation clips.
-                var objects = result.Nodes.ToDictionary(n => n.Id);
-                foreach (var node in nodes)
+                // Only a single skin moves to its skeleton root. Count instances,
+                // not distinct meshes or skeletons. Clips stay on the source node.
+                var skins = result.Nodes.Where(n => n.Deformation?.RootBoneId != null).Take(2).ToArray();
+                if (skins.Length == 1)
                 {
-                    if (node.Mesh < 0 || meshes[node.Mesh].Skin is not { } skin) continue;
-                    var source = objects[Id(node.Index)];
-                    var target = objects[Id(skin.Root)];
-                    if (source == target || target.MeshId.Length != 0) continue;
-                    target.MeshId = source.MeshId;
-                    target.SetMaterials(source.MaterialIds);
-                    target.RendererEnabled = source.RendererEnabled;
+                    var source = skins[0];
                     var deformation = source.Deformation!;
-                    target.SetDeformation(deformation.Bones, deformation.Influences, deformation.Frames, null, deformation.Renderer);
-                    source.SetDeformation([], [], []);
-                    source.MeshId = "";
-                    source.SetMaterials([]);
-                    rendererTargets.Add(source.Id, target.Id);
-                    if (lodNodes.ContainsKey(node.Index)) lodNodes[node.Index] = target;
+                    var target = result.Nodes.Single(n => n.Id == deformation.RootBoneId);
+                    if (target.Deformation == null)
+                    {
+                        target.RetainedMeshFilterId = target.MeshId;
+                        target.MeshCollider = false;
+                        target.MeshId = source.MeshId;
+                        target.SetMaterials(source.MaterialIds);
+                        target.RendererEnabled = source.RendererEnabled;
+                        target.SetDeformation(deformation.Bones, deformation.Influences, deformation.Frames, null, deformation.Renderer);
+                        source.SetDeformation([], [], []);
+                        source.MeshId = "";
+                        source.SetMaterials([]);
+                        rendererTargets.Add(source.Id, target.Id);
+                        foreach (int key in lodNodes.Keys.Where(k => lodNodes[k] == source).ToArray())
+                            lodNodes[key] = target;
+                    }
                 }
             }
             if (animation.Constraints) ReadConstraints();
@@ -1638,8 +1642,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 item.SetStaticBlendShapes(geometry.Frames, settings.MeshBounds);
                 return;
             }
-            var root = geometry.Skin == null || animation.Legacy && animation.LegacyGeneration < 4
-                ? null : Id(geometry.Skin.Root);
+            var root = geometry.Skin == null ? null : Id(geometry.Skin.Root);
             item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames, root, settings);
         }
 

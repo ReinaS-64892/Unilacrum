@@ -221,6 +221,7 @@ public static class AnimatedProbe
         var names = Enumerable.Range(0, 7).SelectMany(i => Enumerable.Range(0, 5).Select(j => $"LegacyRig{i}{j}"));
         foreach (var name in names.Concat(Enumerable.Range(0, 7).Select(i => $"LegacyBounds{i}"))
             .Concat(Enumerable.Range(0, 16).Select(i => $"LegacySkin{i}"))
+            .Concat(Enumerable.Range(0, 20).Select(i => $"LegacyPair{i}"))
             .Concat(new[] { "CheckAnimated", "CheckSample", "CheckLightOnly" }))
         {
             var root = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
@@ -261,6 +262,9 @@ public static class AnimatedProbe
             {
                 result.BindLegacyClips(clips);
                 var model = result.Roots.Single();
+                if (root.GetComponentsInChildren<Renderer>(true).Length != model.GetComponentsInChildren<Renderer>(true).Length ||
+                    root.GetComponentsInChildren<MeshFilter>(true).Length != model.GetComponentsInChildren<MeshFilter>(true).Length)
+                    throw new InvalidDataException(name + " Legacy renderer or filter count");
                 foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     var rebuilt = model.GetComponentsInChildren<SkinnedMeshRenderer>(true).Single(r => r.name == skin.name);
@@ -273,8 +277,14 @@ public static class AnimatedProbe
                 foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
                 {
                     var mesh = filter.sharedMesh;
-                    if (mesh.blendShapeCount == 0) continue;
                     var target = model.GetComponentsInChildren<MeshFilter>(true).Single(f => f.name == filter.name);
+                    if (filter.GetComponent<SkinnedMeshRenderer>())
+                    {
+                        if (!target.GetComponent<SkinnedMeshRenderer>() || target.GetComponent<MeshRenderer>() ||
+                            mesh.bounds != target.sharedMesh.bounds || mesh.name != target.sharedMesh.name)
+                            throw new InvalidDataException(name + " retained MeshFilter");
+                    }
+                    if (mesh.blendShapeCount == 0) continue;
                     var copyMesh = target.sharedMesh;
                     if (!target.GetComponent<MeshRenderer>() || target.GetComponent<SkinnedMeshRenderer>() ||
                         copyMesh.bindposeCount != 0 || copyMesh.blendShapeCount != mesh.blendShapeCount ||
