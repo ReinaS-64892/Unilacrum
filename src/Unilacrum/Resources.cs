@@ -110,7 +110,7 @@ namespace Unilacrum
         public float Opacity { get; }
         public ResourceReference? External { get; }
 
-        internal SceneMaterial(Wire.Material data)
+        internal SceneMaterial(Wire.Material data, bool allowHdr = false)
         {
             Id = data.Id;
             Textures = Array.AsReadOnly(data.Textures.Select(SceneTextureBinding.FromWire).ToArray());
@@ -127,7 +127,7 @@ namespace Unilacrum
             var rgb = data.BaseColor;
             if (rgb.Count != 3) throw new InvalidDataException($"Expected RGB on '{Id}'.");
             foreach (float channel in rgb)
-                if (!(channel >= 0 && channel <= 1))
+                if (!float.IsFinite(channel) || channel < 0 || (!allowHdr && channel > 1))
                     throw new InvalidDataException($"Invalid RGB on '{Id}'.");
             BaseColor = new Vector3(rgb[0], rgb[1], rgb[2]);
         }
@@ -160,7 +160,7 @@ namespace Unilacrum
             }
             foreach (var mat in Data.Materials)
             {
-                Register(materials, mat.Id, new SceneMaterial(mat));
+                Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
                 if ((mat.Textures.Count != 0 || mat.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
                 if (mat.External != null && Manifest.Minor < 11) Manifest.Minor = 11;
             }
@@ -237,12 +237,23 @@ namespace Unilacrum
             AddMaterial(id, baseColor, Array.Empty<SceneTextureBinding>());
 
         public SceneMaterial AddMaterial(string id, Vector3 baseColor,
-            IEnumerable<SceneTextureBinding> textures, float opacity = 1)
+            IEnumerable<SceneTextureBinding> textures, float opacity = 1) =>
+            AddMaterialCore(id, baseColor, textures, opacity, false);
+
+        /// <summary>Accepts finite, non-negative RGB including values above one. Opacity remains normalized.</summary>
+        public SceneMaterial AddHdrMaterial(string id, Vector3 baseColor,
+            IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1) =>
+            AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true);
+
+        private SceneMaterial AddMaterialCore(string id, Vector3 baseColor,
+            IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
             if (opacity != 1) data.Opacity = opacity;
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
-            var mat = Register(materials, id, new SceneMaterial(data));
+            var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (Manifest.Minor < 39 && (baseColor.X > 1 || baseColor.Y > 1 || baseColor.Z > 1))
+                Manifest.Minor = 39;
             if ((data.Textures.Count != 0 || data.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
             Data.Materials.Add(data);
             if (Manifest.Minor < 1) Manifest.Minor = 1;

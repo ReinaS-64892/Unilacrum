@@ -48,7 +48,7 @@ public static class BundleSmoke
             {
                 var models = new List<string>
                 {
-                    "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
+                    "Stand", "Colored", "Multi", "MatMode2Hdr", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
                 };
                 models.AddRange(Fixtures.Skinned);
                 report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
@@ -177,7 +177,7 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, Capture(root, asset));
                 if (fixture == "Room") RoomFixture.Check(root);
-                if (fixture is "Colored" or "Multi" or "ColliderMulti")
+                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "ColliderMulti")
                 {
                     var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
                     TriangleFixture.VerifyCollider(original, fixture == "ColliderMulti");

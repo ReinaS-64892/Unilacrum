@@ -281,6 +281,42 @@ public class ResourceTests
     }
 
     [Fact]
+    public void HdrColorOnlyRequiresNewMinorWhenAChannelExceedsOne()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Triangle");
+        node.MeshId = scene.AddMesh("mesh", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddHdrMaterial("white", Vector3.One).Id;
+        using var ordinary = new MemoryStream();
+        ScenePackage.Write(ordinary, scene);
+        ReadPackage(ordinary, 1);
+        var color = new Vector3(2, .25f, 1.125f);
+        node.MaterialId = scene.AddHdrMaterial("bright", color, opacity: .5f).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 39);
+        Assert.Equal(color, copy.Materials["bright"].BaseColor);
+        Assert.Equal(.5f, copy.Materials["bright"].Opacity);
+        foreach (float invalid in new[] { -1f, float.PositiveInfinity, float.NegativeInfinity, float.NaN })
+            Assert.Throws<InvalidDataException>(() => copy.AddHdrMaterial("bad", new Vector3(invalid, 1, 1)));
+        Assert.Throws<InvalidDataException>(() => copy.AddHdrMaterial("bad", color, opacity: 2));
+        Assert.Throws<InvalidDataException>(() => copy.AddMaterial("bad", color));
+        Assert.False(copy.Materials.ContainsKey("bad"));
+
+        // Before 1.39 the same payload was invalid. Keep rejecting it even
+        // when a package contains valid mesh and material references.
+        bytes.Position = 0;
+        using (var archive = new ZipArchive(bytes, ZipArchiveMode.Update, leaveOpen: true))
+        using (var manifest = archive.GetEntry("manifest.pb")!.Open())
+        {
+            manifest.Position = 3;
+            manifest.WriteByte(38);
+        }
+        bytes.Position = 0;
+        Assert.Throws<InvalidDataException>(() => ScenePackage.Read(bytes));
+    }
+
+    [Fact]
     public void InvalidDataCannotBeRegistered()
     {
         var scene = new SceneDocument();

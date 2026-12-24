@@ -183,7 +183,7 @@ namespace Unilacrum.Yaml
                     scene.AddMesh(mesh.Id, vertices, indices, normals, tangents, colors, uv0,
                         subMeshes.Length == 1 ? null : subMeshes, additionalUvs);
                 }
-                foreach (var mat in pendingMaterials) scene.AddMaterial(mat.Key, mat.Value);
+                foreach (var mat in pendingMaterials) scene.AddHdrMaterial(mat.Key, mat.Value);
                 node.MeshId = mesh.Id;
                 node.SetMaterials(materialIds);
                 return null;

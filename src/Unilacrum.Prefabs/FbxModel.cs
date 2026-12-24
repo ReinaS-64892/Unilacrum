@@ -146,7 +146,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     int index = importMaterials ? mesh.MaterialIndex : 0;
                     if ((uint)index >= (uint)colors.Length) throw new InvalidDataException("Invalid model material index.");
                     var materialId = FormattableString.Invariant($"material-{index}");
-                    if (materials.Add(index)) result.AddMaterial(materialId, colors[index]);
+                    if (materials.Add(index)) result.AddHdrMaterial(materialId, colors[index]);
                     materialIds.Add(materialId);
                 }
                 item.MeshId = meshId;

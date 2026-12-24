@@ -54,7 +54,7 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
             throw new InvalidDataException("Missing camera or light: " + fixture);
         scenes.Add(imported);
     }
-    foreach (string fixture in new[] { "Colored", "Multi", "ColliderMulti" })
+    foreach (string fixture in new[] { "Colored", "Multi", "MatMode2Hdr", "ColliderMulti" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
         var imported = ScenePackage.Read(file);

@@ -254,7 +254,7 @@ message Mesh {
 }
 message Material {
   string id = 1;
-  repeated float base_color = 2; // opaque RGB, each channel in [0, 1]
+  repeated float base_color = 2; // RGB in [0, 1]. Since 1.39, finite values above 1 are also allowed.
   // 1.11. An external material replaces the embedded RGB.
   External external = 3;
   repeated TextureBinding textures = 4;

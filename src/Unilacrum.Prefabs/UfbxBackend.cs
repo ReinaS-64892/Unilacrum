@@ -228,7 +228,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 color = bindings.Any(b => b.Property == "DiffuseColor")
                     ? Vector3.One : new Vector3(rgba[0], rgba[1], rgba[2]);
             }
-            string id = result.AddMaterial($"material-{index}", color, bindings, opacity).Id;
+            string id = result.AddHdrMaterial($"material-{index}", color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;
         }

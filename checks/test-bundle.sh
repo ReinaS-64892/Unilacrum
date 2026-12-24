@@ -27,6 +27,8 @@ if [[ ${2:-} == ufbx ]]; then
     python3 checks/FbxFixtures/create.py "$work/fbx"
     python3 checks/FbxFixtures/colored.py "$work/fbx/Sample.fbx" "$work/fbx/Colored.fbx"
     python3 checks/FbxFixtures/multi.py "$work/fbx/Colored.fbx" "$work/fbx/Multi.fbx"
+    python3 checks/FbxFixtures/material_modes.py "$work/fbx"
+    cp "$work/fbx/MatMode2Hdr.fbx"{,.meta} "$p/Assets/"
     python3 checks/FbxFixtures/textured.py "$work/fbx"
     cp "$work/fbx/"{Textured.fbx,Grid.png} "$p/Assets/"
     cp checks/FbxFixtures/Stand.fbx{,.meta} "$p/Assets/"
@@ -80,7 +82,7 @@ META
     python3 checks/FbxFixtures/cameras.py "$work/fbx"
     python3 checks/FbxFixtures/lights.py "$work/fbx"
     cp "$work/fbx/"{Cam.fbx,SimpleCam.fbx,SimpleCam.fbx.meta,Lamp.fbx,LampLimits.fbx} "$p/Assets/"
-    for model in Cam SimpleCam Lamp LampLimits Textured Colored Multi ColliderMulti "${skinned[@]}"; do
+    for model in Cam SimpleCam Lamp LampLimits Textured Colored Multi MatMode2Hdr ColliderMulti "${skinned[@]}"; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi

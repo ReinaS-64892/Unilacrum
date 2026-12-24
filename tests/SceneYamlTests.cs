@@ -26,6 +26,20 @@ public class SceneYamlTests
         return scene;
     }
 
+    [Fact]
+    public void OpaqueHdrMaterialSurvivesPrefabYaml()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Triangle");
+        node.MeshId = scene.AddMesh("mesh", [Vector3.Zero, Vector3.UnitY, Vector3.UnitX], [0, 1, 2]).Id;
+        var rgb = new Vector3(2, .5f, 1.25f);
+        node.MaterialId = scene.AddHdrMaterial("bright", rgb).Id;
+        var assets = SceneYaml.Export(scene, "Root.prefab");
+        var result = SceneYaml.Import(assets[0].Content, new ReferenceIndex(assets));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(rgb, Assert.Single(result.Document.Materials.Values).BaseColor);
+    }
+
     [Theory]
     [InlineData("Root.prefab")]
     [InlineData("Root.unity")]
