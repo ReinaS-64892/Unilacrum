@@ -628,6 +628,11 @@ public static class DeformedProbe
         VerifyWeld("CalcNormalGroups", 4);
         VerifyWeld("CalcNormalHardGroups", 6);
         VerifyWeld("CalcNormalMissing", 4);
+        VerifyWeld("CalcNormalFanLegacy", 7, 3);
+        VerifyWeld("CalcNormalFanSharp", 9, 3);
+        VerifyWeld("CalcNormalFanChain", 5, 3);
+        VerifyWeld("CalcNormalFanPoint", 7, 3);
+        VerifyWeld("CalcNormalFanSplit", 5, 3);
         VerifyWeld("Seam", 5);
         VerifyWeld("NearUV", 4);
         VerifyWeld("FarUV", 5);

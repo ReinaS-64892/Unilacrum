@@ -108,9 +108,23 @@ tilted = (root / "Weld.fbx").read_text().replace("100,100,0", "150,120,100")
 cases = [(str(mode), mode, 0, 80) for mode in range(5)]
 cases += [("Sharp", 4, 2, 10), ("None", 4, 3, 80), ("NoGroups", 4, 1, 80),
           ("Groups", 4, 1, 10), ("Missing", 4, 0, 80), ("HardGroups", 4, 0, 80)]
+
+# Adjacent face angles are 36.87 degrees, but the outer faces differ by 50.21.
+fan = (root / "Weld.fbx").read_text()
+fan = fan.replace("Vertices: *12", "Vertices: *15").replace("100,0,0,0,100,0,100,100,0", "100,0,75,0,100,0,-100,0,0,0,-100,75")
+fan = fan.replace("PolygonVertexIndex: *6", "PolygonVertexIndex: *9").replace("0,1,-3,2,1,-4", "0,1,-3,0,2,-4,0,3,-5")
+fan = fan.replace("Normals: *18", "Normals: *27").replace("0,0,1," * 5+"0,0,1", "0,0,1," * 8+"0,0,1")
+fan = fan.replace("0,0,1,0,0,1,1,1,0.25,1", "0,0,1,0,0,1,-1,0,0,-1").replace("UVIndex: *6", "UVIndex: *9").replace("0,1,2,2,1,3", "0,1,2,0,2,3,0,3,4")
+cases += [("FanLegacy", 0, 2, 40), ("FanSharp", 4, 2, 20), ("FanChain", 4, 2, 40),
+          ("FanPoint", 4, 2, 60), ("FanSplit", 4, 2, 40)]
 for index, (suffix, mode, smoothing, angle) in enumerate(cases):
     model = root / f"CalcNormal{suffix}.fbx"
-    text = tilted
+    text = fan if suffix.startswith("Fan") else tilted
+    if suffix in ("FanPoint", "FanSplit"):
+        # Duplicate the endpoint of one edge, then optionally move it off the edge.
+        y = 120 if suffix == "FanPoint" else 100
+        text = text.replace("Vertices: *15", "Vertices: *18").replace("0,-100,75", f"0,-100,75,0,{y},0")
+        text = text.replace("0,2,-4", "0,5,-4")
     if suffix in ("Groups", "HardGroups"):
         text = text.replace("        Layer: 0 {", """        LayerElementSmoothing: 0 {
             Version: 102

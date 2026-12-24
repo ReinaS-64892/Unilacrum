@@ -779,6 +779,44 @@ public sealed class UfbxBackend : IModelImportBackend
             return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, channels, frames);
         }
 
+        // A chain of smooth edges joins all incident corners, even if the two
+        // end faces exceed the angle limit. A shared position alone is insufficient.
+        void JoinSmoothEdges(Vector3[] positions, List<int> indices, int[] groups)
+        {
+            int Root(int i)
+            {
+                while (i != groups[i])
+                {
+                    groups[i] = groups[groups[i]];
+                    i = groups[i];
+                }
+                return i;
+            }
+
+            var edges = new Dictionary<(Vector3, Vector3), (int From, int To, Vector3 Normal)>();
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                var cross = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+                if (cross.LengthSquared() == 0) continue;
+                var normal = Vector3.Normalize(cross);
+                for (int k = 0; k < 3; k++)
+                {
+                    if (edges.Remove((positions[b], positions[a]), out var other))
+                    {
+                        if (Vector3.Dot(normal, other.Normal) >= smoothingCosine)
+                        {
+                            groups[Root(a)] = Root(other.To);
+                            groups[Root(b)] = Root(other.From);
+                        }
+                    }
+                    else edges.TryAdd((positions[a], positions[b]), (a, b, normal));
+                    (a, b, c) = (b, c, a);
+                }
+            }
+            for (int i = 0; i < groups.Length; i++) groups[i] = Root(i);
+        }
+
         void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
         {
             var groups = new int[ns.Length];
@@ -788,7 +826,8 @@ public sealed class UfbxBackend : IModelImportBackend
             if (mapping < 0) throw new InvalidDataException("Invalid FBX smoothing groups.");
             if (mapping == 0)
                 for (int i = 0; i < groups.Length; i++) groups[i] = i;
-            bool byAngle = legacy || smoothingSource == "2" || (mapping == 0 && smoothingSource == "0");
+            if (!legacy && mapping == 0 && smoothingSource is "0" or "2")
+                JoinSmoothEdges(positions, indices, groups);
             var sums = new Vector3[groups.Length];
             for (int i = 0; i < indices.Count; i += 3)
             {
@@ -809,10 +848,9 @@ public sealed class UfbxBackend : IModelImportBackend
                     (a, b, c) = (b, c, a);
                 }
             }
-            // Compare directions before averaging. Coincident control points can
-            // share a normal even when UV seams require distinct render vertices.
+            // Legacy compares each corner with every coincident corner independently.
             var heads = new Dictionary<Vector3, int>();
-            if (byAngle)
+            if (legacy)
             {
                 for (int i = 0; i < ns.Length; i++)
                 {
@@ -824,7 +862,7 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < ns.Length; i++)
             {
                 Vector3 sum = default;
-                if (byAngle)
+                if (legacy)
                 {
                     if (sums[i].LengthSquared() == 0) continue;
                     var direction = Vector3.Normalize(sums[i]);
