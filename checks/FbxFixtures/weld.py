@@ -82,3 +82,15 @@ hand = hand.replace("0,1,2,2,1,3", "0,1,2,0,3,1")
 (root / "Opposite.fbx").write_text(source[:start] + hand + source[end:])
 (root / "Degenerate.fbx").write_text(source[:start] + hand.replace("1,1,0.25,1", "1,0,0.25,1") + source[end:])
 (root / "Collapsed.fbx").write_text(source[:start] + hand.replace("0,1,2,0,3,1", "0,0,0,0,0,0") + source[end:])
+
+# Disabling weld still shares corners within a control point.
+for i, source_name in enumerate(("Weld", "NearUV", "Seam", "Mirror")):
+    path = root / f"Unmerged{source_name}.fbx"
+    path.write_text((root / f"{source_name}.fbx").read_text())
+    path.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 95ba73edc61a46e68c51bed1101a2a0{i}
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    weldVertices: 0
+""")

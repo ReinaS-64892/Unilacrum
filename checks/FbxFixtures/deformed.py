@@ -91,7 +91,11 @@ objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
 '''
 # Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
 # Arm and Body are children of Rig, and Tip is a child of Arm.
-if flex != "Weights":
+duplicates = ("Joined", "Filtered", "DifferentSkin", "DifferentShape")
+if flex in ("Filtered", "DifferentSkin"):
+    weight = "0.00001" if flex == "Filtered" else "0.1"
+    objects += cluster(911, "Arm", 300, "0,1,4", f"1,0.5,{weight}")
+elif flex != "Weights":
     objects += cluster(911, "Arm", 300, "0,1", "1,0.5")
 if flex == "Weights":
     # Six influences, one tiny secondary weight, and an unweighted point.
@@ -101,7 +105,7 @@ if flex == "Weights":
         objects += f'    Model: {10+i}, "Model::Joint{i}", "LimbNode" {{\n        Version: 232\n    }}\n'
         objects += f'    NodeAttribute: {950+i}, "NodeAttribute::Joint{i}", "LimbNode" {{\n        TypeFlags: "Skeleton"\n    }}\n'
         objects += cluster(913+i, f"Joint{i}", 300, "0", weight)
-elif flex == "Split":
+elif flex == "Split" or flex in duplicates:
     objects += cluster(912, "Tip", 600, "1,2,3,4", "0.5,1,1,1")
 elif flex:
     objects += cluster(912, "Tip", 600, "1,2,3", "0.5,1,1")
@@ -162,8 +166,14 @@ if flex == "Weights":
         links += f'    C: "OO",{950+i},{10+i}\n    C: "OO",{10+i},2\n    C: "OO",{10+i},{913+i}\n    C: "OO",{913+i},910\n'
     text = replace_once(text, "Connections:  {\n", "Connections:  {\n" + links)
 elif flex:
-    text = replace_once(text, "a: 2\n", "a: 1\n")
-    if flex in ("Slide", "Split", "Authored"):
+    if flex != "DifferentShape":
+        text = replace_once(text, "a: 2\n", "a: 1\n")
+    if flex in duplicates:
+        # The second face uses a distinct control point coinciding with point 2.
+        text = replace_once(text, "Vertices: *12", "Vertices: *15")
+        text = replace_once(text, "0,100,0,100,100,0", "0,100,0,100,100,0,0,100,0")
+        text = replace_once(text, "0,1,-3,2,1,-4", "0,1,-3,4,1,-4")
+    if flex in ("Slide", "Split", "Authored") or flex in duplicates:
         text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")
     if flex in ("Tiny", "Above"):
         x = "0.000001" if flex == "Tiny" else "0.00000101"

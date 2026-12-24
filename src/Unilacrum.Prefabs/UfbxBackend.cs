@@ -677,10 +677,12 @@ public sealed class UfbxBackend : IModelImportBackend
 
             // Compute tangent directions before rounding coordinates to Unity units.
             for (int i = 0; i < positions.Length; i++) positions[i] *= scale;
-            if (weld || perCorner != null)
             {
-                // Skin and shape data remain indexed by the original control point.
-                bool deformed = info[4] > 0 || info[5] > 0;
+                // Distinct FBX control points may share a rendered vertex only if all
+                // retained deformations agree. Keep the first point for later frame reads.
+                bool SameDeformation(int a, int b) => a == b ||
+                    ((info[4] == 0 || SameSkin(m, a, b)) &&
+                     (info[5] == 0 || ul_same_shapes(scene, m, a, b, importShapeNormals ? 1 : 0) == 1));
                 var heads = new Dictionary<VertexKey, int>();
                 var next = new List<int>();
                 var sources = new List<int>();
@@ -698,11 +700,15 @@ public sealed class UfbxBackend : IModelImportBackend
                         var c = uv[0][indices[k+2]] - a;
                         orientation = Math.Sign(b.X * c.Y - b.Y * c.X);
                     }
-                    int control = !weld ? i : deformed ? corners[i] : -1;
+                    // Disabling weld prevents merging separate control points,
+                    // not sharing continuous corners of the same point.
+                    int control = weld ? -1 : corners[i];
                     var key = new VertexKey(control, positions[i], colors?[i] ?? default, orientation);
                     int head = heads.GetValueOrDefault(key, -1);
                     int index = head;
-                    while (index >= 0 && !SameCorner(i, sources[index], normals ? ns : null, uv, tangent, retained[index]))
+                    while (index >= 0 &&
+                        (!SameCorner(i, sources[index], normals ? ns : null, uv, tangent, retained[index]) ||
+                         !SameDeformation(corners[i], corners[sources[index]])))
                         index = next[index];
                     if (index < 0)
                     {
@@ -811,6 +817,52 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < p.Length; i++) result[i] = Tangent(n[i], u[i], v[i]);
         }
 
+        // Reuse raw buffers for both weld comparisons and the final scene weights.
+        int[] weightBones = [];
+        float[] weightValues = [];
+
+        int ReadInfluences(int m, int vertex, Span<(int Bone, float Weight)> output)
+        {
+            int size = ul_weights(scene, m, vertex, weightBones.Length, weightBones, weightValues);
+            if (size < 0) throw new InvalidDataException("Invalid skin control vertex.");
+            if (size > weightBones.Length)
+            {
+                weightBones = new int[size];
+                weightValues = new float[size];
+                if (ul_weights(scene, m, vertex, size, weightBones, weightValues) != size)
+                    throw new InvalidDataException("Invalid influence count.");
+            }
+            // ufbx orders influences by decreasing raw weight. Apply the
+            // importer threshold before normalization, keeping the strongest.
+            double sum = 0;
+            int kept = 0;
+            for (int j = 0; j < size; j++)
+            {
+                if (!float.IsFinite(weightValues[j]) || weightValues[j] < 0) throw new InvalidDataException("Invalid bone weight.");
+                if (j < maxBones && weightValues[j] > 0 && (j == 0 || weightValues[j] >= minWeight))
+                {
+                    sum += weightValues[j];
+                    kept++;
+                }
+            }
+            if (kept == 0)
+            {
+                output[0] = (0, 1);
+                return 1;
+            }
+            for (int j = 0; j < kept; j++)
+                output[j] = (weightBones[j], (float)(weightValues[j] / sum));
+            return kept;
+        }
+
+        bool SameSkin(int mesh, int a, int b)
+        {
+            Span<(int, float)> left = stackalloc (int, float)[maxBones];
+            Span<(int, float)> right = stackalloc (int, float)[maxBones];
+            int count = ReadInfluences(mesh, a, left);
+            return count == ReadInfluences(mesh, b, right) && left[..count].SequenceEqual(right[..count]);
+        }
+
         void Deform(SceneNode item, int m, Geometry geometry)
         {
             var bones = new List<SceneBone>();
@@ -835,36 +887,12 @@ public sealed class UfbxBackend : IModelImportBackend
                     root = i == 0 ? index : CommonAncestor(root, index);
                 }
 
-                int[] indices = [];
-                float[] values = [];
+                var influences = new (int Bone, float Weight)[maxBones];
                 for (int i = 0; i < geometry.Vertices.Length; i++)
                 {
-                    int vertex = geometry.Vertices[i];
-                    int size = ul_weights(scene, m, vertex, indices.Length, indices, values);
-                    if (size < 0) throw new InvalidDataException("Invalid skin control vertex.");
-                    if (size > indices.Length)
-                    {
-                        indices = new int[size];
-                        values = new float[size];
-                        if (ul_weights(scene, m, vertex, size, indices, values) != size)
-                            throw new InvalidDataException("Invalid influence count.");
-                    }
-                    // ufbx orders influences by decreasing raw weight. Apply the
-                    // importer threshold before normalization, keeping the strongest.
-                    double sum = 0;
-                    int kept = 0;
-                    for (int j = 0; j < size; j++)
-                    {
-                        if (!float.IsFinite(values[j]) || values[j] < 0) throw new InvalidDataException("Invalid bone weight.");
-                        if (j < maxBones && values[j] > 0 && (j == 0 || values[j] >= minWeight))
-                        {
-                            sum += values[j];
-                            kept++;
-                        }
-                    }
-                    if (kept == 0) weights.Add(new SceneInfluence(i, 0, 1));
+                    int kept = ReadInfluences(m, geometry.Vertices[i], influences);
                     for (int j = 0; j < kept; j++)
-                        weights.Add(new SceneInfluence(i, indices[j], (float)(values[j] / sum)));
+                        weights.Add(new SceneInfluence(i, influences[j].Bone, influences[j].Weight));
                 }
             }
             item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root));

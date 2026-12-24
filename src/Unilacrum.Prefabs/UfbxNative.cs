@@ -74,6 +74,9 @@ internal static class UfbxNative
         [Out] int[]? bones, [Out] float[]? weights);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_same_shapes(IntPtr scene, int mesh, int a, int b, int normals);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_shapes(IntPtr scene, int mesh, int deformer);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]

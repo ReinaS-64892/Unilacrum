@@ -615,6 +615,10 @@ public static class DeformedProbe
         AnimatedProbe.Verify();
         VerifyRemap();
         TextureProbe.Verify();
+        VerifyWeld("UnmergedWeld", 4);
+        VerifyWeld("UnmergedNearUV", 4);
+        VerifyWeld("UnmergedSeam", 5);
+        VerifyWeld("UnmergedMirror", 6);
         VerifyWeld("Weld", 4);
         VerifyWeld("Seam", 5);
         VerifyWeld("NearUV", 4);
@@ -829,6 +833,30 @@ public static class DeformedProbe
         const string bakedPath = "Assets/BakeDeformed.fbx";
         Compare(Observe(AssetDatabase.LoadAssetAtPath<GameObject>(bakedPath), bakedPath),
             Observe(bakedCopy.Roots.Single(), "BakeDeformed.ulac"));
+        foreach (var kind in new[] { "Joined", "Filtered", "DifferentSkin", "DifferentShape" })
+        {
+            string path = $"Assets/Flex{kind}.fbx";
+            var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(path), path);
+            int count = kind == "Joined" || kind == "Filtered" ? 4 : 5;
+            if (reference.positions.Length != count)
+                throw new InvalidDataException($"Unexpected reference vertex count for {kind}.");
+            using var input = File.OpenRead($"Flex{kind}.ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            Compare(reference, Observe(copy.Roots.Single(), path));
+        }
+        using (var input = File.OpenRead("Separate.ulac"))
+        using (var copy = UnityScene.Export(ScenePackage.Read(input)))
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Separate.fbx");
+            foreach (var model in new[] { source, copy.Roots.Single() })
+            {
+                var mesh = model.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh;
+                if (mesh.vertexCount != 5 || mesh.vertices.Distinct().Count() != 4 ||
+                    mesh.triangles.Distinct().Count() != 5)
+                    throw new InvalidDataException("Expected separate control points with weld disabled.");
+            }
+        }
+        Debug.Log("DEFORMED_WELD_OK");
         foreach (var kind in new[] { "Slide", "Out", "Split", "Authored", "Zero", "Missing", "NoTangents", "Tiny", "Above" })
         {
             string source = $"Assets/Flex{kind}.fbx";
@@ -966,6 +994,12 @@ public static class DeformedProbe
                     actual.blendShapes[0].frames[0].deltaTangents[index]) <= Tolerance &&
                     Vector3.Distance(expected.blendShapes[0].frames[0].deltaNormals[vertex],
                         actual.blendShapes[0].frames[0].deltaNormals[index]) <= Tolerance).ToArray();
+            if (matches.Length > 1)
+                matches = matches.Where(index => Enumerable.Range(0, boneMap.Length).All(bone =>
+                    Mathf.Abs(WeightForBone(expected.boneWeights[vertex], bone, boneMap.Length) -
+                        WeightForBone(actual.boneWeights[index], boneMap[bone], boneMap.Length)) <= Tolerance) &&
+                    expected.blendShapes.Zip(actual.blendShapes, (a, b) =>
+                        Vector3.Distance(a.frames[0].deltaVertices[vertex], b.frames[0].deltaVertices[index]) <= Tolerance).All(x => x)).ToArray();
             if (matches.Length != 1 || !used.Add(matches[0]))
                 throw new InvalidDataException($"No unique matching vertex for base position {position}.");
             int actualIndex = vertexMap[vertex] = matches[0];

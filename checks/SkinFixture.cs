@@ -24,12 +24,24 @@ static class SkinFixture
             var vertices = mesh.vertices;
             bool hasShape = prefab.name != "VisibilityOnlySkin";
             bool hasBones = prefab.name != "VisibilityOnlyShape";
+            int expectedVertices = prefab.name switch
+            {
+                "Joined" => 4,
+                "DifferentSkin" or "DifferentShape" => 5,
+                _ => 3
+            };
             if (!renderer.enabled ||
-                (renderer.rootBone != null) != hasBones || vertices.Length != 3 || mesh.blendShapeCount != (hasShape ? 1 : 0) ||
+                (renderer.rootBone != null) != hasBones || vertices.Length != expectedVertices || mesh.blendShapeCount != (hasShape ? 1 : 0) ||
                 matrices.Length != bones.Length || bones.Any(b => !b || !b.IsChildOf(instance.transform)))
                 throw new InvalidDataException("Incomplete skinned renderer in " + asset);
+            var counts = mesh.GetBonesPerVertex();
+            // Break position ties with the attributes that split the duplicate control points.
+            var motion = new Vector3[vertices.Length];
+            if (prefab.name == "DifferentShape")
+                mesh.GetBlendShapeFrameVertices(0, 0, motion, null, null);
             int[] order = Enumerable.Range(0, vertices.Length).OrderBy(i => vertices[i].x)
-                .ThenBy(i => vertices[i].y).ThenBy(i => vertices[i].z).ToArray();
+                .ThenBy(i => vertices[i].y).ThenBy(i => vertices[i].z)
+                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y).ToArray();
             var jointOrder = Enumerable.Range(0, bones.Length).OrderBy(i => bones[i].name, StringComparer.Ordinal).ToArray();
             var names = new List<string> { prefab.name, renderer.name, renderer.rootBone ? renderer.rootBone.name : "" };
             var poses = new List<float>();
@@ -38,7 +50,6 @@ static class SkinFixture
                 names.Add(bones[i].name);
                 for (int k = 0; k < 16; k++) poses.Add(matrices[i][k]);
             }
-            var counts = mesh.GetBonesPerVertex();
             var weights = mesh.GetAllBoneWeights();
             var sizes = new List<int>();
             var values = new List<float>();
@@ -74,9 +85,9 @@ static class SkinFixture
             for (int frame = 0; frame < frames; frame++)
             {
                 shapes.Add(mesh.GetBlendShapeFrameWeight(0, frame));
-                var dv = new Vector3[3];
-                var dn = new Vector3[3];
-                var dt = new Vector3[3];
+                var dv = new Vector3[vertices.Length];
+                var dn = new Vector3[vertices.Length];
+                var dt = new Vector3[vertices.Length];
                 mesh.GetBlendShapeFrameVertices(0, frame, dv, dn, dt);
                 Append(shapes, dv); Append(shapes, dn); Append(shapes, dt);
             }

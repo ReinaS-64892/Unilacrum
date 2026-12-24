@@ -82,7 +82,7 @@ if [[ $backend == ufbx ]]; then
     for polygon in "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
         import_model "$polygon" "$p/$(basename "$polygon" .fbx).ulac"
     done
-    for name in Weld Seam NearUV FarUV NearNormal FarNormal Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
+    for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam NearUV FarUV NearNormal FarNormal Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"
@@ -131,7 +131,7 @@ META
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
     done
-    for shape in Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
+    for shape in Joined Filtered DifferentSkin DifferentShape Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         case "$shape" in
             Authored) suffix=5;;
@@ -157,6 +157,16 @@ META
         fi
         import_model "$p/Assets/Flex$shape.fbx" "$p/Flex$shape.ulac"
     done
+    cp "$p/Assets/FlexJoined.fbx" "$p/Assets/Separate.fbx"
+    cat > "$p/Assets/Separate.fbx.meta" <<META
+fileFormatVersion: 2
+guid: 95ba73edc61a46e68c51bed1101a2a04
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    weldVertices: 0
+META
+    import_model "$p/Assets/Separate.fbx" "$p/Separate.ulac"
     for mode in NoNormals NoShapes; do
         cp "$p/Assets/FlexSplit.fbx" "$p/Assets/Flex$mode.fbx"
         if [[ $mode == NoNormals ]]; then
@@ -227,6 +237,7 @@ UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/verify.log" -executeMethod "$verify"
 if [[ $backend == ufbx ]]; then
+    grep -F DEFORMED_WELD_OK "$work/verify.log"
     grep -F DEFORMATION_OK "$work/verify.log"
     grep -F HUMAN_SOURCE_OK "$work/verify.log"
     grep -F "HUMAN_MOTION_OK Wave" "$work/verify.log"
