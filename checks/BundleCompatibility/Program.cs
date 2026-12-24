@@ -30,7 +30,13 @@ pivot.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .625f);
 pivot.LocalScale = new Vector3(.5f, 3, 2);
 pivot.Layer = 5;
 pivot.Active = false;
-var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream) };
+var staticShape = new SceneDocument();
+var face = staticShape.CreateGameObject("StaticShape");
+face.MeshId = staticShape.AddMesh("face", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+face.MaterialId = staticShape.AddMaterial("white", Vector3.One).Id;
+face.SetStaticBlendShapes([new SceneBlendFrame("Raise", 100, [Vector3.Zero, Vector3.UnitZ, Vector3.Zero])],
+    new SceneBounds(new Vector3(.5f), new Vector3(.5f)));
+var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream), staticShape };
 if (File.Exists(Path.Combine(work, "input.ulac")))
 {
     using var model = File.OpenRead(Path.Combine(work, "input.ulac"));

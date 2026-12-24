@@ -42,6 +42,8 @@ public static class BundleSmoke
         var report = new Report();
         try
         {
+            foreach (string mode in new[] { "none", "lz4" })
+                VerifyStaticShape(Path.Combine(work, "Bundles", "StaticShape", "unilacrum-" + mode, "staticshape"));
             foreach (var fixture in new[] { "Root", "Pivot", "Hierarchy", "Room" })
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
@@ -70,6 +72,26 @@ public static class BundleSmoke
         }
         if (!report.passed) throw new InvalidDataException("See compatibility.json for differences.");
         Debug.Log("UNILACRUM_BUNDLE_OK " + Application.unityVersion);
+    }
+
+    // This synthetic mesh keeps its morph data on a MeshFilter, as in Legacy mode 0.
+    static void VerifyStaticShape(string path)
+    {
+        var bundle = AssetBundle.LoadFromFile(path);
+        if (!bundle) throw new InvalidDataException("Cannot load static blend shape fixture.");
+        try
+        {
+            var root = bundle.LoadAsset<GameObject>("Assets/StaticShape.prefab");
+            var mesh = root.GetComponent<MeshFilter>().sharedMesh;
+            if (!root.GetComponent<MeshRenderer>() || root.GetComponent<SkinnedMeshRenderer>() ||
+                mesh.bindposeCount != 0 || mesh.blendShapeCount != 1 || mesh.GetBlendShapeName(0) != "Raise" ||
+                mesh.bounds != new Bounds(Vector3.one * .5f, Vector3.one))
+                throw new InvalidDataException("Static blend shape mesh or renderer changed.");
+            var delta = new Vector3[mesh.vertexCount];
+            mesh.GetBlendShapeFrameVertices(0, 0, delta, null, null);
+            if (delta[1] != Vector3.forward) throw new InvalidDataException("Static shape lost its vertex offset.");
+        }
+        finally { bundle.Unload(true); }
     }
 
     // ColliderMulti has two separated triangles. Check both after Unity has
