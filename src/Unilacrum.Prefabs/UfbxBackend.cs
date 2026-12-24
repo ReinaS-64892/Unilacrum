@@ -813,19 +813,35 @@ public sealed class UfbxBackend : IModelImportBackend
                 return i;
             }
 
+            // Pair opposite half-edges in input order. Keep the common single
+            // pending edge inline and allocate a queue only for non-manifold edges.
             var edges = new Dictionary<(Vector3, Vector3), (int From, int To, Vector3 Normal)>();
+            Dictionary<(Vector3, Vector3), Queue<(int, int, Vector3)>>? pending = null;
             foreach (var (a, b, _, cross) in NormalCorners(positions, indices, starts))
             {
                 var normal = Vector3.Normalize(cross);
-                if (edges.Remove((positions[b], positions[a]), out var other))
+                var reverse = (positions[b], positions[a]);
+                if (edges.Remove(reverse, out var other))
                 {
+                    if (pending != null && pending.TryGetValue(reverse, out var queue))
+                    {
+                        edges.Add(reverse, queue.Dequeue());
+                        if (queue.Count == 0) pending.Remove(reverse);
+                    }
                     if (Vector3.Dot(normal, other.Normal) >= smoothingCosine)
                     {
                         groups[Root(a)] = Root(other.To);
                         groups[Root(b)] = Root(other.From);
                     }
                 }
-                else edges.TryAdd((positions[a], positions[b]), (a, b, normal));
+                else
+                {
+                    var key = (positions[a], positions[b]);
+                    if (edges.TryAdd(key, (a, b, normal))) continue;
+                    pending ??= new();
+                    if (!pending.TryGetValue(key, out var queue)) pending.Add(key, queue = new());
+                    queue.Enqueue((a, b, normal));
+                }
             }
             for (int i = 0; i < groups.Length; i++) groups[i] = Root(i);
         }

@@ -158,3 +158,39 @@ ModelImporter:
     normalSmoothingSource: {smoothing}
     normalSmoothAngle: {angle}
 """)
+
+# Three or four faces sharing edge 0-1. A and C run forward, B and D
+# backward. AB and CD pass the 30-degree cutoff, CB does not.
+for index, (order, angle) in enumerate([("ACB", 30), ("CAB", 30), ("ABCD", 30),
+                                        ("ACBD", 30), ("ACDB", 30), ("ACDB", 80)]):
+    points = ["0,0,0", "100,0,0", "0,100,0", "0,-100,40", "0,100,100", "0,-100,-30"]
+    faces = {"A": (0, 1, 2), "B": (1, 0, 3), "C": (0, 1, 4), "D": (1, 0, 5)}
+    count = len(order) * 3
+    vertices = points[:len(order) + 2]
+    polygons = []
+    uvs = []
+    for face in order:
+        a, b, c = faces[face]
+        polygons.extend([a, b, -c - 1])
+        uvs.extend([a, b, 2 + a])
+    text = (root / "Weld.fbx").read_text()
+    text = text.replace("Vertices: *12", f"Vertices: *{3*len(vertices)}")
+    text = text.replace("0,0,0,100,0,0,0,100,0,100,100,0", ",".join(vertices))
+    text = text.replace("PolygonVertexIndex: *6", f"PolygonVertexIndex: *{count}")
+    text = text.replace("0,1,-3,2,1,-4", ",".join(map(str, polygons)))
+    text = text.replace("Normals: *18", f"Normals: *{3*count}")
+    text = text.replace(",".join(["0,0,1"] * 6), ",".join(["0,0,1"] * count))
+    text = text.replace("UVIndex: *6", f"UVIndex: *{count}").replace("0,1,2,2,1,3", ",".join(map(str, uvs)))
+    text = text.replace("1,1,0.25,1", "0,-1,0,1")
+    model = root / f"CalcNormalEdge{order}{angle}.fbx"
+    model.write_text(text)
+    model.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 94aabbbbbbbbbbbbbbbbbbbbbbbb{index:04x}
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    normalImportMode: 1
+    normalCalculationMode: 4
+    normalSmoothingSource: 2
+    normalSmoothAngle: {angle}
+""")

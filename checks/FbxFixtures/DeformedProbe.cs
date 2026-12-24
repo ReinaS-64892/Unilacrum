@@ -633,6 +633,12 @@ public static class DeformedProbe
         VerifyWeld("CalcNormalFanChain", 5, 3);
         VerifyWeld("CalcNormalFanPoint", 7, 3);
         VerifyWeld("CalcNormalFanSplit", 5, 3);
+        VerifyWeld("CalcNormalEdgeACB30", 7, 3);
+        VerifyWeld("CalcNormalEdgeCAB30", 9, 3);
+        VerifyWeld("CalcNormalEdgeABCD30", 8, 4);
+        VerifyWeld("CalcNormalEdgeACBD30", 8, 4);
+        VerifyWeld("CalcNormalEdgeACDB30", 10, 4);
+        VerifyWeld("CalcNormalEdgeACDB80", 8, 4);
         for (int mode = 0; mode <= 4; mode++) VerifyWeld($"QuadNormals{mode}_80", 5, 3);
         VerifyWeld("QuadNormals4_10", 7, 3);
         VerifyWeld("Seam", 5);
