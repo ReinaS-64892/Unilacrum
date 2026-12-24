@@ -12,9 +12,9 @@ namespace Unilacrum.AssetBundle
             SceneDeformation skin, PrefabPlan plan, SceneMesh mesh)
         {
             RendererBase(w, item, enabled);
-            w.Write(0); // Automatic quality
-            w.Write(true); // Update bounds when offscreen, as in UnityScene.Export
-            w.Write(true); // Skinned motion vectors
+            w.Write((int)(skin.Renderer?.Quality ?? SceneSkinQuality.Auto));
+            w.Write(skin.Renderer?.UpdateWhenOffscreen ?? true);
+            w.Write(skin.Renderer?.SkinnedMotionVectors ?? true);
             Align(w, 4);
             Reference(w, item.Mesh);
             w.Write(skin.Bones.Count);
@@ -23,11 +23,19 @@ namespace Unilacrum.AssetBundle
             w.Write(shapes.Length);
             foreach (var group in shapes) w.Write(group.First().Weight);
             Reference(w, skin.RootBoneId == null ? 0 : plan.Nodes[skin.RootBoneId].Transform);
-            var min = mesh.Vertices.Aggregate(Vector3.Min);
-            var max = mesh.Vertices.Aggregate(Vector3.Max);
-            Vector(w, min * .5f + max * .5f);
-            Vector(w, max * .5f - min * .5f);
-            w.Write(true); // Recompute bounds from the pose
+            if (skin.Renderer is { } settings)
+            {
+                Vector(w, settings.LocalBounds.Center);
+                Vector(w, settings.LocalBounds.Extents);
+            }
+            else
+            {
+                var min = mesh.Vertices.DefaultIfEmpty().Aggregate(Vector3.Min);
+                var max = mesh.Vertices.DefaultIfEmpty().Aggregate(Vector3.Max);
+                Vector(w, min * .5f + max * .5f);
+                Vector(w, max * .5f - min * .5f);
+            }
+            w.Write(skin.Renderer == null); // Recompute missing bounds from the pose
             Align(w, 4);
         }
 

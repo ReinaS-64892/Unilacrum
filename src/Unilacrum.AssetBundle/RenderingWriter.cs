@@ -74,7 +74,7 @@ namespace Unilacrum.AssetBundle
         {
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
-            bool transparent = material.Opacity < 1;
+            bool transparent = material.IsTransparent;
             w.Write(1); w.Write(textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue ? 46L : 10755L); // Built-in Standard or Unlit/Color
             w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
@@ -127,13 +127,13 @@ namespace Unilacrum.AssetBundle
         static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin = null)
         {
             var vertices = mesh.Vertices;
-            int width = vertices.Count > ushort.MaxValue ? 4 : 2;
+            int width = mesh.Uses32BitIndices ? 4 : 2;
             void Bounds(Vector3 min, Vector3 max)
             {
                 Vector(w, min * .5f + max * .5f);
                 Vector(w, max * .5f - min * .5f);
             }
-            Text(w, mesh.Id);
+            Text(w, mesh.Name);
             w.Write(mesh.SubMeshIndexCounts.Count);
             int start = 0;
             foreach (int count in mesh.SubMeshIndexCounts)
@@ -158,7 +158,7 @@ namespace Unilacrum.AssetBundle
                 start += count;
             }
             var influences = WriteDeformation(w, mesh, skin);
-            w.Write(new byte[] { 0, 1, 1, 1 }); // Uncompressed, CPU readable
+            w.Write(new byte[] { 0, mesh.IsReadable ? (byte)1 : (byte)0, 1, 1 }); // Uncompressed
             w.Write(width == 4 ? 1 : 0);
             w.Write(checked(mesh.Triangles.Count * width));
             foreach (int index in mesh.Triangles)
@@ -185,7 +185,7 @@ namespace Unilacrum.AssetBundle
                 stride += 4 * dimension;
             }
             w.Write(checked(vertices.Count * stride));
-            var low = vertices[0];
+            var low = vertices.Count == 0 ? Vector3.Zero : vertices[0];
             var high = low;
             void Four(Vector4 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); w.Write(v.W); }
             for (int i = 0; i < vertices.Count; i++)
@@ -209,7 +209,12 @@ namespace Unilacrum.AssetBundle
                 }
             }
             w.Write(new byte[5 * 20 + 5 * 12 + 4]); // Empty packed channels and UV info
-            Bounds(low, high);
+            if (skin?.Renderer is { } settings)
+            {
+                Vector(w, settings.MeshBounds.Center);
+                Vector(w, settings.MeshBounds.Extents);
+            }
+            else Bounds(low, high);
             w.Write(0); w.Write(30); // Usage and cooking options
             w.Write(0L); // No baked collision meshes
             w.Write(1f); w.Write(1f); // UV metrics
