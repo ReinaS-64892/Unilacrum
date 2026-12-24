@@ -58,3 +58,27 @@ ModelImporter:
   meshes:
     importPhysicalCameras: 0
 """)
+
+# ModelImporter corrects clipping planes in Unity units after model scaling.
+for index, (name, near, far, focal, fov, focus) in enumerate([
+        ("Reverse", 500, 10, 1, 170, 12), ("Close", 23, 23.1, 60, 60, 321),
+        ("Negative", -10, -20, 10, 0, 0), ("Small", 0.9, 100, 60, 60, 1),
+        ("Tiny", 0.05, 0.1, 0.05, 179.5, 0.01), ("Wide", 0, 0, 0.1, 185, 321),
+        ("Zero", 0, 0, 0, 0, 0), ("NegLens", 1, 50, -10, -10, -10)]):
+    text = data
+    for prop, before, after in [("NearPlane", 23, near), ("FarPlane", 34567, far),
+                                 ("FocalLength", 60, focal), ("FieldOfView", 55, fov),
+                                 ("FocusDistance", 321, focus)]:
+        prefix = f'P: "{prop}", ' + ('"Number", "", "A",' if prop in ("FocalLength", "FieldOfView")
+                                    else '"double", "Number", "",')
+        assert text.count(prefix + str(before) + "\n") == 5
+        text = text.replace(prefix + str(before) + "\n", prefix + str(after) + "\n")
+    (root / f"CamLimit{name}.fbx").write_text(text)
+    (root / f"CamLimitSimple{name}.fbx").write_text(text)
+    (root / f"CamLimitSimple{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 46af78b414644221b007b32554caf22{index}
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    importPhysicalCameras: 0
+""")

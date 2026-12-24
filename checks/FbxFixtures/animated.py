@@ -49,14 +49,12 @@ directory = Path(sys.argv[1])
 
 
 def animate(text, objects_before, channels):
-    if len(channels) != 4:
-        raise ValueError("Fixture definitions require four curves")
     unit = '        P: "UnitScaleFactor", "double", "Number", "",1\n'
     text = replace_once(text, unit, unit + f'''        P: "TimeMode", "enum", "", "",6
         P: "TimeSpanStart", "KTime", "Time", "",0
         P: "TimeSpanStop", "KTime", "Time", "",{FBX_SECOND}
 ''')
-    text = replace_once(text, f"    Count: {objects_before}\n", f"    Count: {objects_before + 10}\n")
+    text = replace_once(text, f"    Count: {objects_before}\n", f"    Count: {objects_before + 2 + 2 * len(channels)}\n")
     text = replace_once(text, "}\nObjects:  {\n", '''    ObjectType: "AnimationStack" {
         Count: 1
     }
@@ -71,7 +69,7 @@ def animate(text, objects_before, channels):
     }
 }
 Objects:  {
-''')
+'''.replace('Count: 4', f'Count: {len(channels)}'))
     objects = f'''    AnimationStack: 940, "AnimStack::Motion", "" {{
         Properties70:  {{
             P: "LocalStart", "KTime", "Time", "",0
@@ -540,6 +538,78 @@ ModelImporter:
     animationCompression: 0
 """)
 
+rig = (directory / "AutoHuman.fbx").read_text()
+data = animate(rig, 46, [
+    ("T", {"X": 0, "Y": 95, "Z": 0}, "X", 130, 2, "Lcl Translation"),
+    ("R", {"X": 0, "Y": 0, "Z": 0}, "Y", 70, 2, "Lcl Rotation"),
+])
+(directory / "HumanTravel.fbx").write_text(data)
+(directory / "HumanTravel.fbx.meta").write_text(
+    (directory / "Stride.fbx.meta").read_text().replace("548a97de", "548b97de"))
+
+(directory / "HumanLoop.fbx").write_text(data)
+(directory / "HumanLoop.fbx.meta").write_text(
+    (directory / "HumanTravel.fbx.meta").read_text().replace("548b97de", "548c97de") + """    clipAnimations:
+    - serializedVersion: 16
+      name: Loop
+      takeName: Motion
+      firstFrame: 0
+      lastFrame: 30
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      keepOriginalOrientation: 1
+      events:
+      - time: 0.25
+        functionName: Step
+        data: left
+        objectReferenceParameter: {fileID: 9000000, guid: aa1206b410664937ae11077735999fff, type: 3}
+        floatParameter: 0.75
+        intParameter: -3
+        messageOptions: 0
+      - time: 1
+        functionName: Finish
+        data: end
+        objectReferenceParameter: {instanceID: 0}
+        floatParameter: -0.5
+        intParameter: 4
+        messageOptions: 1
+""")
+
+# Flip the front axis to exercise nonzero root yaw across the loop boundary.
+(directory / "HumanTurn.fbx").write_text(replace_once(
+    data, 'FrontAxisSign", "int", "Integer", "",-1', 'FrontAxisSign", "int", "Integer", "",1'))
+(directory / "HumanTurn.fbx.meta").write_text(
+    (directory / "HumanLoop.fbx.meta").read_text().replace("548c97de", "548d97de"))
+
+(directory / "HumanMirror.fbx").write_bytes((directory / "HumanTurn.fbx").read_bytes())
+(directory / "HumanMirror.fbx.meta").write_text(
+    (directory / "HumanTurn.fbx.meta").read_text().replace("548d97de", "548e97de").replace(
+        "      keepOriginalOrientation: 1", """      keepOriginalOrientation: 1
+      mirror: 1
+      heightFromFeet: 1
+      keepOriginalPositionY: 0
+      cycleOffset: 0.25"""))
+
+(directory / "HumanAdd.fbx").write_bytes((directory / "Wave.fbx").read_bytes())
+(directory / "HumanAdd.fbx.meta").write_text(
+    (directory / "Wave.fbx.meta").read_text().replace("548a97de", "548f97de") + """    clipAnimations:
+    - serializedVersion: 16
+      name: Inside
+      takeName: Motion
+      firstFrame: 6
+      lastFrame: 24
+      hasAdditiveReferencePose: 1
+      additiveReferencePoseFrame: 10.5
+    - serializedVersion: 16
+      name: Outside
+      takeName: Motion
+      firstFrame: 6
+      lastFrame: 24
+      hasAdditiveReferencePose: 1
+      additiveReferencePoseFrame: 2
+""")
+
 # Use Unity's keyframe reduction on the same fingers and resample the imported clip.
 (directory / "GripReduced.fbx").write_bytes((directory / "Grip.fbx").read_bytes())
 (directory / "GripReduced.fbx.meta").write_text(
@@ -570,3 +640,179 @@ def shared_motion():
 
 
 shared_motion()
+
+component_clip("Cam", "RollMotion", [
+    scalar("Roll", 37, -30, 200),
+    scalar("FocusDistance", 321, 500, 200),
+    scalar("FilmOffsetX", .15, .3, 200),
+    scalar("NearPlane", 23, 43, 200),
+])
+component_clip("Cam", "TargetMotion", [
+    ("T", {"X": 300, "Y": 200, "Z": 100}, "X", -100, 2, "Lcl Translation"),
+    ("T", {"X": 0, "Y": 400, "Z": 0}, "Z", 200, 4, "Lcl Translation"),
+    scalar("Roll", 37, -30, 200),
+    scalar("FocusDistance", 321, 500, 200),
+])
+
+for i, (source, prop) in enumerate([(9, "Translation"), (10, "Rotation"), (11, "Scaling"),
+                                    (13, "Arm.Offset T"), (14, "Tip.Offset R"), (18, "RotationOffset"),
+                                    (19, "AimVector"), (19, "UpVector"), (19, "WorldUpVector")]):
+    base = (directory / f"Follow{source}.fbx").read_text()
+    base = base.replace("Count: 4", "Count: 8", 1)
+    base = base.replace(f'P: "{prop}", "Vector3D", "Vector", "",', f'P: "{prop}", "Vector3D", "Vector", "A",')
+    # Cross the Euler angle boundary on rotation and aim constraints.
+    axis = {2: "Y", 3: "Z", 7: "Y", 8: "Z"}.get(i, "X")
+    endpoint = 221 if i in (1, 5) else 50
+    channels = [scalar("Weight", 65, 45, 99), scalar("Arm.Weight", 30, 80, 99),
+                scalar("Tip.Weight", 70, 20, 99), (prop, {"X": 10, "Y": 20, "Z": 30}, axis, endpoint, 99, prop)]
+    model = directory / f"MotionFollow{i}.fbx"
+    model.write_text(animate(base, 8, channels))
+    model.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 40ff00000000000000000000000000{i:02}
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    importConstraints: 1
+""")
+
+# Key scalar user properties on the root, a descendant and a mesh node.
+for i in range(13):
+    base = (directory / "Sample.fbx").read_text().replace("Count: 3", "Count: 8")
+    types = {
+        3: ["Number"] * 4,
+        6: ["Float", "float", "Double", "Real"],
+        7: ["Number"] * 4,
+        8: ["Vector3D", "Color", "Integer", "KString"],
+        9: ["double"] * 4,
+    }.get(i, ["Number", "double", "bool", "int"])
+    names = ["Speed", "Grip", "Enabled", "Mode"]
+    if i == 2:
+        names = ["Speed"] * 4
+    if i == 3:
+        names = ["A B", "A.B", "A:B", "A|B"]
+    channels = []
+    for target, (name, kind) in enumerate(zip(names, types), 1):
+        marker = f'            P: "Lcl Translation", "Lcl Translation", "", "A",0,{target * 100},0'
+        flag = "A" if i == 4 else "AU"
+        base = replace_once(base, marker, marker + f'\n            P: "{name}", "{kind}", "", "{flag}",0')
+        channels.append(scalar(name, 0, 1 if target == 3 else target + 4, target))
+    text = animate(base, 8, channels)
+    if i == 12:
+        text = text.replace("KeyTime: *2", "KeyTime: *3").replace(
+            f"a: 0,{FBX_SECOND}", f"a: 0,{FBX_SECOND // 2},{FBX_SECOND}")
+        text = text.replace("KeyValueFloat: *2 {\n            a: 0,", "KeyValueFloat: *3 {\n            a: 0,8,")
+        text = text.replace("KeyAttrRefCount: *1 {\n            a: 2", "KeyAttrRefCount: *1 {\n            a: 3")
+    options = {10: "    animationCompression: 0\n", 11: """    clipAnimations:
+    - name: Partial
+      takeName: Motion
+      firstFrame: 6
+      lastFrame: 24
+"""}.get(i, "")
+    path = directory / f"CustomMotion{i}.fbx"
+    path.write_text(text)
+    path.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 790000000000000000000000000000{i:02}
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    importAnimatedCustomProperties: {int(i != 1)}
+{options}  animationType: {2 if i == 5 else 1}
+""")
+
+
+def material_clip(name, mode, source, count, channels, series, index):
+    path = directory / f"{name}{index}.fbx"
+    path.write_text(animate(source, count, channels))
+    path.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 7a{series}000000000000000000000000000{index:02}
+ModelImporter:
+  serializedVersion: 22200
+  materials:
+    materialImportMode: {mode}
+""")
+
+
+def color_curve(prop, axis="X", material=900, end=.1):
+    return prop, {"X": 1, "Y": .25, "Z": .125}, axis, end, material, prop
+
+
+colored = (directory / "Colored.fbx").read_text()
+colored = colored.replace('    Count: 4\n    ObjectType:', '    Count: 8\n    ObjectType:')
+colored = colored.replace('            P: "DiffuseFactor"', '''            P: "EmissiveColor", "Color", "", "A",0.2,0.4,0.6
+            P: "EmissiveFactor", "Number", "", "A",1
+            P: "TransparencyFactor", "Number", "", "A",0.2
+            P: "Opacity", "Number", "", "A",0.8
+            P: "DiffuseFactor"''')
+for i in range(9):
+    color = "DiffuseColor" if i < 3 else "EmissiveColor"
+    factor = "DiffuseFactor" if i < 3 else "EmissiveFactor"
+    channels = [color_curve(color), scalar("TransparencyFactor", .2, .7, 900),
+                scalar("Opacity", .8, .1, 900), scalar(factor, 1, .5, 900)]
+    if i >= 6:
+        channels[-1] = ("T", {"X": 0, "Y": 200, "Z": 0}, "X", 100, 2, "Lcl Translation")
+    material_clip("MaterialMotion", i % 3, colored, 8, channels, "b", i)
+
+for j, prop in enumerate(["DiffuseColor", "EmissiveColor", "DiffuseFactor", "EmissiveFactor",
+                          "TransparencyFactor", "Opacity", "TransparentColor", "SpecularColor",
+                          "Shininess", "ShininessExponent", "SpecularFactor", "ReflectionFactor"]):
+    text = colored.replace('"lambert"', '"phong"')
+    if f'P: "{prop}"' not in text:
+        kind, value = ("Color", "0.2,0.4,0.6") if "Color" in prop else ("Number", "1")
+        marker = '            P: "DiffuseFactor"'
+        text = text.replace(marker, f'            P: "{prop}", "{kind}", "", "A",{value}\n' + marker)
+    curve = color_curve(prop) if "Color" in prop else scalar(prop, .2, .7, 900)
+    for mode in (1, 2):
+        material_clip("OneMat", mode, text, 8, [curve], "c", 2 * j + mode - 1)
+
+multi = (directory / "Multi.fbx").read_text().replace('    Count: 4\n    ObjectType:', '    Count: 9\n    ObjectType:')
+skin = (directory / "Deformed.fbx").read_text().replace("Count: 15", "Count: 16")
+skin = skin.replace('    ObjectType: "Model"', '''    ObjectType: "Material" {
+        Count: 1
+    }
+    ObjectType: "Model"''')
+skin = skin.replace("Objects:  {\n", "Objects:  {\n" + colored[colored.index("    Material: 900"):colored.index("    Geometry:")])
+skin = skin.replace("Connections:  {\n", 'Connections:  {\n    C: "OO",900,4\n')
+unassigned_skin = skin
+material_layer = colored[colored.index("        LayerElementMaterial:"):colored.index("        Layer: 0")]
+skin = skin.replace("        GeometryVersion: 124\n", "        GeometryVersion: 124\n" + material_layer + """        Layer: 0 {
+            Version: 100
+            LayerElement: {
+                Type: "LayerElementMaterial"
+                TypedIndex: 0
+            }
+        }
+""", 1)
+for i in range(16):
+    if i < 6:
+        text, count = multi, 9
+        channels = [color_curve("DiffuseColor", material=900 + i // 2)] if i < 4 else [
+            color_curve("DiffuseColor"), color_curve("DiffuseColor", material=901, end=.95)]
+    elif i < 10:
+        text, count = colored.replace('            P: "DiffuseFactor"', '''            P: "TransparentColor", "Color", "", "A",0.2,0.4,0.6
+            P: "DiffuseFactor"'''), 8
+        channels = [color_curve("TransparentColor", "Y" if i < 8 else "Z")]
+    else:
+        text, count = (unassigned_skin if i >= 14 else skin), 16
+        channels = [color_curve("DiffuseColor", "Y"), color_curve("EmissiveColor", "Z")]
+        if i >= 12:
+            channels.append(scalar("TransparencyFactor", .2, .7, 900))
+    material_clip("MultiMotion", 1 + i % 2, text, count, channels, "d", i)
+
+# Exercise shape displacement, a rotated child and shared bone influences independently.
+source = (directory / "Deformed.fbx").read_text()
+for i in range(8):
+    text = source
+    if i & 1:
+        text = replace_once(text, "a: 0,0,50", "a: -200,-300,50")
+    if i & 2:
+        text = replace_once(text, '"A",0,300,0', '"A",100,300,0\n'
+                            '            P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,35')
+    if i & 4:
+        text = replace_once(text, "a: 0.5,1", "a: 0.5,0.5")
+        text = replace_once(text, "Indexes: *2 {\n            a: 0,1\n        }\n        Weights: *2 {\n            a: 1,0.5",
+                            "Indexes: *3 {\n            a: 0,1,2\n        }\n        Weights: *3 {\n            a: 1,0.5,0.5")
+    (directory / f"Bound{i}.fbx").write_text(text)
+
+for i, target in enumerate((2, 3, 4)):
+    data = animate(source, 15, [("T", {"X": 0, "Y": target * 100, "Z": 0}, "X", 500, target, "Lcl Translation")])
+    (directory / f"BoundMove{i}.fbx").write_text(data)
