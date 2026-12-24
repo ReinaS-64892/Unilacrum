@@ -1,0 +1,144 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Animations;
+using Unilacrum.Unity;
+
+namespace Unilacrum.Editor
+{
+    /// <summary>Rebuilds an editable clip from the scalar bindings exposed by the Editor.</summary>
+    public static class AnimationClipExporter
+    {
+        private static readonly Type[] Components =
+        {
+            typeof(Transform), typeof(GameObject), typeof(Animator), typeof(MeshRenderer),
+            typeof(SkinnedMeshRenderer), typeof(Light), typeof(Camera), typeof(PositionConstraint),
+            typeof(RotationConstraint), typeof(ScaleConstraint), typeof(AimConstraint),
+            typeof(ParentConstraint), typeof(LookAtConstraint)
+        };
+
+        /// <summary>The caller owns the resulting clip and can save it with AssetDatabase.CreateAsset.</summary>
+        public static AnimationClip Create(SceneAnimation source,
+            Func<ResourceReference, UnityEngine.Object> resolveResource = null)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source.AdditiveReference?.UsesPreview == true)
+                throw new InvalidOperationException("Use CreateAll to retain the external reference clip.");
+            return Build(source, null, resolveResource);
+        }
+
+        /// <summary>Returns caller-owned clips and their distinct external reference clips.</summary>
+        public static AnimationClip[] CreateAll(IEnumerable<SceneAnimation> sources, out AnimationClip[] previews,
+            Func<ResourceReference, UnityEngine.Object> resolveResource = null)
+        {
+            var references = new Dictionary<SceneAnimation, AnimationClip>();
+            var clips = new List<AnimationClip>();
+            try
+            {
+                foreach (var source in sources)
+                {
+                    AnimationClip preview = null;
+                    if (source.AdditiveReference is { UsesPreview: true } reference &&
+                        !references.TryGetValue(reference.Source, out preview))
+                    {
+                        preview = Build(reference.Source, null, resolveResource);
+                        references.Add(reference.Source, preview);
+                    }
+                    clips.Add(Build(source, preview, resolveResource));
+                }
+                previews = references.Values.ToArray();
+                return clips.ToArray();
+            }
+            catch
+            {
+                foreach (var clip in clips) UnityEngine.Object.DestroyImmediate(clip);
+                foreach (var preview in references.Values) UnityEngine.Object.DestroyImmediate(preview);
+                throw;
+            }
+        }
+
+        private static AnimationClip Build(SceneAnimation source, AnimationClip preview,
+            Func<ResourceReference, UnityEngine.Object> resolveResource)
+        {
+            if (source.ImportedCurves.Count == 0)
+                throw new InvalidDataException("Expected imported Editor curves.");
+            var bindings = new EditorCurveBinding[source.ImportedCurves.Count];
+            var curves = new AnimationCurve[bindings.Length];
+            for (int i = 0; i < curves.Length; i++)
+            {
+                var entry = source.ImportedCurves[i];
+                var type = Array.Find(Components, t => t.FullName == entry.ComponentType);
+                if (type == null) throw new NotSupportedException("Unknown animation component " + entry.ComponentType);
+                bindings[i] = entry.Discrete
+                    ? EditorCurveBinding.DiscreteCurve(entry.Path, type, entry.Curve.Name)
+                    : EditorCurveBinding.FloatCurve(entry.Path, type, entry.Curve.Name);
+                var curve = curves[i] = UnityScene.CreateAnimatorCurve(entry.Curve);
+                for (int j = 0; j < entry.Curve.Keys.Count; j++)
+                {
+                    var key = entry.Curve.Keys[j];
+                    int mode = key.TangentMode;
+                    if (mode == 0) continue;
+                    var left = (AnimationUtility.TangentMode)((mode >> 1) & 255);
+                    var right = (AnimationUtility.TangentMode)((mode >> 9) & 255);
+                    if (!Enum.IsDefined(typeof(AnimationUtility.TangentMode), left) ||
+                        !Enum.IsDefined(typeof(AnimationUtility.TangentMode), right))
+                        throw new InvalidDataException("Unknown tangent mode.");
+                    AnimationUtility.SetKeyBroken(curve, j, (mode & 1) != 0);
+                    AnimationUtility.SetKeyLeftTangentMode(curve, j, left);
+                    AnimationUtility.SetKeyRightTangentMode(curve, j, right);
+                }
+                // Setting tangent modes may recalculate neighboring slopes.
+                var keys = curve.keys;
+                for (int j = 0; j < keys.Length; j++)
+                {
+                    var key = entry.Curve.Keys[j];
+                    keys[j].inTangent = key.InSlope;
+                    keys[j].outTangent = key.OutSlope;
+                    keys[j].weightedMode = (WeightedMode)key.Weights;
+                    keys[j].inWeight = key.InWeight;
+                    keys[j].outWeight = key.OutWeight;
+                }
+                curve.keys = keys;
+            }
+            var events = UnityScene.CreateAnimationEvents(source, resolveResource);
+            var clip = new AnimationClip { name = source.Name, frameRate = (float)source.FrameRate };
+            try
+            {
+                AnimationUtility.SetEditorCurves(clip, bindings, curves);
+                AnimationUtility.SetAnimationEvents(clip, events);
+                var settings = AnimationUtility.GetAnimationClipSettings(clip);
+                settings.loopTime = source.LoopTime;
+                settings.loopBlend = source.LoopPose;
+                settings.cycleOffset = source.CycleOffset;
+                var root = source.RootSettings;
+                settings.loopBlendOrientation = root.LockRootRotation;
+                settings.loopBlendPositionY = root.LockRootHeightY;
+                settings.loopBlendPositionXZ = root.LockRootPositionXZ;
+                settings.keepOriginalOrientation = root.KeepOriginalOrientation;
+                settings.keepOriginalPositionY = root.KeepOriginalPositionY;
+                settings.keepOriginalPositionXZ = root.KeepOriginalPositionXZ;
+                settings.orientationOffsetY = root.RotationOffset;
+                settings.level = root.HeightOffset;
+                settings.mirror = root.Mirror;
+                settings.heightFromFeet = root.HeightFromFeet;
+                settings.stopTime = (float)source.Duration;
+                if (source.AdditiveReference is { } reference)
+                {
+                    settings.hasAdditiveReferencePose = true;
+                    settings.additiveReferencePoseClip = preview ? preview : clip;
+                    settings.additiveReferencePoseTime = (float)reference.Time;
+                }
+                AnimationUtility.SetAnimationClipSettings(clip, settings);
+                return clip;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(clip);
+                throw;
+            }
+        }
+    }
+}

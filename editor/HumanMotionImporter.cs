@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 using N = System.Numerics;
 
 namespace Unilacrum.Editor
@@ -11,20 +13,85 @@ namespace Unilacrum.Editor
     /// <summary>Samples the public Animator curves of an imported Humanoid clip.</summary>
     public static class HumanMotionImporter
     {
-        /// <summary>Creates a pose-only animation on the imported clip's local time grid.</summary>
+        /// <summary>Creates a pose animation with events on the imported clip's local time grid.</summary>
         public static SceneAnimation Import(AnimationClip clip) => Import(clip, true);
 
         public static SceneAnimation Import(AnimationClip clip, bool preserveCurves)
         {
-            if (!clip) throw new ArgumentNullException(nameof(clip));
-            double duration = clip.length;
-            // The length reported by Unity is single precision. Avoid duplicating the last frame.
-            double frames = Math.Round(duration * clip.frameRate);
-            if (clip.frameRate > 0 && (float)(frames / clip.frameRate) == clip.length)
-                duration = frames / clip.frameRate;
-            var grid = new SceneAnimation(clip.name, 0, duration, clip.frameRate,
-                Array.Empty<TransformTrack>(), null, "", clip.isLooping);
+            var grid = AnimationCurveImporter.ImportGrid(clip);
+            if (grid.AdditiveReference is { UsesPreview: true } reference)
+            {
+                var source = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
+                var preview = reference.Source.WithHumanMotion(Read(source, reference.Source, preserveCurves));
+                grid = grid.WithAdditiveReference(reference.Frame, preview);
+            }
             return grid.WithHumanMotion(Read(clip, grid, preserveCurves));
+        }
+
+        /// <summary>Samples a single playable on a temporary copy of the Avatar's transform hierarchy.</summary>
+        public static SceneAnimation ImportPlayback(AnimationClip clip, Animator rig)
+        {
+            if (!clip || !clip.humanMotion || !rig || !rig.avatar || !rig.avatar.isValid || !rig.avatar.isHuman)
+                throw new InvalidDataException("Expected a Humanoid clip and Avatar.");
+            var grid = AnimationCurveImporter.Grid(clip);
+            var names = HumanTrait.MuscleName;
+            if ((long)grid.SampleCount * (14 + names.Length) * sizeof(float) > 16 * 1024 * 1024)
+                throw new InvalidDataException("Human playback samples exceed 16 MiB.");
+            var roots = new SceneHumanRoot[grid.SampleCount];
+            var poses = new SceneHumanPose[grid.SampleCount];
+            var root = new GameObject(rig.name) { hideFlags = HideFlags.HideAndDontSave };
+            var graph = PlayableGraph.Create();
+            try
+            {
+                // Copy only transforms. No user scripts, renderers or controllers run on the sampling rig.
+                void CopyChildren(Transform source, Transform parent)
+                {
+                    foreach (Transform child in source)
+                    {
+                        var copy = new GameObject(child.name).transform;
+                        copy.SetParent(parent, false);
+                        copy.localPosition = child.localPosition;
+                        copy.localRotation = child.localRotation;
+                        copy.localScale = child.localScale;
+                        CopyChildren(child, copy);
+                    }
+                }
+                CopyChildren(rig.transform, root.transform);
+                var animator = root.AddComponent<Animator>();
+                animator.avatar = rig.avatar;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.applyRootMotion = true;
+                animator.fireEvents = false;
+                var playable = AnimationClipPlayable.Create(graph, clip);
+                AnimationPlayableOutput.Create(graph, "Root motion", animator).SetSourcePlayable(playable);
+                graph.Play();
+                using var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+                var pose = new HumanPose();
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    playable.SetTime(i == poses.Length - 1 ? clip.length : i / grid.FrameRate);
+                    graph.Evaluate(0);
+                    var position = root.transform.position;
+                    var rotation = root.transform.rotation;
+                    var offset = position / animator.humanScale;
+                    roots[i] = new SceneHumanRoot(new N.Vector3(offset.x, offset.y, offset.z),
+                        new N.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w));
+                    // GetHumanPose reports world coordinates. Isolate the local pose for retargeting.
+                    root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    handler.GetHumanPose(ref pose);
+                    root.transform.SetPositionAndRotation(position, rotation);
+                    var p = pose.bodyPosition;
+                    var q = pose.bodyRotation;
+                    poses[i] = new SceneHumanPose(new N.Vector3(p.x, p.y, p.z),
+                        new N.Quaternion(q.x, q.y, q.z, q.w), pose.muscles);
+                }
+                return grid.WithHumanMotion(new SceneHumanMotion(names, poses, Array.Empty<AnimatorCurve>(), roots));
+            }
+            finally
+            {
+                graph.Destroy();
+                UnityEngine.Object.DestroyImmediate(root);
+            }
         }
 
         /// <summary>Samples an imported clip for an existing animation of the same duration.</summary>
@@ -70,10 +137,142 @@ namespace Unilacrum.Editor
                 samples[i] = new SceneHumanPose(root.Position(time), root.Rotation(time), values, goals);
             }
             if (!preserveCurves) return new SceneHumanMotion(names, samples);
-            return new SceneHumanMotion(names, samples, curves.Select(pair => ReadCurve(pair.Key, pair.Value)));
+            return new SceneHumanMotion(names, samples, curves.Select(pair => AnimationCurveImporter.ReadCurve(pair.Key, pair.Value)));
         }
 
-        private static AnimatorCurve ReadCurve(string name, AnimationCurve curve)
+        private sealed class Channels
+        {
+            private readonly AnimationCurve[] curves;
+            public Channels(Dictionary<string, AnimationCurve> source, string prefix)
+            {
+                curves = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" }
+                    .Select(s => source.TryGetValue(prefix + s, out var c) ? c :
+                        throw new InvalidDataException("Missing Humanoid channel " + prefix + s)).ToArray();
+            }
+
+            public N.Vector3 Position(float t) => new N.Vector3(
+                curves[0].Evaluate(t), curves[1].Evaluate(t), curves[2].Evaluate(t));
+
+            public N.Quaternion Rotation(float t) => N.Quaternion.Normalize(new N.Quaternion(
+                curves[3].Evaluate(t), curves[4].Evaluate(t), curves[5].Evaluate(t), curves[6].Evaluate(t)));
+        }
+    }
+
+    /// <summary>Captures float curves exposed by Unity after importing a model.</summary>
+    public static class AnimationCurveImporter
+    {
+        /// <summary>Captures public scalar curves and events without requiring a model hierarchy.</summary>
+        public static SceneAnimation Import(AnimationClip clip) => ImportAll(new[] { clip })[0];
+
+        /// <summary>Preserves shared take previews across slices of the same imported model.</summary>
+        public static IReadOnlyList<SceneAnimation> ImportAll(IEnumerable<AnimationClip> clips)
+        {
+            var previews = new Dictionary<AnimationClip, SceneAnimation>();
+            return clips.Select(clip => ImportGrid(clip, previews).WithImportedCurves(Read(clip))).ToArray();
+        }
+
+        internal static SceneAnimation ImportGrid(AnimationClip clip,
+            Dictionary<AnimationClip, SceneAnimation> previews = null)
+        {
+            if (!clip) throw new ArgumentNullException(nameof(clip));
+            var path = AssetDatabase.GetAssetPath(clip);
+            var importer = string.IsNullOrEmpty(path) ? null : AssetImporter.GetAtPath(path) as ModelImporter;
+            var slice = importer ? importer.clipAnimations.FirstOrDefault(c => c.name == clip.name) : null;
+            double start = slice == null ? 0 : slice.firstFrame / (double)clip.frameRate;
+            var animation = Grid(clip, true, start, slice?.takeName ?? "");
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            if (settings.hasAdditiveReferencePose)
+            {
+                var source = settings.additiveReferencePoseClip;
+                if (!source) throw new InvalidDataException("Missing additive reference clip.");
+                SceneAnimation preview = null;
+                if (source != clip && (previews == null || !previews.TryGetValue(source, out preview)))
+                {
+                    // Preview keys retain absolute take times, even when the take starts after zero.
+                    preview = Grid(source, true);
+                    // Pose-only imports capture the preview through HumanMotionImporter.Read.
+                    if (previews != null)
+                    {
+                        preview = preview.WithImportedCurves(Read(source));
+                        previews.Add(source, preview);
+                    }
+                }
+                double time = settings.additiveReferencePoseTime + (preview == null ? start : 0);
+                double frame = slice != null && slice.hasAdditiveReferencePose
+                    ? slice.additiveReferencePoseFrame : time * clip.frameRate;
+                animation = animation.WithAdditiveReference(frame, preview);
+            }
+            return animation;
+        }
+
+        internal static SceneAnimation Grid(AnimationClip clip, bool includePlaybackSettings = false,
+            double start = 0, string take = "")
+        {
+            if (!clip) throw new ArgumentNullException(nameof(clip));
+            double duration = clip.length;
+            // The length reported by Unity is single precision. Avoid duplicating the last frame.
+            double frames = Math.Round(duration * clip.frameRate);
+            if (clip.frameRate > 0 && (float)(frames / clip.frameRate) == clip.length)
+                duration = frames / clip.frameRate;
+            // A sampled playable already incorporates phase and pose correction.
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            var root = new RootMotionSettings(settings.loopBlendOrientation, settings.loopBlendPositionY,
+                settings.loopBlendPositionXZ, settings.keepOriginalOrientation, settings.keepOriginalPositionY,
+                settings.keepOriginalPositionXZ, settings.orientationOffsetY, settings.level, settings.mirror, settings.heightFromFeet);
+            return new SceneAnimation(clip.name, start, duration, clip.frameRate,
+                Array.Empty<TransformTrack>(), null, take, clip.isLooping, null, null,
+                clip.events.Select(e => ReadEvent(e, clip.length, duration)), null, null, null,
+                includePlaybackSettings ? root : null, includePlaybackSettings && settings.loopBlend,
+                includePlaybackSettings ? settings.cycleOffset : 0);
+        }
+
+        private static SceneAnimationEvent ReadEvent(AnimationEvent marker, float length, double duration)
+        {
+            string guid = null;
+            long id = 0;
+            int type = 3;
+            var asset = marker.objectReferenceParameter;
+            if (asset)
+            {
+                if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out guid, out id) ||
+                    string.IsNullOrEmpty(guid) || id == 0)
+                    throw new InvalidDataException($"Event '{marker.functionName}' requires a persistent asset reference.");
+                if (AssetDatabase.IsNativeAsset(asset)) type = 2;
+            }
+            // A single-precision clip endpoint may lie just beyond the exact frame grid.
+            double time = marker.time == length ? duration : marker.time;
+            return new SceneAnimationEvent(time, marker.functionName, marker.stringParameter ?? "",
+                marker.floatParameter, marker.intParameter, marker.messageOptions == SendMessageOptions.DontRequireReceiver,
+                id, guid, type);
+        }
+
+        public static IReadOnlyList<BoundCurve> Read(AnimationClip clip)
+        {
+            if (!clip) throw new ArgumentNullException(nameof(clip));
+            return AnimationUtility.GetCurveBindings(clip).Select(binding =>
+                new BoundCurve(binding.path, binding.type.FullName,
+                    ReadCurve(binding.propertyName, AnimationUtility.GetEditorCurve(clip, binding)),
+                    binding.isDiscreteCurve)).ToArray();
+        }
+
+        public static void Attach(SceneDocument scene, int index, AnimationClip clip)
+        {
+            if (!clip) throw new ArgumentNullException(nameof(clip));
+            double duration = scene.Animations[index].Duration;
+            if (Math.Abs(duration - clip.length) > 1e-6 * Math.Max(1, duration))
+                throw new InvalidDataException("Expected a clip matching the animation duration.");
+            var reference = scene.Animations[index].AdditiveReference;
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            if (settings.hasAdditiveReferencePose != (reference != null) ||
+                reference != null && (!settings.additiveReferencePoseClip ||
+                reference.UsesPreview != (settings.additiveReferencePoseClip != clip) ||
+                Math.Abs(reference.Time - settings.additiveReferencePoseTime) > 1e-6 * Math.Max(1, Math.Abs(reference.Time))))
+                throw new InvalidDataException("The additive reference does not match the animation.");
+            scene.SetImportedCurves(index, Read(clip),
+                reference?.UsesPreview == true ? Read(settings.additiveReferencePoseClip) : null);
+        }
+
+        internal static AnimatorCurve ReadCurve(string name, AnimationCurve curve)
         {
             CurveWrap Wrap(WrapMode mode) => mode switch
             {
@@ -93,23 +292,6 @@ namespace Unilacrum.Editor
                     (CurveWeights)k.weightedMode, k.inWeight, k.outWeight);
             });
             return new AnimatorCurve(name, keys, Wrap(curve.preWrapMode), Wrap(curve.postWrapMode));
-        }
-
-        private sealed class Channels
-        {
-            private readonly AnimationCurve[] curves;
-            public Channels(Dictionary<string, AnimationCurve> source, string prefix)
-            {
-                curves = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" }
-                    .Select(s => source.TryGetValue(prefix + s, out var c) ? c :
-                        throw new InvalidDataException("Missing Humanoid channel " + prefix + s)).ToArray();
-            }
-
-            public N.Vector3 Position(float t) => new N.Vector3(
-                curves[0].Evaluate(t), curves[1].Evaluate(t), curves[2].Evaluate(t));
-
-            public N.Quaternion Rotation(float t) => N.Quaternion.Normalize(new N.Quaternion(
-                curves[3].Evaluate(t), curves[4].Evaluate(t), curves[5].Evaluate(t), curves[6].Evaluate(t)));
         }
     }
 }

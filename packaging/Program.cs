@@ -18,6 +18,7 @@ if (File.Exists(Path.Combine(repo, "LICENSE")))
 Add("Third Party Notices.md", "packaging/ThirdPartyNotices.md");
 Add("README.md", "packaging/README.md");
 Add("Editor/HumanMotionImporter.cs", "editor/HumanMotionImporter.cs");
+Add("Editor/AnimationClipExporter.cs", "editor/AnimationClipExporter.cs");
 Add("Editor/Unilacrum.Editor.asmdef", "packaging/Unilacrum.Editor.asmdef");
 Add("Runtime/UnilacrumLoader.cs", "checks/UnilacrumLoader.cs");
 Add("Runtime/Unilacrum.Loader.asmdef", "packaging/Unilacrum.Loader.asmdef");
