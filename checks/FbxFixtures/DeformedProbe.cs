@@ -621,6 +621,13 @@ public static class DeformedProbe
         VerifyWeld("UnmergedSeam", 5);
         VerifyWeld("UnmergedMirror", 6);
         VerifyWeld("Weld", 4);
+        for (int mode = 0; mode <= 4; mode++) VerifyWeld("CalcNormal" + mode, 4);
+        VerifyWeld("CalcNormalSharp", 6);
+        VerifyWeld("CalcNormalNone", 6);
+        VerifyWeld("CalcNormalNoGroups", 6);
+        VerifyWeld("CalcNormalGroups", 4);
+        VerifyWeld("CalcNormalHardGroups", 6);
+        VerifyWeld("CalcNormalMissing", 4);
         VerifyWeld("Seam", 5);
         VerifyWeld("NearUV", 4);
         VerifyWeld("FarUV", 5);

@@ -79,7 +79,7 @@ if [[ $backend == ufbx ]]; then
     python3 checks/FbxFixtures/weld.py "$p/Assets"
     python3 checks/FbxFixtures/quads.py "$p/Assets"
     python3 checks/FbxFixtures/ngons.py "$p/Assets"
-    for polygon in "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
+    for polygon in "$p"/Assets/CalcNormal*.fbx "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
         import_model "$polygon" "$p/$(basename "$polygon" .fbx).ulac"
     done
     for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam NearUV FarUV NearNormal FarNormal NormalInside NormalOutside TangentInside TangentOutside Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do

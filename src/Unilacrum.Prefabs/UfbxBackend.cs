@@ -44,7 +44,9 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly float scale;
         readonly int maxBones = 4;
         readonly float minWeight = .001f;
-        readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, areaAndAngle;
+        readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, calculateNormals;
+        readonly string normalMode, smoothingSource;
+        readonly float smoothingCosine;
         readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
         readonly FbxModel.RigSettings? avatar;
         readonly FbxModel.AnimationSettings animation;
@@ -95,7 +97,12 @@ public sealed class UfbxBackend : IModelImportBackend
             string? shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
             shapeNormals = normals && shapeMode != "2";
             importShapeNormals = shapeNormals && shapeMode == "0";
-            areaAndAngle = (FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4") == "4";
+            calculateNormals = FbxModel.GetSetting(basis, "normalImportMode") == "1";
+            normalMode = FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4";
+            smoothingSource = FbxModel.GetSetting(basis, "normalSmoothingSource") ?? "0";
+            float smoothingAngle = float.Parse(FbxModel.GetSetting(basis, "normalSmoothAngle") ?? "60", CultureInfo.InvariantCulture);
+            if (!(smoothingAngle >= 0 && smoothingAngle <= 180)) throw new InvalidDataException("Invalid FBX smoothing angle.");
+            smoothingCosine = MathF.Cos(smoothingAngle * (MathF.PI / 180));
             string tangentMode = FbxModel.GetSetting(basis, "tangentImportMode") ?? "3";
             tangents = normals && tangentMode != "2";
             mikk = tangents && tangentMode == "3";
@@ -660,7 +667,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
                 }
-            if (normals && areaAndAngle && info[6] == 2)
+            if (normals && (calculateNormals || info[6] == 2))
                 GenerateNormals(m, positions, indices, ns);
             // MikkTSpace uses exact source attributes to identify tangent groups.
             // Even a small normal difference can split both ends of a shared edge.
@@ -775,8 +782,13 @@ public sealed class UfbxBackend : IModelImportBackend
         void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
         {
             var groups = new int[ns.Length];
-            if (ul_normal_groups(scene, mesh, groups, groups.Length) == 0)
-                throw new InvalidDataException("Invalid generated FBX normal groups.");
+            bool legacy = normalMode == "0";
+            int mapping = !legacy && smoothingSource is "0" or "1"
+                ? ul_smoothing_groups(scene, mesh, groups, groups.Length) : 0;
+            if (mapping < 0) throw new InvalidDataException("Invalid FBX smoothing groups.");
+            if (mapping == 0)
+                for (int i = 0; i < groups.Length; i++) groups[i] = i;
+            bool byAngle = legacy || smoothingSource == "2" || (mapping == 0 && smoothingSource == "0");
             var sums = new Vector3[groups.Length];
             for (int i = 0; i < indices.Count; i += 3)
             {
@@ -787,13 +799,40 @@ public sealed class UfbxBackend : IModelImportBackend
                 for (int k = 0; k < 3; k++)
                 {
                     float dot = Vector3.Dot(positions[b] - positions[a], positions[c] - positions[a]);
-                    sums[groups[a]] += cross * MathF.Atan2(area, dot);
+                    sums[groups[a]] += normalMode switch
+                    {
+                        "0" or "1" => cross / area,
+                        "2" => cross,
+                        "3" => cross / area * MathF.Atan2(area, dot),
+                        _ => cross * MathF.Atan2(area, dot)
+                    };
                     (a, b, c) = (b, c, a);
                 }
             }
+            // Compare directions before averaging. Coincident control points can
+            // share a normal even when UV seams require distinct render vertices.
+            var heads = new Dictionary<Vector3, int>();
+            if (byAngle)
+            {
+                for (int i = 0; i < ns.Length; i++)
+                {
+                    groups[i] = heads.GetValueOrDefault(positions[i], -1);
+                    heads[positions[i]] = i;
+                }
+            }
+            Array.Clear(ns);
             for (int i = 0; i < ns.Length; i++)
             {
-                var sum = sums[groups[i]];
+                Vector3 sum = default;
+                if (byAngle)
+                {
+                    if (sums[i].LengthSquared() == 0) continue;
+                    var direction = Vector3.Normalize(sums[i]);
+                    for (int j = heads[positions[i]]; j >= 0; j = groups[j])
+                        if (i == j || Vector3.Dot(direction, sums[j]) >= smoothingCosine * sums[j].Length())
+                            sum += sums[j];
+                }
+                else sum = sums[groups[i]];
                 if (sum.LengthSquared() > 0) ns[i] = Vector3.Normalize(sum);
             }
         }

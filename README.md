@@ -474,8 +474,13 @@ ufbx は既定で同じ位置・接線の符号・頂点色の候補から、法
 既に保持した頂点との比較で判定する。異なる制御点の統合では、取り込み設定で絞り込み、正規化した
 ボーンとウェイトの列、全 BlendShape フレームの位置差分、取り込む場合は法線差分も比較する。
 これらは完全一致を条件とし、疎な差分の省略はゼロとみなす。
-FBX に法線がなく既定の `normalCalculationMode: 4` を使う場合、ufbx が生成した平滑化の境界を保ち、
-三角形分割後の面積と各コーナーの角度で重み付けして法線を計算する。
+ufbx バックエンドでは `normalImportMode: 1` の指定時と、Import 指定で FBX に法線がない場合に、
+接線の生成前に法線を再計算する。`normalCalculationMode` の 0・1 は等重み、2 は面積、
+3 はコーナー角、4（既定）は面積とコーナー角で重み付けする。
+`normalSmoothingSource` で平滑化グループ優先、グループのみ、角度指定、平滑化なしを選べる。
+角度指定では同じ位置のコーナーを `normalSmoothAngle`（既定 60 度）で比較する。
+旧方式の 0 は角度指定として扱う。自作の二面の FBX で検証しており、複雑な頂点の接続や
+非平面の多角形での一致は未確認。
 ufbx は FBX の静的な Visibility と Visibility Inheritance を評価し、
 MeshRenderer の表示状態を `SceneNode.RendererEnabled` として保持する。
 GameObject の `Active` は変更しない。Unity 6000.0 の自作モデルとの比較に合わせて、

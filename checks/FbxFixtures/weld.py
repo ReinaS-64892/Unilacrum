@@ -102,3 +102,45 @@ ModelImporter:
   meshes:
     weldVertices: 0
 """)
+
+# Different triangle areas and corner angles distinguish all weighting rules.
+tilted = (root / "Weld.fbx").read_text().replace("100,100,0", "150,120,100")
+cases = [(str(mode), mode, 0, 80) for mode in range(5)]
+cases += [("Sharp", 4, 2, 10), ("None", 4, 3, 80), ("NoGroups", 4, 1, 80),
+          ("Groups", 4, 1, 10), ("Missing", 4, 0, 80), ("HardGroups", 4, 0, 80)]
+for index, (suffix, mode, smoothing, angle) in enumerate(cases):
+    model = root / f"CalcNormal{suffix}.fbx"
+    text = tilted
+    if suffix in ("Groups", "HardGroups"):
+        text = text.replace("        Layer: 0 {", """        LayerElementSmoothing: 0 {
+            Version: 102
+            Name: ""
+            MappingInformationType: "ByPolygon"
+            ReferenceInformationType: "Direct"
+            Smoothing: *2 {
+                a: MASKS
+            }
+        }
+        Layer: 0 {""".replace("MASKS", "1,2" if suffix == "Groups" else "0,0")).replace('                Type: "LayerElementNormal"', '''                Type: "LayerElementSmoothing"
+                TypedIndex: 0
+            }
+            LayerElement: {
+                Type: "LayerElementNormal"''')
+    if suffix == "Missing":
+        text = text[:text.index("        LayerElementNormal:")] + text[text.index("        LayerElementUV:"):]
+        text = text.replace('''            LayerElement: {
+                Type: "LayerElementNormal"
+                TypedIndex: 0
+            }
+''', "")
+    model.write_text(text)
+    model.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 99aabbbbbbbbbbbbbbbbbbbbbbbb{index:04x}
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    normalImportMode: {int(suffix != "Missing")}
+    normalCalculationMode: {mode}
+    normalSmoothingSource: {smoothing}
+    normalSmoothAngle: {angle}
+""")

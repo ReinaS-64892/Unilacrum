@@ -185,18 +185,23 @@ UL_API int UL_CALL ul_mesh(void *handle, int index, int *info)
     return 1;
 }
 
-// Keep ufbx smoothing boundaries when accumulating normals after triangulation.
-UL_API int UL_CALL ul_normal_groups(void *handle, int index, int *groups, int count)
+// Return zero only when the importer should fall back to its smoothing angle.
+UL_API int UL_CALL ul_smoothing_groups(void *handle, int index, int *groups, int count)
 {
     const ufbx_mesh *mesh = get_mesh(handle, index);
-    if (!mesh || !mesh->generated_normals || !groups || count < 0 ||
-        mesh->vertex_normal.indices.count != (size_t)count) return 0;
-    for (int i = 0; i < count; ++i) {
-        uint32_t group = mesh->vertex_normal.indices.data[i];
-        if (group >= (uint32_t)count) return 0;
-        groups[i] = (int)group;
-    }
-    return 1;
+    if (!mesh || !groups || count < 0 || mesh->num_indices != (size_t)count) return -1;
+    if (!count || (!mesh->edge_smoothing.count && !mesh->face_smoothing_mask.count &&
+                   !mesh->face_smoothing.count)) return 0;
+    ufbx_topo_edge *topo = calloc((size_t)count, sizeof(*topo));
+    if (!topo) return -1;
+    ufbx_compute_topology(mesh, topo, count);
+    // Editor ByPolygon smoothing treats either nonzero face as smooth,
+    // including two nonzero masks with no shared bits. Use ufbx's bool view.
+    ufbx_mesh view = *mesh;
+    view.face_smoothing_mask = (ufbx_uint32_list){0};
+    size_t n = ufbx_generate_normal_mapping(&view, topo, count, (uint32_t*)groups, count, false);
+    free(topo);
+    return n && n <= (size_t)count ? 1 : -1;
 }
 
 UL_API int UL_CALL ul_corner(void *handle, int mesh_index, int index, float *data)
