@@ -247,6 +247,9 @@ META
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
     python3 checks/FbxFixtures/constraints.py "$p/Assets"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
+    for name in LegacyRig{0..6}{0..4} CheckAnimated CheckSample CheckLightOnly; do
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     python3 checks/FbxFixtures/look_at.py "$p/Assets"
     for name in OldClip{0,1,2,4,8} OldSplit{1,2} Bound{0..7} BoundMove{0..2} Aimed{0..8} Follow{0..21} MotionFollow{0..8} CustomMotion{0..12} MaterialMotion{0..8} OneMat{0..23} MultiMotion{0..15}; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
@@ -351,6 +354,7 @@ if [[ $backend == ufbx ]]; then
     grep -F MESH_SETTINGS_OK "$work/verify.log"
     grep -F SKIN_BOUNDS_OK "$work/verify.log"
     grep -F CLIP_PLAYBACK_OK "$work/verify.log"
+    grep -F LEGACY_PLAYERS_OK "$work/verify.log"
     grep -F KEEP_QUADS_OK "$work/verify.log"
     grep -F LOD_GROUPS_OK "$work/verify.log"
     grep -F FBX_NAMES_OK "$work/verify.log"

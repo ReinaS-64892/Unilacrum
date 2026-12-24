@@ -199,6 +199,64 @@ public static class AnimatedProbe
         Debug.Log("IMPORTED_CURVES_OK");
     }
 
+    private static void VerifyLegacyPlayers()
+    {
+        var names = Enumerable.Range(0, 7).SelectMany(i => Enumerable.Range(0, 5).Select(j => $"LegacyRig{i}{j}"));
+        foreach (var name in names.Concat(new[] { "CheckAnimated", "CheckSample", "CheckLightOnly" }))
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
+            var originals = root.GetComponentsInChildren<Animation>(true);
+            if (name == "CheckLightOnly" && root.GetComponentInChildren<Renderer>(true))
+                throw new InvalidDataException("Unexpected renderer in the light-only model.");
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            var nodes = scene.Nodes.Where(n => n.LegacyPlayer != null).ToArray();
+            if (nodes.Length != originals.Length || scene.Animations.Count != originals.Sum(a => a.GetClipCount()))
+                throw new InvalidDataException(name + " incorrect Legacy player or clip count");
+            foreach (var node in nodes)
+            {
+                var player = originals.Single(a => a.name == node.Name);
+                var indices = node.LegacyPlayer.Clips;
+                if (indices.Count != player.GetClipCount()) throw new InvalidDataException(name + " clips on " + node.Name);
+                foreach (int i in indices)
+                {
+                    var clip = player.GetClip(scene.Animations[i].Name);
+                    Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clip);
+                }
+            }
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, scene);
+            bytes.Position = 0;
+            var saved = ScenePackage.Read(bytes);
+            using var result = UnityScene.Export(saved);
+            var clips = Unilacrum.Editor.AnimationClipExporter.CreateAll(saved.Animations, out var previews);
+            try
+            {
+                result.BindLegacyClips(clips);
+                foreach (var node in nodes)
+                {
+                    var original = originals.Single(a => a.name == node.Name);
+                    var copy = result.IdMap[node.Id].GetComponent<Animation>();
+                    if (!copy || copy.playAutomatically != original.playAutomatically || copy.cullingType != original.cullingType ||
+                        copy.GetClipCount() != original.GetClipCount() || copy.clip?.name != original.clip?.name)
+                        throw new InvalidDataException(name + " Legacy settings on " + node.Name);
+                    foreach (AnimationState state in original)
+                    {
+                        var rebuilt = copy.GetClip(state.clip.name);
+                        if (!rebuilt || !AnimationUtility.GetCurveBindings(state.clip).ToHashSet()
+                            .SetEquals(AnimationUtility.GetCurveBindings(rebuilt)))
+                            throw new InvalidDataException(name + " Legacy bindings on " + node.Name);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var clip in clips.Concat(previews)) UnityEngine.Object.DestroyImmediate(clip);
+            }
+        }
+        Debug.Log("LEGACY_PLAYERS_OK");
+    }
+
     private static void VerifyLegacyPlayback()
     {
         foreach (var name in new[] { "OldClip0", "OldClip1", "OldClip2", "OldClip4", "OldClip8", "OldSplit1", "OldSplit2" })
@@ -266,6 +324,7 @@ public static class AnimatedProbe
 
     public static void Verify()
     {
+        VerifyLegacyPlayers();
         VerifyLegacyPlayback();
         VerifySharedShapes();
         var source = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath);

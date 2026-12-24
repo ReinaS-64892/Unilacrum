@@ -839,3 +839,26 @@ for rig in (1, 2):
     meta = replace_once(meta, "  animations:", "  animations:\n    animationWrapMode: 2")
     meta = replace_once(meta, "name: Early", "name: Early\n      wrapMode: 4")
     (directory / f"{name}.fbx.meta").write_text(meta)
+
+# Legacy generation can create empty players and same-name clips on different owners.
+def legacy_player(name, model, guid, mode, enabled):
+    (directory / f"{name}.fbx").write_bytes((directory / f"{model}.fbx").read_bytes())
+    (directory / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: {guid}
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    legacyGenerateAnimations: {mode}
+  animationType: 1
+  importAnimation: {enabled}
+""")
+
+
+for i, model in enumerate(("Animated", "MotionLamp", "NoKeys", "EmptyTake", "Deformed", "SoloTravel", "Cam")):
+    for mode in range(5):
+        legacy_player(f"LegacyRig{i}{mode}", model, f"77bd{i:026d}{mode:02d}", mode, 1)
+legacy_player("CheckAnimated", "Animated", "7c2175be991e849509dd29cd12ee3719", 4, 0)
+legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
+legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)
+light_only = directory / "CheckLightOnly.fbx"
+light_only.write_text(replace_once(light_only.read_text(), '    C: "OO",98765,4\n', ''))

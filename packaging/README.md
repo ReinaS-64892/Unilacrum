@@ -31,7 +31,9 @@ Unity が FBX から生成したクリップの数値カーブを保存する場
 イベントにオブジェクト参照がある場合は、第 2 引数に GUID と fileID からアセットを解決する関数を渡す。
 外部の加算参照姿勢がある場合は `AnimationCurveImporter.ImportAll(clips)` でまとめて取り込み、
 `AnimationClipExporter.CreateAll(animations, out var previews)` で共有プレビューも復元する。
-Legacy クリップの場合は `UnityScene.AttachLegacyAnimation(root, clips)` で復元したモデルに
+ノード別の Legacy プレイヤーは `UnityScene.Export` で作成される。
+戻り値の `BindLegacyClips(clips)` にシーンと同じ順序でクリップを渡すと、各ノードの既定クリップと再生対象を復元する。
+単一のプレイヤーの場合は `UnityScene.AttachLegacyAnimation(root, clips)` で復元したモデルに
 `Animation` を追加できる。クリップをインポート順に渡すと、先頭が既定の再生対象になる。
 生成したクリップとプレビューは呼び出し側でアセットに保存するか、使用後に破棄する。
 
