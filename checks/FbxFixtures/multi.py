@@ -1,8 +1,8 @@
-"""Two triangles in different material slots and eight distinct UV sets."""
+"""Two triangles in different material slots and multiple distinct UV sets."""
 from pathlib import Path
 import sys
 
-source, output = map(Path, sys.argv[1:])
+source, output = map(Path, sys.argv[1:3])
 text = source.read_text()
 start = text.index("    Geometry: ")
 end = text.index("    Model: ", start)
@@ -33,7 +33,7 @@ text = text[:start] + '''    Material: 901, "Material::Mint", "" {
         }
 ''' + text[end:]
 layers = ""
-for i in range(8):
+for i in range(int(sys.argv[3]) if len(sys.argv) > 3 else 8):
     u = i / 16
     layer = f'''        LayerElementUV: {i} {{
             Version: 101

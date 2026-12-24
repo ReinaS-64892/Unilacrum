@@ -224,4 +224,6 @@ if flex in ("LaterSplit", "EarlySplit", "NormalSplit", "Inbetween"):
         text = replace_once(text, '    C: "OO",930,932', '    C: "OO",930,932\n    C: "OO",942,931\n    C: "OO",940,942')
         text = replace_once(text, "Count: 15", "Count: 17")
         text = replace_once(text, "Count: 5", "Count: 6")
+if flex and flex.startswith("Quad"):
+    text = replace_once(text, "Indexes: *1 {\n            a: 1", f"Indexes: *1 {{\n            a: {int(flex[-1])}")
 output.write_text(text, encoding="utf-8")
