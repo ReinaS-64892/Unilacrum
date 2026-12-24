@@ -561,7 +561,8 @@ public static class DeformedProbe
         FbxProbe.Verify();
         foreach (int mode in new[] { 1, 2 })
             foreach (string variant in new[] { "Factor", "NoColor", "NoFactor", "Transparency", "Opacity",
-                                             "Tint", "Endpoint", "EndpointTint", "Both", "Zero", "Hdr" })
+                                             "Tint", "Endpoint", "EndpointTint", "Both", "Zero", "Hdr",
+                                             "Glow", "GlowOff", "GlowDefault", "GlowGlass" })
             {
                 string name = $"MatMode{mode}{variant}";
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");

@@ -33,8 +33,8 @@ namespace Unilacrum.Yaml
             if (ext == ".prefab" && scene.Settings.Count > 0 && !omitSettings)
                 throw new NotSupportedException("A prefab cannot contain scene settings. Export .unity or explicitly omit settings.");
             var ordered = scene.Validate();
-            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1))
-                throw new NotSupportedException("Texture and opacity export is unsupported.");
+            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1 || m.EmissionColor != null))
+                throw new NotSupportedException("Texture, emission and opacity export is unsupported.");
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
                 throw new NotSupportedException("Avatar export requires UnityScene.Export.");
             if (ordered.Any(n => n.Camera != null))

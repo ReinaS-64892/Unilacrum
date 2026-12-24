@@ -6,6 +6,8 @@ root = Path(sys.argv[1])
 source = (root / "Multi.fbx").read_text()
 factor = '            P: "DiffuseFactor", "Number", "", "A",1'
 transparent = '            P: "TransparentColor", "Color", "", "A",0.2,0.4,0.6'
+emission = '            P: "EmissiveColor", "Color", "", "A",0.8,0.25,0.1'
+strength = '            P: "EmissiveFactor", "Number", "", "A",'
 variants = {
     "Hdr": source.replace(factor, factor[:-1] + "2"),
     "Tint": source.replace(factor, transparent),
@@ -19,6 +21,11 @@ variants = {
     "NoFactor": source.replace(factor, ""),
     "Transparency": source.replace(factor, '            P: "TransparencyFactor", "Number", "", "A",0.2'),
     "Opacity": source.replace(factor, '            P: "Opacity", "Number", "", "A",0.3'),
+    "Glow": source.replace(factor, emission + "\n" + strength + "3"),
+    "GlowOff": source.replace(factor, emission + "\n" + strength + "0"),
+    "GlowDefault": source.replace(factor, emission),
+    "GlowGlass": source.replace(factor, emission + "\n" + strength + "0.5\n"
+                                '            P: "TransparencyFactor", "Number", "", "A",0.2'),
 }
 for mode in range(3):
     cases = variants if mode else {"None": source}

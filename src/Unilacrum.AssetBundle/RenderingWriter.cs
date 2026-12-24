@@ -75,11 +75,12 @@ namespace Unilacrum.AssetBundle
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
             bool transparent = material.Opacity < 1;
-            w.Write(1); w.Write(textured || transparent ? 46L : 10755L); // Built-in Standard or Unlit/Color
-            w.Write(transparent ? 1 : 0);
+            w.Write(1); w.Write(textured || transparent || material.EmissionColor != null ? 46L : 10755L); // Built-in Standard or Unlit/Color
+            w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
+            if (material.EmitsLight) Text(w, "_EMISSION");
             w.Write(0); // Invalid keywords
-            w.Write(4); // Lightmap flags
+            w.Write(material.EmitsLight ? 1 : 4); // RealtimeEmissive or EmissiveIsBlack
             w.Write(0); // Instancing and double-sided GI
             w.Write(transparent ? 3000 : -1);
             w.Write(transparent ? 1 : 0);
@@ -102,10 +103,15 @@ namespace Unilacrum.AssetBundle
                 Text(w, "_SrcBlend"); w.Write(1f);
                 Text(w, "_ZWrite"); w.Write(0f);
             }
-            w.Write(1);
+            w.Write(material.EmissionColor != null ? 2 : 1);
             Text(w, "_Color");
             Vector(w, material.BaseColor);
             w.Write(material.Opacity);
+            if (material.EmissionColor is { } e)
+            {
+                Text(w, "_EmissionColor");
+                w.Write(e.X); w.Write(e.Y); w.Write(e.Z); w.Write(e.W);
+            }
             w.Write(0); // Texture stacks
         }
 

@@ -197,6 +197,7 @@ public sealed class UfbxBackend : IModelImportBackend
             if (materials.TryGetValue(index, out var previous)) return previous;
             var color = Vector3.One;
             float opacity = 1;
+            Vector4? emission = null;
             var bindings = new List<SceneTextureBinding>();
             if (index >= 0)
             {
@@ -206,9 +207,10 @@ public sealed class UfbxBackend : IModelImportBackend
                     materials.Add(index, external.Id);
                     return external.Id;
                 }
-                var rgba = new float[4];
-                if (ul_material_color(scene, index, materialMode == "1" ? 1 : 0, rgba) != 1)
-                    throw new InvalidDataException("Invalid FBX material.");
+                var rgba = new float[8];
+                int colors = ul_material_colors(scene, index, materialMode == "1" ? 1 : 0, rgba);
+                if (colors == 0) throw new InvalidDataException("Invalid FBX material.");
+                if (colors == 2) emission = new Vector4(rgba[4], rgba[5], rgba[6], rgba[7]);
                 opacity = rgba[3];
                 int count = ul_texture_count(scene, index);
                 if (count < 0) throw new InvalidDataException("Invalid FBX texture count.");
@@ -228,7 +230,9 @@ public sealed class UfbxBackend : IModelImportBackend
                 color = bindings.Any(b => b.Property == "DiffuseColor")
                     ? Vector3.One : new Vector3(rgba[0], rgba[1], rgba[2]);
             }
-            string id = result.AddHdrMaterial($"material-{index}", color, bindings, opacity).Id;
+            string id = emission is { } e
+                ? result.AddHdrMaterial($"material-{index}", color, e, bindings, opacity).Id
+                : result.AddHdrMaterial($"material-{index}", color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;
         }

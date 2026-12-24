@@ -259,6 +259,7 @@ message Material {
   External external = 3;
   repeated TextureBinding textures = 4;
   optional float opacity = 5;
+  repeated float emission_color = 6; // 1.40. Optional HDR RGBA, separate from opacity.
   message External {
     string guid = 1;
     sint64 file_id = 2;

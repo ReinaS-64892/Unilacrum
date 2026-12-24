@@ -19,6 +19,27 @@ internal static class TriangleFixture
             throw new InvalidDataException($"MeshCollider mismatch for {model.name}.");
     }
 
+    static void CheckEmission(string name, Material original, Material result)
+    {
+        bool enabled = original.IsKeywordEnabled("_EMISSION");
+        if (System.Array.Exists(result.shaderKeywords, keyword => keyword == "_EMISSION") != enabled)
+            throw new InvalidDataException($"{name} emission keyword differs.");
+        if (name.StartsWith("MatMode1")) return;
+        if (result.shader.name != original.shader.name ||
+            result.globalIlluminationFlags != original.globalIlluminationFlags)
+            throw new InvalidDataException($"{name} shader or emission flags differ.");
+        var copy = new Material(result);
+        try
+        {
+            if (!copy.HasProperty("_EmissionColor")) copy.shader = Shader.Find(result.shader.name);
+            var expected = original.GetColor("_EmissionColor");
+            var actual = copy.GetColor("_EmissionColor");
+            if (NumericChecks.Differs(Vector4.Distance(actual, expected), .0001f))
+                throw new InvalidDataException($"{name} emission {expected} vs {actual}.");
+        }
+        finally { Object.DestroyImmediate(copy); }
+    }
+
     static void CheckTransparent(string name, Material original, Material result)
     {
         var copy = new Material(result);
@@ -67,6 +88,7 @@ internal static class TriangleFixture
         {
             if (NumericChecks.Differs(Vector4.Distance(colors[slot].color, savedColor(materials[slot])), .0001f))
                 throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {savedColor(materials[slot])}");
+            if (name.Contains("Glow")) CheckEmission(name, colors[slot], materials[slot]);
             if (colors[slot].color.a < 1) CheckTransparent(name, colors[slot], materials[slot]);
             int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
             if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");

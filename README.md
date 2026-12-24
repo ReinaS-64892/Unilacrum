@@ -300,6 +300,13 @@ ufbx の Lambert マテリアルでは、旧方式の 1 は拡散色をそのま
 不透明度はどちらも 0〜1 に制限する。1 を超える成分がある場合は .ulac 1.39 以上で保存し、
 従来の 0〜1 の範囲であれば HDR 登録によるバージョンの引き上げは行わない。
 
+ufbx の通常方式では Lambert の `EmissiveColor` に `EmissiveFactor`（既定 1）を掛け、
+係数をアルファとする RGBA を `SceneMaterial.EmissionColor` に保存する。旧方式では省く。
+`scene.AddHdrMaterial("glow", Vector3.One, new Vector4(2.4f, .75f, .3f, 3))` でも登録できる。
+発光色は省略とゼロを区別し、各成分は有限かつ非負とする。発光色のアルファは透明度に影響しない。
+Built-in Standard では発光 RGB が非ゼロの場合に `_EMISSION` と RealtimeEmissive を設定する。
+発光マップの独自 Bundle 出力と発光色の YAML 出力には未対応。
+
 ufbx の `model-to-scene` は画像を自動で開かない。参照にディレクトリ名は含めず、
 `Embedded` は元の FBX への埋め込みを表す。拡散マップがある場合は自作 FBX の Unity 取り込み結果に合わせて白を掛ける。
 
@@ -943,7 +950,7 @@ dotnet run --project packaging -c Release
 3. 生成したファイルを `room.ulac.bytes` という名前で Assets に置く。原点の空の GameObject に UnilacrumLoader を追加し、Package 欄にその TextAsset を割り当てる。
 4. カメラを (0, 0, -8)、回転を (0, 0, 0) にして再生する。原点の左右に同じメッシュと色を使う四面体が 1 個ずつ配置される。
 
-Built-in では不透明色に Unlit/Color、透過色に Standard、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。
+Built-in では不透明色に Unlit/Color、透過色や発光色に Standard、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。
 
 ```csharp
 var scene = new SceneDocument();
@@ -961,7 +968,7 @@ ScenePackage.Write(outputStream, scene);
 
 ### 互換性の契約
 
-- [scene.proto](schemas/scene.proto) は 1 を超えるマテリアルの RGB 成分を含む場合に最低 1.39、同名の2番目以降の BlendShape にアニメーションがある場合に最低 1.38、同名の別 BlendShape チャンネルを含む場合に最低 1.37、画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
+- [scene.proto](schemas/scene.proto) は発光色を含む場合に最低 1.40、1 を超えるマテリアルの RGB 成分を含む場合に最低 1.39、同名の2番目以降の BlendShape にアニメーションがある場合に最低 1.38、同名の別 BlendShape チャンネルを含む場合に最低 1.37、画像を含む場合に最低 1.36、Humanoid の元カーブまたは Default・Once ラップを含む場合に最低 1.35、Humanoid の IK 目標を含む場合に最低 1.34、筋肉サンプルを含む場合に最低 1.33、加算参照姿勢を含む場合に最低 1.32、Loop Pose が有効または Cycle Offset が非ゼロの場合に最低 1.31、既定値と異なるルート設定を含む場合に最低 1.30、モーションカーブを含む場合に最低 1.29、Animator カスタムカーブを含む場合に最低 1.28、クリップのマスクを含む場合に最低 1.27、アニメーションイベントを含む場合に最低 1.26、外部 Humanoid Avatar 参照を含む場合に最低 1.25、Humanoid Avatar を含む場合に最低 1.24、Generic Avatar の外部参照を含む場合に最低 1.23、Generic Avatar を生成する場合に最低 1.22、埋め込みメッシュの MeshCollider またはその fileID を含む場合に最低 1.21、投影カーブまたは傾き付きキーを含む場合に最低 1.20、カメラ・ライトのプロパティアニメーションを含む場合に最低 1.19、埋め込みカメラを含む場合に最低 1.18、埋め込みライトを含む場合に最低 1.17、表示アニメーションを含む場合に最低 1.16、埋め込みメッシュの Renderer を無効にする場合に最低 1.15、元テイク名またはループ指定を含む場合に最低 1.14、疎な BlendShape 差分を含む場合に最低 1.13、テクスチャ参照または不透明度を含む場合に最低 1.12、外部マテリアルを含む場合に最低 1.11、アニメーションを含む場合に最低 1.10、ボーンや BlendShape を含む場合に最低 1.9、複数サブメッシュや追加 UV を含む場合に最低 1.8、法線・接線・頂点色・UV0 のいずれかを含む場合に最低 1.7、MonoBehaviour の型定義を含む場合に最低 1.6、シーン設定を含む場合に最低 1.5、PrefabInstance または AssetGuid を含む場合に最低 1.4、既定値と異なる GameObject 属性を含む場合に最低 1.3、汎用コンポーネントまたは元のコンポーネント配置を含む場合に最低 1.2 を使う。リソース付きの 1.1、階層のみの 1.0 も読み書きできる。1.2 は [yaml.proto](schemas/yaml.proto) の Document を再利用する。SourceUnityVersion は任意の出所情報で、読込可否を決めない。過去の Unity YAML の変換は別途対応する。
 - 同じメジャー内では追加項目を任意とし、既存の番号、型、意味、既定値を維持する。削除した番号と名前は reserved にする。未知のメジャーは拒否する。
 - 同じ SceneDocument の Read → 編集 → Write では新しいマイナー番号と未知の Protobuf フィールドを保持する。Unity オブジェクトを経由して新規文書を構築する場合は既知の対応項目だけを扱う。
 - 現行の交換用 ZIP は manifest.pb（最大 64 KiB）と scene.pb（既定の上限 16 MiB）の 2 件に限定する。追加エントリーは拒否する。読み書き後もストリームは呼び出し側が管理する。
@@ -1181,7 +1188,7 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 アセットのパスはルート名から決まり、Root なら `Assets/Root.prefab` でロードできる。
 タグは Untagged、Respawn、Finish、MainCamera、Player、GameController に対応。
 メッシュは三角形、法線、接線、頂点色、UV0〜7、複数サブメッシュに対応する。
-不透明な単色には組み込み Unlit/Color、透過色や拡散画像付きには Standard を参照する。
+不透明な単色には組み込み Unlit/Color、透過色・発光色・拡散画像付きには Standard を参照する。
 画像は収録済みの RGBA32 を各材質に1枚まで指定できる。UV0 の拡縮とオフセットに対応する。
 スキニングと BlendShape はノード別のメッシュに格納する。4本を超えるボーンのウェイトは
 可変長の16ビット正規化形式にも保存する。1頂点につき最大255本までで、量子化誤差が生じうる。

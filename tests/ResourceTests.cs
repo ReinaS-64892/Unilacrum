@@ -281,6 +281,31 @@ public class ResourceTests
     }
 
     [Fact]
+    public void EmissionPreservesHdrAlphaIndependentlyOfOpacity()
+    {
+        var scene = new SceneDocument();
+        var rgba = new Vector4(2.4f, .75f, .3f, 3);
+        scene.AddHdrMaterial("glow", Vector3.One, rgba, opacity: .8f);
+        scene.AddHdrMaterial("off", Vector3.One, Vector4.Zero);
+        scene.AddMaterial("plain", Vector3.One);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 40);
+        var glow = copy.Materials["glow"];
+        Assert.Equal(rgba, glow.EmissionColor);
+        Assert.True(glow.EmitsLight);
+        Assert.Equal(.8f, glow.Opacity);
+        Assert.Equal(Vector4.Zero, copy.Materials["off"].EmissionColor);
+        Assert.False(copy.Materials["off"].EmitsLight);
+        Assert.Null(copy.Materials["plain"].EmissionColor);
+        foreach (float invalid in new[] { -1f, float.PositiveInfinity, float.NaN })
+            Assert.Throws<InvalidDataException>(() => scene.AddHdrMaterial("bad", Vector3.One, new Vector4(1, 1, 1, invalid)));
+        var opaque = new SceneDocument();
+        opaque.AddHdrMaterial("glow", Vector3.One, rgba);
+        Assert.Throws<NotSupportedException>(() => Unilacrum.Yaml.SceneYaml.Export(opaque, "Glow.prefab"));
+    }
+
+    [Fact]
     public void HdrColorOnlyRequiresNewMinorWhenAChannelExceedsOne()
     {
         var scene = new SceneDocument();

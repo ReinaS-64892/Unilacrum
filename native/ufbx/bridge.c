@@ -149,7 +149,7 @@ UL_API int UL_CALL ul_slot(void *handle, int index, int slot)
     return material ? to_int(material->typed_id) : -1;
 }
 
-UL_API int UL_CALL ul_material_color(void *handle, int index, int legacy, float *rgba)
+UL_API int UL_CALL ul_material_colors(void *handle, int index, int legacy, float *rgba)
 {
     const ufbx_scene *scene = handle;
     if (!scene || !valid_index(index, scene->materials.count) || !rgba) return 0;
@@ -172,6 +172,16 @@ UL_API int UL_CALL ul_material_color(void *handle, int index, int legacy, float 
     rgba[1] = (float)(color.y * factor);
     rgba[2] = (float)(color.z * factor);
     rgba[3] = (float)opacity;
+    if (!legacy && material->fbx.emission_color.has_value) {
+        ufbx_vec3 emission = material->fbx.emission_color.value_vec3;
+        ufbx_real scale = material->fbx.emission_factor.has_value
+            ? material->fbx.emission_factor.value_real : 1;
+        rgba[4] = (float)(emission.x * scale);
+        rgba[5] = (float)(emission.y * scale);
+        rgba[6] = (float)(emission.z * scale);
+        rgba[7] = (float)scale;
+        return 2;
+    }
     return 1;
 }
 
