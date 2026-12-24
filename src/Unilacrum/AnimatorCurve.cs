@@ -41,7 +41,35 @@ namespace Unilacrum
         }
     }
 
-    /// <summary>Float curve bound to an Animator parameter on the model root. Times are clip-relative seconds.</summary>
+    /// <summary>A scalar property on a component under the imported animation root.</summary>
+    public sealed class BoundCurve
+    {
+        public string Path { get; }
+        public string ComponentType { get; }
+        public AnimatorCurve Curve { get; }
+        public bool Discrete { get; }
+
+        public BoundCurve(string path, string componentType, AnimatorCurve curve, bool discrete = false)
+        {
+            if (path == null || string.IsNullOrWhiteSpace(componentType) || curve == null)
+                throw new InvalidDataException("Invalid animation curve binding.");
+            Path = path;
+            ComponentType = componentType;
+            Curve = curve;
+            Discrete = discrete;
+        }
+
+        internal Wire.Animation.Types.BoundCurve ToWire() => new Wire.Animation.Types.BoundCurve
+        {
+            Path = Path, ComponentType = ComponentType, Curve = Curve.ToWire(), Discrete = Discrete
+        };
+
+        internal static BoundCurve FromWire(Wire.Animation.Types.BoundCurve data) =>
+            new BoundCurve(data.Path, data.ComponentType, AnimatorCurve.FromWire(data.Curve ??
+                throw new InvalidDataException("Missing bound curve.")), data.Discrete);
+    }
+
+    /// <summary>Scalar key curve. Times are clip-relative seconds.</summary>
     public sealed class AnimatorCurve
     {
         public string Name { get; }

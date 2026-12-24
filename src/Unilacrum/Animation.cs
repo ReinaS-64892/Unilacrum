@@ -97,7 +97,16 @@ namespace Unilacrum
         LightIntensity = 1, LightRed = 2, LightGreen = 3, LightBlue = 4, LightSpotAngle = 5, LightRange = 6,
         CameraFocalLength = 7, CameraFocusDistance = 8, CameraSensorWidth = 9, CameraSensorHeight = 10,
         CameraShiftX = 11, CameraShiftY = 12, CameraNearClipCurve = 13, CameraFarClipCurve = 14,
-        CameraFieldOfView = 15, CameraOrthographicSize = 16
+        CameraFieldOfView = 15, CameraOrthographicSize = 16, LookAtRoll = 17,
+        ConstraintWeight = 18, ConstraintSourceWeight = 19,
+        TranslationOffsetX = 20, TranslationOffsetY, TranslationOffsetZ,
+        RotationOffsetX = 23, RotationOffsetY, RotationOffsetZ,
+        ScaleOffsetX = 26, ScaleOffsetY, ScaleOffsetZ,
+        AimVectorX = 29, AimVectorY, AimVectorZ,
+        UpVectorX = 32, UpVectorY, UpVectorZ,
+        WorldUpVectorX = 35, WorldUpVectorY, WorldUpVectorZ,
+        MaterialRed = 38, MaterialGreen, MaterialBlue, MaterialAlpha,
+        EmissionRed = 42, EmissionGreen, EmissionBlue
     }
 
     public sealed class PropertyTrack
@@ -107,14 +116,27 @@ namespace Unilacrum
         public IReadOnlyList<float> Samples { get; }
         public IReadOnlyList<int> Frames { get; }
         public IReadOnlyList<float> Slopes { get; }
+        public int ConstraintIndex { get; }
+        public int SourceIndex { get; }
+        public int MaterialSlot { get; }
         public bool TargetsLight => Property <= AnimatedProperty.LightRange;
 
         public PropertyTrack(string nodeId, AnimatedProperty property, IEnumerable<float> samples)
             : this(nodeId, property, samples, Array.Empty<int>(), Array.Empty<float>()) { }
 
         public PropertyTrack(string nodeId, AnimatedProperty property, IEnumerable<float> samples,
-            IEnumerable<int> frames, IEnumerable<float> slopes)
+            IEnumerable<int> frames, IEnumerable<float> slopes, int constraintIndex = -1, int sourceIndex = -1, int materialSlot = -1)
         {
+            if (constraintIndex < -1 || sourceIndex < -1 ||
+                (constraintIndex >= 0) != (property is >= AnimatedProperty.ConstraintWeight and <= AnimatedProperty.WorldUpVectorZ) ||
+                (sourceIndex >= 0 && (constraintIndex < 0 || property == AnimatedProperty.ConstraintWeight)) ||
+                (property == AnimatedProperty.ConstraintSourceWeight && sourceIndex < 0))
+                throw new InvalidDataException("Invalid constraint animation indices.");
+            if (materialSlot < -1 || (materialSlot >= 0) != (property is >= AnimatedProperty.MaterialRed and <= AnimatedProperty.EmissionBlue))
+                throw new InvalidDataException("Invalid material animation slot.");
+            MaterialSlot = materialSlot;
+            ConstraintIndex = constraintIndex;
+            SourceIndex = sourceIndex;
             NodeId = nodeId ?? throw new ArgumentNullException(nameof(nodeId));
             if (!Enum.IsDefined(typeof(AnimatedProperty), property))
                 throw new InvalidDataException("Unknown animation property.");
@@ -122,6 +144,26 @@ namespace Unilacrum
             Frames = Array.AsReadOnly(frames.ToArray());
             Slopes = Array.AsReadOnly(slopes.ToArray());
             Samples = Array.AsReadOnly(samples.ToArray());
+        }
+
+        internal bool HasTarget(SceneNode node)
+        {
+            if (MaterialSlot >= 0) return node.MeshId.Length != 0 && MaterialSlot < node.MaterialIds.Count;
+            if (ConstraintIndex < 0)
+                return Property == AnimatedProperty.LookAtRoll ? node.LookAt != null :
+                    TargetsLight ? node.Light != null : node.Camera != null;
+            if (ConstraintIndex >= node.Constraints.Count) return false;
+            var constraint = node.Constraints[ConstraintIndex];
+            if (SourceIndex >= constraint.Sources.Count) return false;
+            if (Property <= AnimatedProperty.ConstraintSourceWeight) return true;
+            if ((SourceIndex >= 0) != (constraint.Kind == ConstraintKind.Parent)) return false;
+            return Property switch
+            {
+                <= AnimatedProperty.TranslationOffsetZ => constraint.Kind is ConstraintKind.Position or ConstraintKind.Parent,
+                <= AnimatedProperty.RotationOffsetZ => constraint.Kind is ConstraintKind.Rotation or ConstraintKind.Parent or ConstraintKind.Aim,
+                <= AnimatedProperty.ScaleOffsetZ => constraint.Kind == ConstraintKind.Scale,
+                _ => constraint.Kind == ConstraintKind.Aim
+            };
         }
 
         internal bool ValidGrid(int count)
@@ -213,6 +255,20 @@ namespace Unilacrum
             return copy;
         }
 
+        /// <summary>Optional Editor bindings, independent of the sampled playback tracks.</summary>
+        public IReadOnlyList<BoundCurve> ImportedCurves { get; private set; } = Array.Empty<BoundCurve>();
+
+        public SceneAnimation WithImportedCurves(IEnumerable<BoundCurve> curves)
+        {
+            var copy = (SceneAnimation)MemberwiseClone();
+            copy.ImportedCurves = Array.AsReadOnly(curves.ToArray());
+            if (copy.ImportedCurves.Any(c => c == null))
+                throw new InvalidDataException("Missing imported curve.");
+            if (AdditiveReference is { UsesPreview: false } reference)
+                copy.AdditiveReference = new AdditiveReferencePose(reference.Frame, copy, null);
+            return copy;
+        }
+
         public SceneHumanMotion? HumanMotion { get; private set; }
 
         public SceneAnimation WithHumanMotion(SceneHumanMotion motion)
@@ -224,6 +280,16 @@ namespace Unilacrum
             if (AdditiveReference is { UsesPreview: false } reference)
                 copy.AdditiveReference = new AdditiveReferencePose(reference.Frame, copy, null);
             return copy;
+        }
+
+        public SceneHumanRoot SampleHumanRoot(double time)
+        {
+            var roots = HumanMotion?.RootMotion;
+            if (roots == null || roots.Count == 0) throw new InvalidOperationException("No Humanoid root motion.");
+            var (first, second, amount) = SampleInterval(time, roots.Count);
+            if (amount == 0) return roots[first];
+            return new SceneHumanRoot(Lerp(roots[first].Position, roots[second].Position, amount),
+                Quaternion.Slerp(roots[first].Rotation, roots[second].Rotation, (float)amount));
         }
 
         public SceneHumanPose SampleHumanPose(double time)
@@ -245,6 +311,11 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            RootSettings.Mirror || RootSettings.HeightFromFeet ? 57u :
+            HumanMotion?.RootMotion.Count > 0 ? 56u :
+            ImportedCurves.Count != 0 ? 55u :
+            Properties.Any(t => t.MaterialSlot >= 0) ? 52u :
+            Properties.Any(t => t.ConstraintIndex >= 0) ? 51u :
             BlendShapes.Any(t => t.NameOccurrence != 0) ? 38u :
             HumanMotion?.SourceCurves.Count > 0 || AnimatorCurves.Any(c => c.PreWrap > CurveWrap.ClampForever || c.PostWrap > CurveWrap.ClampForever) ? 35u :
             HumanMotion != null ? (HumanMotion.Samples[0].Goals.Count != 0 ? 34u : 33u) :
@@ -442,7 +513,8 @@ namespace Unilacrum
             CheckLayerWeight(weight);
             var source = AdditiveReference?.Source ?? this;
             var reference = source == this ? track : source.Properties.SingleOrDefault(t =>
-                t.NodeId == track.NodeId && t.Property == track.Property)
+                t.NodeId == track.NodeId && t.Property == track.Property &&
+                t.ConstraintIndex == track.ConstraintIndex && t.SourceIndex == track.SourceIndex && t.MaterialSlot == track.MaterialSlot)
                 ?? throw new InvalidDataException("Missing additive property reference.");
             return basis + (Sample(track, time) - source.Sample(reference, AdditiveReference?.SampleTime ?? 0)) * weight;
         }
@@ -532,9 +604,9 @@ namespace Unilacrum
                         !(Math.Abs(sample.Rotation.LengthSquared() - 1) <= 0.0001f))
                         throw new InvalidDataException($"Invalid transform sample for '{track.NodeId}' in animation '{Name}'.");
             }
-            var channels = new HashSet<(string, AnimatedProperty)>();
+            var channels = new HashSet<(string, AnimatedProperty, int, int, int)>();
             foreach (var track in Properties)
-                if (string.IsNullOrWhiteSpace(track.NodeId) || !channels.Add((track.NodeId, track.Property)) ||
+                if (string.IsNullOrWhiteSpace(track.NodeId) || !channels.Add((track.NodeId, track.Property, track.ConstraintIndex, track.SourceIndex, track.MaterialSlot)) ||
                     !track.ValidGrid(SampleCount) || !track.Samples.All(float.IsFinite))
                     throw new InvalidDataException($"Invalid {track.Property} track for '{track.NodeId}' in animation '{Name}'.");
             var renderers = new HashSet<string>(StringComparer.Ordinal);
@@ -561,7 +633,9 @@ namespace Unilacrum
                 data.BlendShapes.Select(track => new BlendShapeTrack(track.NodeId, track.ShapeName, track.NameOccurrence, track.Samples)),
                 data.TakeName, data.LoopTime,
                 data.Visibility.Select(track => new VisibilityTrack(track.NodeId, track.Samples)),
-                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes)),
+                data.Properties.Select(track => new PropertyTrack(track.NodeId, (AnimatedProperty)track.Property, track.Samples, track.Frames, track.Slopes,
+                    track.HasConstraintIndex ? track.ConstraintIndex : -1, track.HasSourceIndex ? track.SourceIndex : -1,
+                    track.HasMaterialSlot ? track.MaterialSlot : -1)),
                 data.Events.Select(e => new SceneAnimationEvent(e.Time, e.FunctionName, e.StringParameter,
                     e.FloatParameter, e.IntParameter, e.DontRequireReceiver, e.ObjectFileId,
                     e.ObjectGuid.Length == 0 ? null : e.ObjectGuid, e.ObjectType)),
@@ -570,6 +644,8 @@ namespace Unilacrum
                 data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
                     ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
                 RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
+            if (data.ImportedCurves.Count != 0)
+                clip.ImportedCurves = Array.AsReadOnly(data.ImportedCurves.Select(BoundCurve.FromWire).ToArray());
             if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
             return clip;
         }
@@ -592,6 +668,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                ImportedCurves = { ImportedCurves.Select(c => c.ToWire()) },
                 HumanMotion = HumanMotion?.ToWire(),
                 RootSettings = RootSettings.ToWire(), LoopPose = LoopPose, CycleOffset = CycleOffset,
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
@@ -643,6 +720,9 @@ namespace Unilacrum
             {
                 var entry = new Wire.Animation.Types.PropertyTrack { NodeId = track.NodeId, Property = (uint)track.Property };
                 entry.Samples.AddRange(track.Samples);
+                if (track.ConstraintIndex >= 0) entry.ConstraintIndex = track.ConstraintIndex;
+                if (track.SourceIndex >= 0) entry.SourceIndex = track.SourceIndex;
+                if (track.MaterialSlot >= 0) entry.MaterialSlot = track.MaterialSlot;
                 entry.Frames.AddRange(track.Frames);
                 entry.Slopes.AddRange(track.Slopes);
                 data.Properties.Add(entry);
@@ -683,6 +763,37 @@ namespace Unilacrum
         }
 
         public IReadOnlyList<SceneAnimation> Animations { get; }
+
+        public void SetImportedCurves(int animationIndex, IEnumerable<BoundCurve> curves) =>
+            SetImportedCurves(animationIndex, curves, null);
+
+        /// <summary>Updates a slice and optionally the shared take used by all its additive references.</summary>
+        public void SetImportedCurves(int animationIndex, IEnumerable<BoundCurve> curves,
+            IEnumerable<BoundCurve>? previewCurves)
+        {
+            var clip = animations[animationIndex].WithImportedCurves(curves);
+            if (previewCurves != null)
+            {
+                if (clip.AdditiveReference is not { UsesPreview: true } reference)
+                    throw new InvalidDataException("The clip has no external additive reference.");
+                var previous = reference.Source;
+                var preview = previous.WithImportedCurves(previewCurves);
+                uint id = previewIds[previous];
+                Data.AnimationPreviews[(int)id - 1] = preview.ToWire();
+                previewIds.Remove(previous);
+                previewIds.Add(preview, id);
+                for (int i = 0; i < animations.Count; i++)
+                    if (animations[i].AdditiveReference is { UsesPreview: true } shared && shared.Source == previous)
+                        animations[i] = animations[i].WithAdditiveReference(shared.Frame, preview);
+                clip = clip.WithAdditiveReference(reference.Frame, preview);
+                Manifest.Minor = Math.Max(Manifest.Minor, preview.RequiredMinor);
+            }
+            var target = Data.Animations[animationIndex].ImportedCurves;
+            target.Clear();
+            target.Add(clip.ImportedCurves.Select(c => c.ToWire()));
+            animations[animationIndex] = clip;
+            if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
+        }
 
         public void SetHumanMotion(int animationIndex, SceneHumanMotion motion)
         {
@@ -739,7 +850,7 @@ namespace Unilacrum
                         throw new InvalidDataException($"Unresolved transform target '{track.NodeId}' in animation '{clip.Name}'.");
                 foreach (var track in clip.Properties)
                     if (!targets.TryGetValue(track.NodeId, out var target) ||
-                        (track.TargetsLight ? target.Light == null : target.Camera == null))
+                        !track.HasTarget(target))
                         throw new InvalidDataException($"Unresolved {track.Property} target '{track.NodeId}' in animation '{clip.Name}'.");
                 foreach (var track in clip.Visibility)
                     if (!targets.TryGetValue(track.NodeId, out var renderer) || renderer.MeshId.Length == 0)

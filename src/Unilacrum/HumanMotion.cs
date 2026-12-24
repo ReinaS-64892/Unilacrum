@@ -9,6 +9,22 @@ namespace Unilacrum
 {
     public enum HumanGoal { LeftFoot, RightFoot, LeftHand, RightHand }
 
+    /// <summary>Root displacement in human-scale units relative to the initial pose.</summary>
+    public readonly struct SceneHumanRoot
+    {
+        public Vector3 Position { get; }
+        public Quaternion Rotation { get; }
+
+        public SceneHumanRoot(Vector3 position, Quaternion rotation)
+        {
+            if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z) ||
+                !(Math.Abs(rotation.LengthSquared() - 1) <= .0001f))
+                throw new InvalidDataException("Invalid human root motion.");
+            Position = position;
+            Rotation = rotation;
+        }
+    }
+
     /// <summary>Animator IK curve values in normalized body space.</summary>
     public readonly struct SceneHumanGoal
     {
@@ -64,6 +80,7 @@ namespace Unilacrum
         public IReadOnlyList<string> MuscleNames { get; }
         public IReadOnlyList<SceneHumanPose> Samples { get; }
 
+        public IReadOnlyList<SceneHumanRoot> RootMotion { get; }
         public IReadOnlyList<AnimatorCurve> SourceCurves { get; }
         private readonly Dictionary<string, AnimatorCurve> bindings;
         private readonly AnimatorCurve?[] muscleCurves;
@@ -99,6 +116,10 @@ namespace Unilacrum
 
         public SceneHumanMotion(IEnumerable<string> muscleNames, IEnumerable<SceneHumanPose> samples,
             IEnumerable<AnimatorCurve> sourceCurves)
+            : this(muscleNames, samples, sourceCurves, Array.Empty<SceneHumanRoot>()) { }
+
+        public SceneHumanMotion(IEnumerable<string> muscleNames, IEnumerable<SceneHumanPose> samples,
+            IEnumerable<AnimatorCurve> sourceCurves, IEnumerable<SceneHumanRoot> rootMotion)
         {
             MuscleNames = Array.AsReadOnly(muscleNames.ToArray());
             Samples = Array.AsReadOnly(samples.ToArray());
@@ -108,6 +129,10 @@ namespace Unilacrum
                 throw new InvalidDataException("Invalid human motion channels.");
 
             SourceCurves = Array.AsReadOnly(sourceCurves.ToArray());
+            RootMotion = Array.AsReadOnly(rootMotion.ToArray());
+            if (RootMotion.Count != 0 && (RootMotion.Count != Samples.Count ||
+                RootMotion.Any(r => r.Rotation == default) || SourceCurves.Count != 0))
+                throw new InvalidDataException("Expected one root displacement per local pose without absolute body curves.");
             bindings = new Dictionary<string, AnimatorCurve>(StringComparer.Ordinal);
             muscleCurves = new AnimatorCurve?[MuscleNames.Count];
             if (SourceCurves.Count == 0) return;
@@ -130,6 +155,12 @@ namespace Unilacrum
         {
             var data = new MotionData { MuscleNames = { MuscleNames } };
             data.SourceCurves.Add(SourceCurves.Select(c => c.ToWire()));
+            foreach (var root in RootMotion)
+            {
+                var p = root.Position;
+                var q = root.Rotation;
+                data.RootMotion.Add(new[] { p.X, p.Y, p.Z, q.X, q.Y, q.Z, q.W });
+            }
             foreach (var pose in Samples)
             {
                 var p = pose.BodyPosition;
@@ -169,7 +200,17 @@ namespace Unilacrum
                 samples[i] = new SceneHumanPose(new Vector3(values[k], values[k + 1], values[k + 2]),
                     new Quaternion(values[k + 3], values[k + 4], values[k + 5], values[k + 6]), muscles, goals);
             }
-            return new SceneHumanMotion(data.MuscleNames, samples, data.SourceCurves.Select(AnimatorCurve.FromWire));
+            var roots = data.RootMotion;
+            if (roots.Count != 0 && roots.Count != 7L * count)
+                throw new InvalidDataException("Invalid human root motion grid.");
+            var motion = new SceneHumanRoot[roots.Count / 7];
+            for (int i = 0; i < motion.Length; i++)
+            {
+                int k = i * 7;
+                motion[i] = new SceneHumanRoot(new Vector3(roots[k], roots[k + 1], roots[k + 2]),
+                    new Quaternion(roots[k + 3], roots[k + 4], roots[k + 5], roots[k + 6]));
+            }
+            return new SceneHumanMotion(data.MuscleNames, samples, data.SourceCurves.Select(AnimatorCurve.FromWire), motion);
         }
     }
 }
