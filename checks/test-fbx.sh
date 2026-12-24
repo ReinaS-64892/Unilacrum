@@ -31,7 +31,7 @@ ModelImporter:
 META
 }
 collider_fixture Sample 1
-cp checks/FbxFixtures/FbxProbe.cs "$p/Assets/Editor/"
+cp checks/FbxFixtures/{FbxProbe,TriangleFixture}.cs "$p/Assets/Editor/"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod FbxProbe.Dump

@@ -1,7 +1,7 @@
 # Phase 7・8 — 独自 AssetBundle 出力の基盤
 
 対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。
-このライブラリは Unity に依存しない。Transform 階層だけを持つ Prefab を
+このライブラリは Unity に依存しない。Transform 階層と静的メッシュを持つ Prefab を
 SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuilder.cs)は比較用に維持する。
 
 ## 公開資料と採用範囲
@@ -28,18 +28,22 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
    compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
-   Transform を生成する。型名・フィールド名は各 TypeTree 内で管理する。
+   Transform、MeshFilter、MeshRenderer、Mesh、Material を生成する。型名・フィールド名は各 TypeTree 内で管理する。
    UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
    圧縮で縮まないブロックはそのまま格納する。
 
 ## 形式確認と制約
 
-空の一時プロジェクトで自作 Root のみを Unity Editor でビルドし、出力側の配置を確認した。
+空の一時プロジェクトで自作 Root と Room を Unity Editor でビルドし、出力側の配置を確認した。
 非公開アセット、VRCSDK、既存の配布 Bundle は使用していない。読み込みや解析を行うライブラリは提供しない。
-型ツリーを省いた出力は Editor が拒否したため、3クラスの型ツリーを独自に組み立てる。
+型ツリーを省いた出力は Editor が拒否したため、使用するクラスの型ツリーを独自に組み立てる。
 クラスの旧型ハッシュ欄はゼロとし、アーカイブ識別子は生成ごとに変わる。
 シリアライズ対象のルート名は英数字・ハイフン・アンダースコアに限定する。
 
-Root、Pivot、Hierarchy の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
-元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player や別バージョン、
-描画リソースを含む独自出力の互換性は未確認。
+静的な三角形メッシュは頂点データをファイル内に格納し、法線、接線、頂点色、UV0〜7 を
+単一の Float32 ストリームにまとめる。サブメッシュごとにインデックス範囲と境界ボックスを記録する。
+単色マテリアルは組み込みリソースの Unlit/Color を外部参照し、シェーダー本体は同梱しない。
+スキニング、BlendShape、テクスチャ、外部マテリアルには対応しない。
+
+Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

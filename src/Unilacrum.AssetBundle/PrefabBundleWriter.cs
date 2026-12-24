@@ -1,7 +1,7 @@
 using System;
 using System.Buffers.Binary;
-using System.IO;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -9,8 +9,8 @@ using System.Text.RegularExpressions;
 
 namespace Unilacrum.AssetBundle
 {
-    /// <summary>Unity 6000.0.67f1 standalone, one transform-only prefab, embedded type trees.</summary>
-    public static class PrefabBundleWriter
+    /// <summary>Unity 6000.0.67f1 standalone, one static prefab, embedded type trees.</summary>
+    public static partial class PrefabBundleWriter
     {
         public static void Write(Stream output, SceneDocument scene, string bundleName,
             BundleTarget target, BundleCompression compression = BundleCompression.None)
@@ -23,35 +23,35 @@ namespace Unilacrum.AssetBundle
                 throw new ArgumentException("Expected a simple prefab name.");
             var nodes = scene.Nodes.OrderBy(n => plan.Nodes[n.Id].GameObject).ToArray();
             var children = scene.Nodes.ToLookup(n => n.ParentId);
-            if (nodes.Any(n => n.MeshId.Length != 0 || n.StaticFlags != 0))
-                throw new NotSupportedException("Mesh and static flag export are unsupported.");
+            if (nodes.Any(n => n.StaticFlags != 0))
+                throw new NotSupportedException("Static flags are unsupported.");
+            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer })
+                .Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
 
-            void Record(long path, int type, Action encode)
+            // The class table stores only classes used by this prefab, in first-use order.
+            var classes = new List<int>();
+            void Record(long path, int classId, Action encode)
             {
                 Align(body, 8);
                 long offset = data.Position;
                 encode();
-                records.Add(new RecordInfo(path, type, offset, checked((int)(data.Position - offset))));
+                if (!classes.Contains(classId)) classes.Add(classId);
+                records.Add(new RecordInfo(path, classes.IndexOf(classId), offset, checked((int)(data.Position - offset))));
             }
 
-            Record(plan.BundleId, 0, () =>
+            Record(plan.BundleId, 142, () =>
             {
                 Text(body, bundleName);
-                body.Write(checked(nodes.Length * 2)); // Preload table
-                foreach (var node in nodes)
-                {
-                    var item = plan.Nodes[node.Id];
-                    Reference(body, item.GameObject);
-                    Reference(body, item.Transform);
-                }
+                body.Write(preload.Length);
+                foreach (var path in preload) Reference(body, path);
                 body.Write(1); // Container
                 Text(body, $"assets/{root.Name.ToLowerInvariant()}.prefab");
                 body.Write(0);
-                body.Write(nodes.Length * 2);
+                body.Write(preload.Length);
                 Reference(body, ids.GameObject);
                 body.Write(0L); // Empty main asset range
                 Reference(body, 0);
@@ -68,8 +68,13 @@ namespace Unilacrum.AssetBundle
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    body.Write(1);
+                    body.Write(item.Mesh == 0 ? 1 : 3);
                     Reference(body, item.Transform);
+                    if (item.Mesh != 0)
+                    {
+                        Reference(body, item.MeshFilter);
+                        Reference(body, item.MeshRenderer);
+                    }
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
@@ -84,7 +89,7 @@ namespace Unilacrum.AssetBundle
                     }));
                     body.Write(node.Active);
                 });
-                Record(item.Transform, 2, () =>
+                Record(item.Transform, 4, () =>
                 {
                     Reference(body, item.GameObject);
                     var q = node.LocalRotation;
@@ -96,8 +101,24 @@ namespace Unilacrum.AssetBundle
                     foreach (var child in nested) Reference(body, plan.Nodes[child.Id].Transform);
                     Reference(body, item.ParentTransform);
                 });
+                if (item.Mesh != 0)
+                {
+                    Record(item.MeshFilter, 33, () =>
+                    {
+                        Reference(body, item.GameObject);
+                        Reference(body, item.Mesh);
+                    });
+                    Record(item.MeshRenderer, 23, () => Renderer(body, item, node.RendererEnabled));
+                }
             }
-            var file = SerializedFile(plan, records, data);
+            var meshes = scene.Meshes;
+            var materials = scene.Materials;
+            foreach (var pair in plan.Meshes)
+                Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));
+            foreach (var pair in plan.Materials)
+                Record(pair.Value, 21, () => Material(body, materials[pair.Key]));
+            records.Sort((a, b) => a.Path.CompareTo(b.Path));
+            var file = SerializedFile(plan, classes, records, data);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
 
@@ -110,7 +131,7 @@ namespace Unilacrum.AssetBundle
                 => (Path, Type, Offset, Size) = (path, type, offset, size);
         }
 
-        static byte[] SerializedFile(PrefabPlan plan, List<RecordInfo> records, MemoryStream data)
+        static byte[] SerializedFile(PrefabPlan plan, List<int> classes, List<RecordInfo> records, MemoryStream data)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -119,8 +140,8 @@ namespace Unilacrum.AssetBundle
             writer.Write(Encoding.ASCII.GetBytes(plan.UnityVersion + "\0"));
             writer.Write(plan.Target == BundleTarget.StandaloneWindows64 ? 19 : 24);
             writer.Write(true); // Embedded type trees
-            writer.Write(3);
-            foreach (int classId in new[] { 142, 1, 4 })
+            writer.Write(classes.Count);
+            foreach (int classId in classes)
             {
                 writer.Write(classId);
                 writer.Write(false);
@@ -138,7 +159,14 @@ namespace Unilacrum.AssetBundle
                 writer.Write(record.Type);
             }
             writer.Write(0); // Scripts
-            writer.Write(0); // External files
+            writer.Write(plan.Materials.Count == 0 ? 0 : 1);
+            if (plan.Materials.Count != 0)
+            {
+                writer.Write((byte)0);
+                writer.Write(new byte[16]);
+                writer.Write(0);
+                writer.Write(Encoding.ASCII.GetBytes("Resources/unity_builtin_extra\0"));
+            }
             writer.Write(0); // Referenced types
             writer.Write((byte)0); // User information
             int metadataLength = checked((int)file.Position - header);

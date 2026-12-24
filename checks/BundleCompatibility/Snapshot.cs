@@ -27,7 +27,8 @@ namespace BundleCompatibility
     {
         public string name, tag;
         public int parent, layer, mesh = -1, material = -1;
-        public bool active;
+        public bool active, rendererEnabled;
+        public int[] slots = Array.Empty<int>();
         public float[] position, rotation, scale;
         public string[] components;
     }
@@ -37,6 +38,10 @@ namespace BundleCompatibility
     {
         public float[] vertices;
         public int[] triangles;
+        public int[] indexCounts = Array.Empty<int>();
+        public float[] normals = Array.Empty<float>(), tangents = Array.Empty<float>(), colors = Array.Empty<float>();
+        public int[] uvCounts = Array.Empty<int>();
+        public float[] uv = Array.Empty<float>();
     }
 
     [Serializable]

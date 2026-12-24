@@ -29,7 +29,7 @@ public static class BundleSmoke
     {
         public string unity = Application.unityVersion;
         public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
-        public string independentBuilder = "Root, Pivot, Hierarchy (none, lz4)";
+        public string independentBuilder = "Root, Pivot, Hierarchy, Room (none, lz4)";
         public float tolerance = Comparison.Tolerance;
         public bool passed;
         public string error = "";
@@ -46,8 +46,9 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand (none, lz4)";
-                Verify(work, "Stand", report);
+                report.independentBuilder += ", Stand, Colored, Multi (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi" })
+                    Verify(work, fixture, report);
             }
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
         }
@@ -88,12 +89,11 @@ public static class BundleSmoke
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
         Add("import", BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);
-        var builders = new List<IFixtureBuilder> { new EditorBuilder("lz4"), new EditorBuilder("none") };
-        if (fixture != "Room")
+        var builders = new IFixtureBuilder[]
         {
-            builders.Add(new IndependentBuilder("none"));
-            builders.Add(new IndependentBuilder("lz4"));
-        }
+            new EditorBuilder("lz4"), new EditorBuilder("none"),
+            new IndependentBuilder("none"), new IndependentBuilder("lz4")
+        };
         foreach (var builder in builders)
         {
             var output = Path.Combine(work, "Bundles", fixture, builder.Name);
@@ -109,6 +109,12 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, BundleCapture.Read(asset, root));
                 if (fixture == "Room") RoomFixture.Check(root);
+                if (fixture == "Colored" || fixture == "Multi")
+                {
+                    var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
+                    TriangleFixture.Compare(fixture, original, root, RoomFixture.SavedColor);
+                    NumericChecks.Report($"bundle-{fixture}-{builder.Name}");
+                }
             }
             finally { bundle.Unload(true); }
         }

@@ -38,6 +38,16 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
         throw new InvalidDataException("Missing FBX transform hierarchy.");
     scenes.Add(stand);
+    foreach (string fixture in new[] { "Colored", "Multi" })
+    {
+        using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
+        var imported = ScenePackage.Read(file);
+        var mesh = imported.Meshes.Values.Single();
+        if (imported.Roots.Single().Name != fixture || mesh.Normals.Count == 0 || mesh.Tangents.Count == 0 ||
+            (fixture == "Colored" ? mesh.Colors.Count == 0 : mesh.SubMeshIndexCounts.Count != 2 || mesh.GetUVs(7).Count == 0))
+            throw new InvalidDataException("Missing FBX rendering data: " + fixture);
+        scenes.Add(imported);
+    }
 }
 foreach (var scene in scenes)
 {
@@ -48,9 +58,8 @@ foreach (var scene in scenes)
         JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
     using (var output = File.Open(Path.Combine(work, name + ".ulac"), FileMode.CreateNew))
         ScenePackage.Write(output, scene);
-    if (name != "Room")
+    using (var input = File.OpenRead(Path.Combine(work, name + ".ulac")))
     {
-        using var input = File.OpenRead(Path.Combine(work, name + ".ulac"));
         var source = ScenePackage.Read(input);
         var key = name.ToLowerInvariant();
         foreach (var mode in new[] { BundleCompression.None, BundleCompression.Lz4 })
@@ -94,7 +103,9 @@ static Snapshot Expected(SceneDocument scene)
         {
             item.components = ["Transform", "MeshFilter", "MeshRenderer"];
             item.mesh = Snapshot.Intern(meshes, node.MeshId);
-            item.material = Snapshot.Intern(materials, node.MaterialId);
+            item.rendererEnabled = node.RendererEnabled;
+            item.slots = node.MaterialIds.Select(id => Snapshot.Intern(materials, id)).ToArray();
+            item.material = item.slots[0];
         }
         int index = result.nodes.Count;
         result.nodes.Add(item);
@@ -106,7 +117,12 @@ static Snapshot Expected(SceneDocument scene)
     {
         var mesh = scene.Meshes[id];
         result.meshes.Add(new Geometry { vertices = mesh.Vertices.SelectMany(XYZ).ToArray(),
-            triangles = mesh.Triangles.ToArray() });
+            normals = mesh.Normals.SelectMany(XYZ).ToArray(),
+            tangents = mesh.Tangents.SelectMany(v => new[] { v.X, v.Y, v.Z, v.W }).ToArray(),
+            colors = mesh.Colors.SelectMany(v => new[] { v.X, v.Y, v.Z, v.W }).ToArray(),
+            uvCounts = Enumerable.Range(0, 8).Select(i => mesh.GetUVs(i).Count).ToArray(),
+            uv = Enumerable.Range(0, 8).SelectMany(mesh.GetUVs).SelectMany(v => new[] { v.X, v.Y }).ToArray(),
+            indexCounts = mesh.SubMeshIndexCounts.ToArray(), triangles = mesh.Triangles.ToArray() });
     }
     foreach (var id in materials)
         result.materials.Add(new Surface { shader = "Unlit/Color", color = [.. XYZ(scene.Materials[id].BaseColor), 1] });

@@ -5,9 +5,9 @@ using System.Text;
 
 namespace Unilacrum.AssetBundle
 {
-    // Player layout for the three supported classes. Keep all names local to
+    // Player layout for the supported classes. Keep all names local to
     // the tree so no Editor string table is needed to produce the file.
-    internal sealed class TypeTree
+    internal sealed partial class TypeTree
     {
         const int Align = 0x4000, Variable = 0x8000;
         readonly List<Action<BinaryWriter>> rows = new();
@@ -48,7 +48,7 @@ namespace Unilacrum.AssetBundle
 
         void Pointer(string type, string name, int flags = 0)
         {
-            int parts = type == "Object" ? 0x800001 : flags;
+            int parts = (flags & 0x41) == 0x41 ? flags : 0x800001;
             Field($"PPtr<{type}>", name, 12, flags, () =>
             {
                 Field("int", "m_FileID", 4, parts);
@@ -133,6 +133,10 @@ namespace Unilacrum.AssetBundle
             {
                 case 1: tree.Field("GameObject", "Base", -1, Variable, tree.GameObject, 6); break;
                 case 4: tree.Field("Transform", "Base", -1, Variable, tree.Transform, 2); break;
+                case 21: tree.Field("Material", "Base", -1, Variable, tree.Material, 8); break;
+                case 23: tree.Field("MeshRenderer", "Base", -1, Variable, tree.Renderer); break;
+                case 33: tree.Field("MeshFilter", "Base", 24, 0, tree.Filter); break;
+                case 43: tree.Field("Mesh", "Base", -1, Variable, tree.Mesh, 11); break;
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
                 default: throw new NotSupportedException();
             }

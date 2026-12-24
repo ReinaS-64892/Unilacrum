@@ -3,6 +3,27 @@ using Xunit;
 
 public class BundleComparisonTests
 {
+    [Fact]
+    public void DetectsSlotOrderAndChannelBoundaryChangesWhenFlattenedValuesMatch()
+    {
+        var expected = Sample();
+        var actual = Sample();
+        expected.nodes[1].slots = [0, 1];
+        actual.nodes[1].slots = [1, 0];
+        expected.meshes[0].indexCounts = [3, 0];
+        actual.meshes[0].indexCounts = [0, 3];
+        expected.meshes[0].uvCounts = [3, 0];
+        actual.meshes[0].uvCounts = [0, 3];
+        expected.meshes[0].uv = actual.meshes[0].uv = [0, 0, 0, 1, 1, 0];
+        actual.nodes[1].rendererEnabled = true;
+        var diff = new Comparison();
+        diff.Compare(expected, actual);
+        Assert.Equal(7, diff.differences.Count);
+        Assert.Contains(diff.differences, d => d.StartsWith("nodes[1].slots[0]:"));
+        Assert.Contains(diff.differences, d => d.StartsWith("meshes[0].indexCounts[1]:"));
+        Assert.Contains(diff.differences, d => d.StartsWith("meshes[0].uvCounts[0]:"));
+    }
+
     static Snapshot Sample() => new()
     {
         asset = "Assets/Root.prefab",

@@ -1,0 +1,85 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+// Synthetic FBX models with exactly one triangle per material slot.
+internal static class TriangleFixture
+{
+    public static void Compare(string name, GameObject source, GameObject result,
+        System.Func<Material, Color> savedColor)
+    {
+        var original = source.GetComponentInChildren<MeshFilter>();
+        var copy = result.GetComponentInChildren<MeshFilter>();
+        var mesh = copy.sharedMesh;
+        var reference = original.sharedMesh;
+        var colors = original.GetComponent<MeshRenderer>().sharedMaterials;
+        var materials = copy.GetComponent<MeshRenderer>().sharedMaterials;
+        bool multi = name is "Multi" or "SwapMulti" or "ColliderMulti";
+        bool colored = name is "Colored" or "Layers" or "SwapColored" or "Baked_Colored";
+        int slots = multi ? 2 : 1;
+        if (!mesh || !reference || mesh.subMeshCount != slots || reference.subMeshCount != slots ||
+            materials.Length != slots || colors.Length != slots)
+            throw new InvalidDataException($"Unexpected resources or slot count for {name}.");
+
+        int count = slots * 3;
+        int uvCount = multi ? 8 : colored ? 1 : 0;
+        if (mesh.vertexCount != count || mesh.normals.Length != count || mesh.tangents.Length != count ||
+            mesh.colors.Length != reference.colors.Length || mesh.colors.Length != (colored ? count : 0))
+            throw new InvalidDataException($"{name} vertex channel count mismatch.");
+
+        for (int slot = 0; slot < slots; slot++)
+        {
+            if (NumericChecks.Differs(Vector4.Distance(colors[slot].color, savedColor(materials[slot])), .0001f))
+                throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {savedColor(materials[slot])}");
+            int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
+            if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");
+            // A cyclic shift of the first corner is harmless. Reversing winding is not.
+            int shift = System.Array.FindIndex(b, index =>
+                Vector3.Distance(reference.vertices[a[0]], mesh.vertices[index]) < .0001f);
+            if (shift < 0) throw new InvalidDataException($"{name} slot {slot} missing first corner.");
+            for (int i = 0; i < 3; i++)
+            {
+                int src = a[i], dst = b[(shift + i) % 3];
+                if (NumericChecks.Differs(Vector3.Distance(reference.vertices[src], mesh.vertices[dst]), .0001f) ||
+                    NumericChecks.Differs(Vector3.Distance(reference.normals[src], mesh.normals[dst]), .0001f) ||
+                    NumericChecks.Differs(Vector4.Distance(reference.tangents[src], mesh.tangents[dst]), .0001f) ||
+                    (mesh.colors.Length != 0 && NumericChecks.Differs(Vector4.Distance(reference.colors[src], mesh.colors[dst]), .0001f)))
+                    throw new InvalidDataException($"{name} slot {slot} corner {i} geometry, winding or attributes differ.");
+                for (int channel = 0; channel < 8; channel++)
+                {
+                    var left = new List<Vector2>();
+                    var right = new List<Vector2>();
+                    reference.GetUVs(channel, left);
+                    mesh.GetUVs(channel, right);
+                    if (left.Count != right.Count || left.Count != (channel < uvCount ? count : 0) ||
+                        (left.Count > 0 && NumericChecks.Differs(Vector2.Distance(left[src], right[dst]), .0001f)))
+                        throw new InvalidDataException($"{name} slot {slot} corner {i} UV{channel} mismatch.");
+                }
+            }
+        }
+        Debug.Log($"FBX_COMPARE {name} vertices={count} submeshes={slots} uvSets={uvCount} colors={mesh.colors.Length}");
+    }
+}
+
+internal static class NumericChecks
+{
+    static readonly Dictionary<double, (int Count, int Nonzero, double Max)> errors = new();
+
+    public static bool Differs(double error, double limit)
+    {
+        if (!(error >= 0 && error <= limit)) return true;
+        errors.TryGetValue(limit, out var stats);
+        errors[limit] = (stats.Count + 1, stats.Nonzero + (error == 0 ? 0 : 1), System.Math.Max(error, stats.Max));
+        return false;
+    }
+
+    public static void Report(string group)
+    {
+        foreach (var pair in errors)
+        {
+            var s = pair.Value;
+            Debug.Log($"FBX_NUMERIC {group} limit={pair.Key:G7} max={s.Max:G7} exact={s.Count-s.Nonzero} withinTolerance={s.Nonzero}");
+        }
+        errors.Clear();
+    }
+}

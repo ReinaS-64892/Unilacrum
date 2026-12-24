@@ -23,6 +23,8 @@ namespace BundleCompatibility
                 Equal(path + ".active", x.active, y.active);
                 Equal(path + ".layer", x.layer, y.layer);
                 Equal(path + ".tag", x.tag, y.tag);
+                Equal(path + ".rendererEnabled", x.rendererEnabled, y.rendererEnabled);
+                Items<int>(path + ".slots", x.slots, y.slots, Equal);
                 Equal(path + ".mesh", x.mesh, y.mesh);
                 Equal(path + ".material", x.material, y.material);
                 Items<string>(path + ".components", x.components, y.components, Equal);
@@ -42,6 +44,12 @@ namespace BundleCompatibility
             Items("meshes", a.meshes, b.meshes, (path, x, y) =>
             {
                 Items(path + ".vertices", x.vertices, y.vertices, Near);
+                Items<int>(path + ".indexCounts", x.indexCounts, y.indexCounts, Equal);
+                Items<int>(path + ".uvCounts", x.uvCounts, y.uvCounts, Equal);
+                Items(path + ".uv", x.uv, y.uv, Near);
+                Items(path + ".normals", x.normals, y.normals, Near);
+                Items(path + ".tangents", x.tangents, y.tangents, Near);
+                Items(path + ".colors", x.colors, y.colors, Near);
                 Items<int>(path + ".triangles", x.triangles, y.triangles, Equal);
             });
             Items("materials", a.materials, b.materials, (path, x, y) =>
