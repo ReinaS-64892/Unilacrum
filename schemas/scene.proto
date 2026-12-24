@@ -62,6 +62,10 @@ message Animation {
   HumanMotion human_motion = 19; // 1.33. Portable Humanoid poses on the clip grid.
   // 1.55. Public Editor float bindings after model import, in clip-local seconds.
   repeated BoundCurve imported_curves = 20;
+  // 1.60. Playback mode is independent of the loop_time import flag.
+  bool legacy = 21;
+  uint32 wrap_mode = 22; // 0 Default, 1 Once, 2 Loop, 4 PingPong, 8 ClampForever.
+  bool empty_bindings = 23; // Editor capture completed with no scalar curves.
   message BoundCurve {
     string path = 1;
     string component_type = 2;

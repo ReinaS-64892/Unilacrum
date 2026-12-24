@@ -7,6 +7,34 @@ public class ResourceTests
 {
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
+    [Theory]
+    [InlineData(ClipWrap.Default, 1, 0)]
+    [InlineData(ClipWrap.Once, 1, 0)]
+    [InlineData(ClipWrap.Loop, .25, .75)]
+    [InlineData(ClipWrap.PingPong, .75, .25)]
+    [InlineData(ClipWrap.ClampForever, 1, 0)]
+    public void LegacyWrapSurvivesEmptyEditorCapture(ClipWrap mode, double after, double before)
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        var source = new SceneAnimation("motion", 0, 1, 30, []);
+        scene.AddAnimation(source);
+        scene.SetPlayback(0, true, mode);
+        scene.SetImportedCurves(0, []);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = Assert.Single(ReadPackage(bytes, 60).Animations);
+        Assert.True(copy.Legacy);
+        Assert.True(copy.HasImportedCurves);
+        Assert.Empty(copy.ImportedCurves);
+        Assert.False(source.HasImportedCurves);
+        Assert.Equal(mode, copy.WrapMode);
+        Assert.False(copy.LoopTime);
+        Assert.Equal(after, copy.PlaybackTime(1.25).Time);
+        Assert.Equal(before, copy.PlaybackTime(-.25).Time);
+        Assert.Throws<InvalidDataException>(() => source.WithPlayback(true, (ClipWrap)3));
+    }
+
     [Fact]
     public void SkinnedRendererKeepsIndependentBoundsAndFlags()
     {

@@ -7,6 +7,8 @@ using Google.Protobuf.Collections;
 
 namespace Unilacrum
 {
+    public enum ClipWrap { Default = 0, Once = 1, Loop = 2, PingPong = 4, ClampForever = 8 }
+
     public readonly struct SceneTransformSample
     {
         public Vector3 Position { get; }
@@ -258,9 +260,25 @@ namespace Unilacrum
         /// <summary>Optional Editor bindings, independent of the sampled playback tracks.</summary>
         public IReadOnlyList<BoundCurve> ImportedCurves { get; private set; } = Array.Empty<BoundCurve>();
 
+        public bool HasImportedCurves { get; private set; }
+        public bool Legacy { get; private set; }
+        public ClipWrap WrapMode { get; private set; }
+
+        public SceneAnimation WithPlayback(bool legacy, ClipWrap wrapMode)
+        {
+            if (!Enum.IsDefined(typeof(ClipWrap), wrapMode)) throw new InvalidDataException("Invalid clip wrap mode.");
+            var copy = (SceneAnimation)MemberwiseClone();
+            copy.Legacy = legacy;
+            copy.WrapMode = wrapMode;
+            if (AdditiveReference is { UsesPreview: false } reference)
+                copy.AdditiveReference = new AdditiveReferencePose(reference.Frame, copy, null);
+            return copy;
+        }
+
         public SceneAnimation WithImportedCurves(IEnumerable<BoundCurve> curves)
         {
             var copy = (SceneAnimation)MemberwiseClone();
+            copy.HasImportedCurves = true;
             copy.ImportedCurves = Array.AsReadOnly(curves.ToArray());
             if (copy.ImportedCurves.Any(c => c == null))
                 throw new InvalidDataException("Missing imported curve.");
@@ -311,6 +329,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            Legacy || WrapMode != ClipWrap.Default || HasImportedCurves && ImportedCurves.Count == 0 ? 60u :
             RootSettings.Mirror || RootSettings.HeightFromFeet ? 57u :
             HumanMotion?.RootMotion.Count > 0 ? 56u :
             ImportedCurves.Count != 0 ? 55u :
@@ -441,6 +460,17 @@ namespace Unilacrum
         public (double Time, long Cycles) PlaybackTime(double elapsed)
         {
             if (!double.IsFinite(elapsed)) throw new ArgumentOutOfRangeException(nameof(elapsed));
+            if (Legacy && Duration > 0)
+            {
+                if (WrapMode != ClipWrap.Loop && WrapMode != ClipWrap.PingPong)
+                    return (Math.Clamp(elapsed, 0, Duration), 0);
+                double pass = Math.Floor(elapsed / Duration);
+                if (Math.Abs(pass) >= 9007199254740992d) throw new ArgumentOutOfRangeException(nameof(elapsed));
+                double local = elapsed - pass * Duration;
+                if (WrapMode == ClipWrap.PingPong)
+                    return (((long)pass & 1) == 0 ? local : Duration - local, 0);
+                return (local, (long)pass);
+            }
             if (!LoopTime || Duration == 0) return (Math.Clamp(elapsed, 0, Duration), 0);
             double offset = CycleOffset - Math.Floor(CycleOffset);
             double phase = elapsed / Duration + offset;
@@ -644,6 +674,9 @@ namespace Unilacrum
                 data.Motion == null ? null : new SceneMotion(data.Motion.RootId,
                     ReadTrack(data.Motion.Root), ReadTrack(data.Motion.Node)),
                 RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
+            if (data.Legacy || data.WrapMode != 0) clip = clip.WithPlayback(data.Legacy, (ClipWrap)data.WrapMode);
+            if (data.EmptyBindings && data.ImportedCurves.Count != 0) throw new InvalidDataException("Conflicting curve presence.");
+            clip.HasImportedCurves = data.EmptyBindings || data.ImportedCurves.Count != 0;
             if (data.ImportedCurves.Count != 0)
                 clip.ImportedCurves = Array.AsReadOnly(data.ImportedCurves.Select(BoundCurve.FromWire).ToArray());
             if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
@@ -668,6 +701,7 @@ namespace Unilacrum
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
+                Legacy = Legacy, WrapMode = (uint)WrapMode, EmptyBindings = HasImportedCurves && ImportedCurves.Count == 0,
                 ImportedCurves = { ImportedCurves.Select(c => c.ToWire()) },
                 HumanMotion = HumanMotion?.ToWire(),
                 RootSettings = RootSettings.ToWire(), LoopPose = LoopPose, CycleOffset = CycleOffset,
@@ -764,6 +798,15 @@ namespace Unilacrum
 
         public IReadOnlyList<SceneAnimation> Animations { get; }
 
+        public void SetPlayback(int animationIndex, bool legacy, ClipWrap wrapMode)
+        {
+            var clip = animations[animationIndex].WithPlayback(legacy, wrapMode);
+            Data.Animations[animationIndex].Legacy = legacy;
+            Data.Animations[animationIndex].WrapMode = (uint)wrapMode;
+            animations[animationIndex] = clip;
+            Manifest.Minor = Math.Max(Manifest.Minor, clip.RequiredMinor);
+        }
+
         public void SetImportedCurves(int animationIndex, IEnumerable<BoundCurve> curves) =>
             SetImportedCurves(animationIndex, curves, null);
 
@@ -788,6 +831,7 @@ namespace Unilacrum
                 clip = clip.WithAdditiveReference(reference.Frame, preview);
                 Manifest.Minor = Math.Max(Manifest.Minor, preview.RequiredMinor);
             }
+            Data.Animations[animationIndex].EmptyBindings = clip.ImportedCurves.Count == 0;
             var target = Data.Animations[animationIndex].ImportedCurves;
             target.Clear();
             target.Add(clip.ImportedCurves.Select(c => c.ToWire()));
