@@ -49,6 +49,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly FbxAxes axes;
         readonly float scale;
         readonly int maxBones = 4;
+        readonly int[]? skeleton;
         readonly float minWeight = .001f;
         readonly bool sort, preserve, normals, tangents, mikk, weld, swapUVs, calculateNormals;
         readonly string normalMode, smoothingSource, materialMode;
@@ -152,6 +153,14 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
                 nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);
             }
+            if (Setting("optimizeBones") == "0")
+            {
+                var declarations = new int[nodes.Length];
+                if (ul_skeleton_order(scene, nodes.Length, declarations) == 0)
+                    throw new InvalidDataException("Invalid FBX skeleton.");
+                skeleton = Enumerable.Range(0, nodes.Length).Where(i => declarations[i] >= 0)
+                    .OrderBy(i => declarations[i]).ToArray();
+            }
             var order = new int[nodes.Length];
             if (ul_sibling_order(scene, nodes.Length, order) == 0)
                 throw new InvalidDataException("Invalid FBX sibling order.");
@@ -202,7 +211,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     item.MeshId = geometry.Mesh.Id;
                     if (item.Name.Contains("_LOD", StringComparison.Ordinal)) lodNodes.Add(n.Index, item);
                     item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
-                    if (geometry.Skin || geometry.Channels.Count > 0)
+                    if (geometry.Skin != null || geometry.Channels.Count > 0)
                         Deform(item, n, geometry);
                     else
                     {
@@ -1003,7 +1012,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         readonly record struct BlendChannel(int Deformer, int Index, string Name, int NameOccurrence);
-        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, bool Skin,
+        sealed record Geometry(SceneMesh Mesh, int[] Vertices, int[] Slots, SkinPalette? Skin,
             List<BlendChannel> Channels, List<SceneBlendFrame> Frames);
 
         readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Color, float Orientation);
@@ -1072,12 +1081,13 @@ public sealed class UfbxBackend : IModelImportBackend
         Geometry ReadGeometry(int m, string meshName)
         {
             var info = new int[8];
-            Geometry EmptyMesh() => new(result.AddMesh($"mesh-{m}", [], [], null, null, null, null, null, null, null, readable, wide, meshName), [], [0], false, [], []);
+            Geometry EmptyMesh() => new(result.AddMesh($"mesh-{m}", [], [], null, null, null, null, null, null, null, readable, wide, meshName), [], [0], null, [], []);
             if (ul_mesh(scene, m, info) == 0)
                 throw new InvalidDataException("Invalid FBX mesh.");
             if (info[1] == 0) return EmptyMesh();
             if (info[6] == 0)
                 throw new NotSupportedException("Expected FBX mesh normals.");
+            var skin = info[4] > 0 ? ReadPalette(m) : null;
             if (!importShapes) info[5] = 0;
             var corners = new int[info[0]];
             var positions = new Vector3[corners.Length];
@@ -1166,7 +1176,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 // Distinct FBX control points may share a rendered vertex only if all
                 // retained deformations agree. Keep the first point for later frame reads.
                 bool SameDeformation(int a, int b) => a == b ||
-                    ((info[4] == 0 || SameSkin(m, a, b)) &&
+                    ((skin == null || SameSkin(m, skin, a, b)) &&
                      (info[5] == 0 || ul_same_shapes(scene, m, a, b, importShapeNormals ? 1 : 0) == 1));
                 var heads = new Dictionary<VertexKey, int>();
                 var next = new List<int>();
@@ -1301,7 +1311,7 @@ public sealed class UfbxBackend : IModelImportBackend
             if (lightmap != null) extra[1] = lightmap;
             var mesh = result.AddMesh($"mesh-{m}", positions, indices, normals ? ns : null, ts, colors,
                 uv.FirstOrDefault(), groups.Length > 1 ? groups.Select(g => g.Count()*3) : null, extra, quadSubMeshes, readable, wide, meshName);
-            return new Geometry(mesh, corners, groups.Select(g => g.Key.Slot).ToArray(), info[4] > 0, channels, frames);
+            return new Geometry(mesh, corners, groups.Select(g => g.Key.Slot).ToArray(), skin, channels, frames);
         }
 
         // Quads reach the renderer as ABC, ACD. Use the original boundary
@@ -1456,7 +1466,7 @@ public sealed class UfbxBackend : IModelImportBackend
         int[] weightBones = [];
         float[] weightValues = [];
 
-        int ReadInfluences(int m, int vertex, Span<(int Bone, float Weight)> output)
+        int ReadInfluences(int m, SkinPalette skin, int vertex, Span<(int Bone, float Weight)> output)
         {
             int size = ul_weights(scene, m, vertex, weightBones.Length, weightBones, weightValues);
             if (size < 0) throw new InvalidDataException("Invalid skin control vertex.");
@@ -1471,74 +1481,122 @@ public sealed class UfbxBackend : IModelImportBackend
             // importer threshold before normalization, keeping the strongest.
             double sum = 0;
             int kept = 0;
+            int fallback = -1;
             for (int j = 0; j < size; j++)
             {
-                if (!float.IsFinite(weightValues[j]) || weightValues[j] < 0) throw new InvalidDataException("Invalid bone weight.");
-                if (j < maxBones && weightValues[j] > 0 && (j == 0 || weightValues[j] >= minWeight))
+                float weight = weightValues[j];
+                if (!float.IsFinite(weight)) throw new InvalidDataException("Invalid bone weight.");
+                int bone = skin.Remap[weightBones[j]];
+                if (bone < 0 || weight < 0) continue;
+                // A zero-only assignment keeps the first explicitly listed bone.
+                if (fallback < 0) fallback = bone;
+                if (kept < maxBones && weight > 0 && (kept == 0 || weight >= minWeight))
                 {
-                    sum += weightValues[j];
-                    kept++;
+                    output[kept++] = (bone, weight);
+                    sum += weight;
                 }
             }
             if (kept == 0)
             {
-                output[0] = (0, 1);
+                output[0] = (Math.Max(0, fallback), 1);
                 return 1;
             }
             for (int j = 0; j < kept; j++)
-                output[j] = (weightBones[j], (float)(weightValues[j] / sum));
+                output[j] = (output[j].Bone, (float)(output[j].Weight / sum));
             return kept;
         }
 
-        bool SameSkin(int mesh, int a, int b)
+        bool SameSkin(int mesh, SkinPalette skin, int a, int b)
         {
             Span<(int, float)> left = stackalloc (int, float)[maxBones];
             Span<(int, float)> right = stackalloc (int, float)[maxBones];
-            int count = ReadInfluences(mesh, a, left);
-            return count == ReadInfluences(mesh, b, right) && left[..count].SequenceEqual(right[..count]);
+            int count = ReadInfluences(mesh, skin, a, left);
+            return count == ReadInfluences(mesh, skin, b, right) && left[..count].SequenceEqual(right[..count]);
+        }
+
+        sealed record SkinPalette(int[] Nodes, SceneBone[] Bones, int[] Remap, int Root);
+
+        SkinPalette? ReadPalette(int m)
+        {
+            int count = ul_bones(scene, m);
+            if (count <= 0) throw new NotSupportedException("Expected a skin with bones.");
+            if (skeleton is { Length: 0 }) return null;
+            var palette = skeleton ?? new int[count];
+            var slots = skeleton?.Select((id, index) => (id, index)).ToDictionary(pair => pair.id, pair => pair.index);
+            var bones = new SceneBone[palette.Length];
+            var remap = new int[count];
+            var matrix = new float[12];
+            for (int i = 0; i < count; i++)
+            {
+                int index = ul_bone(scene, m, i, matrix);
+                if (index < 0) throw new InvalidDataException("Missing skin bone.");
+                int slot = remap[i] = slots == null ? i : slots.GetValueOrDefault(index, -1);
+                if (slot < 0) continue;
+                // ufbx columns become Numerics rows. Conjugate by the X reflection.
+                var pose = new Matrix4x4(
+                    matrix[0], -matrix[1], -matrix[2], 0,
+                    -matrix[3], matrix[4], matrix[5], 0,
+                    -matrix[6], matrix[7], matrix[8], 0,
+                    -matrix[9]*scale, matrix[10]*scale, matrix[11]*scale, 1);
+                if (slots == null) palette[slot] = index;
+                bones[slot] = new SceneBone(Id(index), axes.BindPose(pose));
+            }
+            for (int i = 0; i < bones.Length; i++)
+                bones[i] ??= new SceneBone(Id(palette[i]), Matrix4x4.Identity);
+
+            return new SkinPalette(palette, bones, remap, SkinRoot(palette));
+        }
+
+        // A common Transform ancestor is not necessarily a bone. Prefer the largest
+        // palette subtree, then deeper roots and the last equal candidate.
+        int SkinRoot(int[] palette)
+        {
+            var sizes = new Dictionary<int, int>();
+            var order = new List<int>();
+            var depth = new Dictionary<int, int> { [-1] = -1 };
+            var pending = new Stack<int>();
+            foreach (int id in palette)
+            {
+                for (int index = id; !depth.ContainsKey(index); index = nodes[index].Parent)
+                    pending.Push(index);
+                while (pending.TryPop(out int index))
+                {
+                    depth.Add(index, depth[nodes[index].Parent] + 1);
+                    sizes.Add(index, 0);
+                    order.Add(index);
+                }
+                sizes[id]++;
+            }
+            for (int i = order.Count - 1; i >= 0; i--)
+            {
+                int parent = nodes[order[i]].Parent;
+                if (parent >= 0) sizes[parent] += sizes[order[i]];
+            }
+            int root = palette[0];
+            foreach (int id in palette)
+                if (sizes[id] > sizes[root] || sizes[id] == sizes[root] && depth[id] >= depth[root])
+                    root = id;
+            return root;
         }
 
         void Deform(SceneNode item, Node node, Geometry geometry)
         {
-            int m = node.Mesh;
-            var palette = new List<int>();
-            var bones = new List<SceneBone>();
             var weights = new List<SceneInfluence>();
-            int root = -1;
-            if (geometry.Skin)
+            if (geometry.Skin is { } skin)
             {
-                int count = ul_bones(scene, m);
-                if (count <= 0) throw new NotSupportedException("Expected a skin with bones.");
-                var matrix = new float[12];
-                for (int i = 0; i < count; i++)
-                {
-                    int index = ul_bone(scene, m, i, matrix);
-                    if (index < 0) throw new InvalidDataException("Missing skin bone.");
-                    // ufbx columns become Numerics rows. Conjugate by the X reflection.
-                    var pose = new Matrix4x4(
-                        matrix[0], -matrix[1], -matrix[2], 0,
-                        -matrix[3], matrix[4], matrix[5], 0,
-                        -matrix[6], matrix[7], matrix[8], 0,
-                        -matrix[9]*scale, matrix[10]*scale, matrix[11]*scale, 1);
-                    palette.Add(index);
-                    bones.Add(new SceneBone(Id(index), axes.BindPose(pose)));
-                    root = i == 0 ? index : CommonAncestor(root, index);
-                }
-
                 var influences = new (int Bone, float Weight)[maxBones];
                 for (int i = 0; i < geometry.Vertices.Length; i++)
                 {
-                    int kept = ReadInfluences(m, geometry.Vertices[i], influences);
+                    int kept = ReadInfluences(node.Mesh, skin, geometry.Vertices[i], influences);
                     for (int j = 0; j < kept; j++)
                         weights.Add(new SceneInfluence(i, influences[j].Bone, influences[j].Weight));
                 }
             }
-            item.SetDeformation(bones, weights, geometry.Frames, root < 0 || nodes[root].Synthetic ? null : Id(root),
-                SkinBounds(geometry, bones, weights, palette, root, node.Index));
+            item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames,
+                geometry.Skin == null ? null : Id(geometry.Skin.Root), SkinBounds(geometry, weights));
         }
 
-        SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneBone> bones,
-            List<SceneInfluence> weights, List<int> palette, int root, int renderer)
+        SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneInfluence> weights)
         {
             // Blend shape displacements expand the bounds even at zero initial weight.
             var vertices = geometry.Mesh.Vertices;
@@ -1556,18 +1614,19 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
             }
             var mesh = Bounds(min.Aggregate(Vector3.Min), max.Aggregate(Vector3.Max));
-            if (bones.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, true);
+            if (geometry.Skin is not { } skin) return new SceneSkinnedRenderer(mesh, mesh, true);
+            var bones = skin.Bones;
 
             // Enclose all vertices affected by each bone separately, regardless of weight.
-            var low = Enumerable.Repeat(new Vector3(float.MaxValue), bones.Count).ToArray();
-            var high = Enumerable.Repeat(new Vector3(float.MinValue), bones.Count).ToArray();
+            var low = Enumerable.Repeat(new Vector3(float.MaxValue), bones.Length).ToArray();
+            var high = Enumerable.Repeat(new Vector3(float.MinValue), bones.Length).ToArray();
             foreach (var w in weights)
             {
                 int b = w.Bone;
                 Include(ref low[b], ref high[b], Bounds(min[w.Vertex], max[w.Vertex]), bones[b].BindPose);
             }
             var synthetic = nodes.Single(n => n.Synthetic);
-            var transforms = new Dictionary<int, Matrix4x4> { [root] = Matrix4x4.Identity };
+            var transforms = new Dictionary<int, Matrix4x4> { [synthetic.Index] = Matrix4x4.Identity };
             Matrix4x4 ToRoot(int index)
             {
                 if (transforms.TryGetValue(index, out var transform)) return transform;
@@ -1587,14 +1646,13 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
                 return transform;
             }
-            var inverse = Matrix4x4.Identity;
-            if (nodes[root].Synthetic && !Matrix4x4.Invert(ToRoot(renderer), out inverse))
+            if (!Matrix4x4.Invert(ToRoot(skin.Root), out var inverse))
                 return new SceneSkinnedRenderer(mesh, mesh, true);
             var lower = new Vector3(float.MaxValue);
             var upper = new Vector3(float.MinValue);
-            for (int i = 0; i < bones.Count; i++)
+            for (int i = 0; i < bones.Length; i++)
                 if (low[i].X <= high[i].X)
-                    Include(ref lower, ref upper, Bounds(low[i], high[i]), ToRoot(palette[i]) * inverse);
+                    Include(ref lower, ref upper, Bounds(low[i], high[i]), ToRoot(skin.Nodes[i]) * inverse);
             return new SceneSkinnedRenderer(mesh, Bounds(lower, upper), false);
 
             static SceneBounds Bounds(Vector3 a, Vector3 b) => new(a * .5f + b * .5f, b * .5f - a * .5f);
@@ -1609,15 +1667,6 @@ public sealed class UfbxBackend : IModelImportBackend
                 low = Vector3.Min(low, center - size);
                 high = Vector3.Max(high, center + size);
             }
-        }
-
-        int CommonAncestor(int a, int b)
-        {
-            var ancestors = new HashSet<int>();
-            for (int i = a; i >= 0; i = nodes[i].Parent) ancestors.Add(i);
-            for (int i = b; i >= 0; i = nodes[i].Parent)
-                if (ancestors.Contains(i)) return i;
-            return -1;
         }
 
         // Each new vertex duplicates one existing vertex, including its skin and
