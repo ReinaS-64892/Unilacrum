@@ -23,6 +23,21 @@ namespace Unilacrum.AssetBundle
             Pointer("Mesh", "m_Mesh");
         }
 
+        void Collider()
+        {
+            Pointer("GameObject", "m_GameObject", 0x41);
+            Pointer("PhysicsMaterial", "m_Material");
+            foreach (var mask in new[] { "m_IncludeLayers", "m_ExcludeLayers" })
+                Field("BitField", mask, 4, 0x800000, () => Field("unsigned int", "m_Bits", 4, 0xc00001), 2);
+            Field("int", "m_LayerOverridePriority", 4, 0x800000);
+            Field("bool", "m_IsTrigger", 1);
+            Field("bool", "m_ProvidesContacts", 1, 0x800000 | Align);
+            Field("bool", "m_Enabled", 1, 0x101 | Align);
+            Field("bool", "m_Convex", 1, Align);
+            Field("int", "m_CookingOptions", 4, 0x800000 | Align);
+            Pointer("Mesh", "m_Mesh");
+        }
+
         void Renderer()
         {
             Pointer("GameObject", "m_GameObject", 0x41);

@@ -46,8 +46,8 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi" })
+                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti" })
                     Verify(work, fixture, report);
             }
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
@@ -63,6 +63,36 @@ public static class BundleSmoke
         }
         if (!report.passed) throw new InvalidDataException("See compatibility.json for differences.");
         Debug.Log("UNILACRUM_BUNDLE_OK " + Application.unityVersion);
+    }
+
+    // ColliderMulti has two separated triangles. Check both after Unity has
+    // instantiated the prefab and cooked its non-convex collision mesh.
+    static void CheckCollision(GameObject prefab)
+    {
+        var instance = UnityEngine.Object.Instantiate(prefab);
+        try
+        {
+            Physics.SyncTransforms();
+            var collider = instance.GetComponentInChildren<MeshCollider>();
+            var mesh = collider.sharedMesh;
+            var vertices = mesh.vertices;
+            for (int slot = 0; slot < 2; slot++)
+            {
+                var indices = mesh.GetTriangles(slot);
+                Vector3 Point(int i) => collider.transform.TransformPoint(vertices[indices[i]]);
+                var a = Point(0);
+                var b = Point(1);
+                var c = Point(2);
+                var center = (a + b + c) / 3;
+                var normal = Vector3.Cross(b - a, c - a).normalized;
+                if (!collider.Raycast(new Ray(center + normal, -normal), out var hit, 2) ||
+                    !hit.collider || hit.collider != collider ||
+                    NumericChecks.Differs(Vector3.Distance(hit.point, center), .0001f) ||
+                    NumericChecks.Differs(Vector3.Distance(hit.normal, normal), .0001f))
+                    throw new InvalidDataException($"Unexpected collision for {prefab.name} slot {slot}.");
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(instance); }
     }
 
     static void Verify(string work, string fixture, Report report)
@@ -109,9 +139,16 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, BundleCapture.Read(asset, root));
                 if (fixture == "Room") RoomFixture.Check(root);
-                if (fixture == "Colored" || fixture == "Multi")
+                if (fixture is "Colored" or "Multi" or "ColliderMulti")
                 {
                     var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
+                    TriangleFixture.VerifyCollider(original, fixture == "ColliderMulti");
+                    TriangleFixture.VerifyCollider(root, fixture == "ColliderMulti");
+                    if (fixture == "ColliderMulti")
+                    {
+                        CheckCollision(original);
+                        CheckCollision(root);
+                    }
                     TriangleFixture.Compare(fixture, original, root, RoomFixture.SavedColor);
                     NumericChecks.Report($"bundle-{fixture}-{builder.Name}");
                 }

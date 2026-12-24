@@ -16,11 +16,12 @@ namespace Unilacrum.AssetBundle
         public long ParentTransform { get; }
         public long MeshFilter { get; }
         public long MeshRenderer { get; }
+        public long MeshCollider { get; }
         public long Mesh { get; }
         public IReadOnlyList<long> MaterialSlots { get; }
         public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots)
+        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider)
         {
             GameObject = gameObject;
             Transform = gameObject + 1;
@@ -30,6 +31,7 @@ namespace Unilacrum.AssetBundle
             {
                 MeshFilter = gameObject + 2;
                 MeshRenderer = gameObject + 3;
+                if (collider) MeshCollider = gameObject + 4;
                 Mesh = mesh;
             }
         }
@@ -56,8 +58,6 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("External materials require a resolver.");
             if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1))
                 throw new NotSupportedException("Texture and opacity export is unsupported.");
-            if (ordered.Any(n => n.MeshCollider))
-                throw new NotSupportedException("MeshCollider export requires UnityScene.Export or SceneYaml.Export.");
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
                 throw new NotSupportedException("Avatar export requires UnityScene.Export.");
             if (ordered.Any(n => n.Camera != null))
@@ -88,9 +88,9 @@ namespace Unilacrum.AssetBundle
                     throw new NotSupportedException($"Unsupported component on '{node.Id}'.");
                 long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
                 long gameObject = next;
-                next += node.MeshId.Length == 0 ? 2 : 4;
+                next += node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent,
-                    Resource(meshes, node.MeshId), node.MaterialIds.Select(id => Resource(materials, id)).ToArray()));
+                    Resource(meshes, node.MeshId), node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider));
             }
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);

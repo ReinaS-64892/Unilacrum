@@ -17,15 +17,18 @@ public class PrefabPlanTests
         var a = root.CreateChild("Child");
         var b = root.CreateChild("Child");
         a.MeshId = b.MeshId = a.MaterialId = b.MaterialId = "same";
+        a.MeshCollider = true;
         var plan = new PrefabPlan(scene, target);
+        Assert.NotEqual(0, plan.Nodes[a.Id].MeshCollider);
+        Assert.Equal(0, plan.Nodes[b.Id].MeshCollider);
         Assert.Equal(target, plan.Target);
         Assert.Equal(0, plan.Nodes[root.Id].ParentTransform);
         Assert.Equal(plan.Nodes[root.Id].Transform, plan.Nodes[a.Id].ParentTransform);
         Assert.Equal(plan.Nodes[a.Id].Mesh, plan.Nodes[b.Id].Mesh);
         Assert.Equal(plan.Nodes[a.Id].Material, plan.Nodes[b.Id].Material);
-        var ids = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer })
+        var ids = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider })
             .Where(id => id != 0).Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Append(plan.BundleId);
-        Assert.Equal(13, ids.Distinct().Count());
+        Assert.Equal(14, ids.Distinct().Count());
     }
 
     [Fact]

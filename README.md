@@ -655,8 +655,9 @@ ufbx はアニメーションの最上位ノードにも同じ軸変換を適用
 `SceneNode.MeshCollider` を有効にする。複数マテリアルでも MeshFilter と同じ
 メッシュを参照する MeshCollider を 1 個だけ生成する。ufbx で取り込んだ
 スキン付きメッシュや BlendShape 付きメッシュには追加しない。
-Unity での復元には Physics モジュールが必要。Prefab YAML の往復では fileID を保持し、
-独自の AssetBundle 出力では未対応のためエラーにする。
+Unity での復元には Physics モジュールが必要。Prefab YAML の往復では fileID を保持する。
+独自の AssetBundle では MeshFilter と同じ Mesh への参照を出力する。衝突判定用の
+事前計算データは含めず、Unity がインスタンス生成時に利用できる頂点とインデックスを保持する。
 
 `meshes.bakeAxisConversion: 1` を指定した場合は、各ノードの位置・回転・スケールと
 頂点・法線・接線に軸変換を焼き込み、必要に応じて三角形の頂点順と接線の符号を反転する。
@@ -1055,11 +1056,13 @@ Stand で21組比較する。FBX と Prefab の比較ではアセットのパス
 出力先の `Assets/Stand.prefab` に揃える。位置・回転・非一様スケール、親子と兄弟順、
 日本語の子名を確認する。この FBX はメッシュやアニメーションを含まない。
 
-さらに頂点色付きの Colored と、2つのサブメッシュと8組の UV を持つ Multi を各15組比較する。
-合計111組のうち65組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
+さらに頂点色付きの Colored、2つのサブメッシュと8組の UV を持つ Multi、
+同じ FBX で `addColliders` を有効にした ColliderMulti を各15組比較する。
+合計126組のうち74組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
 インデックス数、法線、接線、頂点色、UV を照合する。別途 Unity の直接 FBX インポート結果と
 各 Bundle の三角形をスロットごとに照合し、頂点の巡回シフトだけを許して面の向きと各頂点の属性、
-マテリアルの色を比較する。この照合の許容値は 1e-4 で、結果は editor.log の `FBX_NUMERIC bundle-` 行に記録する。
+マテリアルの色を比較する。ColliderMulti では MeshCollider の設定と Mesh の共有を検証し、
+インスタンスの両方の三角形にレイを当て、交点と法線を確認する。この照合の許容値は 1e-4 で、結果は editor.log の `FBX_NUMERIC bundle-` 行に記録する。
 
 階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
@@ -1077,7 +1080,7 @@ Editor の同名シェーダーを指定して保存色を確認する。描画�
 ## Phase 7・8 — Unity 非依存の最小 AssetBundle 生成
 
 [Unilacrum.AssetBundle](src/Unilacrum.AssetBundle/README.md) で、Transform 階層と
-静的な MeshFilter・MeshRenderer を持つ Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
+静的な MeshFilter・MeshRenderer と任意の MeshCollider を持つ Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
 
 ```csharp
 using Unilacrum;

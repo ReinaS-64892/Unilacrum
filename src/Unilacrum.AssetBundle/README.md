@@ -28,7 +28,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
    compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
-   Transform、MeshFilter、MeshRenderer、Mesh、Material を生成する。型名・フィールド名は各 TypeTree 内で管理する。
+   Transform、MeshFilter、MeshRenderer、MeshCollider、Mesh、Material を生成する。型名・フィールド名は各 TypeTree 内で管理する。
    UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
    圧縮で縮まないブロックはそのまま格納する。
 
@@ -42,8 +42,11 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 
 静的な三角形メッシュは頂点データをファイル内に格納し、法線、接線、頂点色、UV0〜7 を
 単一の Float32 ストリームにまとめる。サブメッシュごとにインデックス範囲と境界ボックスを記録する。
+FBX インポートで生成した MeshCollider は非凸・非トリガー、既定の物理マテリアルと
+クッキング設定で出力し、MeshFilter と Mesh を共有する。Physics モジュールを有効にした
+Unity Editor で読み込み、両サブメッシュに対するレイの交点と法線を確認する。
 単色マテリアルは組み込みリソースの Unlit/Color を外部参照し、シェーダー本体は同梱しない。
 スキニング、BlendShape、テクスチャ、外部マテリアルには対応しない。
 
-Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

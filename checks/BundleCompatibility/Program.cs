@@ -38,7 +38,7 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
         throw new InvalidDataException("Missing FBX transform hierarchy.");
     scenes.Add(stand);
-    foreach (string fixture in new[] { "Colored", "Multi" })
+    foreach (string fixture in new[] { "Colored", "Multi", "ColliderMulti" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
         var imported = ScenePackage.Read(file);
@@ -46,6 +46,8 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
         if (imported.Roots.Single().Name != fixture || mesh.Normals.Count == 0 || mesh.Tangents.Count == 0 ||
             (fixture == "Colored" ? mesh.Colors.Count == 0 : mesh.SubMeshIndexCounts.Count != 2 || mesh.GetUVs(7).Count == 0))
             throw new InvalidDataException("Missing FBX rendering data: " + fixture);
+        if (imported.Nodes.Count(n => n.MeshCollider) != (fixture == "ColliderMulti" ? 1 : 0))
+            throw new InvalidDataException("Incorrect generated collider count: " + fixture);
         scenes.Add(imported);
     }
 }
@@ -101,7 +103,8 @@ static Snapshot Expected(SceneDocument scene)
             throw new NotSupportedException("Unsupported fixture component or static flags.");
         if (node.MeshId.Length != 0)
         {
-            item.components = ["Transform", "MeshFilter", "MeshRenderer"];
+            item.components = node.MeshCollider ? ["Transform", "MeshFilter", "MeshRenderer", "MeshCollider"]
+                : ["Transform", "MeshFilter", "MeshRenderer"];
             item.mesh = Snapshot.Intern(meshes, node.MeshId);
             item.rendererEnabled = node.RendererEnabled;
             item.slots = node.MaterialIds.Select(id => Snapshot.Intern(materials, id)).ToArray();

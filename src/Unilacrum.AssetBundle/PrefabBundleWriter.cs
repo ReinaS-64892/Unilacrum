@@ -25,7 +25,7 @@ namespace Unilacrum.AssetBundle
             var children = scene.Nodes.ToLookup(n => n.ParentId);
             if (nodes.Any(n => n.StaticFlags != 0))
                 throw new NotSupportedException("Static flags are unsupported.");
-            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer })
+            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider })
                 .Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
@@ -68,12 +68,13 @@ namespace Unilacrum.AssetBundle
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    body.Write(item.Mesh == 0 ? 1 : 3);
+                    body.Write(item.Mesh == 0 ? 1 : item.MeshCollider == 0 ? 3 : 4);
                     Reference(body, item.Transform);
                     if (item.Mesh != 0)
                     {
                         Reference(body, item.MeshFilter);
                         Reference(body, item.MeshRenderer);
+                        if (item.MeshCollider != 0) Reference(body, item.MeshCollider);
                     }
                     body.Write(node.Layer);
                     Text(body, node.Name);
@@ -109,6 +110,8 @@ namespace Unilacrum.AssetBundle
                         Reference(body, item.Mesh);
                     });
                     Record(item.MeshRenderer, 23, () => Renderer(body, item, node.RendererEnabled));
+                    if (item.MeshCollider != 0)
+                        Record(item.MeshCollider, 64, () => Collider(body, item));
                 }
             }
             var meshes = scene.Meshes;

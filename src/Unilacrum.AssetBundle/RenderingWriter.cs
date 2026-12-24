@@ -6,6 +6,23 @@ namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
+        static void Collider(BinaryWriter w, NodeReferences item)
+        {
+            Reference(w, item.GameObject);
+            Reference(w, 0); // Default physics material
+            w.Write(0L); // Include and exclude layer masks
+            w.Write(0); // Override priority
+            w.Write(false); // Trigger
+            w.Write(false); // Provide contacts
+            Align(w, 4);
+            w.Write(true); // Enabled
+            Align(w, 4);
+            w.Write(false); // Convex
+            Align(w, 4);
+            w.Write(30); // Default mesh cooking options
+            Reference(w, item.Mesh);
+        }
+
         static void Renderer(BinaryWriter w, NodeReferences item, bool enabled)
         {
             Reference(w, item.GameObject);

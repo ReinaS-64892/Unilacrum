@@ -148,8 +148,9 @@ public class RenderingAndSettingsTests
         node.MaterialId = scene.AddMaterial("white", System.Numerics.Vector3.One).Id;
         var restored = Package(scene, 21);
         Assert.True(restored.Nodes.Single().MeshCollider);
-        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(restored,
-            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(restored, Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64);
+        Assert.NotEqual(0, plan.Nodes["body"].MeshCollider);
+        Assert.Equal(plan.Meshes["triangle"], plan.Nodes["body"].Mesh);
         var assets = SceneYaml.Export(restored, "Body.prefab").ToArray();
         var collider = assets[0].Content!.Documents.Single(d => d.ClassId == 64);
         var imported = SceneYaml.Import(assets[0].Content!, new ReferenceIndex(assets));

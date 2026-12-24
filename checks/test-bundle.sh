@@ -20,7 +20,7 @@ p="$work/project"
 mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
 cp editor/BundleBuilder.cs checks/FbxFixtures/TriangleFixture.cs checks/{RoomFixture,BundleSmoke,BundleCapture}.cs checks/BundleCompatibility/{Snapshot,Comparison}.cs "$p/Assets/Editor/"
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
-echo '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0"}}' > "$p/Packages/manifest.json"
+echo '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0","com.unity.modules.physics":"1.0.0"}}' > "$p/Packages/manifest.json"
 dotnet run -c Release --project samples -- "$work/sample.ulac"
 if [[ ${2:-} == ufbx ]]; then
     mkdir "$work/fbx"
@@ -32,9 +32,20 @@ if [[ ${2:-} == ufbx ]]; then
     dotnet build -c Release src/Unilacrum.Cli
     cli=src/Unilacrum.Cli/bin/Release/net10.0/unilacrum-cli.dll
     dotnet "$cli" model-to-scene "$p/Assets/Stand.fbx" "$work/input.ulac" --backend ufbx
-    for model in Colored Multi; do
-        cp "$work/fbx/$model.fbx" "$p/Assets/"
-        dotnet "$cli" model-to-scene "$work/fbx/$model.fbx" "$work/$model.input.ulac" --backend ufbx
+    cp "$work/fbx/"{Colored,Multi}.fbx "$p/Assets/"
+    cp "$work/fbx/Multi.fbx" "$p/Assets/ColliderMulti.fbx"
+    cat > "$p/Assets/ColliderMulti.fbx.meta" <<'META'
+fileFormatVersion: 2
+guid: 87644910f3a74ebe82fbd05cdc907b02
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    addColliders: 1
+    fileIdsGeneration: 2
+    sortHierarchyByName: 1
+META
+    for model in Colored Multi ColliderMulti; do
+        dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi
 dotnet run -c Release --project checks/BundleCompatibility -- "$work" "$expected"

@@ -5,6 +5,20 @@ using UnityEngine;
 // Synthetic FBX models with exactly one triangle per material slot.
 internal static class TriangleFixture
 {
+    public static void VerifyCollider(GameObject model, bool expected)
+    {
+        var colliders = model.GetComponentsInChildren<Collider>(true);
+        if (colliders.Length != (expected ? 1 : 0))
+            throw new InvalidDataException($"Unexpected collider count for {model.name}.");
+        if (!expected) return;
+        var mesh = model.GetComponentInChildren<MeshFilter>(true);
+        if (colliders[0] is not MeshCollider c || c.gameObject != mesh.gameObject ||
+            !c.sharedMesh || c.sharedMesh != mesh.sharedMesh || !c.enabled || c.convex || c.isTrigger ||
+            c.providesContacts || c.layerOverridePriority != 0 || c.includeLayers.value != 0 || c.excludeLayers.value != 0 ||
+            c.sharedMaterial || (int)c.cookingOptions != 30)
+            throw new InvalidDataException($"MeshCollider mismatch for {model.name}.");
+    }
+
     public static void Compare(string name, GameObject source, GameObject result,
         System.Func<Material, Color> savedColor)
     {
