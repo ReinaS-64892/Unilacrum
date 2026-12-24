@@ -48,6 +48,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         float units = Units(source, settings);
         var root = ModelRoot(source, settings);
         var axes = ReadAxes(source, settings);
+        var names = FbxNodeNames.Resolve(root, n => n.Name, n => n.Children, false);
 
         void Visit(Node node, string name, string path, string? parent)
         {
@@ -59,7 +60,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             SetTransform(item, node, source, units, axes);
             if (node.MeshCount > 0)
             {
-                if (node.MeshCount != 1 || !meshNames.Add(node.Name))
+                if (SelectedMeshIndices(source, node).Count != 1 || !meshNames.Add(node.Name))
                     throw new NotSupportedException("Ambiguous mesh identity.");
                 var mesh = ModelIds.Mesh(node.Name);
                 var filter = ModelIds.Component(path, "MeshFilter");
@@ -79,17 +80,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                         ("m_Mesh", Reference(mesh, asset.Guid)));
                 }
             }
-            var seen = new HashSet<string>();
-            var children = node.Children.Select(child =>
+            IEnumerable<Node> children = node.Children;
+            if (Setting("sortHierarchyByName") != "0") children = children.OrderBy(c => names[c], FbxNodeNames.Order);
+            foreach (var child in children)
             {
-                string unique = child.Name;
-                if (string.IsNullOrEmpty(unique) || unique.Contains('/')) throw new NotSupportedException("Ambiguous path.");
-                for (int n = 1; !seen.Add(unique); n++) unique = child.Name + " " + n.ToString(CultureInfo.InvariantCulture);
-                return (Child: child, Name: unique);
-            }).ToList();
-            if (Setting("sortHierarchyByName") == "1")
-                children.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-            foreach (var child in children) Visit(child.Child, child.Name, path + "/" + child.Name, item.Id);
+                string unique = names[child];
+                if (unique.Contains('/')) throw new NotSupportedException("Ambiguous path.");
+                Visit(child, unique, path + "/" + unique, item.Id);
+            }
         }
         Visit(root, Path.GetFileNameWithoutExtension(file), "", null);
         if (objects.Select(o => o.FileId).Distinct().Count() != objects.Count)
@@ -102,7 +100,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace, _, _, avatar, materialMode) = ImportSettings(file);
+        var (settings, tangentSpace, _, _, avatar, materialMode, readable) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -113,12 +111,24 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         bool sortChildren = (GetSetting(settings, "sortHierarchyByName") ?? "1") == "1";
         return Project(source, ModelRoot(source, settings), Path.GetFileNameWithoutExtension(file),
             units, importNormals, importTangents, sortChildren, fbx: true, swapUVs: GetSetting(settings, "swapUVChannels") == "1",
-            settings: settings, avatar: avatar, importMaterials: materialMode != "0");
+            settings: settings, avatar: avatar, importMaterials: materialMode != "0", readable: readable);
+    }
+
+    private static IReadOnlyList<int> SelectedMeshIndices(Scene source, Node node)
+    {
+        if (node.MeshCount <= 1) return node.MeshIndices;
+        // Assimp splits one FBX geometry by material, retaining its name on each part.
+        // Only separate geometry names distinguish attributes in this projection.
+        var groups = node.MeshIndices.GroupBy(i => source.Meshes[i].Name).ToArray();
+        if (groups.Length == 1) return node.MeshIndices;
+        int selected = node.Metadata.TryGetValue("DefaultAttributeIndex", out var entry) &&
+            entry.Data is int index && (uint)index < (uint)groups.Length ? index : 0;
+        return groups[selected].ToArray();
     }
 
     internal static SceneDocument Project(Scene source, Node root, string rootName, float units,
         bool importNormals, bool importTangents, bool sortChildren, bool fbx, bool swapUVs = false, YamlMapping? settings = null,
-        RigSettings? avatar = null, bool importMaterials = true)
+        RigSettings? avatar = null, bool importMaterials = true, bool readable = true)
     {
         CheckStaticHierarchy(source, settings);
         if (source.HasAnimations || source.Meshes.Any(mesh => mesh.HasMeshAnimationAttachments))
@@ -129,6 +139,13 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var result = new SceneDocument();
         var meshes = new HashSet<string>();
         var materials = new HashSet<int>();
+        var names = fbx ? FbxNodeNames.Resolve(source.RootNode, n => n.Name, n => n.Children,
+            GetSetting(settings, "nodeNameCollisionStrategy") == "0") : null;
+        var lodNodes = new Dictionary<Node, SceneNode>();
+        string Label(Node node) => names == null ? node.Name : names[node];
+
+        var meshNames = fbx ? FbxNodeNames.MeshNames(root, n => n.Children,
+            n => n.HasMeshes ? SelectedMeshIndices(source, n)[0] : -1, Label) : null;
 
         void Visit(Node node, string name, string? parent)
         {
@@ -136,10 +153,12 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             SetTransform(item, node, source, units, axes);
             if (node.HasMeshes)
             {
-                var meshId = "mesh-" + string.Join("-", node.MeshIndices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
-                var nodeMeshes = node.MeshIndices.Select(index => source.Meshes[index]).ToArray();
+                var indices = fbx ? SelectedMeshIndices(source, node) : node.MeshIndices;
+                var meshId = "mesh-" + string.Join("-", indices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
+                var nodeMeshes = indices.Select(index => source.Meshes[index]).ToArray();
                 if (meshes.Add(meshId))
-                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents, swapUVs, axes);
+                    AddMesh(result, meshId, nodeMeshes, units, importNormals, importTangents, swapUVs, axes,
+                        readable, settings, meshNames?[indices[0]]);
                 var materialIds = new List<string>(nodeMeshes.Length);
                 foreach (var mesh in nodeMeshes)
                 {
@@ -150,22 +169,61 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     materialIds.Add(materialId);
                 }
                 item.MeshId = meshId;
+                if (fbx && name.Contains("_LOD", StringComparison.Ordinal)) lodNodes.Add(node, item);
                 item.MeshCollider = GetSetting(settings, "addColliders") == "1";
                 item.SetMaterials(materialIds);
             }
             IEnumerable<Node> children = node.Children;
-            if (sortChildren) children = children.OrderBy(child => child.Name, StringComparer.Ordinal);
-            foreach (var child in children) Visit(child, child.Name, item.Id);
+            if (sortChildren) children = children.OrderBy(Label, fbx ? FbxNodeNames.Order : StringComparer.Ordinal);
+            foreach (var child in children) Visit(child, Label(child), item.Id);
         }
 
         Visit(root, rootName, null);
+        if (fbx) ImportLods(result, settings, root, n => n.Children, lodNodes);
         avatar?.Apply(result);
         result.Validate();
         return result;
     }
 
+    internal static void ImportLods<T>(SceneDocument result, YamlMapping? settings, T root,
+        Func<T, IEnumerable<T>> children, Dictionary<T, SceneNode> candidates) where T : notnull
+    {
+        // ModelImporter groups named renderers across the whole model, regardless of prefix.
+        var levels = new SortedDictionary<int, List<string>>();
+        if (candidates.Count < 2) return;
+        // Renderer order follows depth-first FBX connections before hierarchy sorting.
+        var pending = new Stack<T>();
+        pending.Push(root);
+        while (pending.TryPop(out var current))
+        {
+            foreach (var child in children(current).Reverse()) pending.Push(child);
+            if (!candidates.TryGetValue(current, out var node)) continue;
+            int marker = node.Name.IndexOf("_LOD", StringComparison.Ordinal);
+            var suffix = node.Name.AsSpan(marker + 4).TrimStart(' ');
+            int digits = !suffix.IsEmpty && suffix[0] is '+' or '-' ? 1 : 0;
+            while (digits < suffix.Length && char.IsAsciiDigit(suffix[digits])) digits++;
+            if (!int.TryParse(suffix[..digits], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int index)
+                || index is < 0 or >= 8) continue;
+            if (!levels.TryGetValue(index, out var ids)) levels[index] = ids = new List<string>();
+            ids.Add(node.Id);
+        }
+        if (levels.Count < 2 || levels.Keys.Last() != levels.Count - 1) return;
+        var heights = settings?.Values("lODScreenPercentages").SingleOrDefault() as YamlSequence;
+        float Height(int index)
+        {
+            // Unity resets the entire list when the number of levels changes.
+            if (heights == null || heights.Items.Count != levels.Count)
+                return index == levels.Count - 1 ? .01f : .25f / (1 << index);
+            if (heights.Items[index] is not YamlScalar scalar ||
+                !float.TryParse(scalar.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float height))
+                throw new InvalidDataException("Invalid FBX LOD screen percentage.");
+            return height;
+        }
+        result.Roots.Single().SetLods(levels.Select(pair => new SceneLod(Height(pair.Key), pair.Value)));
+    }
+
     private static void AddMesh(SceneDocument scene, string id, IReadOnlyList<Mesh> meshes, float units,
-        bool importNormals, bool importTangents, bool swapUVs, FbxAxes? axes)
+        bool importNormals, bool importTangents, bool swapUVs, FbxAxes? axes, bool readable, YamlMapping? settings, string? meshName)
     {
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
@@ -222,13 +280,25 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (tangents != null) AddTangents(mesh, tangents, swapUVs);
         }
         if (swapUVs) (uvs[0], uvs[1]) = (uvs[1], uvs[0]);
+        bool wide = GetSetting(settings, "indexFormat") == "2";
+        if (settings != null && GetSetting(settings, "generateSecondaryUV") == "1")
+        {
+            var map = SecondaryUV.Generate(settings, vertices, triangles, [], out var lightmap);
+            List<T> Remap<T>(List<T> values) => map.Select(i => values[i]).ToList();
+            vertices = Remap(vertices);
+            if (normals != null) normals = Remap(normals);
+            if (tangents != null) tangents = Remap(tangents);
+            if (colors != null) colors = Remap(colors);
+            foreach (int channel in uvs.Keys.ToArray()) uvs[channel] = Remap(uvs[channel]);
+            uvs[1] = lightmap.ToList();
+        }
         uvs.Remove(0, out var uv0);
         var additionalUVs = uvs.Count == 0 ? null :
             uvs.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<Vector2>)pair.Value);
         if (axes is { Bake: true } basis)
             basis.BakeMesh(vertices, normals, tangents, triangles, uv0 == null && meshes.All(m => !m.HasTangentBasis));
         scene.AddMesh(id, vertices, triangles, normals, tangents, colors, uv0,
-            indexCounts.Count == 1 ? null : indexCounts, additionalUVs);
+            indexCounts.Count == 1 ? null : indexCounts, additionalUVs, null, readable, wide, meshName);
     }
 
     private static void AddTangents(Mesh mesh, List<Vector4> output, bool swapUVs)
@@ -310,7 +380,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 ? value : throw new InvalidDataException($"Invalid clip {key}.");
         return new RootMotionSettings(Flag("loopBlendOrientation"), Flag("loopBlendPositionY"),
             Flag("loopBlendPositionXZ"), Flag("keepOriginalOrientation"), Flag("keepOriginalPositionY", true),
-            Flag("keepOriginalPositionXZ"), Offset("orientationOffsetY"), Offset("level"));
+            Flag("keepOriginalPositionXZ"), Offset("orientationOffsetY"), Offset("level"),
+            Flag("mirror"), Flag("heightFromFeet"));
     }
 
     internal sealed record ClipEvent(double NormalizedTime, string Function, string Text, float Number, int Integer,
@@ -438,7 +509,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         }
     }
 
-    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005, string MotionNode = "");
+    internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005, string MotionNode = "", bool Constraints = false,
+        bool CustomProperties = false);
 
     private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
     {
@@ -485,11 +557,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         return new(true, clips, error / 100, motion);
     }
 
-    internal static (YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
-        Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode) ImportSettings(string file, bool readModelExtras = false)
+    internal sealed record ModelSettings(YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
+        Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode, bool Readable);
+
+    internal static ModelSettings ImportSettings(string file, bool readModelExtras = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
+        bool readable = false;
         string materialMode = "2";
         RigSettings? avatar = null;
         var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
@@ -543,11 +618,20 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             }
             else if (rigType == "3" && GetSetting(importer, "avatarSetup") == "1")
                 avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar", "", Humanoid: importer);
-            if (readModelExtras) animation = ReadAnimationSettings(importer);
+            var options = importer.Values("animations").SingleOrDefault() as YamlMapping;
+            readable = GetSetting(options, "isReadable") == "1";
+            if (readModelExtras)
+            {
+                animation = ReadAnimationSettings(importer) with
+                {
+                    Constraints = GetSetting(options, "importConstraints") == "1",
+                    CustomProperties = GetSetting(options, "importAnimatedCustomProperties") == "1"
+                };
+            }
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
         }
 
-        return (settings, tangentSpace, animation, links, avatar, materialMode);
+        return new ModelSettings(settings, tangentSpace, animation, links, avatar, materialMode, readable);
     }
 
     private static void ValidateExtension(string file)
