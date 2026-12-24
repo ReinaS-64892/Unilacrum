@@ -33,8 +33,12 @@ namespace Unilacrum.Yaml
             if (ext == ".prefab" && scene.Settings.Count > 0 && !omitSettings)
                 throw new NotSupportedException("A prefab cannot contain scene settings. Export .unity or explicitly omit settings.");
             var ordered = scene.Validate();
-            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.Opacity != 1 || m.EmissionColor != null || m.Smoothness.HasValue))
+            if (scene.Materials.Values.Any(m => m.Textures.Count != 0 || m.IsTransparent || m.EmissionColor != null || m.Smoothness.HasValue))
                 throw new NotSupportedException("Texture, smoothness, emission and opacity export is unsupported.");
+            if (ordered.Any(n => n.LookAt != null || n.Constraints.Count != 0))
+                throw new NotSupportedException("Constraint export requires UnityScene.Export.");
+            if (ordered.Any(n => n.Lods.Count != 0))
+                throw new NotSupportedException("LOD group export requires UnityScene.Export.");
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
                 throw new NotSupportedException("Avatar export requires UnityScene.Export.");
             if (ordered.Any(n => n.Camera != null))
@@ -202,11 +206,11 @@ namespace Unilacrum.Yaml
             UnityYamlFile.Parse($"fileFormatVersion: 2\nguid: {guid}\n{importer}:\n  externalObjects: {{}}\n" +
                 (main.HasValue ? $"  mainObjectFileID: {main.Value}\n" : "") + "  userData: \n");
 
-        private static UnityAsset Resource(string extension, int id, string header, string fields)
+        private static UnityAsset Resource(string extension, int id, string header, string fields, string? displayName = null)
         {
             var guid = Guid.NewGuid().ToString("N");
             var name = (extension == ".mat" ? "Material-" : "Mesh-") + guid;
-            var body = header + "  m_Name: " + name + "\n" + fields;
+            var body = header + "  m_Name: " + (displayName == null ? name : YamlWriter.Quote(displayName)) + "\n" + fields;
             return new UnityAsset(name + extension, UnityYamlFile.Parse(Directives + body),
                 Meta(guid, "NativeFormatImporter", id));
         }

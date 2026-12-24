@@ -158,7 +158,9 @@ public class RenderingAndSettingsTests
         var customNode = SceneYaml.Import(customized, new ReferenceIndex(assets)).Document.Nodes.Single();
         Assert.False(customNode.MeshCollider);
         Assert.NotNull(customNode.GetComponent("MeshCollider"));
-        var copy = Package(imported.Document, 21);
+        // YAML assigns a new resource ID, while the mesh keeps its original display name.
+        var copy = Package(imported.Document, 58);
+        Assert.Equal("triangle", Assert.Single(copy.Meshes.Values).Name);
         Assert.True(copy.Nodes.Single().MeshCollider);
         Assert.Empty(copy.Nodes.Single().Components);
         var reexport = SceneYaml.Export(copy, "Body.prefab").ToArray();
@@ -210,6 +212,22 @@ public class RenderingAndSettingsTests
             new SceneCamera(false, false, 10, 1, 60, 5, 50, sensor, shift, 10, CameraGateFit.None));
         Assert.Throws<InvalidDataException>(() =>
             new SceneCamera(false, false, 1, 10, float.NaN, 5, 50, sensor, shift, 10, CameraGateFit.None));
+    }
+
+    [Theory]
+    [InlineData(-2f, 50f)]
+    [InlineData(0f, 0f)]
+    [InlineData(1f, -10f)]
+    public void CameraPreservesImportedLensValues(float size, float focal)
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("camera", "Camera");
+        node.Camera = new SceneCamera(true, false, 0, 1, 60, size, focal, new(36, 24), default, 1, CameraGateFit.None);
+        var camera = Assert.IsType<SceneCamera>(Package(scene, 47).Nodes.Single().Camera);
+        Assert.Equal(size, camera.OrthographicSize);
+        Assert.Equal(focal, camera.FocalLength);
+        Assert.Throws<InvalidDataException>(() =>
+            new SceneCamera(false, true, .01f, 1, 60, size, 0, new(36, 24), default, 1, CameraGateFit.None));
     }
 
     [Fact]

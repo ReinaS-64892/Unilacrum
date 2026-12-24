@@ -27,6 +27,21 @@ public class SceneYamlTests
     }
 
     [Fact]
+    public void EmptyMeshRetainsRendererThroughYaml()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Empty");
+        node.MeshId = scene.AddMesh("empty", [], []).Id;
+        node.MaterialId = scene.AddMaterial("mat", Vector3.One).Id;
+        var assets = SceneYaml.Export(scene, "Empty.prefab");
+        var result = SceneYaml.Import(assets[0].Content, new ReferenceIndex(assets));
+        Assert.Empty(result.Diagnostics);
+        var mesh = result.Document.Meshes[Assert.Single(result.Document.Nodes).MeshId];
+        Assert.Empty(mesh.Vertices);
+        Assert.Equal(0, Assert.Single(mesh.SubMeshIndexCounts));
+    }
+
+    [Fact]
     public void OpaqueHdrMaterialSurvivesPrefabYaml()
     {
         var scene = new SceneDocument();

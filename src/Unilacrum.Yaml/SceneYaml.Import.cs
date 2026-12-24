@@ -181,7 +181,10 @@ namespace Unilacrum.Yaml
                     reason = LinkReason.MeshFormat;
                     var (vertices, indices, normals, tangents, colors, uv0, subMeshes, additionalUvs) = ReadMesh(mesh.Body);
                     scene.AddMesh(mesh.Id, vertices, indices, normals, tangents, colors, uv0,
-                        subMeshes.Length == 1 ? null : subMeshes, additionalUvs);
+                        subMeshes.Length == 1 ? null : subMeshes, additionalUvs, null,
+                        Optional(mesh.Body, "m_IsReadable") == null || Int(mesh.Body, "m_IsReadable") != 0,
+                        Int(mesh.Body, "m_IndexFormat") == 1 && vertices.Length <= ushort.MaxValue,
+                        (Optional(mesh.Body, "m_Name") as YamlScalar)?.Value);
                 }
                 foreach (var mat in pendingMaterials) scene.AddHdrMaterial(mat.Key, mat.Value);
                 node.MeshId = mesh.Id;

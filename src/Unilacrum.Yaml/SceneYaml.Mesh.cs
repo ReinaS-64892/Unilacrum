@@ -44,9 +44,9 @@ namespace Unilacrum.Yaml
 
         private static UnityAsset WriteMesh(SceneMesh mesh)
         {
-            var min = mesh.Vertices.Aggregate(Vector3.Min);
-            var max = mesh.Vertices.Aggregate(Vector3.Max);
-            bool wide = mesh.Vertices.Count > 65535;
+            var min = mesh.Vertices.DefaultIfEmpty().Aggregate(Vector3.Min);
+            var max = mesh.Vertices.DefaultIfEmpty().Aggregate(Vector3.Max);
+            bool wide = mesh.Uses32BitIndices;
             int indexWidth = wide ? sizeof(uint) : sizeof(ushort);
             string indices = Hex(writer =>
             {
@@ -102,7 +102,7 @@ namespace Unilacrum.Yaml
                 AppendBounds(text, "    ", "localAABB", subMin, subMax);
                 firstIndex = end;
             }
-            text.Append("  m_MeshCompression: 0\n  m_IsReadable: 1\n  m_KeepVertices: 1\n  m_KeepIndices: 1\n");
+            text.Append($"  m_MeshCompression: 0\n  m_IsReadable: {(mesh.IsReadable ? 1 : 0)}\n  m_KeepVertices: 1\n  m_KeepIndices: 1\n");
             text.Append($"  m_IndexFormat: {(wide ? 1 : 0)}\n  m_IndexBuffer: {indices}\n");
             text.Append($"  m_VertexData:\n    serializedVersion: 3\n    m_VertexCount: {mesh.Vertices.Count}\n    m_Channels:\n");
             var present = new[] { true, hasNormals, hasTangents, hasColors }
@@ -116,7 +116,7 @@ namespace Unilacrum.Yaml
             }
             text.Append($"    m_DataSize: {vertexData.Length / 2}\n    _typelessdata: {vertexData}\n");
             AppendBounds(text, "  ", "m_LocalAABB", min, max);
-            return Resource(".asset", 4300000, "--- !u!43 &4300000\nMesh:\n", text.ToString());
+            return Resource(".asset", 4300000, "--- !u!43 &4300000\nMesh:\n", text.ToString(), mesh.Name);
         }
 
         private static void AppendBounds(StringBuilder text, string indent, string field, Vector3 min, Vector3 max)
@@ -160,7 +160,6 @@ namespace Unilacrum.Yaml
                 subMeshIndexCounts[i] = indexCount;
                 size += indexCount;
             }
-            if (size == 0) throw new InvalidDataException("Expected triangle indices.");
             var data = Map(Field(mesh, "m_VertexData"));
             var channels = Items(data, "m_Channels");
             var present = new bool[MeshChannelDimensions.Length];
@@ -178,7 +177,7 @@ namespace Unilacrum.Yaml
             }
             if (!present[0]) throw new NotSupportedException("Expected a position channel.");
             int count = Int(data, "m_VertexCount");
-            if (Int(data, "m_DataSize") != (long)count * stride || count < 3)
+            if (Int(data, "m_DataSize") != (long)count * stride || (size == 0 ? count != 0 : count < 3))
                 throw new InvalidDataException("Invalid vertex layout.");
             using var vertexBuffer = Buffer(Text(data, "_typelessdata"), stride, count);
             using var indexBuffer = Buffer(Text(mesh, "m_IndexBuffer"), indexWidth, size);

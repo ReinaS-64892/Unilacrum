@@ -4,6 +4,22 @@ using System.Numerics;
 
 namespace Unilacrum
 {
+    public sealed class SceneLookAt
+    {
+        public string TargetId { get; }
+        public string UpId { get; }
+        public float Roll { get; }
+
+        public SceneLookAt(string targetId, string upId = "", float roll = 0)
+        {
+            if (string.IsNullOrWhiteSpace(targetId) || upId == null || !float.IsFinite(roll))
+                throw new InvalidDataException("Invalid look-at constraint.");
+            TargetId = targetId;
+            UpId = upId;
+            Roll = roll;
+        }
+    }
+
     public enum CameraGateFit { None, Vertical, Horizontal, Fill, Overscan, Stretch }
 
     public sealed class SceneCamera
@@ -27,7 +43,8 @@ namespace Unilacrum
             static bool Positive(float v) => float.IsFinite(v) && v > 0;
             if (!Enum.IsDefined(typeof(CameraGateFit), gateFit) || !float.IsFinite(nearClip) ||
                 (!orthographic && nearClip <= 0) || !float.IsFinite(farClip) || farClip <= nearClip ||
-                !(fieldOfView > 0 && fieldOfView < 180) || !float.IsFinite(orthographicSize) || orthographicSize < 0 || !Positive(focalLength) ||
+                !(fieldOfView > 0 && fieldOfView < 180) || !float.IsFinite(orthographicSize) ||
+                !float.IsFinite(focalLength) || (physical && focalLength <= 0) ||
                 !Positive(sensorSize.X) || !Positive(sensorSize.Y) || !float.IsFinite(lensShift.X) ||
                 !float.IsFinite(lensShift.Y) || !Positive(focusDistance) || (physical && orthographic))
                 throw new InvalidDataException("Invalid camera parameters.");
@@ -55,6 +72,13 @@ namespace Unilacrum
 
     public sealed partial class SceneNode
     {
+        public SceneLookAt? LookAt
+        {
+            get => Data.LookAt is { } c ? new SceneLookAt(c.TargetId, c.UpId, c.Roll) : null;
+            set => Data.LookAt = value == null ? null : new Wire.LookAt
+                { TargetId = value.TargetId, UpId = value.UpId, Roll = value.Roll };
+        }
+
         public SceneCamera? Camera
         {
             get => Data.Camera is { } c ? new SceneCamera(c.Orthographic, c.Physical, c.NearClip, c.FarClip,

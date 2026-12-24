@@ -13,9 +13,13 @@ namespace Unilacrum
         private readonly IReadOnlyList<Vector2>?[] uvChannels = new IReadOnlyList<Vector2>[8];
 
         public string Id { get; }
+        public string Name { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> Triangles { get; }
         public IReadOnlyList<int> SubMeshIndexCounts { get; }
+        public bool IsReadable { get; }
+        public bool Uses32BitIndices { get; }
+        public IReadOnlyList<int> QuadSubMeshes { get; }
         public IReadOnlyList<Vector3> Normals { get; }
         public IReadOnlyList<Vector4> Tangents { get; }
         public IReadOnlyList<Vector4> Colors { get; }
@@ -33,9 +37,11 @@ namespace Unilacrum
         internal SceneMesh(Wire.Mesh data)
         {
             Id = data.Id;
+            Name = data.HasName ? data.Name : Id;
             var xyz = data.Vertices;
-            if (xyz.Count < 9 || xyz.Count % 3 != 0 ||
-                data.Triangles.Count == 0 || data.Triangles.Count % 3 != 0)
+            bool empty = xyz.Count == 0 && data.Triangles.Count == 0;
+            if (!empty && (xyz.Count < 9 || xyz.Count % 3 != 0 ||
+                data.Triangles.Count == 0 || data.Triangles.Count % 3 != 0))
                 throw new InvalidDataException($"Invalid triangle mesh '{Id}'.");
             var vertices = new Vector3[xyz.Count / 3];
             for (int i = 0; i < xyz.Count; i += 3)
@@ -64,7 +70,29 @@ namespace Unilacrum
                     throw new InvalidDataException($"Invalid or duplicate UV channel {uv.Channel} in '{Id}'.");
                 uvChannels[uv.Channel] = ReadUVs(uv.Values, uv.Channel);
             }
-            RequiredMinor = data.SubMeshIndexCounts.Count != 0 || data.AdditionalUvs.Count != 0 ? 8u :
+            QuadSubMeshes = new ReadOnlyCollection<int>(data.QuadSubMeshes);
+            var quads = new HashSet<int>(QuadSubMeshes);
+            int start = 0;
+            for (int i = 0; i < SubMeshIndexCounts.Count; i++)
+            {
+                int count = SubMeshIndexCounts[i];
+                if (quads.Remove(i))
+                {
+                    if (count == 0 || count % 6 != 0)
+                        throw new InvalidDataException($"Incomplete quad in '{Id}'.");
+                    for (int j = start; j < start + count; j += 6)
+                        if (Triangles[j] != Triangles[j + 3] || Triangles[j + 2] != Triangles[j + 4])
+                            throw new InvalidDataException($"Invalid quad diagonal in '{Id}'.");
+                }
+                start += count;
+            }
+            if (quads.Count != 0 || QuadSubMeshes.Distinct().Count() != QuadSubMeshes.Count)
+                throw new InvalidDataException($"Invalid or duplicate quad submesh in '{Id}'.");
+            IsReadable = !data.DiscardCpuData;
+            Uses32BitIndices = data.Force32BitIndices || vertices.Length > ushort.MaxValue;
+            RequiredMinor = data.HasName || data.DiscardCpuData || data.Force32BitIndices ? 58u :
+                empty ? 54u : QuadSubMeshes.Count != 0 ? 53u :
+                data.SubMeshIndexCounts.Count != 0 || data.AdditionalUvs.Count != 0 ? 8u :
                 Normals.Count != 0 || Tangents.Count != 0 || Colors.Count != 0 || UV0.Count != 0 ? 7u : 1u;
         }
 
@@ -110,6 +138,7 @@ namespace Unilacrum
         public Vector3 BaseColor { get; }
         public IReadOnlyList<SceneTextureBinding> Textures { get; }
         public float Opacity { get; }
+        public bool IsTransparent { get; }
         public float? Smoothness { get; }
         public float? NormalScale { get; }
         public Vector4? EmissionColor { get; }
@@ -122,6 +151,7 @@ namespace Unilacrum
             Id = data.Id;
             Textures = Array.AsReadOnly(data.Textures.Select(SceneTextureBinding.FromWire).ToArray());
             Opacity = data.HasOpacity ? data.Opacity : 1;
+            IsTransparent = data.ForceTransparent || Opacity < 1;
             if (!(Opacity >= 0 && Opacity <= 1)) throw new InvalidDataException("Invalid opacity.");
             if (data.HasNormalScale && (!float.IsFinite(data.NormalScale) || Textures.Count(t => t.IsNormalMap) != 1))
                 throw new InvalidDataException($"Expected a finite scale and one normal map on '{Id}'.");
@@ -148,7 +178,7 @@ namespace Unilacrum
             {
                 External = new ResourceReference(ComponentValue.Reference(link.FileId, link.Guid, link.Type));
                 if (External.IsNull || External.IsLocal || link.Type < 0 || data.BaseColor.Count != 0 ||
-                    data.HasOpacity || data.HasSmoothness || EmissionColor != null || Textures.Count != 0)
+                    data.HasOpacity || data.ForceTransparent || data.HasSmoothness || EmissionColor != null || Textures.Count != 0)
                     throw new InvalidDataException("Invalid external material.");
                 return;
             }
@@ -189,6 +219,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
+                if (mat.ForceTransparent && Manifest.Minor < 45) Manifest.Minor = 45;
                 if (mat.HasNormalScale && Manifest.Minor < 44) Manifest.Minor = 44;
                 if (Manifest.Minor < 43 && mat.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
                 if (mat.HasSmoothness && Manifest.Minor < 42) Manifest.Minor = 42;
@@ -210,9 +241,24 @@ namespace Unilacrum
         public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
             IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents,
             IEnumerable<Vector4>? colors, IEnumerable<Vector2>? uv0, IEnumerable<int>? subMeshIndexCounts,
-            IReadOnlyDictionary<int, IReadOnlyList<Vector2>>? additionalUVs)
+            IReadOnlyDictionary<int, IReadOnlyList<Vector2>>? additionalUVs) =>
+            AddMesh(id, vertices, triangles, normals, tangents, colors, uv0, subMeshIndexCounts, additionalUVs, null);
+
+        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
+            IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents,
+            IEnumerable<Vector4>? colors, IEnumerable<Vector2>? uv0, IEnumerable<int>? subMeshIndexCounts,
+            IReadOnlyDictionary<int, IReadOnlyList<Vector2>>? additionalUVs, IEnumerable<int>? quadSubMeshes) =>
+            AddMesh(id, vertices, triangles, normals, tangents, colors, uv0, subMeshIndexCounts, additionalUVs,
+                quadSubMeshes, true, false);
+
+        public SceneMesh AddMesh(string id, IEnumerable<Vector3> vertices, IEnumerable<int> triangles,
+            IEnumerable<Vector3>? normals, IEnumerable<Vector4>? tangents,
+            IEnumerable<Vector4>? colors, IEnumerable<Vector2>? uv0, IEnumerable<int>? subMeshIndexCounts,
+            IReadOnlyDictionary<int, IReadOnlyList<Vector2>>? additionalUVs, IEnumerable<int>? quadSubMeshes,
+            bool isReadable, bool force32BitIndices, string? name = null)
         {
-            var data = new Wire.Mesh { Id = id };
+            var data = new Wire.Mesh { Id = id, DiscardCpuData = !isReadable, Force32BitIndices = force32BitIndices };
+            if (name != null && name != id) data.Name = name;
             AddVectors(data.Vertices, vertices);
             data.Triangles.AddRange(triangles);
             if (normals != null) AddVectors(data.Normals, normals);
@@ -220,6 +266,7 @@ namespace Unilacrum
             if (colors != null) AddVectors(data.Colors, colors);
             if (uv0 != null) AddVectors(data.Uv0, uv0);
             if (subMeshIndexCounts != null) data.SubMeshIndexCounts.AddRange(subMeshIndexCounts);
+            if (quadSubMeshes != null) data.QuadSubMeshes.AddRange(quadSubMeshes);
             if (additionalUVs != null)
                 foreach (var pair in additionalUVs)
                 {
@@ -297,18 +344,26 @@ namespace Unilacrum
             Vector4? emissionColor = null, SceneEmissionMode? emissionMode = null) =>
             AddMaterialCore(id, baseColor, textures, opacity, true, emissionColor, emissionMode, smoothness, normalScale);
 
+        public SceneMaterial AddStandardMaterial(string id, Vector3 baseColor, float smoothness, bool forceTransparent,
+            IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1, Vector4? emissionColor = null,
+            SceneEmissionMode? emissionMode = null, float? normalScale = null) =>
+            AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true,
+                emissionColor, emissionMode, smoothness, normalScale, forceTransparent);
+
         private SceneMaterial AddMaterialCore(string id, Vector3 baseColor,
             IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr, Vector4? emissionColor = null,
-            SceneEmissionMode? mode = null, float? smoothness = null, float? normalScale = null)
+            SceneEmissionMode? mode = null, float? smoothness = null, float? normalScale = null, bool forceTransparent = false)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
             if (opacity != 1) data.Opacity = opacity;
+            else data.ForceTransparent = forceTransparent;
             if (normalScale.HasValue) data.NormalScale = normalScale.Value;
             if (smoothness.HasValue) data.Smoothness = smoothness.Value;
             if (mode.HasValue) data.EmissionMode = (uint)mode.Value;
             if (emissionColor is { } e) data.EmissionColor.Add(new[] { e.X, e.Y, e.Z, e.W });
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (data.ForceTransparent && Manifest.Minor < 45) Manifest.Minor = 45;
             if (normalScale.HasValue && Manifest.Minor < 44) Manifest.Minor = 44;
             if (Manifest.Minor < 43 && data.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
             if (smoothness.HasValue && Manifest.Minor < 42) Manifest.Minor = 42;
@@ -365,7 +420,12 @@ namespace Unilacrum
                         throw new InvalidDataException($"MeshCollider requires a static embedded mesh on '{node.Id}'.");
                     if (Manifest.Minor < 21) Manifest.Minor = 21;
                 }
-                if (node.Camera != null && Manifest.Minor < 18) Manifest.Minor = 18;
+                if (node.Camera is { } camera)
+                {
+                    if (Manifest.Minor < 18) Manifest.Minor = 18;
+                    if ((camera.OrthographicSize < 0 || camera.FocalLength <= 0) && Manifest.Minor < 47)
+                        Manifest.Minor = 47;
+                }
                 if (node.Light != null && Manifest.Minor < 17) Manifest.Minor = 17;
                 if (!node.RendererEnabled)
                 {
