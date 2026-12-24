@@ -134,7 +134,7 @@ META
     import_model "$p/Assets/Deformed.fbx" "$p/Deformed.ulac"
     python3 checks/FbxFixtures/skin_modes.py "$p/Assets"
     python3 checks/FbxFixtures/bone_palette.py "$p/Assets"
-    for name in Unused{0..5}{0,1} Signed{0..5} ExtraBone{0..5}{0,1} AuxBone{0..7} Palette{0..4} OrderBone{0..4} Branch{0..7} Tree{0..7}; do
+    for name in NoCluster{0..7} Unused{0..5}{0,1} Signed{0..5} ExtraBone{0..5}{0,1} AuxBone{0..7} Palette{0..4} OrderBone{0..4} Branch{0..7} Tree{0..7}; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     for name in SkinRigid SkinDualQuaternion SkinBlend SkinSplit SkinSplitReverse SkinOverlap SkinOverlapReverse; do

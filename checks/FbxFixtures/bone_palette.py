@@ -103,3 +103,12 @@ for i, (parent, tip, children) in enumerate(((4, 1, 0), (4, 2, 1), (1, 2, 1), (1
     if i == 6:
         text = text.replace('    C: "OO",5,1\n', '').replace('    C: "OO",3,1\n', '    C: "OO",3,1\n    C: "OO",5,1\n')
     save(f"Tree{i}", text)
+
+# An empty skin deformer differs from a mesh with no connected skin.
+for i in range(8):
+    text = base.replace('    C: "OO",911,910\n', '').replace('    C: "OO",912,910\n', '')
+    if i & 2:
+        text = text.replace('    C: "OO",931,98765\n', '')
+    if i & 4:
+        text = text.replace('    C: "OO",910,98765\n', '')
+    save(f"NoCluster{i}", text, i & 1)

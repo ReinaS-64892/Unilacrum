@@ -1322,6 +1322,32 @@ public static class DeformedProbe
                     VerifyWeights(prefix + i + mode);
         foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8) })
             for (int i = 0; i < count; i++) VerifyWeights(prefix + i);
+        for (int i = 0; i < 8; i++)
+        {
+            var name = "NoCluster" + i;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            using var result = UnityScene.Export(scene);
+            var source = asset.GetComponentInChildren<Renderer>();
+            var copy = result.Roots.Single().GetComponentInChildren<Renderer>();
+            if (!source || !copy || source.GetType() != copy.GetType())
+                throw new InvalidDataException(name + " renderer kind");
+            if (source is not SkinnedMeshRenderer original) continue;
+            var restored = (SkinnedMeshRenderer)copy;
+            if (original.updateWhenOffscreen != restored.updateWhenOffscreen ||
+                original.sharedMesh.GetAllBoneWeights().Length != 0 || restored.sharedMesh.GetAllBoneWeights().Length != 0 ||
+                original.sharedMesh.blendShapeCount != restored.sharedMesh.blendShapeCount ||
+                !original.sharedMesh.bindposes.SequenceEqual(restored.sharedMesh.bindposes) ||
+                !original.bones.Select(t => t.name).SequenceEqual(restored.bones.Select(t => t.name)) ||
+                original.rootBone?.name != restored.rootBone?.name)
+                throw new InvalidDataException(name + " empty skin differs");
+            CheckVector(original.localBounds.center, restored.localBounds.center, name + " empty skin center");
+            CheckVector(original.localBounds.extents, restored.localBounds.extents, name + " empty skin extents");
+            var node = scene.Nodes.Single(n => n.Deformation != null);
+            UnityScene.CaptureDeformation(node, original, t => scene.Nodes.Single(n => n.Name == t.name).Id);
+            scene.Validate();
+        }
         Debug.Log("BONE_PALETTE_OK");
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);

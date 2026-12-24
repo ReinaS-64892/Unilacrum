@@ -1468,6 +1468,7 @@ public sealed class UfbxBackend : IModelImportBackend
 
         int ReadInfluences(int m, SkinPalette skin, int vertex, Span<(int Bone, float Weight)> output)
         {
+            if (skin.Remap.Length == 0) return 0;
             int size = ul_weights(scene, m, vertex, weightBones.Length, weightBones, weightValues);
             if (size < 0) throw new InvalidDataException("Invalid skin control vertex.");
             if (size > weightBones.Length)
@@ -1519,8 +1520,8 @@ public sealed class UfbxBackend : IModelImportBackend
         SkinPalette? ReadPalette(int m)
         {
             int count = ul_bones(scene, m);
-            if (count <= 0) throw new NotSupportedException("Expected a skin with bones.");
-            if (skeleton is { Length: 0 }) return null;
+            if (count < 0) throw new InvalidDataException("Invalid FBX skin.");
+            if (skeleton is { Length: 0 } || count == 0 && skeleton == null) return null;
             var palette = skeleton ?? new int[count];
             var slots = skeleton?.Select((id, index) => (id, index)).ToDictionary(pair => pair.id, pair => pair.index);
             var bones = new SceneBone[palette.Length];
@@ -1582,7 +1583,7 @@ public sealed class UfbxBackend : IModelImportBackend
         void Deform(SceneNode item, Node node, Geometry geometry)
         {
             var weights = new List<SceneInfluence>();
-            if (geometry.Skin is { } skin)
+            if (geometry.Skin is { Remap.Length: > 0 } skin)
             {
                 var influences = new (int Bone, float Weight)[maxBones];
                 for (int i = 0; i < geometry.Vertices.Length; i++)
@@ -1614,7 +1615,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
             }
             var mesh = Bounds(min.Aggregate(Vector3.Min), max.Aggregate(Vector3.Max));
-            if (geometry.Skin is not { } skin) return new SceneSkinnedRenderer(mesh, mesh, true);
+            if (geometry.Skin is not { } skin || weights.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, true);
             var bones = skin.Bones;
 
             // Enclose all vertices affected by each bone separately, regardless of weight.
