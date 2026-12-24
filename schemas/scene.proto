@@ -255,6 +255,7 @@ message Deformation {
   repeated Bone bones = 2; // Palette order referenced by influences.
   repeated Influence influences = 3; // 1.63 permits bones without weights when renderer is present.
   repeated BlendFrame frames = 4;
+  repeated float static_mesh_bounds = 6; // 1.67. Blend shapes on a MeshFilter, center and extents XYZ.
   SkinnedRenderer renderer = 5; // 1.59. Omitted for legacy dynamic bounds.
 
   message SkinnedRenderer {

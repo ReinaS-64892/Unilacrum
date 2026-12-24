@@ -112,12 +112,12 @@ namespace Unilacrum.AssetBundle
                     throw new NotSupportedException($"Unsupported component on '{node.Id}'.");
                 long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
                 long gameObject = next;
-                bool skinned = node.Deformation != null;
+                bool skinned = node.Deformation is { StaticMeshBounds: null };
                 next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
                 long camera = node.Camera == null ? 0 : next++;
                 long light = node.Light == null ? 0 : next++;
                 // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
-                long mesh = skinned ? next++ : Resource(meshes, node.MeshId);
+                long mesh = node.Deformation != null ? next++ : Resource(meshes, node.MeshId);
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
                     node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned, camera, light));
             }

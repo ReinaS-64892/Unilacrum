@@ -68,14 +68,22 @@ namespace Unilacrum
         public string? RootBoneId { get; }
         public SceneSkinnedRenderer? Renderer { get; }
 
+        /// <summary>Present when a MeshFilter retains blend shapes without a skinned renderer.</summary>
+        public SceneBounds? StaticMeshBounds { get; }
+
         internal SceneDeformation(IEnumerable<SceneBone> bones, IEnumerable<SceneInfluence> influences,
-            IEnumerable<SceneBlendFrame> frames, string? rootBoneId, SceneSkinnedRenderer? renderer)
+            IEnumerable<SceneBlendFrame> frames, string? rootBoneId, SceneSkinnedRenderer? renderer,
+            SceneBounds? staticMeshBounds = null)
         {
+            StaticMeshBounds = staticMeshBounds;
             Renderer = renderer;
             Bones = Array.AsReadOnly(bones.ToArray());
             Influences = Array.AsReadOnly(influences.ToArray());
             Frames = Array.AsReadOnly(frames.ToArray());
             RootBoneId = string.IsNullOrEmpty(rootBoneId) ? null : rootBoneId;
+            if (staticMeshBounds != null && (Bones.Count != 0 || Influences.Count != 0 || Frames.Count == 0 ||
+                RootBoneId != null || renderer != null))
+                throw new InvalidDataException("Static blend shapes require frames without skinning.");
         }
 
         internal bool IsEmpty => Bones.Count == 0 && Influences.Count == 0 && Frames.Count == 0 && RootBoneId == null && Renderer == null;
@@ -87,13 +95,15 @@ namespace Unilacrum
                 data.Influences.Select(i => new SceneInfluence(i.Vertex, i.Bone, i.Weight)),
                 data.Frames.Select(f => new SceneBlendFrame(f.Name, f.NameOccurrence, f.FrameWeight, BlendDeltas.Read(f.DeltaVertices, f.SparseVertices),
                     BlendDeltas.Read(f.DeltaNormals, f.SparseNormals), BlendDeltas.Read(f.DeltaTangents, f.SparseTangents), f.Weight)), data.RootBoneId,
-                data.Renderer == null ? null : SceneSkinnedRenderer.FromWire(data.Renderer));
+                data.Renderer == null ? null : SceneSkinnedRenderer.FromWire(data.Renderer),
+                data.StaticMeshBounds.Count == 0 ? null : SceneBounds.FromWire(data.StaticMeshBounds));
             return deformation.IsEmpty ? null : deformation;
         }
 
         internal Wire.Deformation ToWire()
         {
             var data = new Wire.Deformation { RootBoneId = RootBoneId ?? "", Renderer = Renderer?.ToWire() };
+            if (StaticMeshBounds is { } bounds) data.StaticMeshBounds.Add(bounds.ToWire());
             foreach (var bone in Bones)
             {
                 var entry = new Wire.Deformation.Types.Bone { NodeId = bone.NodeId };
@@ -138,6 +148,14 @@ namespace Unilacrum
     {
         public SceneDeformation? Deformation { get; private set; }
 
+        public void SetStaticBlendShapes(IEnumerable<SceneBlendFrame> frames, SceneBounds meshBounds)
+        {
+            var deformation = new SceneDeformation(Array.Empty<SceneBone>(), Array.Empty<SceneInfluence>(),
+                frames, null, null, meshBounds);
+            Data.Deformation = deformation.ToWire();
+            Deformation = deformation;
+        }
+
         public void SetDeformation(IEnumerable<SceneBone> bones, IEnumerable<SceneInfluence> influences,
             IEnumerable<SceneBlendFrame> frames, string? rootBoneId = null) =>
             SetDeformation(bones, influences, frames, rootBoneId, null);
@@ -170,6 +188,7 @@ namespace Unilacrum
                     if (!Finite(bone.BindPose))
                         throw new InvalidDataException($"Non-finite bind pose for '{bone.NodeId}' on '{node.Id}'.");
                 }
+                if (deformation.StaticMeshBounds != null && Manifest.Minor < 67) Manifest.Minor = 67;
                 if (deformation.Renderer != null && Manifest.Minor < 59) Manifest.Minor = 59;
                 if (deformation.Bones.Count != 0 && deformation.Influences.Count == 0)
                 {

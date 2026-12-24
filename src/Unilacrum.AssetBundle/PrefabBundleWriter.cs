@@ -26,8 +26,8 @@ namespace Unilacrum.AssetBundle
             if (nodes.Any(n => n.StaticFlags != 0))
                 throw new NotSupportedException("Static flags are unsupported.");
             var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider,
-                n.Camera, n.Light, n.SkinnedMeshRenderer, n.SkinnedMeshRenderer == 0 ? 0 : n.Mesh })
-                .Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
+                n.Camera, n.Light, n.SkinnedMeshRenderer, n.Mesh })
+                .Distinct().Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
@@ -108,7 +108,7 @@ namespace Unilacrum.AssetBundle
                     foreach (var child in nested) Reference(body, plan.Nodes[child.Id].Transform);
                     Reference(body, item.ParentTransform);
                 });
-                if (node.Deformation is { } skin)
+                if (node.Deformation is { StaticMeshBounds: null } skin)
                 {
                     var geometry = meshes[node.MeshId];
                     Record(item.SkinnedMeshRenderer, 137, () => SkinnedRenderer(body, item, node.RendererEnabled, skin, plan, geometry));
@@ -122,6 +122,8 @@ namespace Unilacrum.AssetBundle
                         Reference(body, item.Mesh);
                     });
                     Record(item.MeshRenderer, 23, () => Renderer(body, item, node.RendererEnabled));
+                    if (node.Deformation is { } shapes)
+                        Record(item.Mesh, 43, () => Mesh(body, meshes[node.MeshId], shapes));
                     if (item.MeshCollider != 0)
                         Record(item.MeshCollider, 64, () => Collider(body, item));
                 }

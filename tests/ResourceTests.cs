@@ -107,6 +107,32 @@ public class ResourceTests
     }
 
     [Fact]
+    public void MeshFilterCanRetainBlendShapesWithoutSkinning()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Face");
+        node.MeshId = scene.AddMesh("face", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        var bounds = new SceneBounds(Vector3.One, Vector3.One);
+        Assert.Throws<InvalidDataException>(() => node.SetStaticBlendShapes([], bounds));
+        node.SetStaticBlendShapes([new SceneBlendFrame("Smile", 100, [Vector3.Zero, Vector3.One, Vector3.Zero])], bounds);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 67);
+        var deformation = copy.Roots.Single().Deformation!;
+        Assert.Equal(bounds, deformation.StaticMeshBounds);
+        Assert.Null(deformation.Renderer);
+        Assert.Equal(Vector3.One, deformation.Frames.Single().DeltaVertices[1]);
+        var target = Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64;
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, target);
+        Assert.NotEqual(0, plan.Nodes[node.Id].MeshFilter);
+        Assert.Equal(0, plan.Nodes[node.Id].SkinnedMeshRenderer);
+        using var bundle = new MemoryStream();
+        Unilacrum.AssetBundle.PrefabBundleWriter.Write(bundle, copy, "face", target);
+        Assert.True(bundle.Length > 0);
+    }
+
+    [Fact]
     public void SkinnedRendererKeepsIndependentBoundsAndFlags()
     {
         var scene = new SceneDocument();

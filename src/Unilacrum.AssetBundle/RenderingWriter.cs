@@ -209,10 +209,10 @@ namespace Unilacrum.AssetBundle
                 }
             }
             w.Write(new byte[5 * 20 + 5 * 12 + 4]); // Empty packed channels and UV info
-            if (skin?.Renderer is { } settings)
+            if ((skin?.StaticMeshBounds ?? skin?.Renderer?.MeshBounds) is { } bounds)
             {
-                Vector(w, settings.MeshBounds.Center);
-                Vector(w, settings.MeshBounds.Extents);
+                Vector(w, bounds.Center);
+                Vector(w, bounds.Extents);
             }
             else Bounds(low, high);
             w.Write(0); w.Write(30); // Usage and cooking options

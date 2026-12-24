@@ -423,7 +423,11 @@ namespace Unilacrum.Unity
 
         internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader, bool enabled)
         {
-            var mesh = GetMesh(source);
+            AttachStatic(obj, GetMesh(source), colors, shader, enabled);
+        }
+
+        private void AttachStatic(GameObject obj, Mesh mesh, IEnumerable<SceneMaterial> colors, Shader shader, bool enabled)
+        {
             var slots = colors.Select(color => GetMaterial(color, shader)).ToArray();
             obj.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = obj.AddComponent<MeshRenderer>();
@@ -471,6 +475,14 @@ namespace Unilacrum.Unity
                 }
             }
 
+            static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+            static Bounds Box(SceneBounds b) => new Bounds(V(b.Center), V(b.Extents) * 2);
+            if (deformation.StaticMeshBounds is { } bounds)
+            {
+                mesh.bounds = Box(bounds);
+                AttachStatic(obj, mesh, colors, shader, enabled);
+                return;
+            }
             var renderer = obj.AddComponent<SkinnedMeshRenderer>();
             renderer.enabled = enabled;
             renderer.sharedMesh = mesh;
@@ -483,8 +495,6 @@ namespace Unilacrum.Unity
             for (int i = 0; i < shapeWeights.Count; i++) renderer.SetBlendShapeWeight(i, shapeWeights[i]);
             if (deformation.Renderer is { } settings)
             {
-                static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
-                static Bounds Box(SceneBounds b) => new Bounds(V(b.Center), V(b.Extents) * 2);
                 mesh.bounds = Box(settings.MeshBounds);
                 renderer.quality = (SkinQuality)settings.Quality;
                 renderer.skinnedMotionVectors = settings.SkinnedMotionVectors;

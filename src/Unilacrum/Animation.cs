@@ -956,7 +956,7 @@ namespace Unilacrum
                     if (!targets.TryGetValue(track.NodeId, out var renderer) || renderer.MeshId.Length == 0)
                         throw new InvalidDataException($"Unresolved renderer '{track.NodeId}' in animation '{clip.Name}'.");
                 foreach (var track in clip.BlendShapes)
-                    if (!targets.TryGetValue(track.NodeId, out var node) || node.Deformation == null ||
+                    if (!targets.TryGetValue(track.NodeId, out var node) || node.Deformation == null || node.Deformation.StaticMeshBounds != null ||
                         !node.Deformation.Frames.Any(frame => frame.Name == track.ShapeName && frame.NameOccurrence == track.NameOccurrence))
                         throw new InvalidDataException($"Unresolved blend shape '{track.ShapeName}' on '{track.NodeId}' in animation '{clip.Name}'.");
             }
