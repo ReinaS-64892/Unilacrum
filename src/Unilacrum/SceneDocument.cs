@@ -33,6 +33,9 @@ namespace Unilacrum
             Scene = scene;
             Data = data;
             Deformation = SceneDeformation.FromWire(data.Deformation);
+            foreach (var snapshot in data.Snapshots)
+                if (!snapshots.TryAdd(snapshot.Key, new ObjectSnapshot(snapshot)))
+                    throw new InvalidDataException($"Duplicate snapshot '{snapshot.Key}'.");
             if (data.Constraints.Count != 0)
                 Constraints = Array.AsReadOnly(data.Constraints.Select(SceneConstraint.FromWire).ToArray());
             if (data.Lods.Count > 8) throw new InvalidDataException("Too many LOD levels.");
@@ -242,6 +245,7 @@ namespace Unilacrum
                         throw new InvalidDataException("Invalid exposed transform path.");
                     if (Manifest.Minor < 62) Manifest.Minor = 62;
                 }
+                if (node.Data.Snapshots.Count != 0 && Manifest.Minor < 70) Manifest.Minor = 70;
                 if (node.Layer is < 0 or > 31 || string.IsNullOrWhiteSpace(node.Tag))
                     throw new InvalidDataException($"Invalid layer or tag on '{node.Id}'.");
                 if (Manifest.Minor < 3 && (!node.Active || node.Layer != 0 || node.Tag != "Untagged" || node.StaticFlags != 0))

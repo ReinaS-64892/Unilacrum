@@ -209,7 +209,35 @@ message HierarchyOptimization {
   repeated string exposed_paths = 1;
 }
 
+// 1.70. Typed editor observations. References use caller-defined stable keys,
+// never session-local instance IDs. An empty reference represents null.
+message SnapshotField {
+  string name = 1;
+  string type_name = 2;
+  string element_type = 3; // Nonempty for arrays, including empty arrays.
+  repeated SnapshotField children = 4;
+  oneof value {
+    sint64 signed_value = 5;
+    uint64 unsigned_value = 6;
+    float single_value = 7;
+    double double_value = 8;
+    bool bool_value = 9;
+    string text = 10;
+    string reference = 11;
+    bytes binary_value = 12;
+  }
+}
+
+message ObjectSnapshot {
+  string key = 1;
+  string type_name = 2;
+  string type_namespace = 3;
+  string assembly_name = 4;
+  repeated SnapshotField fields = 5;
+}
+
 message Node {
+  repeated ObjectSnapshot snapshots = 35;
   string retained_mesh_filter_id = 34; // 1.68. MeshFilter retained alongside a skinned renderer.
   HierarchyOptimization hierarchy_optimization = 33;
   LegacyPlayer legacy_player = 32;
