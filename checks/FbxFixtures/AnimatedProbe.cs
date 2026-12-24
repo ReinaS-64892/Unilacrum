@@ -1292,6 +1292,14 @@ public static class AnimatedProbe
             {
                 var clip = clips.Single(c => c.name == animation.Name);
                 var config = settings.Single(c => c.name == clip.name);
+                var imported = Unilacrum.Editor.AnimationCurveImporter.Import(clip).Mask;
+                if (imported == null || imported.Mode != animation.Mask.Mode ||
+                    !imported.Body.SequenceEqual(animation.Mask.Body) ||
+                    imported.Source?.Guid != animation.Mask.Source?.Guid ||
+                    imported.Source?.FileId != animation.Mask.Source?.FileId ||
+                    !imported.Transforms.Select(t => (t.Path, t.Weight > 0))
+                        .SequenceEqual(animation.Mask.Transforms.Select(t => (t.Path, t.Weight > 0))))
+                    throw new InvalidDataException($"Editor mask mismatch in {asset}/{clip.name}.");
                 if (asset == "CopiedMask" &&
                     (!config.maskSource || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(config.maskSource, out string guid, out long id) ||
                      animation.Mask.Source?.Guid != guid || animation.Mask.Source.FileId != id || animation.Mask.Source.Type != 2))

@@ -146,14 +146,15 @@ namespace Unilacrum.Editor
             public Channels(Dictionary<string, AnimationCurve> source, string prefix)
             {
                 curves = new[] { "T.x", "T.y", "T.z", "Q.x", "Q.y", "Q.z", "Q.w" }
-                    .Select(s => source.TryGetValue(prefix + s, out var c) ? c :
-                        throw new InvalidDataException("Missing Humanoid channel " + prefix + s)).ToArray();
+                    .Select(s => source.TryGetValue(prefix + s, out var c) ? c : null).ToArray();
+                if (curves.All(c => c == null)) curves = null;
+                else if (curves.Any(c => c == null)) throw new InvalidDataException("Incomplete Humanoid channels for " + prefix);
             }
 
-            public N.Vector3 Position(float t) => new N.Vector3(
+            public N.Vector3 Position(float t) => curves == null ? N.Vector3.Zero : new N.Vector3(
                 curves[0].Evaluate(t), curves[1].Evaluate(t), curves[2].Evaluate(t));
 
-            public N.Quaternion Rotation(float t) => N.Quaternion.Normalize(new N.Quaternion(
+            public N.Quaternion Rotation(float t) => curves == null ? N.Quaternion.Identity : N.Quaternion.Normalize(new N.Quaternion(
                 curves[3].Evaluate(t), curves[4].Evaluate(t), curves[5].Evaluate(t), curves[6].Evaluate(t)));
         }
     }
@@ -179,7 +180,7 @@ namespace Unilacrum.Editor
             var importer = string.IsNullOrEmpty(path) ? null : AssetImporter.GetAtPath(path) as ModelImporter;
             var slice = importer ? importer.clipAnimations.FirstOrDefault(c => c.name == clip.name) : null;
             double start = slice == null ? 0 : slice.firstFrame / (double)clip.frameRate;
-            var animation = Grid(clip, true, start, slice?.takeName ?? "");
+            var animation = Grid(clip, true, start, slice?.takeName ?? "", ReadMask(slice));
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
             if (settings.hasAdditiveReferencePose)
             {
@@ -205,8 +206,31 @@ namespace Unilacrum.Editor
             return animation;
         }
 
+        private static SceneAnimationMask ReadMask(ModelImporterClipAnimation slice)
+        {
+            if (slice == null) return null;
+            var mask = new AvatarMask();
+            try
+            {
+                slice.ConfigureMaskFromClip(ref mask);
+                var body = Enumerable.Range(0, SceneAnimationMask.BodyPartCount)
+                    .Select(i => mask.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i)).ToArray();
+                var mode = (AnimationMaskMode)slice.maskType;
+                if (mode == AnimationMaskMode.None && mask.transformCount == 0 && body.All(b => b) && !slice.maskSource)
+                    return null;
+                long id = 0;
+                string guid = null;
+                if (slice.maskSource && !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(slice.maskSource, out guid, out id))
+                    throw new InvalidDataException("Missing persistent AvatarMask reference.");
+                var paths = Enumerable.Range(0, mask.transformCount)
+                    .Select(i => (mask.GetTransformPath(i), mask.GetTransformActive(i) ? 1f : 0f));
+                return new SceneAnimationMask(mode, body, paths, id, guid);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mask); }
+        }
+
         internal static SceneAnimation Grid(AnimationClip clip, bool includePlaybackSettings = false,
-            double start = 0, string take = "")
+            double start = 0, string take = "", SceneAnimationMask mask = null)
         {
             if (!clip) throw new ArgumentNullException(nameof(clip));
             double duration = clip.length;
@@ -221,7 +245,7 @@ namespace Unilacrum.Editor
                 settings.keepOriginalPositionXZ, settings.orientationOffsetY, settings.level, settings.mirror, settings.heightFromFeet);
             return new SceneAnimation(clip.name, start, duration, clip.frameRate,
                 Array.Empty<TransformTrack>(), null, take, clip.isLooping, null, null,
-                clip.events.Select(e => ReadEvent(e, clip.length, duration)), null, null, null,
+                clip.events.Select(e => ReadEvent(e, clip.length, duration)), mask, null, null,
                 includePlaybackSettings ? root : null, includePlaybackSettings && settings.loopBlend,
                 includePlaybackSettings ? settings.cycleOffset : 0).WithPlayback(clip.legacy, (ClipWrap)clip.wrapMode);
         }

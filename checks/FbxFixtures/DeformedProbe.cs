@@ -789,6 +789,47 @@ public static class DeformedProbe
         Debug.Log($"HUMAN_PLAYBACK_OK maxRoot={maxRoot} maxHips={maxHips}");
     }
 
+    private static void VerifyMaskedWave()
+    {
+        var clips = AssetDatabase.LoadAllAssetsAtPath("Assets/MaskedWave.fbx").OfType<AnimationClip>()
+            .Where(c => c.name.StartsWith("Part", StringComparison.Ordinal)).ToDictionary(c => c.name);
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        for (int i = 0; i <= 13; i++)
+            scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clips["Part" + i]));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var copy = ScenePackage.Read(bytes);
+        for (int i = 0; i <= 13; i++)
+        {
+            var animation = copy.Animations[i];
+            var clip = clips["Part" + i];
+            var channels = AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator))
+                .ToDictionary(b => b.propertyName, b => AnimationUtility.GetEditorCurve(clip, b));
+            var motion = animation.HumanMotion;
+            if (animation.Mask == null || animation.Mask.Body.Where((enabled, part) => enabled != (part != i)).Any() ||
+                !channels.Keys.OrderBy(n => n).SequenceEqual(motion.SourceCurves.Select(c => c.Name).OrderBy(n => n)))
+                throw new InvalidDataException("Changed masked channels in " + clip.name);
+            foreach (float t in new[] { .17f, .485f, .92f })
+            {
+                var pose = animation.SampleHumanPose(t);
+                float Value(string name, float fallback = 0) => channels.TryGetValue(name, out var c) ? c.Evaluate(t) : fallback;
+                CheckNumber(Value("RootT.y"), pose.BodyPosition.Y, clip.name + " body");
+                CheckNumber(Value("RootQ.w", 1), pose.BodyRotation.W, clip.name + " rotation");
+                for (int j = 0; j < motion.MuscleNames.Count; j++)
+                    CheckNumber(Value(SceneHumanMotion.MuscleBinding(motion.MuscleNames[j])), pose.Muscles[j], clip.name + " muscle");
+                for (int j = 0; j < 4; j++)
+                {
+                    var goal = (HumanGoal)j;
+                    CheckNumber(Value(goal + "T.x"), pose.GetGoal(goal).Position.X, clip.name + " goal");
+                    CheckNumber(Value(goal + "Q.w", 1), pose.GetGoal(goal).Rotation.W, clip.name + " goal rotation");
+                }
+            }
+        }
+        Debug.Log("MASKED_WAVE_OK");
+    }
+
     private static void VerifyReducedGrip()
     {
         const string path = "Assets/GripReduced.fbx";
@@ -1272,6 +1313,7 @@ public static class DeformedProbe
         VerifyHumanMotion("Reach");
         VerifyHumanMotion("Grip");
         VerifyHumanPlayback();
+        VerifyMaskedWave();
         VerifyReducedGrip();
         VerifyCurveWeights();
         VerifyHumanMotion("OffsetGoals");

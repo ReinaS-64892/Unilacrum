@@ -426,7 +426,9 @@ BlendShape のカーブも残す。マスクで全カーブが消えた場合も
 `UnityScene.CreateAvatarMask(clip.Mask)` で生成したマスクは呼び出し元で破棄する。
 `CopyFromOther` でもクリップに保存済みのパスと部位設定を使用する。Unity 6000.0.67f1 で
 参照先と保存済みの設定が異なる自作 FBX を使い、参照情報、カーブ、再生時の姿勢を照合した。
-外部マスク本体の読み込みと Humanoid の筋肉カーブへの適用は未対応。
+Editor の `AnimationCurveImporter.Import` と `HumanMotionImporter.Import` もクリップ設定から
+マスクを取得する。公開 API で取得した Transform の有効状態は重み 0 または 1 として保存する。
+外部マスク本体の再読み込みや、CLI 単体での Humanoid 筋肉カーブの生成は行わない。
 
 Unity では `UnityScene.Export` の戻り値を使い、
 `result.SampleAnimation(result.Animations[0], 0.25)` で先頭クリップの開始から
@@ -832,7 +834,9 @@ existing.SetHumanMotion(index, motion);
 `Import` はクリップ名、長さ、フレームレート、ループ・ルートの設定、イベントと姿勢を取り込む。
 `Read` は既存クリップの時刻列に合わせ、端数のある最終フレームも含める。
 指のカーブ名（例 `LeftHand.Index.1 Stretched`）は筋肉名（`Left Index 1 Stretched`）に対応付ける。
-カーブのない筋肉はゼロ。RootT・RootQ は必須で、手足の IK 目標は全組または省略に対応する。
+カーブのない筋肉はゼロ。部位マスクで除外されたルートや手足の IK 目標のカーブは追加しない。
+姿勢サンプルでは省略された組を位置ゼロ・単位回転で表し、IK 目標が全てない場合は空配列にする。
+位置と回転の 7 成分の一部だけが欠けた組はエラーになる。
 既定では Unity が公開するルート Animator のカーブを `HumanMotion.SourceCurves` に残す。
 キーの時刻と値、左右の接線と重み、ラップ設定を保持する。圧縮済みの場合は圧縮後のキーが対象。
 `SampleHumanPose` はフレーム間で保存したカーブを評価する。浮動小数点演算や重み付き接線の

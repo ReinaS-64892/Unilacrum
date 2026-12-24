@@ -613,6 +613,21 @@ data = animate(rig, 46, [
       keepOriginalPositionY: 0
       cycleOffset: 0.25"""))
 
+# Disable each Humanoid body part independently, then include an unmasked control.
+(directory / "MaskedWave.fbx").write_bytes((directory / "Wave.fbx").read_bytes())
+meta = (directory / "Wave.fbx.meta").read_text().replace("548a97de", "867b12cf") + "    clipAnimations:\n"
+for i in range(14):
+    body = ''.join("00000000" if j == i else "01000000" for j in range(13))
+    meta += f"""    - serializedVersion: 16
+      name: Part{i}
+      takeName: Motion
+      firstFrame: 0
+      lastFrame: 30
+      maskType: 0
+      bodyMask: {body}
+"""
+(directory / "MaskedWave.fbx.meta").write_text(meta)
+
 (directory / "HumanAdd.fbx").write_bytes((directory / "Wave.fbx").read_bytes())
 (directory / "HumanAdd.fbx.meta").write_text(
     (directory / "Wave.fbx.meta").read_text().replace("548a97de", "548f97de") + """    clipAnimations:
