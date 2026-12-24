@@ -199,6 +199,18 @@ UL_API double UL_CALL ul_setting(void *handle, int kind)
     }
 }
 
+// With bone optimization off the palette follows skeleton model declaration order.
+UL_API int UL_CALL ul_skeleton_order(void *handle, int count, int *order)
+{
+    const ufbx_scene *scene = handle;
+    if (!scene || !order || count != to_int(scene->nodes.count)) return 0;
+    for (int i = 0; i < count; i++) {
+        const ufbx_node *node = scene->nodes.data[i];
+        order[i] = node->bone ? to_int(node->element_id) : -1;
+    }
+    return 1;
+}
+
 // Typed IDs follow object order. Equal-destination OO connections retain file order.
 UL_API int UL_CALL ul_sibling_order(void *handle, int count, int *order)
 {

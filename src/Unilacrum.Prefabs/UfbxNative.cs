@@ -36,6 +36,9 @@ internal static class UfbxNative
     internal static extern double ul_setting(IntPtr scene, int kind);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_skeleton_order(IntPtr scene, int count, [Out] int[] order);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_sibling_order(IntPtr scene, int count, [Out] int[] order);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
