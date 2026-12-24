@@ -658,24 +658,24 @@ public sealed class UfbxBackend : IModelImportBackend
             var groups = Enumerable.Range(0, info[1]).GroupBy(i => raw[i*4]).ToArray();
             var indices = new List<int>();
             var starts = new List<int>();
+            bool generateNormals = normals && (calculateNormals || info[6] == 2);
             foreach (var group in groups)
                 foreach (int k in group)
                 {
                     // GroupBy preserves the order of the two triangles of each quad.
-                    if (calculateMikk && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
+                    if ((calculateMikk || generateNormals) && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
                     indices.Add(raw[k*4+1]);
                     indices.Add(raw[k*4+3]);
                     indices.Add(raw[k*4+2]);
                 }
-            if (normals && (calculateNormals || info[6] == 2))
-                GenerateNormals(m, positions, indices, ns);
+            if (calculateMikk || generateNormals) starts.Add(indices.Count);
+            if (generateNormals) GenerateNormals(m, positions, indices, starts, ns);
             // MikkTSpace uses exact source attributes to identify tangent groups.
             // Even a small normal difference can split both ends of a shared edge.
             Vector4[]? perCorner = null;
             if (calculateMikk)
             {
                 perCorner = new Vector4[indices.Count];
-                starts.Add(indices.Count);
                 if (ul_mikk_faces(positions.Length, indices.Count, indices.ToArray(), starts.Count - 1,
                         starts.ToArray(), positions, ns, uv[0], perCorner) != 1)
                     throw new InvalidDataException("Cannot generate MikkTSpace tangents.");
@@ -779,9 +779,29 @@ public sealed class UfbxBackend : IModelImportBackend
             return new Geometry(mesh, corners, groups.Select(g => g.Key).ToArray(), info[4] > 0, channels, frames);
         }
 
+        // Quads reach the renderer as ABC, ACD. Use the original boundary
+        // for smoothing and the cross of the diagonals for the face area vector.
+        static IEnumerable<(int Corner, int Next, int Previous, Vector3 Cross)> NormalCorners(
+            Vector3[] positions, List<int> indices, List<int> starts)
+        {
+            for (int f = 0; f + 1 < starts.Count; f++)
+            {
+                int i = starts[f];
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                bool quad = starts[f + 1] - i == 6;
+                int d = quad ? indices[i + 5] : a;
+                var cross = Vector3.Cross(positions[b] - positions[d], positions[c] - positions[a]);
+                if (cross.LengthSquared() == 0) continue;
+                yield return (a, b, quad ? d : c, cross);
+                yield return (b, c, a, cross);
+                yield return (c, d, b, cross);
+                if (quad) yield return (d, a, c, cross);
+            }
+        }
+
         // A chain of smooth edges joins all incident corners, even if the two
         // end faces exceed the angle limit. A shared position alone is insufficient.
-        void JoinSmoothEdges(Vector3[] positions, List<int> indices, int[] groups)
+        void JoinSmoothEdges(Vector3[] positions, List<int> indices, List<int> starts, int[] groups)
         {
             int Root(int i)
             {
@@ -794,30 +814,23 @@ public sealed class UfbxBackend : IModelImportBackend
             }
 
             var edges = new Dictionary<(Vector3, Vector3), (int From, int To, Vector3 Normal)>();
-            for (int i = 0; i < indices.Count; i += 3)
+            foreach (var (a, b, _, cross) in NormalCorners(positions, indices, starts))
             {
-                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-                var cross = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
-                if (cross.LengthSquared() == 0) continue;
                 var normal = Vector3.Normalize(cross);
-                for (int k = 0; k < 3; k++)
+                if (edges.Remove((positions[b], positions[a]), out var other))
                 {
-                    if (edges.Remove((positions[b], positions[a]), out var other))
+                    if (Vector3.Dot(normal, other.Normal) >= smoothingCosine)
                     {
-                        if (Vector3.Dot(normal, other.Normal) >= smoothingCosine)
-                        {
-                            groups[Root(a)] = Root(other.To);
-                            groups[Root(b)] = Root(other.From);
-                        }
+                        groups[Root(a)] = Root(other.To);
+                        groups[Root(b)] = Root(other.From);
                     }
-                    else edges.TryAdd((positions[a], positions[b]), (a, b, normal));
-                    (a, b, c) = (b, c, a);
                 }
+                else edges.TryAdd((positions[a], positions[b]), (a, b, normal));
             }
             for (int i = 0; i < groups.Length; i++) groups[i] = Root(i);
         }
 
-        void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, Vector3[] ns)
+        void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, List<int> starts, Vector3[] ns)
         {
             var groups = new int[ns.Length];
             bool legacy = normalMode == "0";
@@ -827,26 +840,21 @@ public sealed class UfbxBackend : IModelImportBackend
             if (mapping == 0)
                 for (int i = 0; i < groups.Length; i++) groups[i] = i;
             if (!legacy && mapping == 0 && smoothingSource is "0" or "2")
-                JoinSmoothEdges(positions, indices, groups);
+                JoinSmoothEdges(positions, indices, starts, groups);
             var sums = new Vector3[groups.Length];
-            for (int i = 0; i < indices.Count; i += 3)
+            foreach (var (a, b, c, cross) in NormalCorners(positions, indices, starts))
             {
-                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-                var cross = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
                 float area = cross.Length();
-                if (area == 0) continue;
-                for (int k = 0; k < 3; k++)
+                var next = positions[b] - positions[a];
+                var previous = positions[c] - positions[a];
+                float Angle() => MathF.Atan2(Vector3.Cross(next, previous).Length(), Vector3.Dot(next, previous));
+                sums[groups[a]] += normalMode switch
                 {
-                    float dot = Vector3.Dot(positions[b] - positions[a], positions[c] - positions[a]);
-                    sums[groups[a]] += normalMode switch
-                    {
-                        "0" or "1" => cross / area,
-                        "2" => cross,
-                        "3" => cross / area * MathF.Atan2(area, dot),
-                        _ => cross * MathF.Atan2(area, dot)
-                    };
-                    (a, b, c) = (b, c, a);
-                }
+                    "0" or "1" => cross / area,
+                    "2" => cross,
+                    "3" => cross / area * Angle(),
+                    _ => cross * Angle()
+                };
             }
             // Legacy compares each corner with every coincident corner independently.
             var heads = new Dictionary<Vector3, int>();
