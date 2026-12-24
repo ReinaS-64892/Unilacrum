@@ -210,7 +210,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 var rgba = new float[8];
                 int colors = ul_material_colors(scene, index, materialMode == "1" ? 1 : 0, rgba);
                 if (colors == 0) throw new InvalidDataException("Invalid FBX material.");
-                if (colors == 2) emission = new Vector4(rgba[4], rgba[5], rgba[6], rgba[7]);
+                if (colors >= 2) emission = new Vector4(rgba[4], rgba[5], rgba[6], rgba[7]);
                 opacity = rgba[3];
                 int count = ul_texture_count(scene, index);
                 if (count < 0) throw new InvalidDataException("Invalid FBX texture count.");
@@ -226,9 +226,17 @@ public sealed class UfbxBackend : IModelImportBackend
                         Marshal.PtrToStringUTF8(uv) ?? "", new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]),
                         (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0));
                 }
-                // Unity imports the diffuse map without multiplying it by the FBX fallback color.
-                color = bindings.Any(b => b.Property == "DiffuseColor")
+                // Legacy keeps the diffuse tint and bakes mapped emission.
+                color = materialMode != "1" && bindings.Any(b => b.Property == "DiffuseColor")
                     ? Vector3.One : new Vector3(rgba[0], rgba[1], rgba[2]);
+                if (bindings.Any(b => b.Property == "EmissiveColor"))
+                {
+                    var mode = materialMode == "1" ? SceneEmissionMode.Baked :
+                        colors == 3 ? SceneEmissionMode.Disabled : SceneEmissionMode.Realtime;
+                    var mapped = result.AddHdrMaterial($"material-{index}", color, Vector4.One, mode, bindings, opacity);
+                    materials.Add(index, mapped.Id);
+                    return mapped.Id;
+                }
             }
             string id = emission is { } e
                 ? result.AddHdrMaterial($"material-{index}", color, e, bindings, opacity).Id

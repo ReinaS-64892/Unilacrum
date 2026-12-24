@@ -172,6 +172,12 @@ UL_API int UL_CALL ul_material_colors(void *handle, int index, int legacy, float
     rgba[1] = (float)(color.y * factor);
     rgba[2] = (float)(color.z * factor);
     rgba[3] = (float)opacity;
+    // A connected emission map uses a white tint even at zero intensity.
+    if (material->fbx.emission_color.texture) {
+        rgba[4] = rgba[5] = rgba[6] = rgba[7] = 1;
+        return !legacy && material->fbx.emission_factor.has_value &&
+            material->fbx.emission_factor.value_real == 0 ? 3 : 2;
+    }
     if (!legacy && material->fbx.emission_color.has_value) {
         ufbx_vec3 emission = material->fbx.emission_color.value_vec3;
         ufbx_real scale = material->fbx.emission_factor.has_value

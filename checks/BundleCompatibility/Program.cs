@@ -38,13 +38,17 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
         throw new InvalidDataException("Missing FBX transform hierarchy.");
     scenes.Add(stand);
-    using var texFile = File.OpenRead(Path.Combine(work, "Textured.input.ulac"));
-    var textured = ScenePackage.Read(texFile);
-    var binding = textured.Materials.Values.Single().Textures.Single();
-    if (binding.FileName != "Grid.png") throw new InvalidDataException("Unexpected texture binding.");
-    // Explicit bottom-up pixels of the four-color image in textured.py.
-    textured.AddTexture(binding.Id, "Grid", 2, 2, Convert.FromHexString("0000FFFFFFFFFFFFFF0000FF00FF00FF"));
-    scenes.Add(textured);
+    foreach (string fixture in Fixtures.Textured)
+    {
+        using var texFile = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
+        var textured = ScenePackage.Read(texFile);
+        var links = textured.Materials.Values.Single().Textures;
+        if (links.Any(t => t.FileName != "Grid.png")) throw new InvalidDataException("Unexpected texture binding.");
+        var id = links.Select(t => t.Id).Distinct().Single();
+        // Explicit bottom-up pixels of the four-color image in textured.py.
+        textured.AddTexture(id, "Grid", 2, 2, Convert.FromHexString("0000FFFFFFFFFFFFFF0000FF00FF00FF"));
+        scenes.Add(textured);
+    }
     foreach (string fixture in new[] { "Cam", "SimpleCam", "Lamp", "LampLimits" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));

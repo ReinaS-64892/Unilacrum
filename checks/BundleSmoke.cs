@@ -48,8 +48,9 @@ public static class BundleSmoke
             {
                 var models = new List<string>
                 {
-                    "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
+                    "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "ColliderMulti", "Cam", "SimpleCam", "Lamp", "LampLimits"
                 };
+                models.AddRange(Fixtures.Textured);
                 models.AddRange(Fixtures.Skinned);
                 report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
                 foreach (string fixture in models)
@@ -103,6 +104,7 @@ public static class BundleSmoke
     static void Verify(string work, string fixture, Report report)
     {
         var prefix = Path.Combine(work, fixture);
+        bool textured = Array.IndexOf(Fixtures.Textured, fixture) >= 0;
         bool optics = fixture is "Cam" or "SimpleCam" or "Lamp" or "LampLimits";
         bool skin = Array.IndexOf(Fixtures.Skinned, fixture) >= 0;
         var snapshots = new Dictionary<string, Snapshot>();
@@ -120,7 +122,7 @@ public static class BundleSmoke
 
         string asset;
         Snapshot Capture(GameObject model, string path) => optics ? BundleCapture.Read(path, model, includeGeometry: false) :
-            fixture == "Textured" ? BundleCapture.Textured(path, model) :
+            textured ? BundleCapture.Textured(path, model, fixture) :
             skin ? SkinFixture.Read(path, model) : BundleCapture.Read(path, model);
         if (fixture == "Textured")
         {
@@ -132,7 +134,7 @@ public static class BundleSmoke
             importer.anisoLevel = 1;
             importer.SaveAndReimport();
         }
-        if (optics || skin || fixture is "Textured" or "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff")
+        if (optics || skin || textured || fixture is "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
@@ -193,7 +195,7 @@ public static class BundleSmoke
             }
             finally { bundle.Unload(true); }
         }
-        if (fixture == "Textured") Debug.Log("TEXTURE_BUNDLE_OK");
+        if (textured) Debug.Log("TEXTURE_BUNDLE_OK " + fixture);
         if (skin) Debug.Log("SKIN_BUNDLE_OK " + fixture);
     }
 }

@@ -80,7 +80,7 @@ namespace Unilacrum.AssetBundle
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
             if (material.EmitsLight) Text(w, "_EMISSION");
             w.Write(0); // Invalid keywords
-            w.Write(material.EmitsLight ? 1 : 4); // RealtimeEmissive or EmissiveIsBlack
+            w.Write(material.EmitsLight ? (int)material.EmissionMode : 4); // Realtime, baked, or black
             w.Write(0); // Instancing and double-sided GI
             w.Write(transparent ? 3000 : -1);
             w.Write(transparent ? 1 : 0);
@@ -89,7 +89,7 @@ namespace Unilacrum.AssetBundle
             w.Write(material.Textures.Count);
             foreach (var binding in material.Textures)
             {
-                Text(w, "_MainTex");
+                Text(w, binding.Property == "EmissiveColor" ? "_EmissionMap" : "_MainTex");
                 Reference(w, plan.Textures[binding.Id]);
                 var uv = binding.UVToTexture;
                 w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);

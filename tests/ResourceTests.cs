@@ -280,6 +280,33 @@ public class ResourceTests
         Assert.Empty(scene.Meshes);
     }
 
+    [Theory]
+    [InlineData(SceneEmissionMode.Disabled)]
+    [InlineData(SceneEmissionMode.Realtime)]
+    [InlineData(SceneEmissionMode.Baked)]
+    public void SharedEmissionMapPreservesExplicitMode(SceneEmissionMode mode)
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Mapped");
+        node.MeshId = scene.AddMesh("mesh", Points, [0, 1, 2]).Id;
+        var diffuse = new SceneTextureBinding("grid", "DiffuseColor", "Grid.png", "UVMap", Matrix3x2.Identity);
+        var emission = new SceneTextureBinding("grid", "EmissiveColor", "Grid.png", "UVMap", Matrix3x2.Identity);
+        scene.AddTexture("grid", "Grid", 1, 1, new byte[4]);
+        node.MaterialId = scene.AddHdrMaterial("mapped", Vector3.One, Vector4.One, mode, [diffuse, emission]).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 41);
+        var mapped = copy.Materials["mapped"];
+        Assert.Equal(mode, mapped.EmissionMode);
+        Assert.Equal(mode != SceneEmissionMode.Disabled, mapped.EmitsLight);
+        var target = Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64;
+        Assert.Single(new Unilacrum.AssetBundle.PrefabPlan(copy, target).Textures);
+        Assert.Throws<InvalidDataException>(() =>
+            scene.AddHdrMaterial("invalid", Vector3.One, Vector4.One, (SceneEmissionMode)99));
+        scene.AddMaterial("duplicate", Vector3.One, [emission, emission]);
+        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(scene, target));
+    }
+
     [Fact]
     public void EmissionPreservesHdrAlphaIndependentlyOfOpacity()
     {

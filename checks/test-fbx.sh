@@ -76,7 +76,9 @@ if [[ $backend == ufbx ]]; then
     import_model "$p/Assets/Layers.fbx" "$work/Layers.ulac"
     dotnet "$cli" scene-to-yaml "$work/Layers.ulac" "$p/Assets/EmbeddedLayers/Layers.prefab"
     python3 checks/FbxFixtures/textured.py "$p/Assets"
-    import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
+    for model in Textured GlowMap GlowDual GlowDark GlowLegacy; do
+        import_model "$p/Assets/$model.fbx" "$p/$model.ulac"
+    done
     python3 checks/FbxFixtures/weld.py "$p/Assets"
     python3 checks/FbxFixtures/edge_materials.py "$p/Assets"
     for model in "$p"/Assets/MatMode[12]*.fbx; do

@@ -47,3 +47,21 @@ pixels = bytes.fromhex("00 ff0000ff 00ff00ff 00 0000ffff ffffffff")
 (root / "Grid.png").write_bytes(b"\x89PNG\r\n\x1a\n" +
     chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0)) +
     chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+# Share a single file texture between diffuse and emission in the dual cases.
+for index, (name, mode, dual, strength) in enumerate([
+        ("GlowMap", 2, False, 3), ("GlowDual", 2, True, 0.5),
+        ("GlowDark", 2, False, 0), ("GlowLegacy", 1, True, 0)]):
+    diffuse = '    C: "OP",950,900,"DiffuseColor"'
+    mapped = source.replace(diffuse, (diffuse + "\n" if dual else "") + '    C: "OP",950,900,"EmissiveColor"')
+    mapped = mapped.replace('            P: "DiffuseFactor"', f'''            P: "EmissiveColor", "Color", "", "A",0.8,0.25,0.1
+            P: "EmissiveFactor", "Number", "", "A",{strength}
+            P: "DiffuseFactor"''')
+    (root / f"{name}.fbx").write_text(mapped)
+    (root / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 55aabbbbbbbbbbbbbbbbbbbbbbbbbbb{index}
+ModelImporter:
+  serializedVersion: 22200
+  materials:
+    materialImportMode: {mode}
+""")

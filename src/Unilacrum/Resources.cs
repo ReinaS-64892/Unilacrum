@@ -102,6 +102,8 @@ namespace Unilacrum
         }
     }
 
+    public enum SceneEmissionMode { Disabled, Realtime, Baked }
+
     public sealed class SceneMaterial
     {
         public string Id { get; }
@@ -109,7 +111,8 @@ namespace Unilacrum
         public IReadOnlyList<SceneTextureBinding> Textures { get; }
         public float Opacity { get; }
         public Vector4? EmissionColor { get; }
-        public bool EmitsLight => EmissionColor is { } e && (e.X > 0 || e.Y > 0 || e.Z > 0);
+        public SceneEmissionMode EmissionMode { get; }
+        public bool EmitsLight => EmissionMode != SceneEmissionMode.Disabled;
         public ResourceReference? External { get; }
 
         internal SceneMaterial(Wire.Material data, bool allowHdr = false)
@@ -125,6 +128,11 @@ namespace Unilacrum
                     throw new InvalidDataException($"Invalid emission color on '{Id}'.");
                 EmissionColor = new Vector4(emission[0], emission[1], emission[2], emission[3]);
             }
+            if (data.HasEmissionMode && (EmissionColor == null || data.EmissionMode > 2))
+                throw new InvalidDataException($"Invalid emission mode on '{Id}'.");
+            EmissionMode = data.HasEmissionMode ? (SceneEmissionMode)data.EmissionMode :
+                EmissionColor is { } e && (e.X > 0 || e.Y > 0 || e.Z > 0)
+                    ? SceneEmissionMode.Realtime : SceneEmissionMode.Disabled;
             if (data.External is { } link)
             {
                 External = new ResourceReference(ComponentValue.Reference(link.FileId, link.Guid, link.Type));
@@ -170,6 +178,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
+                if (mat.HasEmissionMode && Manifest.Minor < 41) Manifest.Minor = 41;
                 if (mat.EmissionColor.Count > 0 && Manifest.Minor < 40) Manifest.Minor = 40;
                 if ((mat.Textures.Count != 0 || mat.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
                 if (mat.External != null && Manifest.Minor < 11) Manifest.Minor = 11;
@@ -259,14 +268,21 @@ namespace Unilacrum
             IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1) =>
             AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true, emissionColor);
 
+        public SceneMaterial AddHdrMaterial(string id, Vector3 baseColor, Vector4 emissionColor,
+            SceneEmissionMode mode, IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1) =>
+            AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true, emissionColor, mode);
+
         private SceneMaterial AddMaterialCore(string id, Vector3 baseColor,
-            IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr, Vector4? emissionColor = null)
+            IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr, Vector4? emissionColor = null,
+            SceneEmissionMode? mode = null)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
             if (opacity != 1) data.Opacity = opacity;
+            if (mode.HasValue) data.EmissionMode = (uint)mode.Value;
             if (emissionColor is { } e) data.EmissionColor.Add(new[] { e.X, e.Y, e.Z, e.W });
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (mode.HasValue && Manifest.Minor < 41) Manifest.Minor = 41;
             if (emissionColor != null && Manifest.Minor < 40) Manifest.Minor = 40;
             if (Manifest.Minor < 39 && (baseColor.X > 1 || baseColor.Y > 1 || baseColor.Z > 1))
                 Manifest.Minor = 39;

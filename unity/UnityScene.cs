@@ -455,10 +455,19 @@ namespace Unilacrum.Unity
         internal void BindImage(Material material, SceneTextureBinding binding, SceneTexture image)
         {
             var m = binding.UVToTexture;
-            if (binding.Property != "DiffuseColor" || m.M12 != 0 || m.M21 != 0)
+            if (binding.Property is not ("DiffuseColor" or "EmissiveColor") || m.M12 != 0 || m.M21 != 0)
                 throw new NotSupportedException("Provide a texture callback for custom texture connections or rotated UVs.");
             if (!ownedTextures.TryGetValue(image.Id, out var texture))
                 ownedTextures.Add(image.Id, texture = UnityScene.CreateTexture(image));
+            if (binding.Property == "EmissiveColor")
+            {
+                if (!material.HasProperty("_EmissionMap"))
+                    throw new NotSupportedException("Shader requires _EmissionMap.");
+                material.SetTexture("_EmissionMap", texture);
+                material.SetTextureScale("_EmissionMap", new Vector2(m.M11, m.M22));
+                material.SetTextureOffset("_EmissionMap", new Vector2(m.M31, m.M32));
+                return;
+            }
             material.mainTexture = texture;
             material.mainTextureScale = new Vector2(m.M11, m.M22);
             material.mainTextureOffset = new Vector2(m.M31, m.M32);
@@ -493,8 +502,12 @@ namespace Unilacrum.Unity
                     material.SetColor("_EmissionColor", new Color(e.X, e.Y, e.Z, e.W));
                     if (color.EmitsLight) material.EnableKeyword("_EMISSION");
                     else material.DisableKeyword("_EMISSION");
-                    material.globalIlluminationFlags = color.EmitsLight
-                        ? MaterialGlobalIlluminationFlags.RealtimeEmissive : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+                    material.globalIlluminationFlags = color.EmissionMode switch
+                    {
+                        SceneEmissionMode.Realtime => MaterialGlobalIlluminationFlags.RealtimeEmissive,
+                        SceneEmissionMode.Baked => MaterialGlobalIlluminationFlags.BakedEmissive,
+                        _ => MaterialGlobalIlluminationFlags.EmissiveIsBlack
+                    };
                 }
                 if (color.Opacity < 1 && shader.name == "Standard")
                 {
@@ -616,8 +629,8 @@ namespace Unilacrum.Unity
             var images = scene.Textures;
             bool textured = scene.Materials.Values.Any(m => m.Textures.Count != 0);
             if (textured && (!shader || (bindTexture == null && scene.Materials.Values.Any(m =>
-                m.Textures.Count > 1 || m.Textures.Any(t => !images.ContainsKey(t.Id))))))
-                throw new NotSupportedException("Provide a shader and embedded diffuse images or a texture binding callback.");
+                m.Textures.Select(t => t.Property).Distinct().Count() != m.Textures.Count || m.Textures.Any(t => !images.ContainsKey(t.Id))))))
+                throw new NotSupportedException("Provide a shader and embedded diffuse or emission images or a texture binding callback.");
             if (scene.Settings.Count != 0)
                 throw new NotSupportedException("Use SceneYaml.Export with a .unity file to preserve scene settings.");
             if (scene.PrefabInstances.Count != 0)

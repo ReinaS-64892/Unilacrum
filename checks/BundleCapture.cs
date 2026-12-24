@@ -6,21 +6,35 @@ using UnityEngine;
 
 static class BundleCapture
 {
-    public static Snapshot Textured(string asset, GameObject root)
+    public static Snapshot Textured(string asset, GameObject root, string fixture)
     {
         var material = root.GetComponentInChildren<MeshRenderer>().sharedMaterial;
         var shader = material.shader.name;
+        // Resolving the imported map updates Unity’s lazy EmissiveIsBlack flag.
+        if (fixture != "Textured" && material.HasProperty("_EmissionMap"))
+            _ = material.GetTexture("_EmissionMap");
         var copy = new Material(material);
         try
         {
             // Headless builds can omit shader property metadata.
             copy.shader = Shader.Find(shader);
-            var image = copy.mainTexture as Texture2D;
+            bool emission = fixture != "Textured";
+            string property = emission ? "_EmissionMap" : "_MainTex";
+            var image = copy.GetTexture(property) as Texture2D;
+            if (emission)
+            {
+                bool dual = fixture is "GlowDual" or "GlowLegacy";
+                bool enabled = fixture != "GlowDark";
+                int flags = fixture == "GlowLegacy" ? 2 : enabled ? 1 : 4;
+                if (copy.mainTexture != (dual ? image : null) || copy.GetColor("_EmissionColor") != Color.white ||
+                    (int)material.globalIlluminationFlags != flags || material.shaderKeywords.Contains("_EMISSION") != enabled)
+                    throw new InvalidDataException($"Incorrect emission in {asset} main={copy.mainTexture?.name} map={image?.name} tint={copy.GetColor("_EmissionColor")} flags={material.globalIlluminationFlags} keywords={string.Join(",", material.shaderKeywords)}");
+            }
             if (!image || !image.isReadable || image.width != 2 || image.height != 2)
                 throw new InvalidDataException("Missing readable Grid texture in " + asset);
             var color = copy.color;
-            var scale = copy.mainTextureScale;
-            var offset = copy.mainTextureOffset;
+            var scale = copy.GetTextureScale(property);
+            var offset = copy.GetTextureOffset(property);
             return new Snapshot
             {
                 asset = asset, imageName = image.name,
