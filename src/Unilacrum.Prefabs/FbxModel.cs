@@ -496,6 +496,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
     internal sealed record RigSettings(string Name, string Motion, string? SourceGuid = null, long FileId = 0, int Type = 3, YamlMapping? Humanoid = null)
     {
+        internal string[]? ExposedPaths { get; init; }
+
         internal void Apply(SceneDocument scene)
         {
             var root = scene.Nodes.Single(n => n.ParentId == null);
@@ -506,6 +508,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 root.HumanoidAvatar = FbxHumanoid.ReadDescription(Humanoid, scene)?.CreateAvatar(Name, cull);
             else if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
             else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
+            if (root.GenericAvatar != null || root.HumanoidAvatar != null)
+                root.OptimizedHierarchyPaths = ExposedPaths;
         }
     }
 
@@ -626,6 +630,17 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             else if (rigType == "3" && GetSetting(importer, "avatarSetup") == "1")
                 avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar", "", Humanoid: importer);
             var options = importer.Values("animations").SingleOrDefault() as YamlMapping;
+            if (avatar is { SourceGuid: null } && GetSetting(options, "optimizeGameObjects") == "1")
+            {
+                var paths = options!.Values("extraExposedTransformPaths").SingleOrDefault();
+                avatar = avatar with { ExposedPaths = paths switch
+                {
+                    null => [],
+                    YamlSequence exposed => exposed.Items.Select(item => item is YamlScalar path ? path.Value :
+                        throw new InvalidDataException("Expected a transform path.")).ToArray(),
+                    _ => throw new InvalidDataException("Expected a list of exposed transforms.")
+                }};
+            }
             readable = GetSetting(options, "isReadable") == "1";
             if (readModelExtras)
             {
