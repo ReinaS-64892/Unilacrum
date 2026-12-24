@@ -1320,7 +1320,7 @@ public static class DeformedProbe
             for (int i = 0; i < 6; i++)
                 for (int mode = 0; mode < 2; mode++)
                     VerifyWeights(prefix + i + mode);
-        foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8) })
+        foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8), ("ZeroScale", 8) })
             for (int i = 0; i < count; i++) VerifyWeights(prefix + i);
         for (int i = 0; i < 8; i++)
         {
@@ -1476,6 +1476,10 @@ public static class DeformedProbe
                 string.Join(",", expected.bones.Select(t => t.name)) + " vs " + string.Join(",", actual.bones.Select(t => t.name)));
         for (int i = 0; i < source.bindposeCount; i++)
             for (int k = 0; k < 16; k++) CheckNumber(source.bindposes[i][k], copy.bindposes[i][k], name + " bind pose " + i);
+        CheckVector(source.bounds.center, copy.bounds.center, name + " mesh center");
+        CheckVector(source.bounds.extents, copy.bounds.extents, name + " mesh extents");
+        if (expected.updateWhenOffscreen != actual.updateWhenOffscreen)
+            throw new InvalidDataException($"{name} offscreen update differs.");
         CheckVector(expected.localBounds.center, actual.localBounds.center, name + " skin center");
         CheckVector(expected.localBounds.extents, actual.localBounds.extents, name + " skin extents");
         if (source.bindposeCount == 0) return;

@@ -1545,13 +1545,14 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < bones.Length; i++)
                 bones[i] ??= new SceneBone(Id(palette[i]), Matrix4x4.Identity);
 
-            return new SkinPalette(palette, bones, remap, SkinRoot(palette));
+            return new SkinPalette(palette, bones, remap, SkinRoot(palette, bones));
         }
 
         // A common Transform ancestor is not necessarily a bone. Prefer the largest
         // palette subtree, then deeper roots and the last equal candidate.
-        int SkinRoot(int[] palette)
+        int SkinRoot(int[] palette, SceneBone[] bones)
         {
+            var singular = new HashSet<int>();
             var sizes = new Dictionary<int, int>();
             var order = new List<int>();
             var depth = new Dictionary<int, int> { [-1] = -1 };
@@ -1563,6 +1564,9 @@ public sealed class UfbxBackend : IModelImportBackend
                 while (pending.TryPop(out int index))
                 {
                     depth.Add(index, depth[nodes[index].Parent] + 1);
+                    var node = nodes[index];
+                    if (singular.Contains(node.Parent) || Array.IndexOf(node.Trs, 0f, 7, 3) >= 0)
+                        singular.Add(index);
                     sizes.Add(index, 0);
                     order.Add(index);
                 }
@@ -1573,6 +1577,9 @@ public sealed class UfbxBackend : IModelImportBackend
                 int parent = nodes[order[i]].Parent;
                 if (parent >= 0) sizes[parent] += sizes[order[i]];
             }
+            // Unity stores a zero bind matrix for bones under a collapsed scale axis.
+            for (int i = 0; i < palette.Length; i++)
+                if (singular.Contains(palette[i])) bones[i] = new SceneBone(bones[i].NodeId, default);
             int root = palette[0];
             foreach (int id in palette)
                 if (sizes[id] > sizes[root] || sizes[id] == sizes[root] && depth[id] >= depth[root])
@@ -1648,7 +1655,19 @@ public sealed class UfbxBackend : IModelImportBackend
                 return transform;
             }
             if (!Matrix4x4.Invert(ToRoot(skin.Root), out var inverse))
-                return new SceneSkinnedRenderer(mesh, mesh, true);
+            {
+                // Keep offsets along the remaining axes of a collapsed skeleton.
+                static float Reciprocal(float v) => v == 0 ? 0 : 1 / v;
+                inverse = Matrix4x4.Identity;
+                for (int i = skin.Root; i != synthetic.Index; i = nodes[i].Parent)
+                {
+                    var pose = Local(nodes[i], synthetic, nodes[i].Trs);
+                    var s = pose.Scale;
+                    inverse = Matrix4x4.CreateTranslation(-pose.Position)
+                        * Matrix4x4.CreateFromQuaternion(Quaternion.Inverse(pose.Rotation))
+                        * Matrix4x4.CreateScale(Reciprocal(s.X), Reciprocal(s.Y), Reciprocal(s.Z)) * inverse;
+                }
+            }
             var lower = new Vector3(float.MaxValue);
             var upper = new Vector3(float.MinValue);
             for (int i = 0; i < bones.Length; i++)

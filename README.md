@@ -713,6 +713,8 @@ UnityScene.CaptureDeformation(node, renderer, t => nodeIds[t]);
 `SceneDeformation.Renderer` は `Mesh.bounds` と `SkinnedMeshRenderer.localBounds` を別々に保持し、
 スキニング品質、画面外更新、スキンのモーションベクトル設定も保存する。
 ufbx は各 BlendShape フレームの変位を含め、ボーンごとに影響する頂点の境界をルート座標系で合成する。
+スケールの一軸がゼロのボーンとその子孫にはゼロのバインド行列を使う。
+ルートボーンの変換を反転できない場合は、スケールがゼロの軸を除いて境界を計算する。
 `CaptureDeformation` には同じ Mesh を使うレンダラーを渡す。Read/Write が無効な場合は
 Editor の非再生時に取得する。インポート設定やアセット本体は変更しない。
 

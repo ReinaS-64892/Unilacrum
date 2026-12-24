@@ -112,3 +112,10 @@ for i in range(8):
     if i & 4:
         text = text.replace('    C: "OO",910,98765\n', '')
     save(f"NoCluster{i}", text, i & 1)
+
+# A singular root has no inverse, but the skinned mesh still has its own bounds.
+for i, scale in enumerate(("0,1,1", "1,0,1", "1,1,0", "0,0,0")):
+    for j, y in enumerate((200, 300)):
+        translation = f'"A",0,{y},0'
+        scaling = f'\n            P: "Lcl Scaling", "Lcl Scaling", "", "A",{scale}'
+        save(f"ZeroScale{i+4*j}", base.replace(translation, translation + scaling), j)
