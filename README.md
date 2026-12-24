@@ -807,7 +807,8 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 腰の基準位置を補正する。Unity が自動生成した基準姿勢のルート名に付ける
 `(Clone)` は比較時に取り除く。独自の命名、極端な腕の向きや
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
-Prefab YAML と独自 AssetBundle への Humanoid Avatar 出力には未対応。
+この推定だけでは Prefab YAML や AssetBundle に Humanoid Avatar を生成できない。
+Unity で構築済みの Avatar は、後述の Local Test 用の手順で独自 AssetBundle に保存できる。
 
 **Humanoid のルートモーションを含めて再生する**
 
@@ -1542,14 +1543,14 @@ bash checks/LocalAvatar/write-beacon.sh
 1. `prepare-beacon.sh` が一時プロジェクトで Beacon を作成する。公開 API で Generic Avatar の
    シリアライズ項目と、自作の [Beacon.shader](checks/LocalAvatar/Beacon.shader) をコンパイルした
    頂点・フラグメントプログラムを取得し、モデルと一緒に `dist/local-avatar/BeaconRig.ulac` に保存する。
-2. `write-beacon.sh` がこの .ulac と [beacon.json](checks/LocalAvatar/beacon.json) の
+2. `write-beacon.sh` がこの .ulac と [local-test.json](checks/LocalAvatar/local-test.json) の
    コンポーネント参照・視点を使い、Win64 向けの LZ4HC Bundle を新規作成する。
    成功時に `dist/local-avatar/Avatars/UnilacrumBeaconDirect.vrca` だけを置き換える。
    Bundle 内部の識別子は毎回変わる。SDK 版の .vrca は入力に使わない。
 
 別の場所で試す場合は `prepare-beacon.sh OUTPUT.ulac` と
 `write-beacon.sh INPUT.ulac OUTPUT_DIRECTORY` を使う。対象は Direct3D 11 の単色マテリアルと
-Generic リグを持つこのサンプル。任意の Humanoid やシェーダーの出力には対応していない。
+Generic リグを持つこのサンプル。SDK でビルドした Humanoid には後述の `write-avatar.sh` を使う。
 
 #### Steam / Proton の Local Test に配置する
 
@@ -1614,13 +1615,20 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 実機では [Local Avatar Testing](https://creators.vrchat.com/avatars/#local-avatar-testing)
 に従い、SDK Test Avatars から選択して、鏡で青緑の八面体と視点位置を確認する。
 
-### SDK のビルド中にアバターを .ulac に保存する
+### SDK のビルド中にアバターを .ulac に保存し、独自 Writer で Local Test に出力する
 
 [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs) は SDK の公開コールバック
 `IVRCSDKPreprocessAvatarCallback` でビルド対象の GameObject を取り込む。
 `BuildAndTest` 成功後に `pending.ulac` を `built.ulac` に改名する。生成された .vrca は読み込まない。
 
-手元で利用できるアセットの作業用コピーで実行する。SDK と Unilacrum の Unity ラッパーを導入し、
+権限のあるアセットの作業用コピーで実行する。単純な色・拡散画像で試す場合は、最初に別の
+一時プロジェクトで自作シェーダーをコンパイルし、SDK プロジェクト直下に配置する。
+
+```bash
+bash checks/LocalAvatar/prepare-avatar-shader.sh /path/to/working-copy/AvatarShader.ulac
+```
+
+作業用コピーに SDK と Unilacrum の Unity ラッパーを導入し、
 `editor/SerializedObjectCapture.cs` と `checks/LocalAvatar/CaptureAvatar.cs` を
 `Assets/Editor` に置く。環境変数 `ULAC_SCENE` に有効な VRCAvatarDescriptor が 1 個ある
 シーンのパス（例 `Assets/SampleBeacon.unity`）を設定し、Unity を
@@ -1629,7 +1637,16 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 既存の同名 .ulac があると開始しない。SDK のテスト出力先を分離するには、
 Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
 
-階層・メッシュ・変形・色と、Avatar および Descriptor の選択した項目を保存する。
-`_MainTex` の取り込みには描画デバイスが必要で、長辺を最大 1024 ピクセルに縮小する。
-PipelineManager は型名のみを記録する。任意のシェーダー、制御ロジック、公開用の ID は復元しない。
-Humanoid の情報を記録できても、独自 Writer での Humanoid 出力はまだ対象外。
+階層、メッシュ、スキニング、ブレンドシェイプ、サブメッシュ数を超えるマテリアルスロット、
+ビルド済みの Generic / Humanoid Avatar、視点、口形と自動歩行の設定を保存する。
+拡散画像は長辺を最大 1024 ピクセルに縮小する。読み取り可能な小さい RGBA32 画像以外は
+取り込みに描画デバイスが必要。PipelineManager からは型情報だけを記録する。
+カスタムのアニメーションコントローラーや公開用の ID は含めず、Humanoid は SDK の標準レイヤーを使う。
+
+```bash
+bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/local-avatar/Avatars
+```
+
+この工程は .NET だけで実行できる。Win64 向けに新しい識別子で圧縮し、成功時のみ
+`UnilacrumAvatarDirect.vrca` を置き換える。上記のリンクを設定した場合は SDK Test Avatars
+から `UnilacrumAvatarDirect` を選ぶ。非公開データを含む .ulac と .vrca は共有・コミットしない。

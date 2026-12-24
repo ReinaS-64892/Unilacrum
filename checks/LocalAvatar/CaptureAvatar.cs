@@ -20,8 +20,14 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
     static bool capturing;
 
     // Limit embedded RGBA32 storage while preserving the UV transform.
-    static void ReadDiffuse(SceneDocument doc, string id, Texture source)
+    static void ReadDiffuse(SceneDocument doc, string id, Texture2D source)
     {
+        if (source.isReadable && source.format == TextureFormat.RGBA32 &&
+            source.width <= 1024 && source.height <= 1024)
+        {
+            UnityScene.CaptureTexture(doc, id, source);
+            return;
+        }
         if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
             throw new InvalidOperationException("Capturing a diffuse texture requires a graphics device.");
         float scale = Mathf.Min(1, 1024f / Mathf.Max(source.width, source.height));
@@ -52,7 +58,32 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
         }
     }
 
-    public static void Run() => EditorApplication.delayCall += Build;
+    const string PendingBuild = "Unilacrum.LocalTest.PendingBuild";
+
+    public static void Run()
+    {
+        SessionState.SetBool(PendingBuild, true);
+        Resume();
+    }
+
+    // A newly imported SDK project can switch API compatibility levels during
+    // startup. Keep the request through that assembly reload, but never replay
+    // a build that already started.
+    [InitializeOnLoadMethod]
+    static void Resume()
+    {
+        if (!SessionState.GetBool(PendingBuild, false)) return;
+        EditorApplication.update -= StartWhenReady;
+        EditorApplication.update += StartWhenReady;
+    }
+
+    static void StartWhenReady()
+    {
+        if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+        EditorApplication.update -= StartWhenReady;
+        SessionState.EraseBool(PendingBuild);
+        Build();
+    }
 
     static async void Build()
     {
@@ -61,6 +92,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 File.Exists("pending.ulac") || File.Exists("built.ulac"))
                 throw new InvalidOperationException("Expected a fresh Win64 build directory.");
+            Debug.Log("ULAC_BUILD_START");
             var scene = EditorSceneManager.OpenScene(Environment.GetEnvironmentVariable("ULAC_SCENE"));
             var root = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VRCAvatarDescriptor>())
                 .Single().gameObject;
@@ -101,6 +133,12 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             var owner = doc.Roots.Single();
             owner.Name = "LocalAvatar";
             SerializedObjectCapture.CaptureAvatar(owner, animator);
+            // Compile the sample separately for D3D11 even if the SDK runs on a Vulkan host.
+            if (File.Exists("AvatarShader.ulac"))
+            {
+                using var source = File.OpenRead("AvatarShader.ulac");
+                owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
+            }
             owner.AddSnapshot(SerializedObjectCapture.Capture(avatar, "AvatarDescriptor",
                 n => n is "ViewPosition" or "lipSync" or "VisemeSkinnedMesh" or "VisemeBlendShapes"
                     or "MouthOpenBlendShapeName" or "lipSyncJawBone" or "lipSyncJawClosed" or "lipSyncJawOpen"

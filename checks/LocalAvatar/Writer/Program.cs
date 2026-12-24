@@ -3,43 +3,60 @@ using System.Text.Json;
 using Unilacrum;
 using Unilacrum.AssetBundle;
 
+bool captured = args is ["--captured", _, _, _];
+if (captured) args = args[1..];
 if (args is not [var input, var metadata, var destination] || !input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
 {
-    Console.Error.WriteLine("Expected BeaconRig.ulac profile.json output.vrca");
+    Console.Error.WriteLine("Expected [--captured] scene.ulac profile.json output.vrca");
     return 2;
 }
 
 try
 {
-    WriteBeacon(input, metadata, destination);
+    WriteAvatar(input, metadata, destination, captured);
     return 0;
 }
 catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or InvalidOperationException
     or NotSupportedException or KeyNotFoundException or JsonException or UnauthorizedAccessException)
 {
-    Console.Error.WriteLine("Cannot write Beacon: " + e.Message);
+    Console.Error.WriteLine("Cannot write avatar: " + e.Message);
     return 1;
 }
 
-static void WriteBeacon(string input, string metadata, string destination)
+static void WriteAvatar(string input, string metadata, string destination, bool captured)
 {
     using var file = File.OpenRead(input);
     var scene = ScenePackage.Read(file, ScenePackage.LargeSceneLimit);
     var root = scene.Roots.Single();
-    if (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
-        !root.Snapshots.ContainsKey("Unilacrum/Beacon"))
+    if (!captured && (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
+        !root.Snapshots.ContainsKey("Unilacrum/Beacon")))
         throw new InvalidDataException("The Beacon rig or shader is missing. Run checks/LocalAvatar/prepare-beacon.sh first.");
+    if (captured && (root.HumanoidAvatar == null && root.GenericAvatar == null ||
+        !root.Snapshots.ContainsKey("Animator.avatar") || !root.Snapshots.ContainsKey("Unilacrum/AvatarDiffuse")))
+        throw new InvalidDataException("Capture the avatar with AvatarShader.ulac prepared in the SDK project first.");
     if (!scene.Nodes.Any(n => n.MeshId.Length > 0)) throw new InvalidDataException("No meshes.");
 
     using var json = JsonDocument.Parse(File.ReadAllText(metadata));
     var settings = json.RootElement;
-    var view = settings.GetProperty("view");
     AvatarProfile.Script Script(string name) =>
         settings.GetProperty(name).GetString()?.Split('|') is [var assembly, var ns, var type]
             ? new(assembly, ns, type) : throw new InvalidDataException(name);
-    var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"),
-        new Vector3(view.GetProperty("x").GetSingle(), view.GetProperty("y").GetSingle(), view.GetProperty("z").GetSingle()),
-        Script("testMarker"));
+    Vector3 ViewPosition()
+    {
+        if (captured)
+        {
+            var pipeline = root.Snapshots["PipelineManager"];
+            var expected = Script("pipeline");
+            if (pipeline.TypeName != expected.Name || pipeline.TypeNamespace != expected.Namespace ||
+                pipeline.AssemblyName != expected.Assembly)
+                throw new InvalidDataException("The captured pipeline does not match this Local Test profile.");
+            var view = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
+            return new Vector3(view["x"].GetValue<float>(), view["y"].GetValue<float>(), view["z"].GetValue<float>());
+        }
+        var point = settings.GetProperty("view");
+        return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
+    }
+    var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
 
     // Each local build has its own container name. No published avatar ID is reused.
     root.Name = $"prefab-id-v1_avtr_{Guid.NewGuid():D}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
@@ -48,5 +65,6 @@ static void WriteBeacon(string input, string metadata, string destination)
         BundleTarget.StandaloneWindows64, BundleCompression.Lz4HC, profile);
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);
-    Console.WriteLine($"Nodes={scene.Nodes.Count} Meshes={scene.Meshes.Count} Materials={scene.Materials.Count} Bytes={result.Length}");
+    Console.WriteLine($"Humanoid={root.HumanoidAvatar != null} Nodes={scene.Nodes.Count} Meshes={scene.Meshes.Count} " +
+        $"Materials={scene.Materials.Count} Textures={scene.Textures.Count} Bytes={result.Length}");
 }
