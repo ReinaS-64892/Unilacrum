@@ -53,7 +53,12 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 単色マテリアルは組み込みリソースの Unlit/Color を外部参照し、シェーダー本体は同梱しない。
 拡散画像付きの不透明な材質には組み込み Standard を参照し、RGBA32 の全ミップを Texture2D に格納する。
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
-透過、複数マップ、外部マテリアル、アニメーションクリップ、Avatar には対応しない。
+外部マテリアルとアニメーションクリップの生成には対応しない。
+
+ルートの Generic Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
+保存したシーンから生成できる。Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を記録する。
+Local Test 用には視点とコンポーネント参照に加え、既定レイヤーと口形の空配列も明示する。
+スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元や Humanoid 出力は対象外。
 
 静的な Camera と Light は同一ノードにも配置できる。FBX から取り込んだ投影方式やレンズ設定、
 ライトの種類、色、強度、範囲、外側の照射角、影の指定を反映する。

@@ -65,7 +65,9 @@ namespace Unilacrum.AssetBundle
         public IReadOnlyDictionary<string, long> Textures { get; }
         public IReadOnlyDictionary<string, long> Materials { get; }
 
-        public PrefabPlan(SceneDocument scene, BundleTarget target)
+        public PrefabPlan(SceneDocument scene, BundleTarget target) : this(scene, target, false) { }
+
+        internal PrefabPlan(SceneDocument scene, BundleTarget target, bool allowGenericRoot)
         {
             if (!Enum.IsDefined(typeof(BundleTarget), target))
                 throw new ArgumentOutOfRangeException(nameof(target));
@@ -92,8 +94,9 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("Legacy animation export requires UnityScene.Export.");
             if (ordered.Any(n => n.Lods.Count != 0))
                 throw new NotSupportedException("LOD group export requires UnityScene.Export.");
-            if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
-                throw new NotSupportedException("Avatar export requires UnityScene.Export.");
+            if (ordered.Any(n => n.HumanoidAvatar != null ||
+                (n.GenericAvatar != null && (!allowGenericRoot || n.ParentId != null))))
+                throw new NotSupportedException("The avatar profile only supports a Generic rig on the root.");
             if (scene.Animations.Count != 0)
                 throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)

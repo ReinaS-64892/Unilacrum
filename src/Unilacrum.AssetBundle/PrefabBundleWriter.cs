@@ -13,12 +13,24 @@ namespace Unilacrum.AssetBundle
     public static partial class PrefabBundleWriter
     {
         public static void Write(Stream output, SceneDocument scene, string bundleName,
-            BundleTarget target, BundleCompression compression = BundleCompression.None)
+            BundleTarget target, BundleCompression compression = BundleCompression.None) =>
+            Write(output, scene, bundleName, target, compression, null);
+
+        public static void Write(Stream output, SceneDocument scene, string bundleName,
+            BundleTarget target, BundleCompression compression, AvatarProfile? avatar)
         {
-            if (!Regex.IsMatch(bundleName, @"\A[a-z0-9][a-z0-9_-]*\z"))
+            const string suffix = ".prefab.unity3d";
+            var stem = avatar != null && bundleName.EndsWith(suffix, StringComparison.Ordinal)
+                ? bundleName.Substring(0, bundleName.Length - suffix.Length) : bundleName;
+            if (!Regex.IsMatch(stem, @"\A[a-z0-9][a-z0-9_-]*\z"))
                 throw new ArgumentException("Invalid bundle name.", nameof(bundleName));
-            var plan = new PrefabPlan(scene, target);
+            var plan = new PrefabPlan(scene, target, allowGenericRoot: avatar != null);
             var root = scene.Roots.Single();
+            ObjectSnapshot? rig = null;
+            if (root.GenericAvatar != null && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
+                throw new InvalidDataException("Missing Animator.avatar snapshot for the Generic rig.");
+            if (avatar?.TestMarker != null && rig == null)
+                throw new InvalidDataException("This Local Test profile expects a captured Generic rig.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
                 throw new ArgumentException("Expected a simple prefab name.");
             var nodes = scene.Nodes.OrderBy(n => plan.Nodes[n.Id].GameObject).ToArray();
@@ -29,19 +41,29 @@ namespace Unilacrum.AssetBundle
                 n.Camera, n.Light, n.SkinnedMeshRenderer, n.Mesh, n.FilterMesh })
                 .Distinct().Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
+            long first = preload.Max() + 1;
+            var scripts = avatar?.Scripts ?? Array.Empty<AvatarProfile.Script>();
+            int scriptCount = scripts.Length;
+            long behaviours = first + scriptCount;
+            long animator = behaviours + scriptCount;
+            long rigId = rig == null ? 0 : animator + 1;
+            if (avatar != null)
+                preload = preload.Concat(Enumerable.Range(0, 2 * scriptCount + (rig == null ? 1 : 2))
+                    .Select(offset => first + offset)).ToArray();
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
 
             // The class table stores only classes used by this prefab, in first-use order.
-            var classes = new List<int>();
-            void Record(long path, int classId, Action encode)
+            var classes = new List<(int Id, short Script)>();
+            void Record(long path, int classId, Action encode, short script = -1)
             {
                 Align(body, 16);
                 long offset = data.Position;
                 encode();
-                if (!classes.Contains(classId)) classes.Add(classId);
-                records.Add(new RecordInfo(path, classes.IndexOf(classId), offset, checked((int)(data.Position - offset))));
+                var type = (classId, script);
+                if (!classes.Contains(type)) classes.Add(type);
+                records.Add(new RecordInfo(path, classes.IndexOf(type), offset, checked((int)(data.Position - offset))));
             }
 
             Record(plan.BundleId, 142, () =>
@@ -64,6 +86,61 @@ namespace Unilacrum.AssetBundle
                 body.Write(7); // Path flags
                 body.Write(0);
             });
+            if (avatar != null)
+            {
+                void AddScript(short index, AvatarProfile.Script script)
+                {
+                    Record(first + index, 115, () =>
+                    {
+                        Text(body, script.Name);
+                        body.Write(0);
+                        body.Write(TypeTree.Create(114, index).StructureHash);
+                        Text(body, script.Name);
+                        Text(body, script.Namespace);
+                        Text(body, script.AssemblyName);
+                    });
+                    Record(behaviours + index, 114, () =>
+                    {
+                        Reference(body, ids.GameObject);
+                        body.Write(1);
+                        Reference(body, first + index);
+                        Text(body, "");
+                        if (index == 0)
+                        {
+                            Text(body, ""); // Name
+                            Vector(body, avatar.ViewPosition);
+                            body.Write(0); // VisemeBlendShapes
+                            Text(body, ""); // unityVersion
+                            Text(body, ""); // sdkVersion
+                            body.Write(0); // networkIDs
+                            body.Write(0); // baseAnimationLayers
+                            body.Write(0); // specialAnimationLayers
+                        }
+                        else if (index == 1)
+                        {
+                            Text(body, ""); // blueprintId
+                            Text(body, ""); // assetBundleUnityVersion
+                        }
+                    }, index);
+                }
+                for (short i = 0; i < scripts.Length; i++) AddScript(i, scripts[i]);
+                if (rig != null)
+                    Record(rigId, 90, () => TypeTree.WriteRig(body, rig));
+                Record(animator, 95, () =>
+                {
+                    Reference(body, ids.GameObject);
+                    body.Write(1);
+                    Reference(body, rigId);
+                    Reference(body, 0);
+                    body.Write(0); // AlwaysAnimate
+                    body.Write(0); // Normal update
+                    body.Write(0); // Root motion, blending, stabilization and physics
+                    body.Write(true); // Transform hierarchy
+                    body.Write(true); // Constant clip sampling optimization
+                    body.Write(false); // Keep state on disable
+                    body.Write(false); // Write defaults on disable
+                });
+            }
             var meshes = scene.Meshes;
             foreach (var node in nodes)
             {
@@ -73,6 +150,8 @@ namespace Unilacrum.AssetBundle
                     int count = item.Mesh == 0 ? 1 : 2;
                     if (item.MeshFilter != 0) count++;
                     if (item.MeshCollider != 0) count++;
+                    bool attach = avatar != null && item == ids;
+                    if (attach) count += 1 + scriptCount;
                     body.Write(count + (item.Camera == 0 ? 0 : 1) + (item.Light == 0 ? 0 : 1));
                     Reference(body, item.Transform);
                     if (item.MeshFilter != 0) Reference(body, item.MeshFilter);
@@ -81,6 +160,13 @@ namespace Unilacrum.AssetBundle
                     if (item.SkinnedMeshRenderer != 0) Reference(body, item.SkinnedMeshRenderer);
                     if (item.Camera != 0) Reference(body, item.Camera);
                     if (item.Light != 0) Reference(body, item.Light);
+                    if (attach)
+                    {
+                        Reference(body, animator);
+                        Reference(body, behaviours + 1);
+                        Reference(body, behaviours);
+                        if (scriptCount == 3) Reference(body, behaviours + 2);
+                    }
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
@@ -142,7 +228,7 @@ namespace Unilacrum.AssetBundle
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data);
+            var file = SerializedFile(plan, classes, records, data, first, scripts);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
 
@@ -155,7 +241,8 @@ namespace Unilacrum.AssetBundle
                 => (Path, Type, Offset, Size) = (path, type, offset, size);
         }
 
-        static byte[] SerializedFile(PrefabPlan plan, List<int> classes, List<RecordInfo> records, MemoryStream data)
+        static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
+            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -165,12 +252,13 @@ namespace Unilacrum.AssetBundle
             writer.Write(plan.Target == BundleTarget.StandaloneWindows64 ? 19 : 24);
             writer.Write(true); // Embedded type trees
             writer.Write(classes.Count);
-            foreach (int classId in classes)
+            foreach (var (classId, script) in classes)
             {
                 writer.Write(classId);
                 writer.Write(false);
-                writer.Write((short)-1);
-                var tree = TypeTree.Create(classId);
+                writer.Write(script);
+                if (classId == 114) writer.Write(scripts[script].Identifier);
+                var tree = TypeTree.Create(classId, script);
                 writer.Write(tree.StructureHash);
                 tree.Write(writer);
             }
@@ -183,7 +271,13 @@ namespace Unilacrum.AssetBundle
                 writer.Write(record.Size);
                 writer.Write(record.Type);
             }
-            writer.Write(0); // Scripts
+            writer.Write(scripts.Length);
+            for (int i = 0; i < scripts.Length; i++)
+            {
+                writer.Write(0);
+                Align(writer, 4);
+                writer.Write(firstScript + i);
+            }
             writer.Write(plan.Materials.Count == 0 ? 0 : 1);
             if (plan.Materials.Count != 0)
             {
@@ -218,7 +312,7 @@ namespace Unilacrum.AssetBundle
             w.Write(v.X); w.Write(v.Y); w.Write(v.Z);
         }
 
-        static void Text(BinaryWriter w, string value)
+        internal static void Text(BinaryWriter w, string value)
         {
             var bytes = Encoding.UTF8.GetBytes(value);
             w.Write(bytes.Length);
@@ -226,7 +320,7 @@ namespace Unilacrum.AssetBundle
             Align(w, 4);
         }
 
-        static void Align(BinaryWriter w, int boundary)
+        internal static void Align(BinaryWriter w, int boundary)
         {
             while (w.BaseStream.Position % boundary != 0) w.Write((byte)0);
         }

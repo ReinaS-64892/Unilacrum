@@ -142,7 +142,7 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static TypeTree Create(int classId)
+        public static TypeTree Create(int classId, short script = -1)
         {
             var tree = new TypeTree();
             tree.structure.Initialize();
@@ -159,11 +159,86 @@ namespace Unilacrum.AssetBundle
                 case 108: tree.Field("Light", "Base", 253, Variable, tree.Light, 11); break;
                 case 64: tree.Field("MeshCollider", "Base", 56, Variable, tree.Collider, 5); break;
                 case 137: tree.Field("SkinnedMeshRenderer", "Base", -1, Variable, tree.SkinnedRenderer, 2); break;
+                case 90: AvatarTree(tree); break;
+                case 95:
+                    tree.Field("Animator", "Base", 53, Variable, () =>
+                    {
+                        tree.Pointer("GameObject", "m_GameObject", 0x41);
+                        tree.Field("UInt8", "m_Enabled", 1, Align | 0x101);
+                        tree.Pointer("Avatar", "m_Avatar");
+                        tree.Pointer("RuntimeAnimatorController", "m_Controller");
+                        tree.Field("int", "m_CullingMode", 4);
+                        tree.Field("int", "m_UpdateMode", 4);
+                        tree.Field("bool", "m_ApplyRootMotion", 1, 0x800000);
+                        tree.Field("bool", "m_LinearVelocityBlending", 1, 0x800000);
+                        tree.Field("bool", "m_StabilizeFeet", 1, 0x800000);
+                        tree.Field("bool", "m_AnimatePhysics", 1, 0x800000 | Align);
+                        tree.Field("bool", "m_HasTransformHierarchy", 1, 0x800000);
+                        tree.Field("bool", "m_AllowConstantClipSamplingOptimization", 1, 0x800000);
+                        tree.Field("bool", "m_KeepAnimatorStateOnDisable", 1, 0x800000);
+                        tree.Field("bool", "m_WriteDefaultValuesOnDisable", 1, 0x800000 | Align);
+                    }, 7);
+                    break;
+                case 115:
+                    tree.Field("MonoScript", "Base", -1, Variable, () =>
+                    {
+                        tree.Text("m_Name", 0x80001);
+                        tree.Field("int", "m_ExecutionOrder", 4, 0x10);
+                        tree.Field("Hash128", "m_PropertiesHash", 16, 0x10, () =>
+                        {
+                            for (int i = 0; i < 16; i++) tree.Field("UInt8", "bytes[" + i + "]", 1, 0x10);
+                        });
+                        tree.Text("m_ClassName", 0x10);
+                        tree.Text("m_Namespace", 0x10);
+                        tree.Text("m_AssemblyName", 0x10);
+                    }, 7);
+                    break;
+                case 114:
+                    tree.Field("MonoBehaviour", "Base", -1, Variable, () =>
+                    {
+                        tree.Pointer("GameObject", "m_GameObject", 0x41);
+                        tree.Field("UInt8", "m_Enabled", 1, Align | 0x101);
+                        tree.Pointer("MonoScript", "m_Script");
+                        tree.Text("m_Name", 0x80001);
+                        if (script == 0) tree.Descriptor();
+                        else if (script == 1)
+                        {
+                            tree.Text("blueprintId");
+                            tree.Text("assetBundleUnityVersion");
+                        }
+                    });
+                    break;
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
                 default: throw new NotSupportedException();
             }
             tree.StructureHash = tree.structure.TransformFinal().GetBytes();
             return tree;
+        }
+
+        void Descriptor()
+        {
+            Text("Name");
+            Floats("ViewPosition", "xyz");
+            ListField("VisemeBlendShapes", () => Text("data"), 0);
+            Text("unityVersion");
+            Text("sdkVersion");
+            ListField("networkIDs", () => Field("NetworkIDPair", "data", -1, Variable, () =>
+            {
+                Pointer("$GameObject", "gameObject");
+                Field("int", "ID", 4);
+                ListField("SerializedTypeNames", () => Text("data"), 0);
+            }), 0);
+            void Layers(string name) => ListField(name, () =>
+                Field("CustomAnimLayer", "data", 30, Variable, () =>
+                {
+                    Field("UInt8", "isEnabled", 1, Align | 0x100);
+                    Field("int", "type", 4);
+                    Pointer("$RuntimeAnimatorController", "animatorController");
+                    Pointer("$AvatarMask", "mask");
+                    Field("UInt8", "isDefault", 1, Align | 0x100);
+                }), 0);
+            Layers("baseAnimationLayers");
+            Layers("specialAnimationLayers");
         }
 
         public void Write(BinaryWriter writer)
