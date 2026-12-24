@@ -11,6 +11,8 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
   初期対象は単一 Prefab、単一 SerializedFile。外部リソースストリームは対象外。
 - [Unity 6 の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)
   に合わせ、非圧縮と 128 KiB 単位の LZ4 を選択できるようにした。
+  ライブラリの `BundleCompression.Lz4HC` はデータとブロック表の両方を高圧縮モードで圧縮し、
+  元より小さくなる場合にのみ圧縮結果を採用する。
 - [UnityFS の非公式な公開形式記述](https://reverseengineering.wiki/index.php/Format%3AUnity_asset_bundle_%28UnityFS%29)
   を参考に、ビッグエンディアンのヘッダー、ブロック表、ディレクトリ、データ部の順で書き出す。
   フォーマット版 8、16 バイト境界、非圧縮の表、ゼロのハッシュ欄、ノードフラグ 4 は

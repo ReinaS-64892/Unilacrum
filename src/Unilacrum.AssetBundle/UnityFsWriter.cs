@@ -19,7 +19,7 @@ namespace Unilacrum.AssetBundle
             BundleCompression compression)
         {
             if (serializedFile.IsEmpty) throw new ArgumentException("Empty serialized file.");
-            if (compression != BundleCompression.None && compression != BundleCompression.Lz4)
+            if (compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC))
                 throw new ArgumentOutOfRangeException(nameof(compression));
             if (!output.CanWrite || (output.CanSeek && (output.Position != 0 || output.Length != 0)))
                 throw new ArgumentException("Expected a fresh writable stream.", nameof(output));
@@ -29,18 +29,21 @@ namespace Unilacrum.AssetBundle
             var info = new BigEndian(table);
             table.Write(new byte[16]); // No content hash supplied in this experimental profile.
             info.Int32(1 + (serializedFile.Length - 1) / ChunkSize);
-            var scratch = compression == BundleCompression.Lz4
+            bool highCompression = compression == BundleCompression.Lz4HC;
+            var level = highCompression ? LZ4Level.L09_HC : LZ4Level.L00_FAST;
+            ushort blockFormat = highCompression ? (ushort)3 : (ushort)2;
+            var scratch = compression != BundleCompression.None
                 ? new byte[LZ4Codec.MaximumOutputSize(ChunkSize)] : Array.Empty<byte>();
             var remaining = serializedFile;
             while (!remaining.IsEmpty)
             {
                 var block = remaining.Slice(0, Math.Min(remaining.Length, ChunkSize));
                 remaining = remaining.Slice(block.Length);
-                int size = scratch.Length == 0 ? 0 : LZ4Codec.Encode(block, scratch);
+                int size = scratch.Length == 0 ? 0 : LZ4Codec.Encode(block, scratch, level);
                 bool compressed = size > 0 && size < block.Length;
                 info.Int32(block.Length);
                 info.Int32(compressed ? size : block.Length);
-                info.UInt16(compressed ? (ushort)2 : (ushort)0);
+                info.UInt16(compressed ? blockFormat : (ushort)0);
                 data.Write(compressed ? scratch.AsSpan(0, size) : block);
             }
             info.Int32(1);
@@ -48,6 +51,20 @@ namespace Unilacrum.AssetBundle
             info.Int64(serializedFile.Length);
             info.Int32(SerializedNode);
             info.String("CAB-" + archiveId.ToString("N"));
+
+            int tableSize = checked((int)table.Length);
+            int tableCompression = 0;
+            if (highCompression)
+            {
+                var packed = new byte[LZ4Codec.MaximumOutputSize(tableSize)];
+                int written = LZ4Codec.Encode(table.GetBuffer().AsSpan(0, tableSize), packed, LZ4Level.L09_HC);
+                if (written > 0 && written < tableSize)
+                {
+                    table.SetLength(0);
+                    table.Write(packed, 0, written);
+                    tableCompression = 3;
+                }
+            }
 
             using var header = new MemoryStream();
             var fields = new BigEndian(header);
@@ -59,8 +76,8 @@ namespace Unilacrum.AssetBundle
             long total = Align16(header.Length + 20) + Align16(table.Length) + data.Length;
             fields.Int64(total);
             fields.Int32(checked((int)table.Length));
-            fields.Int32((int)table.Length);
-            fields.Int32(CombinedDirectory | AlignData);
+            fields.Int32(tableSize);
+            fields.Int32(CombinedDirectory | AlignData | tableCompression);
             header.SetLength(Align16(header.Length));
             table.SetLength(Align16(table.Length));
             header.WriteTo(output);

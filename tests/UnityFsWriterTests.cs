@@ -33,6 +33,16 @@ public class UnityFsWriterTests
     }
 
     [Fact]
+    public void HighCompressionPacksTheDirectoryEvenWithAVerbatimDataBlock()
+    {
+        using var output = new MemoryStream();
+        UnityFsWriter.Write(output, Guid.Empty, new byte[1], BundleCompression.Lz4HC);
+        // One uncompressed data byte follows a smaller, still aligned table.
+        Assert.InRange(output.Length, 81, 145);
+        Assert.Equal(1, output.Length % 16);
+    }
+
+    [Fact]
     public void RejectsInvalidInputsBeforeWriting()
     {
         using var output = new MemoryStream();
