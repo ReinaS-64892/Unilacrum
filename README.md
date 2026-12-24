@@ -1521,3 +1521,48 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 2. **Unity ラッパー** — 同じデータを指定した親の下に配置し、再取り込みする。親に回転とスケールがある場合もローカル値が維持されること、未対応要素の診断と失敗時の後始末を検証する。
 3. **可視化** — 外部で生成した三角形を Unity に表示し、頂点、面の向き、色、共有参照を検証する。
 4. **原本の往復と YAML 変換** — YAML、.mat、.asset、FBX、.meta のバイト一致を確認する。別途、対応する Unity YAML の型ごとに原本なしでの出力と再取り込みを検証する。
+
+## VRChat PC アバターの Local Test（実験版）
+
+自作の Generic アバター UnilacrumBeacon は青緑の八面体で、視点はローカル座標 (0, 1.4, 0.2)。
+Linux 上の Unity 6000.0.67f1 と Windows Build Support、.NET 10 で検証した。
+Unity の場所は `UnityData` で指定できる。既定は `~/Unity/Hub/Editor/6000.0.67f1/Editor/Data`。
+アップロードやクライアントの起動は行わない。
+
+### SDK で比較用の UnilacrumBeacon をビルドする
+
+Python 3 と、ローカルの VRChat SDK Base・Avatars（検証版 3.11.0-beta.3）を使う。
+`VRC_PACKAGES` には `com.vrchat.base` と `com.vrchat.avatars` があるディレクトリを指定する。
+
+```bash
+export VRC_PACKAGES=/path/to/UnityProject/Packages
+bash checks/LocalAvatar/build.sh --sample
+# 自分の .ulac を指定する場合
+bash checks/LocalAvatar/build.sh /path/to/avatar.ulac
+```
+
+毎回、新しい一時プロジェクトから SDK を参照し、公開 API `BuildAndTest` で Win64 向けにビルドする。
+`UNILACRUM_LOCAL_OK` に続くパスが SDK の出力で、一時プロジェクトの
+`data/VRChat/VRChat/Avatars/` にある。ログは `editor.log`。一時プロジェクトは数 GB を使う。
+必要な .ulac と .vrca を保管後、一時プロジェクトは削除できる。
+
+入力は単一ルートで、ルートに有効な Avatar があり、表示可能な Renderer を持つ自己完結したモデル。
+`UnityScene.Export` で復元し、PipelineManager と VRCAvatarDescriptor を追加する。
+視点はサンプルと同じ固定値。AnimationClip、既存の SDK コンポーネント、
+外部リソース参照やカスタムシェーダーの復元は対象外。
+`--sample` は UnilacrumBeacon を .ulac に保存して読み戻す。
+この場合だけ生成直後の .vrca を Unity Editor の公開 API でロードし、
+Avatar・視点・メッシュ・マテリアル・PipelineManager を検査する。
+成功すると `UNILACRUM_BEACON_VERIFIED` が記録される。
+
+Steam の標準 Proton 環境に配置する例。第1引数に SDK の出力パス、第2引数に実際に使っている
+既存の Avatars ディレクトリを指定する。同名ファイルは上書きしない。
+引数を省略すると手元の `dist/local-avatar/UnilacrumBeacon.vrca` を下記の Steam 標準パスに配置する。
+
+```bash
+bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
+  "$HOME/.local/share/Steam/steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat/Avatars"
+```
+
+実機では [Local Avatar Testing](https://creators.vrchat.com/avatars/#local-avatar-testing)
+に従い、SDK Test Avatars から選択して、鏡で青緑の八面体と視点位置を確認する。
