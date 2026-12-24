@@ -220,6 +220,7 @@ public static class AnimatedProbe
     {
         var names = Enumerable.Range(0, 7).SelectMany(i => Enumerable.Range(0, 5).Select(j => $"LegacyRig{i}{j}"));
         foreach (var name in names.Concat(Enumerable.Range(0, 7).Select(i => $"LegacyBounds{i}"))
+            .Concat(Enumerable.Range(0, 16).Select(i => $"LegacySkin{i}"))
             .Concat(new[] { "CheckAnimated", "CheckSample", "CheckLightOnly" }))
         {
             var root = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
@@ -266,6 +267,8 @@ public static class AnimatedProbe
                     if (rebuilt.rootBone?.name != skin.rootBone?.name || rebuilt.updateWhenOffscreen != skin.updateWhenOffscreen ||
                         !rebuilt.bones.Select(b => b.name).SequenceEqual(skin.bones.Select(b => b.name)))
                         throw new InvalidDataException(name + " Legacy skin settings");
+                    Check(Vector3.Distance(skin.localBounds.center, rebuilt.localBounds.center), 0, .0005f, name + " skin center");
+                    Check(Vector3.Distance(skin.localBounds.extents, rebuilt.localBounds.extents), 0, .0005f, name + " skin extents");
                 }
                 foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
                 {

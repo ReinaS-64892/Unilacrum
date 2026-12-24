@@ -709,6 +709,7 @@ public sealed class UfbxBackend : IModelImportBackend
         void ReadAnimations(Node synthetic, Node root)
         {
             var players = new Dictionary<string, List<int>>();
+            var rendererBounds = new LegacyClipBounds.SkinBounds();
             string rootId = Id(root.Index);
             bool cull = animation.Legacy && animation.LegacyGeneration != 0 &&
                 result.Nodes.Any(n => n.Deformation != null);
@@ -763,10 +764,12 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (players.TryGetValue(n.Id, out var indices))
                         n.LegacyPlayer = new SceneLegacyPlayer(indices, n.Id == rootId && cull);
 
+            rendererBounds.Apply();
+
             void AddLegacy(string id, SceneAnimation clip)
             {
                 players[id].Add(result.Animations.Count);
-                result.AddAnimation(clip.WithPlayback(true, clip.WrapMode, LegacyClipBounds.Calculate(result, clip, id)));
+                result.AddAnimation(clip.WithPlayback(true, clip.WrapMode, LegacyClipBounds.Calculate(result, clip, id, rendererBounds)));
             }
 
             // Per-object Legacy clips use paths relative to their owning Animation component.

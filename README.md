@@ -566,6 +566,8 @@ Editor で取得した `AnimationClip.localBounds` は `SceneAnimation.LocalBoun
 クリップの再生成時に復元する。ufbx は Legacy のクリップ境界を、動くメッシュと
 スキニング後の頂点から推定する。BlendShape の変位は加算しない。
 各フレームの頂点を囲む範囲を求め、Animation コンポーネントのローカル空間に変換する。
+SkinnedMeshRenderer の境界は別に計算し、静止時の BlendShape を含む境界に加えて、
+各クリップでスキニングした頂点をルートボーンのローカル空間で囲む。
 大きなメッシュや長いクリップでは処理量に応じてサンプルを間引くため、途中の極値を逃す場合がある。
 圧縮やフレーム末尾の丸めによっても差が生じる。
 `HasImportedCurves` は数値カーブが 0 本だった場合にも取得済みかを示す。

@@ -965,6 +965,18 @@ for i, data in enumerate(cases):
     legacy_player(name, "Animated", f"72bf{i:028d}", 4, 1)
     (directory / f"{name}.fbx").write_text(data)
 
+# Move a child bone independently, with or without each deformer.
+for i in range(16):
+    name = f"LegacySkin{i}"
+    legacy_player(name, "LegacyBounds5", f"72ef{i:028d}", i // 4 + 1, 1)
+    path = directory / f"{name}.fbx"
+    text = path.read_text()
+    if i & 1:
+        text = replace_once(text, '    C: "OO",931,98765\n', '')
+    if i & 2:
+        text = replace_once(text, '    C: "OO",910,98765\n', '')
+    path.write_text(text)
+
 legacy_player("CheckAnimated", "Animated", "7c2175be991e849509dd29cd12ee3719", 4, 0)
 legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
 legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)

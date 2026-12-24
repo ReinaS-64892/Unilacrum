@@ -4,8 +4,44 @@ namespace Unilacrum.Prefabs;
 
 internal static class LegacyClipBounds
 {
+    // Clip bounds use the Animation owner. Renderer bounds accumulate across
+    // clips in the moving root bone's space, starting with the rest shape.
+    internal sealed class SkinBounds
+    {
+        private readonly Dictionary<SceneNode, (Vector3 Low, Vector3 High)> boxes = new();
+
+        public void Include(SceneNode node, ReadOnlySpan<Vector3> positions, Matrix4x4 inverse)
+        {
+            if (!boxes.TryGetValue(node, out var box))
+            {
+                var rest = node.Deformation!.Renderer!.LocalBounds;
+                box = (rest.Center - rest.Extents, rest.Center + rest.Extents);
+            }
+            foreach (var position in positions)
+            {
+                var p = Vector3.Transform(position, inverse);
+                box.Low = Vector3.Min(box.Low, p);
+                box.High = Vector3.Max(box.High, p);
+            }
+            boxes[node] = box;
+        }
+
+        public void Apply()
+        {
+            foreach (var (node, box) in boxes)
+            {
+                var skin = node.Deformation!;
+                var settings = skin.Renderer!;
+                var bounds = new SceneBounds((box.Low + box.High) * .5f, (box.High - box.Low) * .5f);
+                node.SetDeformation(skin.Bones, skin.Influences, skin.Frames, skin.RootBoneId,
+                    new SceneSkinnedRenderer(settings.MeshBounds, bounds, settings.UpdateWhenOffscreen,
+                        settings.SkinnedMotionVectors, settings.Quality));
+            }
+        }
+    }
+
     // Nodes from the FBX reader are in parent-first order.
-    internal static SceneBounds Calculate(SceneDocument scene, SceneAnimation clip, string owner)
+    internal static SceneBounds Calculate(SceneDocument scene, SceneAnimation clip, string owner, SkinBounds renderers)
     {
         if (clip.Transforms.Count == 0) return default;
         var nodes = scene.Nodes.ToArray();
@@ -61,8 +97,12 @@ internal static class LegacyClipBounds
                 var pose = channels[i]?.Samples[k] ?? new SceneTransformSample(n.LocalPosition, n.LocalRotation, n.LocalScale);
                 var local = Matrix4x4.CreateScale(pose.Scale) * Matrix4x4.CreateFromQuaternion(pose.Rotation)
                     * Matrix4x4.CreateTranslation(pose.Position);
-                world[i] = i == root || parents[i] < 0 ? local : local * world[parents[i]];
+                world[i] = parents[i] < 0 ? local : local * world[parents[i]];
             }
+            // Express all branches in the same space, even for per-object clips
+            // whose animated bone is a descendant of the renderer root.
+            if (parents[root] >= 0 && Matrix4x4.Invert(world[parents[root]], out var toParent))
+                for (int i = 0; i < world.Length; i++) world[i] *= toParent;
             if (Matrix4x4.Invert(world[root], out var inverse)) inverses.Add(inverse);
             foreach (var (index, mesh, bones) in targets)
             {
@@ -78,6 +118,9 @@ internal static class LegacyClipBounds
                 foreach (var w in skin.Influences)
                     positions[w.Vertex] += Vector3.Transform(mesh.Vertices[w.Vertex], matrices[w.Bone]) * w.Weight;
                 for (int v = 0; v < mesh.Vertices.Count; v++) Include(positions[v]);
+                int boneRoot = skin.RootBoneId == null ? index : ids[skin.RootBoneId];
+                if (Matrix4x4.Invert(world[boneRoot], out var toBone))
+                    renderers.Include(nodes[index], positions.AsSpan(0, mesh.Vertices.Count), toBone);
             }
             if (k == last) break;
         }
