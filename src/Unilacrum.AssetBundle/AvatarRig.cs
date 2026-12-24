@@ -162,10 +162,34 @@ namespace Unilacrum.AssetBundle
             });
         }
 
-        internal static void WriteRig(BinaryWriter writer, ObjectSnapshot rig)
+        internal static void WriteRig(BinaryWriter writer, ObjectSnapshot rig, SceneHumanoidAvatar? humanoid)
         {
             if (rig.TypeName != "Avatar") throw new InvalidDataException("Expected an Avatar snapshot.");
-            foreach (var field in Rig) field.Encode(writer, rig[field.Name]);
+            // Both rig types use the same player layout. A stale snapshot must not silently
+            // replace the Humanoid bone mapping supplied by the scene.
+            try
+            {
+                var description = rig["m_HumanDescription"];
+                var bones = description["m_Human"].Children;
+                if (bones.Count != (humanoid?.Human.Count ?? 0))
+                    throw new InvalidDataException("Animator.avatar does not match the scene's rig.");
+                if (humanoid != null)
+                {
+                    var skeleton = description["m_Skeleton"].Children;
+                    if (!skeleton.Select(b => b["m_Name"].GetValue<string>())
+                        .SequenceEqual(humanoid.Skeleton.Select(b => b.Name)))
+                        throw new InvalidDataException("Animator.avatar has a different Humanoid skeleton.");
+                    for (int i = 0; i < bones.Count; i++)
+                        if (bones[i]["m_BoneName"].GetValue<string>() != humanoid.Human[i].BoneName ||
+                            bones[i]["m_HumanName"].GetValue<string>() != humanoid.Human[i].HumanName)
+                            throw new InvalidDataException("Animator.avatar has a different Humanoid bone mapping.");
+                }
+                foreach (var field in Rig) field.Encode(writer, rig[field.Name]);
+            }
+            catch (InvalidOperationException e)
+            {
+                throw new InvalidDataException("Missing or duplicate field in Animator.avatar.", e);
+            }
         }
     }
 }

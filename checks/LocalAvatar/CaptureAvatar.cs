@@ -100,8 +100,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             var doc = UnityScene.Import(new[] { root }, LossPolicy.AllowLoss, objects).Document;
             var owner = doc.Roots.Single();
             owner.Name = "LocalAvatar";
-            owner.AddSnapshot(SerializedObjectCapture.Capture(animator.avatar, "Animator.avatar",
-                n => n is "m_Name" or "m_AvatarSize" or "m_Avatar" or "m_TOS" or "m_HumanDescription"));
+            SerializedObjectCapture.CaptureAvatar(owner, animator);
             owner.AddSnapshot(SerializedObjectCapture.Capture(avatar, "AvatarDescriptor",
                 n => n is "ViewPosition" or "lipSync" or "VisemeSkinnedMesh" or "VisemeBlendShapes"
                     or "MouthOpenBlendShapeName" or "lipSyncJawBone" or "lipSyncJawClosed" or "lipSyncJawOpen"

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
+using UnityEngine;
+using N = System.Numerics;
 using Object = UnityEngine.Object;
 
 namespace Unilacrum.Editor
@@ -9,6 +12,43 @@ namespace Unilacrum.Editor
     /// <summary>Captures serialized fields, including fields hidden by the Inspector. Never follows references.</summary>
     public static class SerializedObjectCapture
     {
+        /// <summary>Store both the editable rig description and the built Avatar for the player writer.</summary>
+        public static void CaptureAvatar(SceneNode owner, Animator animator)
+        {
+            if (owner == null) throw new ArgumentNullException(nameof(owner));
+            var avatar = animator ? animator.avatar : null;
+            if (!avatar || !avatar.isValid) throw new InvalidDataException("Missing or invalid Animator avatar.");
+            var snapshot = Capture(avatar, "Animator.avatar",
+                n => n is "m_Name" or "m_AvatarSize" or "m_Avatar" or "m_TOS" or "m_HumanDescription");
+            bool cull = animator.cullingMode == AnimatorCullingMode.CullUpdateTransforms;
+            if (avatar.isHuman)
+            {
+                static N.Vector3 V(Vector3 v) => new N.Vector3(v.x, v.y, v.z);
+                var description = avatar.humanDescription;
+                var bones = description.human.Select(b => new SceneHumanBone(b.boneName, b.humanName,
+                    b.limit.useDefaultValues, V(b.limit.min), V(b.limit.max), V(b.limit.center), b.limit.axisLength));
+                // The public SkeletonBone does not expose the parent name.
+                var saved = snapshot["m_HumanDescription"]["m_Skeleton"].Children;
+                if (saved.Count != description.skeleton.Length)
+                    throw new InvalidDataException("Inconsistent skeleton in captured avatar.");
+                var skeleton = description.skeleton.Select((b, i) =>
+                {
+                    if (saved[i]["m_Name"].GetValue<string>() != b.name)
+                        throw new InvalidDataException("Inconsistent bone order in captured avatar.");
+                    var r = b.rotation;
+                    return new SceneSkeletonBone(b.name, V(b.position), new N.Quaternion(r.x, r.y, r.z, r.w),
+                        V(b.scale), saved[i]["m_ParentName"].GetValue<string>());
+                });
+                owner.HumanoidAvatar = new SceneHumanoidAvatar(avatar.name, bones, skeleton,
+                    description.upperArmTwist, description.lowerArmTwist, description.upperLegTwist,
+                    description.lowerLegTwist, description.armStretch, description.legStretch,
+                    description.feetSpacing, description.hasTranslationDoF, cull);
+            }
+            else if (owner.GenericAvatar == null)
+                owner.GenericAvatar = new SceneGenericAvatar(avatar.name, cullUpdateTransforms: cull);
+            owner.AddSnapshot(snapshot);
+        }
+
         public static ObjectSnapshot Capture(Object source, string key,
             Func<string, bool> include = null, Func<Object, string> referenceKey = null,
             int maxFields = 500000)

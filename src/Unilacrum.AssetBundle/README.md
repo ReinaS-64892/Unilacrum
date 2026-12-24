@@ -55,10 +55,13 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
 外部マテリアルとアニメーションクリップの生成には対応しない。
 
-ルートの Generic Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
-保存したシーンから生成できる。Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を記録する。
+ルートの Generic / Humanoid Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
+保存したシーンから生成できる。`SerializedObjectCapture.CaptureAvatar` がビルド済みの骨格と
+Humanoid のボーン対応・初期姿勢を同じノードに記録する。Writer は対応表と骨の順序を照合する。
+リグを変更した場合は Unity で Avatar を作成し直して再取得する。
+出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
 Local Test 用には視点とコンポーネント参照に加え、既定レイヤーと口形の空配列も明示する。
-スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元や Humanoid 出力は対象外。
+スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元は対象外。
 
 Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
 [Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを

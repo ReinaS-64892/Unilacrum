@@ -24,13 +24,15 @@ namespace Unilacrum.AssetBundle
                 ? bundleName.Substring(0, bundleName.Length - suffix.Length) : bundleName;
             if (!Regex.IsMatch(stem, @"\A[a-z0-9][a-z0-9_-]*\z"))
                 throw new ArgumentException("Invalid bundle name.", nameof(bundleName));
-            var plan = new PrefabPlan(scene, target, allowGenericRoot: avatar != null);
+            var plan = new PrefabPlan(scene, target, allowAvatarRoot: avatar != null);
             var root = scene.Roots.Single();
+            var humanoid = root.HumanoidAvatar;
+            var generic = root.GenericAvatar;
             ObjectSnapshot? rig = null;
-            if (root.GenericAvatar != null && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
-                throw new InvalidDataException("Missing Animator.avatar snapshot for the Generic rig.");
+            if ((humanoid != null || generic != null) && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
+                throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
             if (avatar?.TestMarker != null && rig == null)
-                throw new InvalidDataException("This Local Test profile expects a captured Generic rig.");
+                throw new InvalidDataException("This Local Test profile expects a captured rig.");
             root.Snapshots.TryGetValue(BeaconShaderName, out var shader);
             if (shader != null && (target != BundleTarget.StandaloneWindows64 || avatar == null ||
                 plan.Materials.Count != 1 || plan.Textures.Count != 0))
@@ -131,14 +133,14 @@ namespace Unilacrum.AssetBundle
                 }
                 for (short i = 0; i < scripts.Length; i++) AddScript(i, scripts[i]);
                 if (rig != null)
-                    Record(rigId, 90, () => TypeTree.WriteRig(body, rig));
+                    Record(rigId, 90, () => TypeTree.WriteRig(body, rig, humanoid));
                 Record(animator, 95, () =>
                 {
                     Reference(body, ids.GameObject);
                     body.Write(1);
                     Reference(body, rigId);
                     Reference(body, 0);
-                    body.Write(0); // AlwaysAnimate
+                    body.Write((humanoid?.CullUpdateTransforms ?? generic?.CullUpdateTransforms ?? false) ? 1 : 0);
                     body.Write(0); // Normal update
                     body.Write(0); // Root motion, blending, stabilization and physics
                     body.Write(true); // Transform hierarchy

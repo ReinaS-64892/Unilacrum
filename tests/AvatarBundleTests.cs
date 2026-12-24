@@ -43,6 +43,30 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void HumanoidNeedsItsOwnMatchingBuiltAvatarOnTheRoot()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Humanoid");
+        var child = root.CreateChild("Hips");
+        var rig = new SceneHumanoidAvatar("Rig", [new SceneHumanBone("Hips", "Hips")],
+            [new SceneSkeletonBone("Hips", Vector3.Zero, Quaternion.Identity, Vector3.One)]);
+        using var output = new MemoryStream();
+        void Write() => PrefabBundleWriter.Write(output, scene, "human", BundleTarget.StandaloneWindows64,
+            BundleCompression.Lz4HC, Profile(true));
+        child.HumanoidAvatar = rig;
+        Assert.Throws<NotSupportedException>(Write);
+        child.HumanoidAvatar = null;
+        root.HumanoidAvatar = rig;
+        Assert.Throws<NotSupportedException>(() => new PrefabPlan(scene, BundleTarget.StandaloneWindows64));
+        Assert.Contains("Animator.avatar", Assert.Throws<InvalidDataException>(Write).Message);
+        root.AddSnapshot(new ObjectSnapshot("Animator.avatar", "Avatar", [
+            SnapshotField.Group("m_HumanDescription", "HumanDescription", [
+                SnapshotField.Group("m_Human", "vector", [], "HumanBone")])]));
+        Assert.Contains("does not match", Assert.Throws<InvalidDataException>(Write).Message);
+        Assert.Equal(0, output.Length);
+    }
+
+    [Fact]
     public void RejectsAnIncompleteOrWrongPlatformShaderBeforePublishing()
     {
         var scene = new SceneDocument();

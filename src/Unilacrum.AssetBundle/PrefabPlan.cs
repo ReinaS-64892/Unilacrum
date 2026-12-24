@@ -67,7 +67,7 @@ namespace Unilacrum.AssetBundle
 
         public PrefabPlan(SceneDocument scene, BundleTarget target) : this(scene, target, false) { }
 
-        internal PrefabPlan(SceneDocument scene, BundleTarget target, bool allowGenericRoot)
+        internal PrefabPlan(SceneDocument scene, BundleTarget target, bool allowAvatarRoot)
         {
             if (!Enum.IsDefined(typeof(BundleTarget), target))
                 throw new ArgumentOutOfRangeException(nameof(target));
@@ -94,9 +94,9 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("Legacy animation export requires UnityScene.Export.");
             if (ordered.Any(n => n.Lods.Count != 0))
                 throw new NotSupportedException("LOD group export requires UnityScene.Export.");
-            if (ordered.Any(n => n.HumanoidAvatar != null ||
-                (n.GenericAvatar != null && (!allowGenericRoot || n.ParentId != null))))
-                throw new NotSupportedException("The avatar profile only supports a Generic rig on the root.");
+            if (ordered.Any(n => (n.GenericAvatar != null || n.HumanoidAvatar != null) &&
+                (!allowAvatarRoot || n.ParentId != null)))
+                throw new NotSupportedException("An Animator rig requires an avatar profile and must be on the root.");
             if (scene.Animations.Count != 0)
                 throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)
