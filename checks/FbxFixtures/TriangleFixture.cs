@@ -19,6 +19,26 @@ internal static class TriangleFixture
             throw new InvalidDataException($"MeshCollider mismatch for {model.name}.");
     }
 
+    static void CheckTransparent(string name, Material original, Material result)
+    {
+        var copy = new Material(result);
+        try
+        {
+            // Headless bundle loads can omit shader metadata. Rebind on a copy
+            // before reading the serialized float properties.
+            if (!copy.HasProperty("_Mode")) copy.shader = Shader.Find(result.shader.name);
+            if (original.shader.name != "Standard" || result.shader.name != original.shader.name ||
+                result.renderQueue != original.renderQueue ||
+                result.GetTag("RenderType", false) != original.GetTag("RenderType", false) ||
+                !System.Array.Exists(result.shaderKeywords, keyword => keyword == "_ALPHAPREMULTIPLY_ON"))
+                throw new InvalidDataException($"{name} transparency mismatch {result.shader.name} queue={result.renderQueue} tag={result.GetTag("RenderType", false)} keywords={string.Join(",", result.shaderKeywords)}.");
+            foreach (string property in new[] { "_Mode", "_SrcBlend", "_DstBlend", "_ZWrite" })
+                if (copy.GetFloat(property) != original.GetFloat(property))
+                    throw new InvalidDataException($"{name} {property} differs.");
+        }
+        finally { Object.DestroyImmediate(copy); }
+    }
+
     public static void Compare(string name, GameObject source, GameObject result,
         System.Func<Material, Color> savedColor)
     {
@@ -47,6 +67,7 @@ internal static class TriangleFixture
         {
             if (NumericChecks.Differs(Vector4.Distance(colors[slot].color, savedColor(materials[slot])), .0001f))
                 throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {savedColor(materials[slot])}");
+            if (colors[slot].color.a < 1) CheckTransparent(name, colors[slot], materials[slot]);
             int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
             if (a.Length != 3 || b.Length != 3) throw new InvalidDataException("Expected one triangle per slot.");
             // A cyclic shift of the first corner is harmless. Reversing winding is not.

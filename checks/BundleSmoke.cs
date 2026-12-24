@@ -48,7 +48,7 @@ public static class BundleSmoke
             {
                 var models = new List<string>
                 {
-                    "Stand", "Colored", "Multi", "MatMode2Hdr", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
+                    "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
                 };
                 models.AddRange(Fixtures.Skinned);
                 report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
@@ -132,7 +132,7 @@ public static class BundleSmoke
             importer.anisoLevel = 1;
             importer.SaveAndReimport();
         }
-        if (optics || skin || fixture == "Textured")
+        if (optics || skin || fixture is "Textured" or "MatMode2Opacity" or "MatMode2Zero")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
@@ -177,7 +177,7 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, Capture(root, asset));
                 if (fixture == "Room") RoomFixture.Check(root);
-                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "ColliderMulti")
+                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "MatMode2Opacity" or "MatMode2Zero" or "ColliderMulti")
                 {
                     var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
                     TriangleFixture.VerifyCollider(original, fixture == "ColliderMulti");

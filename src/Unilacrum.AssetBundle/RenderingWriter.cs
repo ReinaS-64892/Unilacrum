@@ -74,12 +74,17 @@ namespace Unilacrum.AssetBundle
         {
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
-            w.Write(1); w.Write(textured ? 46L : 10755L); // Built-in Standard or Unlit/Color
-            w.Write(0L); // Keywords
+            bool transparent = material.Opacity < 1;
+            w.Write(1); w.Write(textured || transparent ? 46L : 10755L); // Built-in Standard or Unlit/Color
+            w.Write(transparent ? 1 : 0);
+            if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
+            w.Write(0); // Invalid keywords
             w.Write(4); // Lightmap flags
             w.Write(0); // Instancing and double-sided GI
-            w.Write(-1); // Default queue
-            w.Write(0L); // Tags and disabled passes
+            w.Write(transparent ? 3000 : -1);
+            w.Write(transparent ? 1 : 0);
+            if (transparent) { Text(w, "RenderType"); Text(w, "Transparent"); }
+            w.Write(0); // Disabled passes
             w.Write(material.Textures.Count);
             foreach (var binding in material.Textures)
             {
@@ -88,11 +93,19 @@ namespace Unilacrum.AssetBundle
                 var uv = binding.UVToTexture;
                 w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
             }
-            w.Write(0); w.Write(0); // Ints, floats
+            w.Write(0); // Ints
+            w.Write(transparent ? 4 : 0);
+            if (transparent)
+            {
+                Text(w, "_DstBlend"); w.Write(10f);
+                Text(w, "_Mode"); w.Write(3f);
+                Text(w, "_SrcBlend"); w.Write(1f);
+                Text(w, "_ZWrite"); w.Write(0f);
+            }
             w.Write(1);
             Text(w, "_Color");
             Vector(w, material.BaseColor);
-            w.Write(1f);
+            w.Write(material.Opacity);
             w.Write(0); // Texture stacks
         }
 

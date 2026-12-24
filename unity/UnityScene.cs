@@ -475,6 +475,8 @@ namespace Unilacrum.Unity
             }
             if (!materials.TryGetValue(color.Id, out var material))
             {
+                if (!shader && !UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline)
+                    shader = Shader.Find(color.Opacity < 1 ? "Standard" : "Unlit/Color");
                 if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
                 material = new Material(shader);
                 materials.Add(color.Id, material);
@@ -484,6 +486,16 @@ namespace Unilacrum.Unity
                     throw new NotSupportedException("Shader requires _BaseColor or _Color.");
                 var rgb = color.BaseColor;
                 material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, color.Opacity));
+                if (color.Opacity < 1 && shader.name == "Standard")
+                {
+                    material.SetOverrideTag("RenderType", "Transparent");
+                    material.SetFloat("_Mode", 3);
+                    material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                    material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    material.SetFloat("_ZWrite", 0);
+                    material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                    material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                }
                 foreach (var binding in color.Textures) BindTexture(material, binding);
             }
             return material;
@@ -615,9 +627,8 @@ namespace Unilacrum.Unity
                 result.BindTexture = (material, binding) => result.BindImage(material, binding, images[binding.Id]);
             var meshes = scene.Meshes;
             var materials = scene.Materials;
-            if (!shader && meshes.Count != 0)
-                shader = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline
-                    ? Shader.Find("Universal Render Pipeline/Unlit") : Shader.Find("Unlit/Color");
+            if (!shader && meshes.Count != 0 && UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline)
+                shader = Shader.Find("Universal Render Pipeline/Unlit");
             try
             {
                 foreach (var node in ordered)

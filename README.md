@@ -293,7 +293,7 @@ ufbx の Lambert マテリアルでは、旧方式の 1 は拡散色をそのま
 透明度は `TransparencyFactor` が 0 または 1 のときに `TransparentColor` の赤成分を参照し、
 この値も 1 なら不透明として扱う。2 では明示された `Opacity` が優先される。
 自作 FBX の色とアルファを Unity 6000.0.67f1 で比較した。拡散係数によって RGB が 1 を超える場合も
-値を保持する。シェーダーの透過描画設定は再現しない。
+値を保持する。
 
 `scene.AddMaterial` は各成分が 0〜1 の RGB を受け取る。
 `scene.AddHdrMaterial("bright", new Vector3(2, 0.5f, 0.25f))` は有限かつ非負の RGB を受け取る。
@@ -311,7 +311,10 @@ Unity では `UnityScene.CaptureTexture(scene, binding.Id, readableTexture)` で
 
 `UnityScene.Export(scene, null, Shader.Find("Standard"))` は収録した拡散画像を ID ごとに共有し、
 `ExportResult.Dispose()` で解放する。`bindTexture` を渡すとホスト側の割り当てを優先する。
-Opacity は色のアルファに渡し、透過描画はシェーダー側で設定する。テクスチャや不透明度の YAML 出力は未対応。
+Opacity は色のアルファに渡す。Built-in の Standard では Opacity が 1 未満の場合に
+Transparent モードを設定する。描画キューは 3000、ブレンド係数は One と OneMinusSrcAlpha、
+深度書き込みは無効。URP やカスタムシェーダーの透過設定は呼び出し側で行う。
+テクスチャや不透明度の YAML 出力は未対応。
 
 ufbx は FBX の各 AnimationStack をファイルのフレームレートで評価し、
 ノードのローカル位置・回転・スケール、BlendShape の重み、Renderer の表示カーブを
@@ -940,7 +943,7 @@ dotnet run --project packaging -c Release
 3. 生成したファイルを `room.ulac.bytes` という名前で Assets に置く。原点の空の GameObject に UnilacrumLoader を追加し、Package 欄にその TextAsset を割り当てる。
 4. カメラを (0, 0, -8)、回転を (0, 0, 0) にして再生する。原点の左右に同じメッシュと色を使う四面体が 1 個ずつ配置される。
 
-Built-in では Unlit/Color、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。
+Built-in では不透明色に Unlit/Color、透過色に Standard、URP では Universal Render Pipeline/Unlit を自動検索する。ビルド時のシェーダー除去を避けるには Solid Color Shader 欄に対応するシェーダーを明示する。色の設定先は `_BaseColor` または `_Color`。生成物を取り除くときは ExportResult.Dispose() をメインスレッドで呼ぶ。ローダーは破棄時に自動で呼び出す。
 
 ```csharp
 var scene = new SceneDocument();
@@ -1178,11 +1181,11 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 アセットのパスはルート名から決まり、Root なら `Assets/Root.prefab` でロードできる。
 タグは Untagged、Respawn、Finish、MainCamera、Player、GameController に対応。
 メッシュは三角形、法線、接線、頂点色、UV0〜7、複数サブメッシュに対応する。
-不透明な単色には組み込み Unlit/Color、拡散画像付きには Standard を参照する。
+不透明な単色には組み込み Unlit/Color、透過色や拡散画像付きには Standard を参照する。
 画像は収録済みの RGBA32 を各材質に1枚まで指定できる。UV0 の拡縮とオフセットに対応する。
 スキニングと BlendShape はノード別のメッシュに格納する。4本を超えるボーンのウェイトは
 可変長の16ビット正規化形式にも保存する。1頂点につき最大255本までで、量子化誤差が生じうる。
-外部マテリアル、透過、UV の回転・せん断、アニメーション、Avatar、静的フラグは未対応。
+外部マテリアル、UV の回転・せん断、アニメーション、Avatar、静的フラグは未対応。
 
 ## 開発順と受け入れテスト（計画）
 

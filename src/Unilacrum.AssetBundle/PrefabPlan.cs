@@ -70,8 +70,8 @@ namespace Unilacrum.AssetBundle
             var images = scene.Textures;
             foreach (var material in scene.Materials.Values)
             {
-                if (material.Opacity != 1 || material.Textures.Count > 1)
-                    throw new NotSupportedException("Expected an opaque material with at most one diffuse texture.");
+                if (material.Textures.Count > 1)
+                    throw new NotSupportedException("Expected a material with at most one diffuse texture.");
                 foreach (var binding in material.Textures)
                 {
                     if (binding.Property != "DiffuseColor" || binding.UVToTexture.M12 != 0 || binding.UVToTexture.M21 != 0)
