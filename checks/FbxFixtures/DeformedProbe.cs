@@ -302,6 +302,44 @@ public static class DeformedProbe
         Debug.Log("LIGHTS_OK");
     }
 
+    private static void VerifyMixedRigs()
+    {
+        for (int rig = 0; rig < 3; rig++)
+        for (int variant = 0; variant < 5; variant++)
+        {
+            string name = $"MixedRig{rig}{variant}";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
+            using var input = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(input));
+            var copy = result.Roots.Single();
+            foreach (var root in new[] { original, copy })
+                if (!root.GetComponentInChildren<SkinnedMeshRenderer>(true) ||
+                    (bool)root.GetComponentInChildren<Light>(true) != (variant == 1) ||
+                    (bool)root.GetComponentInChildren<Camera>(true) != (variant == 2))
+                    throw new InvalidDataException(name + " unexpected renderer, light or camera");
+            if (rig == 0)
+            {
+                var expected = original.GetComponent<Animation>();
+                var actual = copy.GetComponent<Animation>();
+                if (!actual || actual.cullingType != expected.cullingType)
+                    throw new InvalidDataException(name + " Legacy culling mismatch");
+                UnityEngine.Object.DestroyImmediate(actual);
+                var attached = UnityScene.AttachLegacyAnimation(copy, new[] { expected.clip });
+                if (attached.cullingType != expected.cullingType)
+                    throw new InvalidDataException(name + " attached Legacy culling mismatch");
+            }
+            else
+            {
+                var expected = original.GetComponent<Animator>();
+                var actual = copy.GetComponent<Animator>();
+                if (!actual || !actual.avatar || !actual.avatar.isValid || actual.avatar.isHuman != (rig == 2) ||
+                    actual.cullingMode != expected.cullingMode || actual.applyRootMotion != expected.applyRootMotion)
+                    throw new InvalidDataException(name + " Animator settings mismatch");
+            }
+        }
+        Debug.Log("MIXED_RIG_OK");
+    }
+
     private static void VerifyAvatars()
     {
         foreach (string model in new[] { "Sample", "Deformed", "Animated", "VisibilityOnlyShape", "VisibilityOnlySkin" })
@@ -1062,6 +1100,7 @@ public static class DeformedProbe
                 TriangleFixture.Compare(name, asset, result.Roots.Single(), m => m.color);
             }
         VerifyAvatars();
+        VerifyMixedRigs();
         VerifyHumanoidSource("SourceSnapshot");
         Debug.Log("HUMAN_SOURCE_OK");
         VerifyHumanoid("Human");

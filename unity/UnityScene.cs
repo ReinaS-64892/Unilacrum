@@ -797,7 +797,6 @@ namespace Unilacrum.Unity
             player.playAutomatically = true;
             if (existing) return player;
             player.cullingType = root.GetComponentInChildren<SkinnedMeshRenderer>(true)
-                && !root.GetComponentInChildren<Light>(true) && !root.GetComponentInChildren<Camera>(true)
                 ? AnimationCullingType.BasedOnRenderers : AnimationCullingType.AlwaysAnimate;
             return player;
         }

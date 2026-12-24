@@ -247,7 +247,7 @@ META
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
     python3 checks/FbxFixtures/constraints.py "$p/Assets"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
-    for name in LegacyRig{0..6}{0..4} CheckAnimated CheckSample CheckLightOnly; do
+    for name in MixedRig{0..2}{0..4} LegacyRig{0..6}{0..4} CheckAnimated CheckSample CheckLightOnly; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/look_at.py "$p/Assets"
@@ -336,6 +336,7 @@ if [[ $backend == ufbx ]]; then
     grep -F "REDUCED_GRIP_OK" "$work/verify.log"
     grep -F HUMANOID_OK "$work/verify.log"
     grep -F AVATARS_OK "$work/verify.log"
+    grep -F MIXED_RIG_OK "$work/verify.log"
     grep -F COLLIDERS_OK "$work/verify.log"
     grep -F VISIBILITY_OK "$work/verify.log"
     grep -F LIGHTS_OK "$work/verify.log"

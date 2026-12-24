@@ -674,8 +674,8 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             var players = new Dictionary<string, List<int>>();
             string rootId = Id(root.Index);
-            bool cull = animation.Legacy && animation.LegacyGeneration != 0 && cameras.Count == 0 &&
-                lights.Count == 0 && result.Nodes.Any(n => n.Deformation != null);
+            bool cull = animation.Legacy && animation.LegacyGeneration != 0 &&
+                result.Nodes.Any(n => n.Deformation != null);
             if (animation.Legacy)
             {
                 foreach (var n in result.Nodes)

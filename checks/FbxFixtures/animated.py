@@ -862,3 +862,48 @@ legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
 legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)
 light_only = directory / "CheckLightOnly.fbx"
 light_only.write_text(replace_once(light_only.read_text(), '    C: "OO",98765,4\n', ''))
+
+# Keep a skinned renderer while toggling camera and light import on all rig types.
+for i, model in enumerate(("Animated", "Animated", "Human")):
+    base = (directory / f"{model}.fbx").read_text()
+    marker = "}\nConnections:  {\n"
+    if i == 2:
+        base = base.replace('    ObjectType: "Geometry" {\n        Count: 1', '    ObjectType: "Deformer" {\n        Count: 2\n    }\n    ObjectType: "Geometry" {\n        Count: 2')
+        base = replace_once(base, "    Count: 46\n", "    Count: 49\n")
+        skin = (directory / "Deformed.fbx").read_text()
+        shape = skin[skin.index("    Geometry: 930,"):skin.index(marker)]
+        base = base.replace(marker, shape + marker + '    C: "OO",931,98765\n    C: "OO",932,931\n    C: "OO",930,932\n')
+    for j, kind in enumerate(("", "Light", "Camera", "Light", "Camera")):
+        name = f"MixedRig{i}{j}"
+        text = base
+        if kind:
+            extra = f'''    Model: 710, "Model::Optic", "{kind}" {{
+        Version: 232
+        Properties70:  {{
+            P: "DefaultAttributeIndex", "int", "Integer", "",0
+        }}
+    }}
+    NodeAttribute: 711, "NodeAttribute::Optic", "{kind}" {{
+        TypeFlags: "{kind}"
+    }}
+'''
+            total, models, attributes = (49, 23, 21) if i == 2 else (25, 4, 2)
+            text = replace_once(base, f"    Count: {total}\n", f"    Count: {total+2}\n")
+            for category, count in (("Model", models), ("NodeAttribute", attributes)):
+                key = f'    ObjectType: "{category}" {{\n        Count: '
+                text = replace_once(text, key + str(count), key + str(count + 1))
+            text = text.replace(marker, extra + marker + '    C: "OO",710,1\n    C: "OO",711,710\n')
+        (directory / f"{name}.fbx").write_text(text)
+        meta = (directory / "Human.fbx.meta").read_text() if i == 2 else f"""fileFormatVersion: 2
+guid: aa1206b410664937ae11077735999fff
+ModelImporter:
+  serializedVersion: 22200
+  animationType: {i+1}
+  avatarSetup: 1
+  importAnimation: 1
+"""
+        meta = meta.replace("aa1206b410664937ae11077735999fff", f"8bdc{i:026d}{j:02d}")
+        (directory / f"{name}.fbx.meta").write_text(meta + f"""  meshes:
+    importLights: {int(j < 3)}
+    importCameras: {int(j < 3)}
+""")
