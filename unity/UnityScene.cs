@@ -20,6 +20,39 @@ namespace Unilacrum.Unity
         private readonly Dictionary<string, Mesh> meshes = new();
         private readonly List<UnityEngine.Object> avatars = new();
 
+        private readonly Dictionary<Animation, SceneLegacyPlayer> legacyPlayers = new();
+
+        internal void AddLegacyPlayer(GameObject owner, SceneLegacyPlayer settings)
+        {
+            var player = owner.AddComponent<Animation>();
+            player.playAutomatically = true;
+            player.cullingType = settings.BasedOnRenderers
+                ? AnimationCullingType.BasedOnRenderers : AnimationCullingType.AlwaysAnimate;
+            legacyPlayers.Add(player, settings);
+        }
+
+        /// <summary>Bind caller-owned clips in SceneDocument.Animations order, including same-name clips on different nodes.</summary>
+        public void BindLegacyClips(IReadOnlyList<AnimationClip> clips)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
+            if (clips == null || clips.Count != Animations.Count)
+                throw new ArgumentException("Expected one entry per scene animation.", nameof(clips));
+            foreach (var pair in legacyPlayers)
+            {
+                if (!pair.Key || pair.Key.GetClipCount() != 0)
+                    throw new InvalidOperationException("Expected an empty Legacy player.");
+                foreach (int i in pair.Value.Clips)
+                    if (!clips[i] || !clips[i].legacy || clips[i].name != Animations[i].Name)
+                        throw new ArgumentException($"Invalid Legacy clip at index {i}.", nameof(clips));
+            }
+            foreach (var pair in legacyPlayers)
+            {
+                var indices = pair.Value.Clips;
+                foreach (int i in indices) pair.Key.AddClip(clips[i], clips[i].name);
+                if (indices.Count != 0) pair.Key.clip = clips[indices[0]];
+            }
+        }
+
         internal void AttachHumanoid(GameObject root, SceneHumanoidAvatar rig)
         {
             static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
@@ -755,13 +788,16 @@ namespace Unilacrum.Unity
             if (clips == null || clips.Count == 0 || clips.Any(c => !c || !c.legacy) ||
                 clips.Select(c => c.name).Distinct(StringComparer.Ordinal).Count() != clips.Count)
                 throw new ArgumentException("Expected uniquely named Legacy clips.", nameof(clips));
-            if (root.GetComponent<Animation>() || root.GetComponent<Animator>())
+            var existing = root.GetComponent<Animation>();
+            if (existing && existing.GetClipCount() != 0 || root.GetComponent<Animator>())
                 throw new InvalidOperationException("The root already has an animation component.");
-            var player = root.AddComponent<Animation>();
+            var player = existing ? existing : root.AddComponent<Animation>();
             foreach (var clip in clips) player.AddClip(clip, clip.name);
             player.clip = clips[0];
             player.playAutomatically = true;
-            player.cullingType = root.GetComponentInChildren<Renderer>(true)
+            if (existing) return player;
+            player.cullingType = root.GetComponentInChildren<SkinnedMeshRenderer>(true)
+                && !root.GetComponentInChildren<Light>(true) && !root.GetComponentInChildren<Camera>(true)
                 ? AnimationCullingType.BasedOnRenderers : AnimationCullingType.AlwaysAnimate;
             return player;
         }
@@ -958,6 +994,7 @@ namespace Unilacrum.Unity
                         group.SetLODs(levels);
                         group.RecalculateBounds();
                     }
+                    if (node.LegacyPlayer is { } player) result.AddLegacyPlayer(map[node.Id], player);
                     if (node.GenericAvatar is { } rig) result.AttachAvatar(map[node.Id], rig);
                     if (node.HumanoidAvatar is { } human) result.AttachHumanoid(map[node.Id], human);
                 }
