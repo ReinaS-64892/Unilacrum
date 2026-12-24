@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Unity.Collections;
 using N = System.Numerics;
+using Anim = UnityEngine.Animations;
 
 namespace Unilacrum.Unity
 {
@@ -15,6 +16,7 @@ namespace Unilacrum.Unity
         public IReadOnlyDictionary<string, GameObject> IdMap { get; }
         public IReadOnlyList<SceneAnimation> Animations { get; }
 
+        private MaterialPropertyBlock materialBlock;
         private readonly Dictionary<string, Mesh> meshes = new();
         private readonly List<UnityEngine.Object> avatars = new();
 
@@ -68,6 +70,14 @@ namespace Unilacrum.Unity
         }
 
         private readonly List<Mesh> deformedMeshes = new();
+        private readonly List<Mesh> discardAfterSetup = new();
+
+        internal void FinishMeshes()
+        {
+            // Cloning, skin data and collider creation require CPU access during setup.
+            foreach (var mesh in discardAfterSetup) mesh.UploadMeshData(true);
+            discardAfterSetup.Clear();
+        }
         private readonly Dictionary<string, Material> materials = new();
         private bool disposed;
 
@@ -75,22 +85,7 @@ namespace Unilacrum.Unity
         public AnimationEvent[] CreateAnimationEvents(SceneAnimation clip)
         {
             if (disposed) throw new ObjectDisposedException(nameof(ExportResult));
-            if (clip == null) throw new ArgumentNullException(nameof(clip));
-            return clip.Events.Select(e =>
-            {
-                UnityEngine.Object value = null;
-                if (e.ObjectParameter is { } reference)
-                {
-                    value = ResolveResource?.Invoke(reference);
-                    if (!value) throw new InvalidOperationException("Unresolved animation event object.");
-                }
-                return new AnimationEvent
-                {
-                    time = (float)e.Time, functionName = e.FunctionName, stringParameter = e.StringParameter,
-                    floatParameter = e.FloatParameter, intParameter = e.IntParameter, objectReferenceParameter = value,
-                    messageOptions = e.DontRequireReceiver ? SendMessageOptions.DontRequireReceiver : SendMessageOptions.RequireReceiver
-                };
-            }).ToArray();
+            return UnityScene.CreateAnimationEvents(clip, ResolveResource);
         }
 
         private readonly Dictionary<string, Pose> motionOrigins = new();
@@ -105,7 +100,7 @@ namespace Unilacrum.Unity
                 }
         }
 
-        private static Pose Compose(Pose a, Pose b) =>
+        internal static Pose Compose(Pose a, Pose b) =>
             new Pose(a.position + a.rotation * b.position, (a.rotation * b.rotation).normalized);
 
         private static Pose Invert(Pose pose)
@@ -115,7 +110,7 @@ namespace Unilacrum.Unity
         }
 
         // Compose whole cycles by squaring so a seek never iterates over elapsed frames.
-        private static Pose Repeat(Pose delta, long count)
+        internal static Pose Repeat(Pose delta, long count)
         {
             if (count < 0) delta = Invert(delta);
             var result = Pose.identity;
@@ -273,14 +268,21 @@ namespace Unilacrum.Unity
                 visibility.Add((renderer, Correct(clip.Sample(track, time), track.Samples) != 0));
             }
 
-            var channels = new List<(Component Target, AnimatedProperty Property, float Value)>();
+            var channels = new List<(Component Target, AnimatedProperty Property, int Source, float Value)>();
             foreach (var track in clip.Properties)
             {
                 var obj = Resolve(track.NodeId);
-                Component target = track.TargetsLight ? (Component)obj.GetComponent<Light>() : obj.GetComponent<Camera>();
+                // ModelImporter leaves these bindings on MeshRenderer even on
+                // skinned nodes. Sampling such a clip doesn't change their block.
+                if (track.MaterialSlot >= 0 && obj.GetComponent<SkinnedMeshRenderer>()) continue;
+                Component target = track.MaterialSlot >= 0 ? (Component)obj.GetComponent<MeshRenderer>()
+                    : track.ConstraintIndex >= 0 ? ConstraintTargets[(track.NodeId, track.ConstraintIndex)]
+                    : track.Property == AnimatedProperty.LookAtRoll
+                    ? (Component)obj.GetComponent<Anim.LookAtConstraint>()
+                    : track.TargetsLight ? (Component)obj.GetComponent<Light>() : obj.GetComponent<Camera>();
                 if (!target) throw new InvalidOperationException($"Missing {track.Property} target '{track.NodeId}'.");
                 float value = Correct(clip.Sample(track, time), track.Samples);
-                channels.Add((target, track.Property, value));
+                channels.Add((target, track.Property, track.SourceIndex, value));
             }
 
             foreach (var (target, position, rotation, scale) in transforms)
@@ -290,9 +292,22 @@ namespace Unilacrum.Unity
                 target.localScale = scale;
             }
             foreach (var (target, enabled) in visibility) target.enabled = enabled;
-            foreach (var (component, property, value) in channels)
+            foreach (var (component, property, source, value) in channels)
             {
-                if (component is Light light)
+                if (component is Renderer renderer)
+                {
+                    materialBlock ??= new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(materialBlock);
+                    bool emission = property >= AnimatedProperty.EmissionRed;
+                    string key = emission ? "_EmissionColor" : "_Color";
+                    var color = materialBlock.GetColor(key);
+                    color[property - (emission ? AnimatedProperty.EmissionRed : AnimatedProperty.MaterialRed)] = value;
+                    materialBlock.SetColor(key, color);
+                    renderer.SetPropertyBlock(materialBlock);
+                }
+                else if (component is Anim.LookAtConstraint aim) aim.roll = value;
+                else if (component is Anim.IConstraint constraint) ApplyConstraint(constraint, property, source, value);
+                else if (component is Light light)
                 {
                     switch (property)
                     {
@@ -333,6 +348,46 @@ namespace Unilacrum.Unity
             foreach (var (renderer, index, weight) in weights) renderer.SetBlendShapeWeight(index, weight);
         }
 
+        internal readonly Dictionary<(string, int), Component> ConstraintTargets = new();
+
+        private static void ApplyConstraint(Anim.IConstraint constraint, AnimatedProperty property, int source, float value)
+        {
+            if (property == AnimatedProperty.ConstraintWeight)
+            {
+                constraint.weight = value;
+                return;
+            }
+            if (property == AnimatedProperty.ConstraintSourceWeight)
+            {
+                var item = constraint.GetSource(source);
+                item.weight = value;
+                constraint.SetSource(source, item);
+                return;
+            }
+            Vector3 Set(Vector3 vector)
+            {
+                vector[((int)property - (int)AnimatedProperty.TranslationOffsetX) % 3] = value;
+                return vector;
+            }
+            switch (constraint)
+            {
+                case Anim.PositionConstraint p: p.translationOffset = Set(p.translationOffset); break;
+                case Anim.RotationConstraint r: r.rotationOffset = Set(r.rotationOffset); break;
+                case Anim.ScaleConstraint s: s.scaleOffset = Set(s.scaleOffset); break;
+                case Anim.ParentConstraint parent:
+                    if (property <= AnimatedProperty.TranslationOffsetZ)
+                        parent.SetTranslationOffset(source, Set(parent.GetTranslationOffset(source)));
+                    else parent.SetRotationOffset(source, Set(parent.GetRotationOffset(source)));
+                    break;
+                case Anim.AimConstraint a:
+                    if (property <= AnimatedProperty.RotationOffsetZ) a.rotationOffset = Set(a.rotationOffset);
+                    else if (property <= AnimatedProperty.AimVectorZ) a.aimVector = Set(a.aimVector);
+                    else if (property <= AnimatedProperty.UpVectorZ) a.upVector = Set(a.upVector);
+                    else a.worldUpVector = Set(a.worldUpVector);
+                    break;
+            }
+        }
+
         internal void Attach(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors, Shader shader, bool enabled)
         {
             var mesh = GetMesh(source);
@@ -350,7 +405,8 @@ namespace Unilacrum.Unity
                 throw new NotSupportedException("Mesh.AddBlendShapeFrame cannot distinguish duplicate channel names. Use standalone bundle export.");
             var mesh = UnityEngine.Object.Instantiate(GetMesh(source));
             deformedMeshes.Add(mesh);
-            mesh.name = source.Id;
+            if (!source.IsReadable) discardAfterSetup.Add(mesh);
+            mesh.name = source.Name;
             if (deformation.Bones.Count != 0)
             {
                 mesh.bindposes = deformation.Bones.Select(bone => ToUnityMatrix(bone.BindPose)).ToArray();
@@ -391,8 +447,17 @@ namespace Unilacrum.Unity
             }
             if (deformation.RootBoneId is { } root) renderer.rootBone = IdMap[root].transform;
             for (int i = 0; i < shapeWeights.Count; i++) renderer.SetBlendShapeWeight(i, shapeWeights[i]);
-            // Generated meshes have no imported skinned bounds. Track the deformed bounds at runtime.
-            renderer.updateWhenOffscreen = true;
+            if (deformation.Renderer is { } settings)
+            {
+                static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+                static Bounds Box(SceneBounds b) => new Bounds(V(b.Center), V(b.Extents) * 2);
+                mesh.bounds = Box(settings.MeshBounds);
+                renderer.quality = (SkinQuality)settings.Quality;
+                renderer.skinnedMotionVectors = settings.SkinnedMotionVectors;
+                renderer.updateWhenOffscreen = settings.UpdateWhenOffscreen;
+                renderer.localBounds = Box(settings.LocalBounds);
+            }
+            else renderer.updateWhenOffscreen = true;
         }
 
         // The Unity constructor takes columns, so pass each row of the numerics matrix as a column.
@@ -411,8 +476,9 @@ namespace Unilacrum.Unity
             {
                 mesh = new Mesh();
                 meshes.Add(source.Id, mesh);
-                mesh.name = source.Id;
-                if (source.Vertices.Count > 65535)
+                mesh.name = source.Name;
+                if (!source.IsReadable) discardAfterSetup.Add(mesh);
+                if (source.Uses32BitIndices)
                     mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 var positions = new Vector3[source.Vertices.Count];
                 for (int i = 0; i < positions.Length; i++)
@@ -427,12 +493,22 @@ namespace Unilacrum.Unity
                 for (int i = 0; i < mesh.subMeshCount; i++)
                 {
                     int count = source.SubMeshIndexCounts[i];
-                    if (count != 0) mesh.SetTriangles(triangles, start, count, i, calculateBounds: false);
+                    if (source.QuadSubMeshes.Contains(i))
+                    {
+                        var quads = new int[count / 6 * 4];
+                        for (int j = start, k = 0; j < start + count; j += 6, k += 4)
+                        {
+                            Array.Copy(triangles, j, quads, k, 3);
+                            quads[k + 3] = triangles[j + 5];
+                        }
+                        mesh.SetIndices(quads, MeshTopology.Quads, i, calculateBounds: false);
+                    }
+                    else if (count != 0) mesh.SetTriangles(triangles, start, count, i, calculateBounds: false);
                     start += count;
                 }
                 if (source.Normals.Count != 0)
                     mesh.normals = source.Normals.Select(v => new Vector3(v.X, v.Y, v.Z)).ToArray();
-                else
+                else if (positions.Length != 0)
                     mesh.RecalculateNormals();
                 if (source.Tangents.Count != 0)
                     mesh.tangents = source.Tangents.Select(v => new Vector4(v.X, v.Y, v.Z, v.W)).ToArray();
@@ -486,7 +562,7 @@ namespace Unilacrum.Unity
             if (!materials.TryGetValue(color.Id, out var material))
             {
                 if (!shader && !UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline)
-                    shader = Shader.Find(color.Opacity < 1 || color.EmissionColor != null || color.Smoothness.HasValue ? "Standard" : "Unlit/Color");
+                    shader = Shader.Find(color.IsTransparent || color.EmissionColor != null || color.Smoothness.HasValue ? "Standard" : "Unlit/Color");
                 if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
                 material = new Material(shader);
                 materials.Add(color.Id, material);
@@ -521,7 +597,7 @@ namespace Unilacrum.Unity
                         _ => MaterialGlobalIlluminationFlags.EmissiveIsBlack
                     };
                 }
-                if (color.Opacity < 1 && shader.name == "Standard")
+                if (color.IsTransparent && shader.name == "Standard")
                 {
                     material.SetOverrideTag("RenderType", "Transparent");
                     material.SetFloat("_Mode", 3);
@@ -579,6 +655,99 @@ namespace Unilacrum.Unity
     // Call from the Unity main thread during play. Dispose the result when removing the scene.
     public static partial class UnityScene
     {
+        /// <summary>Creates event data without dispatching messages.</summary>
+        public static AnimationEvent[] CreateAnimationEvents(SceneAnimation clip,
+            Func<ResourceReference, UnityEngine.Object> resolveResource = null)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            return clip.Events.Select(e =>
+            {
+                UnityEngine.Object value = null;
+                if (e.ObjectParameter is { } reference)
+                {
+                    value = resolveResource?.Invoke(reference);
+                    if (!value) throw new InvalidOperationException("Unresolved animation event object.");
+                }
+                return new AnimationEvent
+                {
+                    time = (float)e.Time, functionName = e.FunctionName, stringParameter = e.StringParameter,
+                    floatParameter = e.FloatParameter, intParameter = e.IntParameter, objectReferenceParameter = value,
+                    messageOptions = e.DontRequireReceiver ? SendMessageOptions.DontRequireReceiver : SendMessageOptions.RequireReceiver
+                };
+            }).ToArray();
+        }
+
+        private static Component AttachConstraint(GameObject obj, SceneConstraint data,
+            IReadOnlyDictionary<string, GameObject> map)
+        {
+            static Vector3 V(N.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+            var rest = V(data.AtRest);
+            var offset = V(data.Offset);
+            var axes = (Anim.Axis)data.Axes;
+            Anim.IConstraint constraint;
+            switch (data.Kind)
+            {
+                case ConstraintKind.Position:
+                    var position = obj.AddComponent<Anim.PositionConstraint>();
+                    position.translationAxis = axes;
+                    position.translationAtRest = rest;
+                    position.translationOffset = offset;
+                    constraint = position;
+                    break;
+                case ConstraintKind.Rotation:
+                    var rotation = obj.AddComponent<Anim.RotationConstraint>();
+                    rotation.rotationAxis = axes;
+                    rotation.rotationAtRest = rest;
+                    rotation.rotationOffset = offset;
+                    constraint = rotation;
+                    break;
+                case ConstraintKind.Scale:
+                    var scale = obj.AddComponent<Anim.ScaleConstraint>();
+                    scale.scalingAxis = axes;
+                    scale.scaleAtRest = rest;
+                    scale.scaleOffset = offset;
+                    constraint = scale;
+                    break;
+                case ConstraintKind.Parent:
+                    var parent = obj.AddComponent<Anim.ParentConstraint>();
+                    parent.translationAxis = axes;
+                    parent.translationAtRest = rest;
+                    parent.rotationAxis = (Anim.Axis)data.Parent.RotationAxes;
+                    parent.rotationAtRest = V(data.Parent.RotationAtRest);
+                    constraint = parent;
+                    break;
+                case ConstraintKind.Aim:
+                    var aim = obj.AddComponent<Anim.AimConstraint>();
+                    aim.rotationAxis = axes;
+                    aim.rotationAtRest = rest;
+                    aim.rotationOffset = offset;
+                    aim.aimVector = V(data.Aim.Direction);
+                    aim.upVector = V(data.Aim.Up);
+                    aim.worldUpVector = V(data.Aim.WorldUp);
+                    aim.worldUpType = (Anim.AimConstraint.WorldUpType)data.Aim.WorldUpType;
+                    if (data.Aim.WorldUpId.Length != 0) aim.worldUpObject = map[data.Aim.WorldUpId].transform;
+                    constraint = aim;
+                    break;
+                default: throw new InvalidOperationException("Unknown transform constraint.");
+            }
+            foreach (var source in data.Sources)
+                constraint.AddSource(new Anim.ConstraintSource
+                    { sourceTransform = map[source.NodeId].transform, weight = source.Weight });
+            if (constraint is Anim.ParentConstraint parents)
+            {
+                for (int i = 0; i < data.Parent.Offsets.Count; i++)
+                {
+                    var (translation, rotation) = data.Parent.Offsets[i];
+                    parents.SetTranslationOffset(i, V(translation));
+                    parents.SetRotationOffset(i, V(rotation));
+                }
+            }
+            constraint.weight = data.Weight;
+            constraint.locked = true;
+            constraint.constraintActive = data.Active;
+            return (Component)constraint;
+        }
+
         public static AnimationCurve CreateAnimatorCurve(AnimatorCurve curve)
         {
             if (curve == null) throw new ArgumentNullException(nameof(curve));
@@ -733,9 +902,48 @@ namespace Unilacrum.Unity
                             shader, deformation, node.RendererEnabled);
                 foreach (var node in ordered)
                 {
+                    for (int i = 0; i < node.Constraints.Count; i++)
+                        result.ConstraintTargets.Add((node.Id, i), AttachConstraint(map[node.Id], node.Constraints[i], map));
+                    if (node.LookAt is { } aim)
+                    {
+                        var constraint = map[node.Id].AddComponent<Anim.LookAtConstraint>();
+                        constraint.AddSource(new Anim.ConstraintSource
+                            { sourceTransform = map[aim.TargetId].transform, weight = 1 });
+                        constraint.weight = 1;
+                        constraint.roll = aim.Roll;
+                        if (aim.UpId.Length != 0)
+                        {
+                            constraint.worldUpObject = map[aim.UpId].transform;
+                            constraint.useUpObject = true;
+                        }
+                        constraint.locked = true;
+                        constraint.constraintActive = true;
+                    }
+                    if (node.Lods.Count != 0)
+                    {
+                        var group = map[node.Id].AddComponent<LODGroup>();
+                        var levels = new LOD[node.Lods.Count];
+                        for (int i = 0; i < levels.Length; i++)
+                        {
+                            var level = node.Lods[i];
+                            float height = Mathf.Clamp01(level.ScreenRelativeTransitionHeight);
+                            // The FBX importer can append 0.01 after a smaller threshold.
+                            // SetLODs requires strict descent. Keep the source value in the package.
+                            if (i > 0 && height >= levels[i - 1].screenRelativeTransitionHeight)
+                            {
+                                float previous = levels[i - 1].screenRelativeTransitionHeight;
+                                if (previous <= 0) throw new System.IO.InvalidDataException("Cannot add a level below zero.");
+                                height = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(previous) - 1);
+                            }
+                            levels[i] = new LOD(height, level.RendererIds.Select(id => map[id].GetComponent<Renderer>()).ToArray());
+                        }
+                        group.SetLODs(levels);
+                        group.RecalculateBounds();
+                    }
                     if (node.GenericAvatar is { } rig) result.AttachAvatar(map[node.Id], rig);
                     if (node.HumanoidAvatar is { } human) result.AttachHumanoid(map[node.Id], human);
                 }
+                result.FinishMeshes();
                 result.CaptureMotionOrigins();
                 return result;
             }

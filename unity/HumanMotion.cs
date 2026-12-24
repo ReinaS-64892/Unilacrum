@@ -170,6 +170,29 @@ namespace Unilacrum.Unity
             return new SceneHumanMotion(names, samples);
         }
 
+        /// <summary>Seeks from a fixed world-space origin, scaling displacement for the target Avatar.</summary>
+        public static void ApplyPlayback(ExportResult target, string rootId, SceneAnimation clip,
+            double elapsed, Pose origin)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            var animator = GetAnimator(target, rootId);
+            var (time, cycles) = clip.PlaybackTime(elapsed);
+            Pose Root(double t)
+            {
+                var sample = clip.SampleHumanRoot(t);
+                var p = sample.Position;
+                var q = sample.Rotation;
+                return new Pose(new Vector3(p.X, p.Y, p.Z) * animator.humanScale,
+                    new Quaternion(q.X, q.Y, q.Z, q.W));
+            }
+            var delta = Root(time);
+            if (cycles != 0)
+                delta = ExportResult.Compose(ExportResult.Repeat(Root(clip.Duration), cycles), delta);
+            var world = ExportResult.Compose(origin, delta);
+            Apply(target, rootId, clip, time);
+            animator.transform.SetPositionAndRotation(world.position, world.rotation);
+        }
+
         /// <summary>Applies the stored pose to a target Avatar using its own proportions and limits.</summary>
         public static void Apply(ExportResult target, string rootId, SceneAnimation clip, double time)
         {
