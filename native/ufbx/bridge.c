@@ -42,6 +42,36 @@ static void write_vec3(float *out, ufbx_vec3 value)
     out[2] = (float)value.z;
 }
 
+// After capturing the initial pose, clips use model values for unkeyed
+// translation and scale axes. Keep the Euler curve defaults for rotation.
+UL_API void UL_CALL ul_prepare_animation(ufbx_scene *scene)
+{
+    for (size_t i = 0; i < scene->anim_stacks.count; i++) {
+        ufbx_anim_stack *stack = scene->anim_stacks.data[i];
+        if (stack->layers.count != 1) continue;
+        ufbx_anim_prop_list props = stack->layers.data[0]->anim_props;
+        for (size_t j = 0; j < props.count; j++) {
+            const ufbx_anim_prop *p = &props.data[j];
+            if (p->element->type != UFBX_ELEMENT_NODE) continue;
+            bool scale = !strcmp(p->prop_name.data, UFBX_Lcl_Scaling);
+            if (!scale && strcmp(p->prop_name.data, UFBX_Lcl_Translation)) continue;
+            ufbx_anim_value *v = p->anim_value;
+            if (!v) continue;
+            // A shared curve node can have different defaults on each destination.
+            ufbx_connection_list outputs = v->element.connections_src;
+            size_t targets = 0;
+            for (size_t k = 0; k < outputs.count; k++)
+                if (outputs.data[k].dst->type == UFBX_ELEMENT_NODE) targets++;
+            if (targets != 1) continue;
+            ufbx_vec3 rest = ufbx_find_vec3(&p->element->props, p->prop_name.data,
+                scale ? (ufbx_vec3){{1,1,1}} : ufbx_zero_vec3);
+            for (size_t axis = 0; axis < 3; axis++)
+                if (!v->curves[axis] || !v->curves[axis]->keyframes.count)
+                    v->default_value.v[axis] = rest.v[axis];
+        }
+    }
+}
+
 static void *load_scene(const void *bytes, size_t length, char *error, size_t errorCapacity, bool retain_dom)
 {
     if (error && errorCapacity) error[0] = '\0';
@@ -244,7 +274,14 @@ UL_API const char *UL_CALL ul_node(void *handle, int index, int *info, float *tr
     info[2] = slots;
     info[3] = node->is_root;
 
-    const ufbx_transform *transform = &node->local_transform;
+    const ufbx_scene *scene = handle;
+    ufbx_transform initial = node->local_transform;
+    if (scene->anim_stacks.count) {
+        const ufbx_anim_stack *stack = scene->anim_stacks.data[0];
+        if (stack->layers.count == 1 && ufbx_find_anim_props(stack->layers.data[0], &node->element).count)
+            initial = ufbx_evaluate_transform(stack->anim, node, 0.0);
+    }
+    const ufbx_transform *transform = &initial;
     write_vec3(trs, transform->translation);
     trs[3] = (float)transform->rotation.x;
     trs[4] = (float)transform->rotation.y;

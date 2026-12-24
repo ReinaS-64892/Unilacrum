@@ -898,8 +898,16 @@ for i in range(8):
     (directory / f"Bound{i}.fbx").write_text(text)
 
 for i, target in enumerate((2, 3, 4)):
-    data = animate(source, 15, [("T", {"X": 0, "Y": target * 100, "Z": 0}, "X", 500, target, "Lcl Translation")])
+    data = animate(source, 15, [("T", {"X": 0, "Y": 777, "Z": -50}, "X", 500, target, "Lcl Translation")])
     (directory / f"BoundMove{i}.fbx").write_text(data)
+
+# Unkeyed position and scale axes differ between the initial pose and playback.
+data = animate(source, 15, [
+    ("T", {"X": 0, "Y": 777, "Z": -50}, "X", 500, 3, "Lcl Translation"),
+    ("S", {"X": 1, "Y": 3, "Z": 2}, "X", 1.5, 3, "Lcl Scaling"),
+    ("R", {"X": 40, "Y": 25, "Z": 0}, "Z", 45, 3, "Lcl Rotation"),
+])
+(directory / "BoundMove3.fbx").write_text(data)
 
 # Whole takes use the importer wrap mode. Slices have independent modes.
 for mode in (0, 1, 2, 4, 8):

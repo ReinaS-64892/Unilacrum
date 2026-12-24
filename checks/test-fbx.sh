@@ -255,7 +255,7 @@ META
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/look_at.py "$p/Assets"
-    for name in OldClip{0,1,2,4,8} OldSplit{1,2} Bound{0..7} BoundMove{0..2} Aimed{0..8} Follow{0..21} MotionFollow{0..8} CustomMotion{0..12} MaterialMotion{0..8} OneMat{0..23} MultiMotion{0..15}; do
+    for name in OldClip{0,1,2,4,8} OldSplit{1,2} Bound{0..7} BoundMove{0..3} Aimed{0..8} Follow{0..21} MotionFollow{0..8} CustomMotion{0..12} MaterialMotion{0..8} OneMat{0..23} MultiMotion{0..15}; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/node_names.py "$p/Assets"

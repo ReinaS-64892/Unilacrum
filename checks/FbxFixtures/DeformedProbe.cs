@@ -1073,7 +1073,7 @@ public static class DeformedProbe
             "Signals", "SkinPair00", "FlexInbetween", "FlexLaterSplit", "FlexQuad300", "SkinOverlap",
             "Weights6_0", "SkinRigid" };
         foreach (string name in models.Concat(Enumerable.Range(0, 8).Select(i => "Bound" + i))
-            .Concat(Enumerable.Range(0, 3).Select(i => "BoundMove" + i)))
+            .Concat(Enumerable.Range(0, 4).Select(i => "BoundMove" + i)))
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
             var original = asset.GetComponentInChildren<SkinnedMeshRenderer>(true);
@@ -1088,6 +1088,34 @@ public static class DeformedProbe
             CheckVector(original.sharedMesh.bounds.extents, copy.sharedMesh.bounds.extents, name + " mesh extents");
             CheckVector(original.localBounds.center, copy.localBounds.center, name + " renderer center");
             CheckVector(original.localBounds.extents, copy.localBounds.extents, name + " renderer extents");
+            if (name.StartsWith("BoundMove", StringComparison.Ordinal))
+            {
+                var clip = AssetDatabase.LoadAllAssetsAtPath($"Assets/{name}.fbx").OfType<AnimationClip>()
+                    .Single(c => !c.name.StartsWith("__preview__", StringComparison.Ordinal));
+                var source = UnityEngine.Object.Instantiate(asset);
+                try
+                {
+                    var targets = result.Roots.Single().GetComponentsInChildren<Transform>().ToDictionary(n => n.name);
+                    void Compare()
+                    {
+                        foreach (var child in source.GetComponentsInChildren<Transform>().Skip(1))
+                        {
+                            var target = targets[child.name];
+                            CheckVector(child.localPosition, target.localPosition, name + " " + child.name);
+                            CheckVector(child.localScale, target.localScale, name + " scale");
+                            CheckBoneRotation(child.localRotation, target.localRotation, name + " rotation");
+                        }
+                    }
+                    Compare();
+                    foreach (var t in new[] { 0f, .5f, 1f })
+                    {
+                        clip.SampleAnimation(source, t);
+                        result.SampleAnimation(scene.Animations.Single(), t);
+                        Compare();
+                    }
+                }
+                finally { UnityEngine.Object.DestroyImmediate(source); }
+            }
             if (name != "Deformed") continue;
 
             copy.quality = SkinQuality.Bone2;

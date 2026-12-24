@@ -153,6 +153,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
                 nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);
             }
+            ul_prepare_animation(scene);
             if (Setting("optimizeBones") == "0")
             {
                 var declarations = new int[nodes.Length];
