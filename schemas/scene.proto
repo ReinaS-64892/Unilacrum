@@ -60,6 +60,14 @@ message Animation {
   float cycle_offset = 17; // Normalized phase, in cycles.
   AdditiveReference additive_reference = 18; // 1.32. Absent when Additive Reference Pose is disabled.
   HumanMotion human_motion = 19; // 1.33. Portable Humanoid poses on the clip grid.
+  // 1.55. Public Editor float bindings after model import, in clip-local seconds.
+  repeated BoundCurve imported_curves = 20;
+  message BoundCurve {
+    string path = 1;
+    string component_type = 2;
+    AnimatorCurve curve = 3; // name is the property, tangent_mode as in HumanMotion.
+    bool discrete = 4;
+  }
   message HumanMotion {
     repeated string muscle_names = 1;
     // 1.34. Optional body-relative XYZ + XYZW per goal, in frame order.
@@ -68,6 +76,9 @@ message Animation {
     // 1.35. Original root Animator bindings. For these keys tangent_mode packs
     // broken in bit 0, left mode in bits 1..8, and right mode in bits 9..16.
     repeated AnimatorCurve source_curves = 4;
+    // 1.56. Optional root displacement from the starting pose, XYZ in human-scale
+    // units and XYZW per sample. Body poses are local to the moving root.
+    repeated float root_motion = 5;
     repeated float samples = 2; // Each frame: normalized body XYZ, rotation XYZW, then one value per name.
   }
   message AdditiveReference {
@@ -83,6 +94,8 @@ message Animation {
     bool keep_original_position_xz = 6;
     float rotation_offset = 7;
     float height_offset = 8;
+    bool mirror = 9; // 1.57. Mirror Humanoid playback.
+    bool height_from_feet = 10; // 1.57. Project height from the lower foot.
   }
   message Motion {
     string root_id = 1;
@@ -131,7 +144,10 @@ message Animation {
 
   message PropertyTrack {
     string node_id = 1;
-    uint32 property = 2; // AnimatedProperty
+    optional int32 constraint_index = 6; // 1.51. Index in Node.constraints.
+    optional int32 source_index = 7; // Index in TransformConstraint.sources.
+    optional int32 material_slot = 8; // 1.52. Original slot for a renderer material curve.
+    uint32 property = 2; // AnimatedProperty (1.48 adds LookAtRoll = 17).
     repeated float samples = 3;
     repeated int32 frames = 4; // 1.20. Ordered sample grid indices for Hermite keys.
     repeated float slopes = 5; // Units per second. Empty together with frames for dense linear samples.
@@ -163,7 +179,22 @@ message PrefabInstance {
   sint64 hierarchy_link = 4;
   optional uint32 sibling_index = 5;
 }
+message Lod {
+  float height = 1; // Screen-relative transition height.
+  repeated string renderer_ids = 2; // Node IDs with embedded renderers.
+}
+
+// 1.48. Single-source, full-weight look-at constraint.
+message LookAt {
+  string target_id = 1;
+  string up_id = 2; // Empty for roll-based orientation.
+  float roll = 3;
+}
+
 message Node {
+  repeated TransformConstraint constraints = 31;
+  LookAt look_at = 30;
+  repeated Lod lods = 29; // 1.46. Ordered from highest detail to lowest.
   string id = 1;
   string name = 2;
   string parent_id = 3; // Empty for a root.
@@ -204,6 +235,15 @@ message Deformation {
   repeated Bone bones = 2; // Palette order referenced by influences.
   repeated Influence influences = 3;
   repeated BlendFrame frames = 4;
+  SkinnedRenderer renderer = 5; // 1.59. Omitted for legacy dynamic bounds.
+
+  message SkinnedRenderer {
+    repeated float mesh_bounds = 1; // Mesh-local center XYZ and extents XYZ.
+    repeated float local_bounds = 2; // Relative to the root bone, or renderer if absent.
+    bool update_when_offscreen = 3;
+    bool skinned_motion_vectors = 4;
+    int32 quality = 5; // 0 = automatic, otherwise 1, 2 or 4 bones per vertex.
+  }
 
   message Bone {
     string node_id = 1;
@@ -237,6 +277,7 @@ message Deformation {
 // Added in 1.1. An empty pair of references means a transform-only node.
 message Mesh {
   string id = 1;
+  // 1.54 permits empty vertices and triangles together for a renderer with no faces.
   repeated float vertices = 2; // packed xyz positions
   repeated int32 triangles = 3; // clockwise from the visible side
   // 1.7. Each optional channel has one entry per vertex.
@@ -246,6 +287,13 @@ message Mesh {
   repeated float uv0 = 7; // packed uv
   repeated int32 sub_mesh_index_counts = 8; // 1.8. Consecutive ranges in triangles, empty for one range.
   repeated UvChannel additional_uvs = 9; // 1.8. UV1 through UV7.
+
+  // 1.53. Submesh numbers whose ABC, ACD triangle pairs encode ABCD quads.
+  repeated int32 quad_sub_meshes = 10;
+  // 1.58. CPU access after upload and explicit wide indices on small meshes.
+  bool discard_cpu_data = 11;
+  bool force_32_bit_indices = 12;
+  optional string name = 13; // 1.58. Defaults to id for existing documents.
 
   message UvChannel {
     uint32 channel = 1;
@@ -259,6 +307,7 @@ message Material {
   External external = 3;
   repeated TextureBinding textures = 4;
   optional float opacity = 5;
+  bool force_transparent = 10; // 1.45. Standard transparent rendering even at full opacity.
   optional float normal_scale = 9; // 1.44. Signed scale of the selected NormalMap or Bump texture.
   optional float smoothness = 8; // 1.42. Standard shader glossiness, finite and non-negative.
   optional uint32 emission_mode = 7; // 1.41. 0 disabled, 1 realtime, 2 baked. Absent derives from RGB.
@@ -300,8 +349,8 @@ message Camera {
   float near_clip = 3;
   float far_clip = 4;
   float field_of_view = 5;
-  float orthographic_size = 6;
-  float focal_length = 7;
+  float orthographic_size = 6; // 1.47 permits negative imported sizes.
+  float focal_length = 7; // 1.47 permits non-positive values on non-physical cameras.
   float sensor_width = 8;
   float sensor_height = 9;
   float shift_x = 10;
@@ -358,4 +407,39 @@ message SkeletonBone {
 message HumanoidSource {
   AvatarSource source = 1;
   HumanoidAvatar description = 2; // Optional importer snapshot. Name and culling are unset.
+}
+
+// 1.49. Position, rotation or scale constraint on one node.
+message TransformConstraint {
+  message Source {
+    string node_id = 1;
+    float weight = 2;
+  }
+  int32 kind = 1; // 1 position, 2 rotation, 3 scale, 4 parent, 5 aim
+  int32 axes = 2; // XYZ bit mask
+  bool active = 3;
+  float weight = 4;
+  repeated float at_rest = 5; // XYZ, rotation in degrees
+  repeated float offset = 6;
+  repeated Source sources = 7;
+
+  // 1.50. For parent constraints axes and at_rest describe translation.
+  message Parent {
+    message Offset {
+      repeated float translation = 1;
+      repeated float rotation = 2;
+    }
+    int32 rotation_axes = 1;
+    repeated float rotation_at_rest = 2;
+    repeated Offset offsets = 3; // Same order as sources.
+  }
+  message Aim {
+    repeated float direction = 1;
+    repeated float up = 2;
+    repeated float world_up = 3;
+    int32 world_up_type = 4;
+    string world_up_id = 5;
+  }
+  Parent parent = 8;
+  Aim aim = 9;
 }
