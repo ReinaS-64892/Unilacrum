@@ -1,12 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 using K4os.Compression.LZ4;
 
 namespace Unilacrum.AssetBundle
 {
-    // Single unlit pass of the two D3D11 shaders authored in checks/LocalAvatar.
+    // Single unlit pass for Beacon and AvatarDiffuse in checks/LocalAvatar.
     // Only the two authored stages come from the scene. No shader asset or
     // serialized player object is used as a template.
     public static partial class PrefabBundleWriter
@@ -80,7 +79,11 @@ namespace Unilacrum.AssetBundle
             Text(w, shader.Key);
             Text(w, ""); Text(w, ""); // No custom editor or fallback
             w.Write(0); w.Write(0); w.Write(0); // Dependencies, pipeline editors, flags
+            WriteShaderPrograms(w, blob, 2);
+        }
 
+        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount)
+        {
             var compressed = new byte[LZ4Codec.MaximumOutputSize(blob.Length)];
             int size = LZ4Codec.Encode(blob, compressed, LZ4Level.L09_HC);
             if (size <= 0) throw new InvalidDataException("Cannot encode shader programs.");
@@ -91,7 +94,7 @@ namespace Unilacrum.AssetBundle
             }
             w.Write(size); w.Write(compressed, 0, size);
             Align(w, 4);
-            w.Write(1); w.Write(2); // Two stages
+            w.Write(1); w.Write(stageCount);
             w.Write(0); w.Write(0); // No dependencies or non-modifiable textures
             w.Write(1); // Baked
             w.Write(Guid.NewGuid().ToByteArray());
@@ -171,33 +174,18 @@ namespace Unilacrum.AssetBundle
 
         static byte[] ShaderProgramBlob(ReadOnlyMemory<byte> vertex, ReadOnlyMemory<byte> fragment, bool diffuse)
         {
-            const int version = 202012090;
-            using var stream = new MemoryStream();
-            using var w = new BinaryWriter(stream, Encoding.UTF8, true);
-            w.Write(3); // Parameter block and two programs, with offset, length and segment.
-            w.Write(new byte[3 * 12]);
-            int index = 0;
-            void Block(Action write)
+            var table = new ShaderProgramTable();
+            table.Add(w =>
             {
-                int start = checked((int)stream.Position);
-                write();
-                int end = checked((int)stream.Position);
-                stream.Position = 4 + index++ * 12;
-                w.Write(start); w.Write(end - start); w.Write(0);
-                stream.Position = end;
-            }
-            Block(() =>
-            {
-                w.Write(version);
                 w.Write(2); // Global parameters and constant buffer
                 w.Write(0); w.Write(0); w.Write(0); w.Write(0);
                 Text(w, "$Globals"); w.Write(GlobalsSize(diffuse));
                 w.Write(0); w.Write(0); w.Write(0);
             });
-            void Stage(int type, ReadOnlyMemory<byte> program)
+            void Stage(BinaryWriter w, int type, ReadOnlyMemory<byte> program)
             {
                 bool position = type == VertexProgram;
-                w.Write(version); w.Write(type);
+                w.Write(type);
                 w.Write(position ? (diffuse ? 9 : 8) : 0);
                 w.Write(0); w.Write(0); w.Write(position || diffuse ? 2 : 0);
                 w.Write(0); // Keywords
@@ -211,9 +199,9 @@ namespace Unilacrum.AssetBundle
                 }
                 else { w.Write(0); w.Write(0); }
             }
-            Block(() => Stage(VertexProgram, vertex));
-            Block(() => Stage(FragmentProgram, fragment));
-            return stream.ToArray();
+            table.Add(w => Stage(w, VertexProgram, vertex));
+            table.Add(w => Stage(w, FragmentProgram, fragment));
+            return table.ToArray();
         }
     }
 }

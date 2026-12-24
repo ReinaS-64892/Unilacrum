@@ -76,13 +76,16 @@ namespace Unilacrum.AssetBundle
             if (scene.Materials.Values.Any(m => m.External != null))
                 throw new NotSupportedException("External materials require a resolver.");
             var images = scene.Textures;
+            var avatar = allowAvatarRoot ? ordered.FirstOrDefault(n => n.ParentId == null) : null;
             foreach (var material in scene.Materials.Values)
             {
+                bool captured = avatar?.Snapshots.ContainsKey("AvatarMaterial." + material.Id) == true;
                 if (material.Textures.Count(t => t.IsNormalMap) > 1 || material.Textures.Select(t => t.Property).Distinct().Count() != material.Textures.Count)
                     throw new NotSupportedException("Expected one texture per material property.");
                 foreach (var binding in material.Textures)
                 {
-                    if ((!binding.IsNormalMap && binding.Property is not ("DiffuseColor" or "EmissiveColor")) || binding.MaterialUVTransform.M12 != 0 || binding.MaterialUVTransform.M21 != 0)
+                    if ((!captured && !binding.IsNormalMap && binding.Property is not ("DiffuseColor" or "EmissiveColor")) ||
+                        binding.MaterialUVTransform.M12 != 0 || binding.MaterialUVTransform.M21 != 0)
                         throw new NotSupportedException("Expected a diffuse, normal or emission texture with UV scale and offset.");
                     if (!images.ContainsKey(binding.Id))
                         throw new NotSupportedException($"Supply pixels for '{binding.Id}' using SceneDocument.AddTexture.");

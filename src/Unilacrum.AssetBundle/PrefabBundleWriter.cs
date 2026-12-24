@@ -38,7 +38,11 @@ namespace Unilacrum.AssetBundle
             if (shader != null && (diffuse || plan.Materials.Count != 1 || plan.Textures.Count != 0))
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             shader ??= diffuseShader;
-            if (shader != null && (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
+            bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
+            if (compiled && shader != null)
+                throw new InvalidDataException("Expected a single avatar shader profile.");
+            if ((compiled || shader != null) &&
+                (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
                 throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
                 throw new ArgumentException("Expected a simple prefab name.");
@@ -61,6 +65,17 @@ namespace Unilacrum.AssetBundle
                     .Select(offset => first + offset)).ToArray();
             long shaderId = shader == null ? 0 : preload.Max() + 1;
             if (shader != null) preload = preload.Append(shaderId).ToArray();
+            var shaderIds = new Dictionary<string, long>();
+            if (compiled)
+            {
+                long nextShader = preload.Max() + 1;
+                foreach (string material in plan.Materials.Keys)
+                {
+                    string key = CapturedShaderKey(root, material);
+                    if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, nextShader++);
+                }
+                preload = preload.Concat(shaderIds.Values).ToArray();
+            }
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
@@ -223,15 +238,24 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Meshes)
                 Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));
             foreach (var pair in plan.Materials)
-                Record(pair.Value, 21, () => Material(body, materials[pair.Key], plan, shaderId, diffuse));
+                Record(pair.Value, 21, () =>
+                {
+                    if (compiled)
+                        CapturedMaterial(body, materials[pair.Key], plan, root.Snapshots["AvatarMaterial." + pair.Key],
+                            shaderIds[CapturedShaderKey(root, pair.Key)]);
+                    else Material(body, materials[pair.Key], plan, shaderId, diffuse);
+                });
             if (shader != null)
                 Record(shaderId, 48, () => AvatarShader(body, shader));
+            foreach (var pair in shaderIds)
+                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key]));
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data, first, scripts, shader == null && plan.Materials.Count != 0);
+            var file = SerializedFile(plan, classes, records, data, first, scripts,
+                shader == null && !compiled && plan.Materials.Count != 0);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
 
