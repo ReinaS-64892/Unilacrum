@@ -510,7 +510,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005, string MotionNode = "", bool Constraints = false,
-        bool CustomProperties = false, bool Legacy = false, ClipWrap WrapMode = ClipWrap.Default);
+        bool CustomProperties = false, bool Legacy = false, ClipWrap WrapMode = ClipWrap.Default, int LegacyGeneration = 4);
 
     static ClipWrap ReadWrap(string? value) => value switch
     {
@@ -632,6 +632,10 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 animation = ReadAnimationSettings(importer) with
                 {
                     Legacy = rigType == "1",
+                    LegacyGeneration = GetSetting(options, "legacyGenerateAnimations") switch
+                    {
+                        "0" => 0, "1" => 1, "2" => 2, "3" => 3, _ => 4
+                    },
                     WrapMode = ReadWrap(GetSetting(options, "animationWrapMode")),
                     Constraints = GetSetting(options, "importConstraints") == "1",
                     CustomProperties = GetSetting(options, "importAnimatedCustomProperties") == "1"

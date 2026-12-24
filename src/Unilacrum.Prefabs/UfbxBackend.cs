@@ -217,7 +217,7 @@ public sealed class UfbxBackend : IModelImportBackend
             if (animation.Constraints) ReadConstraints();
             FbxModel.ImportLods(result, meshSettings, root.Index, i => byParent[i], lodNodes);
             avatar?.Apply(result);
-            if (animation.Enabled) ReadAnimations(synthetic, root);
+            if (animation.Enabled || animation.Legacy) ReadAnimations(synthetic, root);
             result.Validate();
             return result;
         }
@@ -672,6 +672,22 @@ public sealed class UfbxBackend : IModelImportBackend
 
         void ReadAnimations(Node synthetic, Node root)
         {
+            var players = new Dictionary<string, List<int>>();
+            string rootId = Id(root.Index);
+            bool cull = animation.Legacy && animation.LegacyGeneration != 0 && cameras.Count == 0 &&
+                lights.Count == 0 && result.Nodes.Any(n => n.Deformation != null);
+            if (animation.Legacy)
+            {
+                foreach (var n in result.Nodes)
+                {
+                    if (n.Id != rootId && animation.LegacyGeneration is not (1 or 2)) continue;
+                    if (!animation.Enabled || animation.LegacyGeneration == 0)
+                        n.LegacyPlayer = new SceneLegacyPlayer([], n.Id == rootId && cull);
+                    players.Add(n.Id, []);
+                }
+                if (animation.LegacyGeneration == 0) return;
+            }
+            if (!animation.Enabled) return;
             var rootBone = avatar is { Motion.Length: > 0 }
                 ? nodes.FirstOrDefault(n => n != root && !n.Synthetic && n.Name == avatar.Motion) : null;
             var motionNode = FindMotionNode(root);
@@ -702,7 +718,38 @@ public sealed class UfbxBackend : IModelImportBackend
                     }
                     animationClip = animationClip.WithAdditiveReference(frame, source);
                 }
-                result.AddAnimation(animationClip);
+                if (!animation.Legacy) result.AddAnimation(animationClip);
+                else if (animation.LegacyGeneration == 2) SplitLegacy(animationClip);
+                else AddLegacy(rootId, animationClip);
+            }
+            if (animation.Legacy)
+                foreach (var n in result.Nodes)
+                    if (players.TryGetValue(n.Id, out var indices))
+                        n.LegacyPlayer = new SceneLegacyPlayer(indices, n.Id == rootId && cull);
+
+            void AddLegacy(string id, SceneAnimation clip)
+            {
+                players[id].Add(result.Animations.Count);
+                result.AddAnimation(clip);
+            }
+
+            // Per-object Legacy clips use paths relative to their owning Animation component.
+            void SplitLegacy(SceneAnimation clip)
+            {
+                var transforms = clip.Transforms.ToLookup(t => t.NodeId);
+                var shapes = clip.BlendShapes.ToLookup(t => t.NodeId);
+                var visibility = clip.Visibility.ToLookup(t => t.NodeId);
+                var properties = clip.Properties.ToLookup(t => t.NodeId);
+                foreach (string id in players.Keys)
+                {
+                    if (!transforms.Contains(id) && !shapes.Contains(id) && !visibility.Contains(id) &&
+                        !properties.Contains(id) && !(id == rootId && clip.AnimatorCurves.Count != 0)) continue;
+                    var part = new SceneAnimation(clip.Name, clip.StartTime, clip.Duration, clip.FrameRate,
+                        transforms[id], shapes[id], clip.TakeName, clip.LoopTime, visibility[id], properties[id],
+                        clip.Events, clip.Mask, id == rootId ? clip.AnimatorCurves : null, null,
+                        clip.RootSettings, clip.LoopPose, clip.CycleOffset);
+                    AddLegacy(id, part.WithPlayback(true, clip.WrapMode));
+                }
             }
 
             SceneAnimation? ReadClip(Clip clip)
