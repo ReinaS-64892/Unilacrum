@@ -1,7 +1,10 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using HashLib4CSharp.Base;
+using HashLib4CSharp.Interfaces;
 
 namespace Unilacrum.AssetBundle
 {
@@ -13,6 +16,8 @@ namespace Unilacrum.AssetBundle
         readonly List<Action<BinaryWriter>> rows = new();
         readonly Dictionary<string, int> offsets = new();
         readonly List<byte> strings = new();
+        readonly IHash structure = HashFactory.Crypto.CreateMD4();
+        public byte[] StructureHash { get; private set; } = Array.Empty<byte>();
         int depth;
 
         int Intern(string label)
@@ -29,11 +34,22 @@ namespace Unilacrum.AssetBundle
         {
             int index = rows.Count, level = depth;
             int t = Intern(type), n = Intern(name);
+            bool isArray = type is "Array" or "TypelessData";
+            // Unity 6.0 uses a legacy layout identifier. It does not depend on
+            // the offsets in the string table or on editor-only field flags.
+            structure.TransformBytes(Encoding.UTF8.GetBytes(type));
+            structure.TransformBytes(Encoding.UTF8.GetBytes(name));
+            Span<byte> layout = stackalloc byte[16];
+            BinaryPrimitives.WriteInt32LittleEndian(layout, size);
+            BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(4), isArray ? 1 : 0);
+            BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(8), version);
+            BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(12), flags & Align);
+            structure.TransformByteSpan(layout);
             rows.Add(w =>
             {
                 w.Write(version);
                 w.Write((byte)level);
-                w.Write(type == "Array");
+                w.Write(isArray);
                 w.Write(t);
                 w.Write(n);
                 w.Write(size);
@@ -126,9 +142,10 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static void Write(BinaryWriter writer, int classId)
+        public static TypeTree Create(int classId)
         {
             var tree = new TypeTree();
+            tree.structure.Initialize();
             switch (classId)
             {
                 case 1: tree.Field("GameObject", "Base", -1, Variable, tree.GameObject, 6); break;
@@ -145,10 +162,16 @@ namespace Unilacrum.AssetBundle
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
                 default: throw new NotSupportedException();
             }
-            writer.Write(tree.rows.Count);
-            writer.Write(tree.strings.Count);
-            foreach (var row in tree.rows) row(writer);
-            writer.Write(tree.strings.ToArray());
+            tree.StructureHash = tree.structure.TransformFinal().GetBytes();
+            return tree;
+        }
+
+        public void Write(BinaryWriter writer)
+        {
+            writer.Write(rows.Count);
+            writer.Write(strings.Count);
+            foreach (var row in rows) row(writer);
+            writer.Write(strings.ToArray());
             writer.Write(0); // No dependent types
         }
     }

@@ -37,7 +37,7 @@ namespace Unilacrum.AssetBundle
             var classes = new List<int>();
             void Record(long path, int classId, Action encode)
             {
-                Align(body, 8);
+                Align(body, 16);
                 long offset = data.Position;
                 encode();
                 if (!classes.Contains(classId)) classes.Add(classId);
@@ -141,6 +141,7 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
+            Align(body, 16);
             var file = SerializedFile(plan, classes, records, data);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
@@ -169,8 +170,9 @@ namespace Unilacrum.AssetBundle
                 writer.Write(classId);
                 writer.Write(false);
                 writer.Write((short)-1);
-                writer.Write(new byte[16]);
-                TypeTree.Write(writer, classId);
+                var tree = TypeTree.Create(classId);
+                writer.Write(tree.StructureHash);
+                tree.Write(writer);
             }
             writer.Write(records.Count);
             foreach (var record in records)

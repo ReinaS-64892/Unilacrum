@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="HashLib4CSharp" Version="1.5.0" />
     <ProjectReference Include="../Unilacrum/Unilacrum.csproj" />
     <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
     <InternalsVisibleTo Include="Tests" />

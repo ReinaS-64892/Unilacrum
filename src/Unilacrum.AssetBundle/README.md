@@ -39,7 +39,10 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 空の一時プロジェクトで自作 Root と Room を Unity Editor でビルドし、出力側の配置を確認した。
 非公開アセット、VRCSDK、既存の配布 Bundle は使用していない。読み込みや解析を行うライブラリは提供しない。
 型ツリーを省いた出力は Editor が拒否したため、使用するクラスの型ツリーを独自に組み立てる。
-クラスの旧型ハッシュ欄はゼロとし、アーカイブ識別子は生成ごとに変わる。
+クラスの型ハッシュは型名、項目名、サイズ、配列指定、バージョン、整列指定から計算する。
+[Unity の形式資料](https://github.com/Unity-Technologies/UnityDataTools/blob/main/Documentation/command-serialized-file.md)
+にある Unity 6.0 の型識別用 MD4 を使う。アーカイブ識別子は生成ごとに変わる。
+[TypeTreeTests](../../tests/TypeTreeTests.cs) は自作サンプルで確認した型識別子を期待値として使う。
 シリアライズ対象のルート名は英数字・ハイフン・アンダースコアに限定する。
 
 静的な三角形メッシュは頂点データをファイル内に格納し、法線、接線、頂点色、UV0〜7 を

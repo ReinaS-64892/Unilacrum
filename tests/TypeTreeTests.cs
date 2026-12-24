@@ -1,0 +1,20 @@
+using Unilacrum.AssetBundle;
+using Xunit;
+
+public class TypeTreeTests
+{
+    // Layout identifiers for self-authored prefabs and materials in a clean
+    // Unity 6000.0.67f1 Win64 project without SDK or third-party assets.
+    [Theory]
+    [InlineData(1, "86e34eb8ee7642b089fb98c9d81dd9b0")]
+    [InlineData(4, "55ef5908c66860587f939791f59650e6")]
+    [InlineData(21, "c60098ac66a28b50aa0580db11bf018c")]
+    [InlineData(23, "b47811b5366005e2b97826a07b238fa2")]
+    [InlineData(33, "9d1630b1d7e3bc24abe46e5860a2a179")]
+    [InlineData(43, "c18fd529f71dbfc0f9b3cdbfb98ea7cd")]
+    [InlineData(142, "97da5f4688e45a57c8b42d4f42497297")]
+    public void ComputesPlayerLayoutIdentifier(int classId, string expected)
+    {
+        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId).StructureHash));
+    }
+}
