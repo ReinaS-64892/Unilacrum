@@ -842,6 +842,36 @@ namespace Unilacrum.Unity
             }
         }
 
+        private static void OptimizeHierarchy(GameObject owner, IReadOnlyList<string> paths)
+        {
+            // Runtime-built meshes need explicit bone references even after the Animator is optimized.
+            // ModelImporter also accepts leaf names and paths with an outdated parent.
+            var names = new HashSet<string>(owner.GetComponentsInChildren<Transform>(true).Select(t => t.name), StringComparer.Ordinal);
+            var keep = new HashSet<string>(paths.Select(p => p.Substring(p.LastIndexOf('/') + 1))
+                .Where(p => p.Length != 0 && names.Contains(p)), StringComparer.Ordinal);
+            var skins = owner.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Select(r => (Renderer: r, Bones: r.bones, Root: r.rootBone))
+                .Where(s => s.Bones.Length > 0).ToArray();
+            var hidden = skins.Where(s => s.Root && s.Root != owner.transform && !keep.Contains(s.Root.name)).ToArray();
+            foreach (var skin in skins)
+                foreach (var bone in skin.Bones.Append(skin.Root))
+                    if (bone && bone != owner.transform) keep.Add(bone.name);
+            AnimatorUtility.OptimizeTransformHierarchy(owner, keep.ToArray());
+            foreach (var skin in skins)
+            {
+                skin.Renderer.bones = skin.Bones;
+                skin.Renderer.rootBone = skin.Root;
+            }
+            // The model importer places a renderer at its root bone if the latter was not exposed.
+            foreach (var skin in hidden)
+            {
+                var t = skin.Renderer.transform;
+                if (t == owner.transform || t == skin.Root) continue;
+                t.SetPositionAndRotation(skin.Root.position, skin.Root.rotation);
+                if (t.parent == skin.Root.parent) t.localScale = skin.Root.localScale;
+            }
+        }
+
         public static ExportResult Export(SceneDocument scene, Transform parent = null, Shader shader = null) =>
             Export(scene, parent, shader, null);
 
@@ -857,7 +887,18 @@ namespace Unilacrum.Unity
 
         public static ExportResult Export(SceneDocument scene, Transform parent, Shader shader,
             Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve,
-            Action<Material, SceneTextureBinding> bindTexture)
+            Action<Material, SceneTextureBinding> bindTexture) =>
+            ExportCore(scene, parent, shader, writeStaticFlags, resolve, bindTexture, true);
+
+        /// <summary>Keep every transform for direct track sampling and bone editing.</summary>
+        public static ExportResult ExportExpanded(SceneDocument scene, Transform parent = null, Shader shader = null,
+            Action<GameObject, uint> writeStaticFlags = null, Func<ResourceReference, UnityEngine.Object> resolve = null,
+            Action<Material, SceneTextureBinding> bindTexture = null) =>
+            ExportCore(scene, parent, shader, writeStaticFlags, resolve, bindTexture, false);
+
+        private static ExportResult ExportCore(SceneDocument scene, Transform parent, Shader shader,
+            Action<GameObject, uint> writeStaticFlags, Func<ResourceReference, UnityEngine.Object> resolve,
+            Action<Material, SceneTextureBinding> bindTexture, bool optimize)
         {
             var ordered = scene.Validate();
             var images = scene.Textures;
@@ -999,6 +1040,16 @@ namespace Unilacrum.Unity
                 }
                 result.FinishMeshes();
                 result.CaptureMotionOrigins();
+                if (optimize)
+                {
+                    foreach (var node in ordered)
+                    {
+                        if (node.OptimizedHierarchyPaths is not { } paths) continue;
+                        OptimizeHierarchy(map[node.Id], paths);
+                    }
+                    foreach (var node in ordered)
+                        if (!map[node.Id]) map.Remove(node.Id);
+                }
                 return result;
             }
             catch
