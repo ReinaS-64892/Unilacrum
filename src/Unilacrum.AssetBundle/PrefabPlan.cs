@@ -36,8 +36,10 @@ namespace Unilacrum.AssetBundle
             if (skinned)
             {
                 FilterMesh = retainedMesh;
-                if (retainedMesh != 0) MeshFilter = gameObject + 2;
-                SkinnedMeshRenderer = gameObject + (retainedMesh == 0 ? 2 : 3);
+                long component = gameObject + 2;
+                if (retainedMesh != 0) MeshFilter = component++;
+                if (collider) MeshCollider = component++;
+                SkinnedMeshRenderer = component;
                 Mesh = mesh;
             }
             else if (mesh != 0)
@@ -117,7 +119,8 @@ namespace Unilacrum.AssetBundle
                 long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
                 long gameObject = next;
                 bool skinned = node.Deformation is { StaticMeshBounds: null };
-                next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
+                next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : 4;
+                if (node.MeshCollider) next++;
                 if (node.RetainedMeshFilterId.Length != 0) next++;
                 long camera = node.Camera == null ? 0 : next++;
                 long light = node.Light == null ? 0 : next++;

@@ -127,6 +127,30 @@ public class ResourceTests
     }
 
     [Fact]
+    public void ColliderRequiresBoneFreeGeometryOrASeparateMeshFilter()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Body");
+        node.MeshId = scene.AddMesh("body", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        node.MeshCollider = true;
+        node.SetDeformation([new SceneBone(node.Id, Matrix4x4.Identity)],
+            Enumerable.Range(0, 3).Select(i => new SceneInfluence(i, 0, 1)), []);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        node.RetainedMeshFilterId = scene.AddMesh("filter", Points, [0, 1, 2]).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 69);
+        Assert.True(copy.Roots.Single().MeshCollider);
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64);
+        var refs = plan.Nodes[node.Id];
+        Assert.Equal(refs.FilterMesh, plan.Meshes["filter"]);
+        Assert.NotEqual(refs.Mesh, refs.FilterMesh);
+        Assert.Equal(3, new[] { refs.MeshFilter, refs.MeshCollider, refs.SkinnedMeshRenderer }
+            .Where(id => id != 0).Distinct().Count());
+    }
+
+    [Fact]
     public void MeshFilterCanRetainBlendShapesWithoutSkinning()
     {
         var scene = new SceneDocument();

@@ -70,17 +70,15 @@ namespace Unilacrum.AssetBundle
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    int count = item.Mesh == 0 ? 1 : item.SkinnedMeshRenderer != 0 ? 2 : item.MeshCollider == 0 ? 3 : 4;
-                    if (item.SkinnedMeshRenderer != 0 && item.MeshFilter != 0) count++;
+                    int count = item.Mesh == 0 ? 1 : 2;
+                    if (item.MeshFilter != 0) count++;
+                    if (item.MeshCollider != 0) count++;
                     body.Write(count + (item.Camera == 0 ? 0 : 1) + (item.Light == 0 ? 0 : 1));
                     Reference(body, item.Transform);
                     if (item.MeshFilter != 0) Reference(body, item.MeshFilter);
+                    if (item.MeshRenderer != 0) Reference(body, item.MeshRenderer);
+                    if (item.MeshCollider != 0) Reference(body, item.MeshCollider);
                     if (item.SkinnedMeshRenderer != 0) Reference(body, item.SkinnedMeshRenderer);
-                    else if (item.Mesh != 0)
-                    {
-                        Reference(body, item.MeshRenderer);
-                        if (item.MeshCollider != 0) Reference(body, item.MeshCollider);
-                    }
                     if (item.Camera != 0) Reference(body, item.Camera);
                     if (item.Light != 0) Reference(body, item.Light);
                     body.Write(node.Layer);
@@ -126,9 +124,9 @@ namespace Unilacrum.AssetBundle
                     Record(item.MeshRenderer, 23, () => Renderer(body, item, node.RendererEnabled));
                     if (node.Deformation is { } shapes)
                         Record(item.Mesh, 43, () => Mesh(body, meshes[node.MeshId], shapes));
-                    if (item.MeshCollider != 0)
-                        Record(item.MeshCollider, 64, () => Collider(body, item));
                 }
+                if (item.MeshCollider != 0)
+                    Record(item.MeshCollider, 64, () => Collider(body, item));
                 if (node.Camera is { } camera)
                     Record(item.Camera, 20, () => Camera(body, item.GameObject, camera));
                 if (node.Light is { } light)

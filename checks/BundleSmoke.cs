@@ -93,6 +93,11 @@ public static class BundleSmoke
             if (dual.GetComponent<MeshRenderer>() || retained == skin.sharedMesh ||
                 retained.bounds.size.x != 2 || skin.sharedMesh.bounds.size.x != 1 || skin.bones[0] != dual)
                 throw new InvalidDataException("MeshFilter and skinned mesh references changed.");
+            var morph = root.transform.Find("Morph");
+            if (root.GetComponent<MeshCollider>().sharedMesh != mesh ||
+                dual.GetComponent<MeshCollider>().sharedMesh != retained ||
+                morph.GetComponent<MeshCollider>().sharedMesh != morph.GetComponent<SkinnedMeshRenderer>().sharedMesh)
+                throw new InvalidDataException("Collider lost its base mesh reference.");
             var delta = new Vector3[mesh.vertexCount];
             mesh.GetBlendShapeFrameVertices(0, 0, delta, null, null);
             if (delta[1] != Vector3.forward) throw new InvalidDataException("Static shape lost its vertex offset.");

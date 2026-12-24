@@ -42,6 +42,11 @@ dual.MaterialId = face.MaterialId;
 dual.RetainedMeshFilterId = staticShape.AddMesh("retained", [Vector3.Zero, Vector3.UnitX * 2, Vector3.UnitY], [0, 1, 2]).Id;
 dual.SetDeformation([new SceneBone(dual.Id, Matrix4x4.Identity)],
     Enumerable.Range(0, 3).Select(i => new SceneInfluence(i, 0, 1)), []);
+var morph = face.CreateChild("Morph");
+morph.MeshId = face.MeshId;
+morph.MaterialId = face.MaterialId;
+morph.SetDeformation([], [], face.Deformation!.Frames);
+face.MeshCollider = dual.MeshCollider = morph.MeshCollider = true;
 var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream), staticShape };
 if (File.Exists(Path.Combine(work, "input.ulac")))
 {

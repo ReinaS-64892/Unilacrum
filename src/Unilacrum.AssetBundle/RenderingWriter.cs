@@ -20,7 +20,7 @@ namespace Unilacrum.AssetBundle
             w.Write(false); // Convex
             Align(w, 4);
             w.Write(30); // Default mesh cooking options
-            Reference(w, item.Mesh);
+            Reference(w, item.FilterMesh != 0 ? item.FilterMesh : item.Mesh);
         }
 
         static void RendererBase(BinaryWriter w, NodeReferences item, bool enabled)
