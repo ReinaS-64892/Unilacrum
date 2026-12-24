@@ -639,6 +639,10 @@ public static class DeformedProbe
         VerifyWeld("CalcNormalEdgeACBD30", 8, 4);
         VerifyWeld("CalcNormalEdgeACDB30", 10, 4);
         VerifyWeld("CalcNormalEdgeACDB80", 8, 4);
+        VerifyWeld("CalcNormalSlotsABCD0100", 8, 4, 2);
+        VerifyWeld("CalcNormalSlotsABCD1011", 8, 4, 2);
+        VerifyWeld("CalcNormalSlotsACDB0110", 10, 4, 2);
+        VerifyWeld("CalcNormalSlotsACDB1001", 10, 4, 2);
         for (int mode = 0; mode <= 4; mode++) VerifyWeld($"QuadNormals{mode}_80", 5, 3);
         VerifyWeld("QuadNormals4_10", 7, 3);
         VerifyWeld("Seam", 5);
@@ -774,7 +778,7 @@ public static class DeformedProbe
         }
     }
 
-    private static void VerifyWeld(string name, int expected, int triangles = 2)
+    private static void VerifyWeld(string name, int expected, int triangles = 2, int slots = 1)
     {
         var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
         var source = asset.GetComponentInChildren<MeshFilter>().sharedMesh;
@@ -817,10 +821,21 @@ public static class DeformedProbe
                 yield return a < b && a < c ? (a, b, c) : b < c ? (b, c, a) : (c, a, b);
             }
         }
-        if (map.Distinct().Count() != expected ||
-            !Faces(source.triangles.Select(i => map[i]).ToArray()).OrderBy(t => t)
-                .SequenceEqual(Faces(copy.triangles).OrderBy(t => t)))
-            throw new InvalidDataException($"{name} shared vertices or triangle winding differ.");
+        if (map.Distinct().Count() != expected || source.subMeshCount != slots || copy.subMeshCount != slots)
+            throw new InvalidDataException($"{name} shared vertices or submesh count differ.");
+        var originalMaterials = asset.GetComponentInChildren<MeshRenderer>().sharedMaterials;
+        var copyMaterials = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterials;
+        if (originalMaterials.Length != slots || copyMaterials.Length != slots)
+            throw new InvalidDataException($"{name} material slot count differs.");
+        for (int slot = 0; slot < slots; slot++)
+        {
+            if (!Faces(source.GetTriangles(slot).Select(i => map[i]).ToArray()).OrderBy(t => t)
+                    .SequenceEqual(Faces(copy.GetTriangles(slot)).OrderBy(t => t)))
+                throw new InvalidDataException($"{name} slot {slot} triangles or winding differ.");
+            if (slots > 1 && NumericChecks.Differs(
+                    Vector4.Distance(originalMaterials[slot].color, copyMaterials[slot].color), Tolerance))
+                throw new InvalidDataException($"{name} slot {slot} material color differs.");
+        }
         Debug.Log($"WELD_OK {name} vertices={expected}");
     }
 

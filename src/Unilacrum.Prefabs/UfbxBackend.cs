@@ -659,17 +659,29 @@ public sealed class UfbxBackend : IModelImportBackend
             var indices = new List<int>();
             var starts = new List<int>();
             bool generateNormals = normals && (calculateNormals || info[6] == 2);
-            foreach (var group in groups)
-                foreach (int k in group)
-                {
-                    // GroupBy preserves the order of the two triangles of each quad.
-                    if ((calculateMikk || generateNormals) && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
-                    indices.Add(raw[k*4+1]);
-                    indices.Add(raw[k*4+3]);
-                    indices.Add(raw[k*4+2]);
-                }
-            if (calculateMikk || generateNormals) starts.Add(indices.Count);
-            if (generateNormals) GenerateNormals(m, positions, indices, starts, ns);
+            void AppendTriangle(int k, bool trackFaces)
+            {
+                if (trackFaces && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
+                indices.Add(raw[k*4+1]);
+                indices.Add(raw[k*4+3]);
+                indices.Add(raw[k*4+2]);
+            }
+
+            // Smoothing pairs edges in FBX polygon order, before separating material slots.
+            if (generateNormals)
+            {
+                for (int k = 0; k < info[1]; k++) AppendTriangle(k, true);
+                starts.Add(indices.Count);
+                GenerateNormals(m, positions, indices, starts, ns);
+            }
+            if (!generateNormals || groups.Length > 1)
+            {
+                indices.Clear();
+                starts.Clear();
+                foreach (var group in groups)
+                    foreach (int k in group) AppendTriangle(k, calculateMikk);
+                if (calculateMikk) starts.Add(indices.Count);
+            }
             // MikkTSpace uses exact source attributes to identify tangent groups.
             // Even a small normal difference can split both ends of a shared edge.
             Vector4[]? perCorner = null;

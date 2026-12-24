@@ -77,6 +77,7 @@ if [[ $backend == ufbx ]]; then
     python3 checks/FbxFixtures/textured.py "$p/Assets"
     import_model "$p/Assets/Textured.fbx" "$p/Textured.ulac"
     python3 checks/FbxFixtures/weld.py "$p/Assets"
+    python3 checks/FbxFixtures/edge_materials.py "$p/Assets"
     python3 checks/FbxFixtures/quads.py "$p/Assets"
     python3 checks/FbxFixtures/ngons.py "$p/Assets"
     for polygon in "$p"/Assets/CalcNormal*.fbx "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
