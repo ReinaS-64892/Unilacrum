@@ -33,6 +33,11 @@ namespace Unilacrum
             Scene = scene;
             Data = data;
             Deformation = SceneDeformation.FromWire(data.Deformation);
+            if (data.Constraints.Count != 0)
+                Constraints = Array.AsReadOnly(data.Constraints.Select(SceneConstraint.FromWire).ToArray());
+            if (data.Lods.Count > 8) throw new InvalidDataException("Too many LOD levels.");
+            if (data.Lods.Count != 0)
+                Lods = Array.AsReadOnly(data.Lods.Select(l => new SceneLod(l.Height, l.RendererIds)).ToArray());
             Components = components.AsReadOnly();
             foreach (var doc in data.Components) components.Add(new SceneComponent(doc, scene));
         }
@@ -239,8 +244,32 @@ namespace Unilacrum
             for (int i = 0; i < ordered.Count; i++)
                 if (children.TryGetValue(ordered[i].Id, out var list)) ordered.AddRange(list);
             if (ordered.Count != nodes.Count) throw new InvalidDataException("Hierarchy cycle.");
+            foreach (var node in nodes)
+            {
+                foreach (var constraint in node.Constraints)
+                {
+                    if (constraint.Sources.Any(s => !ids.Contains(s.NodeId)))
+                        throw new InvalidDataException($"Missing constraint source on '{node.Id}'.");
+                    if (constraint.Aim is { WorldUpId: { Length: > 0 } } settings && !ids.Contains(settings.WorldUpId))
+                        throw new InvalidDataException($"Missing world up object on '{node.Id}'.");
+                    uint minor = constraint.Parent != null || constraint.Aim != null ? 50u : 49u;
+                    if (Manifest.Minor < minor) Manifest.Minor = minor;
+                }
+                if (node.LookAt is not { } aim) continue;
+                if (!ids.Contains(aim.TargetId) || (aim.UpId.Length != 0 && !ids.Contains(aim.UpId)))
+                    throw new InvalidDataException($"Missing look-at reference on '{node.Id}'.");
+                if (Manifest.Minor < 48) Manifest.Minor = 48;
+            }
             ValidatePrefabs();
             ValidateDeformations(ids);
+            if (nodes.Any(n => n.Lods.Count != 0))
+            {
+                var renderers = new HashSet<string>(nodes.Where(n => n.MeshId.Length != 0).Select(n => n.Id));
+                foreach (var level in nodes.SelectMany(n => n.Lods))
+                    foreach (var id in level.RendererIds)
+                        if (!renderers.Contains(id)) throw new InvalidDataException($"Missing LOD renderer '{id}'.");
+                if (Manifest.Minor < 46) Manifest.Minor = 46;
+            }
             ValidateAnimations();
             return ordered;
         }
