@@ -250,7 +250,7 @@ message Node {
 message Deformation {
   string root_bone_id = 1; // Empty when absent.
   repeated Bone bones = 2; // Palette order referenced by influences.
-  repeated Influence influences = 3;
+  repeated Influence influences = 3; // 1.63 permits bones without weights when renderer is present.
   repeated BlendFrame frames = 4;
   SkinnedRenderer renderer = 5; // 1.59. Omitted for legacy dynamic bounds.
 

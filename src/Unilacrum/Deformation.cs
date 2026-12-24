@@ -171,6 +171,11 @@ namespace Unilacrum
                         throw new InvalidDataException($"Non-finite bind pose for '{bone.NodeId}' on '{node.Id}'.");
                 }
                 if (deformation.Renderer != null && Manifest.Minor < 59) Manifest.Minor = 59;
+                if (deformation.Bones.Count != 0 && deformation.Influences.Count == 0)
+                {
+                    if (deformation.Renderer == null) throw new InvalidDataException($"Missing skin weights on '{node.Id}'.");
+                    if (Manifest.Minor < 63) Manifest.Minor = 63;
+                }
                 ValidateInfluences(node.Id, deformation, mesh.Vertices.Count);
                 ValidateFrames(node.Id, deformation.Frames, mesh.Vertices.Count);
                 if (Manifest.Minor < 37 && deformation.Frames.Any(f => f.NameOccurrence != 0))
@@ -184,8 +189,6 @@ namespace Unilacrum
 
         private static void ValidateInfluences(string nodeId, SceneDeformation deformation, int vertexCount)
         {
-            if (deformation.Bones.Count != 0 && deformation.Influences.Count == 0)
-                throw new InvalidDataException($"Missing skin weights on '{nodeId}'.");
             var seen = new HashSet<(int Vertex, int Bone)>();
             var totals = new Dictionary<int, double>();
             foreach (var influence in deformation.Influences)

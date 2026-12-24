@@ -123,7 +123,7 @@ namespace Unilacrum.AssetBundle
             w.Write(skin.Bones.Count);
             var min = Enumerable.Repeat(new Vector3(float.MaxValue), skin.Bones.Count).ToArray();
             var max = Enumerable.Repeat(new Vector3(float.MinValue), skin.Bones.Count).ToArray();
-            var influences = skin.Bones.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
+            var influences = skin.Influences.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
             var ordered = skin.Influences.OrderBy(i => i.Vertex).ThenByDescending(i => i.Weight).ToArray();
             bool variable = false;
             foreach (var group in ordered.GroupBy(i => i.Vertex))

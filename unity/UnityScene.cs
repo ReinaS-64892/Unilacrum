@@ -441,8 +441,9 @@ namespace Unilacrum.Unity
             if (!source.IsReadable) discardAfterSetup.Add(mesh);
             mesh.name = source.Name;
             if (deformation.Bones.Count != 0)
-            {
                 mesh.bindposes = deformation.Bones.Select(bone => ToUnityMatrix(bone.BindPose)).ToArray();
+            if (deformation.Influences.Count != 0)
+            {
                 var sizes = new byte[source.Vertices.Count];
                 var weights = new BoneWeight1[deformation.Influences.Count];
                 int cursor = 0;

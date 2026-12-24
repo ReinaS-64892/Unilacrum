@@ -8,6 +8,27 @@ public class ResourceTests
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
     [Fact]
+    public void ExplicitRendererPreservesAnUnweightedBonePalette()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Body");
+        node.MeshId = scene.AddMesh("body", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        var bone = scene.AddNode("arm", "Arm", node.Id);
+        var palette = new[] { new SceneBone(bone.Id, Matrix4x4.Identity) };
+        node.SetDeformation(palette, [], [], bone.Id);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        var bounds = new SceneBounds(Vector3.Zero, Vector3.One);
+        node.SetDeformation(palette, [], [], bone.Id, new SceneSkinnedRenderer(bounds, bounds, true));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 63).Roots.Single().Deformation!;
+        Assert.Equal(bone.Id, copy.RootBoneId);
+        Assert.Equal(Matrix4x4.Identity, Assert.Single(copy.Bones).BindPose);
+        Assert.Empty(copy.Influences);
+    }
+
+    [Fact]
     public void LegacyPlayersKeepClipOrderAndAllowSameNamesOnSeparateNodes()
     {
         var scene = new SceneDocument();
