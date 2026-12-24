@@ -7,7 +7,7 @@ namespace BundleCompatibility
     {
         public static int ShapeCount(string name) => name switch
         {
-            "VisibilityOnlySkin" => 0,
+            "VisibilityOnlySkin" or "NoCluster2" => 0,
             "LaterSplit" or "EarlySplit" or "NormalSplit" or "ShapeFallback" or "ShapeWeights" or "SharedName" => 2,
             _ => 1
         };
@@ -18,7 +18,7 @@ namespace BundleCompatibility
 
         public static readonly string[] Skinned =
         {
-            "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape",
+            "Deformed", "Weights", "NoCluster0", "NoCluster2", "AuxBone2", "ExtraBone10", "VisibilityOnlySkin", "VisibilityOnlyShape",
             "Joined", "DifferentSkin", "DifferentShape", "Converge", "Diverge",
             "LaterSplit", "EarlySplit", "NormalSplit", "Inbetween", "ShapeFallback", "ShapeWeights", "SharedName"
         };

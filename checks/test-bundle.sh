@@ -62,11 +62,13 @@ ModelImporter:
     minBoneWeight: 0
 META
     cp "$p/Assets/Deformed.fbx" "$work/fbx/"
+    python3 checks/FbxFixtures/bone_palette.py "$work/fbx"
+    cp "$work/fbx/"{NoCluster0,NoCluster2,AuxBone2,ExtraBone10}.fbx{,.meta} "$p/Assets/"
     python3 checks/FbxFixtures/visibility.py "$work/fbx"
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
     python3 checks/FbxFixtures/weld.py "$work/fbx"
     shapes=(Joined DifferentSkin DifferentShape Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween)
-    skinned=(Deformed Weights VisibilityOnlySkin VisibilityOnlyShape ShapeFallback ShapeWeights SharedName "${shapes[@]}")
+    skinned=(Deformed Weights NoCluster0 NoCluster2 AuxBone2 ExtraBone10 VisibilityOnlySkin VisibilityOnlyShape ShapeFallback ShapeWeights SharedName "${shapes[@]}")
     for kind in "${shapes[@]}"; do
         python3 checks/FbxFixtures/deformed.py "$work/fbx/Weld.fbx" "$p/Assets/$kind.fbx" "$kind"
     done

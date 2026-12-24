@@ -26,6 +26,7 @@ static class SkinFixture
             var vertices = mesh.vertices;
             int shapeCount = Fixtures.ShapeCount(prefab.name);
             bool hasBones = prefab.name != "VisibilityOnlyShape";
+            bool hasWeights = hasBones && prefab.name is not ("NoCluster0" or "NoCluster2");
             int expectedVertices = prefab.name switch
             {
                 "Joined" => 4,
@@ -50,7 +51,7 @@ static class SkinFixture
             var tangents = mesh.tangents;
             int[] order = Enumerable.Range(0, vertices.Length).OrderBy(i => vertices[i].x)
                 .ThenBy(i => vertices[i].y).ThenBy(i => vertices[i].z)
-                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y).ThenBy(i => motion[i].x)
+                .ThenBy(i => hasWeights ? counts[i] : 0).ThenBy(i => motion[i].y).ThenBy(i => motion[i].x)
                 .ThenBy(i => tangents.Length > 0 ? tangents[i].y : 0).ToArray();
             var jointOrder = Enumerable.Range(0, bones.Length).OrderBy(i => bones[i].name, StringComparer.Ordinal).ToArray();
             var names = new List<string> { prefab.name, renderer.name, renderer.rootBone ? renderer.rootBone.name : "" };
@@ -61,11 +62,12 @@ static class SkinFixture
                 for (int k = 0; k < 16; k++) poses.Add(matrices[i][k]);
             }
             var weights = mesh.GetAllBoneWeights();
+            if (hasWeights != (weights.Length > 0)) throw new InvalidDataException("Unexpected skin weights in " + asset);
             var sizes = new List<int>();
             var values = new List<float>();
             foreach (int i in order)
             {
-                if (!hasBones) break;
+                if (!hasWeights) break;
                 sizes.Add(counts[i]);
                 int start = 0;
                 for (int j = 0; j < i; j++) start += counts[j];
