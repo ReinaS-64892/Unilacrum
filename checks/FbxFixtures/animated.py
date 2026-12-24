@@ -816,3 +816,26 @@ for i in range(8):
 for i, target in enumerate((2, 3, 4)):
     data = animate(source, 15, [("T", {"X": 0, "Y": target * 100, "Z": 0}, "X", 500, target, "Lcl Translation")])
     (directory / f"BoundMove{i}.fbx").write_text(data)
+
+# Whole takes use the importer wrap mode. Slices have independent modes.
+for mode in (0, 1, 2, 4, 8):
+    name = f"OldClip{mode}"
+    (directory / f"{name}.fbx").write_bytes((directory / "Animated.fbx").read_bytes())
+    (directory / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 775b{mode:028d}
+ModelImporter:
+  serializedVersion: 22200
+  animations:
+    animationWrapMode: {mode}
+  animationType: 1
+  importAnimation: 1
+""")
+for rig in (1, 2):
+    name = f"OldSplit{rig}"
+    (directory / f"{name}.fbx").write_bytes((directory / "Split.fbx").read_bytes())
+    meta = (directory / "Split.fbx.meta").read_text()
+    meta = replace_once(meta, "1234567890abcdef1234567890abcdef", f"775c{rig:028d}")
+    meta = replace_once(meta, "animationType: 2", f"animationType: {rig}")
+    meta = replace_once(meta, "  animations:", "  animations:\n    animationWrapMode: 2")
+    meta = replace_once(meta, "name: Early", "name: Early\n      wrapMode: 4")
+    (directory / f"{name}.fbx.meta").write_text(meta)

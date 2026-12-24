@@ -199,8 +199,74 @@ public static class AnimatedProbe
         Debug.Log("IMPORTED_CURVES_OK");
     }
 
+    private static void VerifyLegacyPlayback()
+    {
+        foreach (var name in new[] { "OldClip0", "OldClip1", "OldClip2", "OldClip4", "OldClip8", "OldSplit1", "OldSplit2" })
+        {
+            var path = "Assets/" + name + ".fbx";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<Animation>();
+            var originals = Clips(path);
+            using var input = File.OpenRead(name + ".ulac");
+            var scene = ScenePackage.Read(input);
+            if (scene.Animations.Count != originals.Length) throw new InvalidDataException(name + " clip count");
+            for (int i = 0; i < scene.Animations.Count; i++)
+            {
+                var slice = scene.Animations[i];
+                var clip = originals.Single(c => c.name == slice.Name);
+                var direct = Unilacrum.Editor.AnimationCurveImporter.Import(clip);
+                foreach (var item in new[] { slice, direct })
+                    if (item.Legacy != clip.legacy || (WrapMode)item.WrapMode != clip.wrapMode || item.LoopTime != clip.isLooping)
+                        throw new InvalidDataException(name + " playback mode " + slice.Name);
+                Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clip);
+            }
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, scene);
+            bytes.Position = 0;
+            var saved = ScenePackage.Read(bytes);
+            using var model = UnityScene.Export(saved);
+            var copies = Unilacrum.Editor.AnimationClipExporter.CreateAll(saved.Animations, out var previews);
+            try
+            {
+                var player = source ? UnityScene.AttachLegacyAnimation(model.Roots.Single(), copies) : null;
+                if (source && (player.clip.name != source.clip.name || player.cullingType != source.cullingType ||
+                    player.playAutomatically != source.playAutomatically || player.GetClipCount() != source.GetClipCount()))
+                    throw new InvalidDataException(name + " Legacy component");
+                if (name == "OldClip2" || name == "OldClip4")
+                {
+                    var state = player[player.clip.name];
+                    state.enabled = true;
+                    state.weight = 1;
+                    var (arm, skin, shape) = FindTargets(model.Roots.Single());
+                    foreach (float time in new[] { 1.2f, 1.8f, 2.4f })
+                    {
+                        state.time = time;
+                        player.Sample();
+                        var position = arm.localPosition;
+                        var weight = skin.GetBlendShapeWeight(shape);
+                        model.SamplePlayback(saved.Animations[0], time);
+                        Check(Vector3.Distance(arm.localPosition, position), 0, TransformTolerance, name + " wrapped position");
+                        Check(skin.GetBlendShapeWeight(shape), weight, WeightTolerance, name + " wrapped weight");
+                    }
+                }
+                foreach (var copy in copies)
+                {
+                    var clip = originals.Single(c => c.name == copy.name);
+                    if (copy.legacy != clip.legacy || copy.wrapMode != clip.wrapMode || copy.length != clip.length ||
+                        copy.isLooping != clip.isLooping || player && player.GetClip(copy.name) != copy)
+                        throw new InvalidDataException(name + " rebuilt playback " + copy.name);
+                }
+            }
+            finally
+            {
+                foreach (var clip in copies.Concat(previews)) UnityEngine.Object.DestroyImmediate(clip);
+            }
+        }
+        Debug.Log("CLIP_PLAYBACK_OK");
+    }
+
     public static void Verify()
     {
+        VerifyLegacyPlayback();
         VerifySharedShapes();
         var source = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath);
         if (!source) throw new InvalidDataException($"Could not load {SourcePath}.");
