@@ -113,17 +113,7 @@ namespace Unilacrum.AssetBundle
                         body.Write(1);
                         Reference(body, first + index);
                         Text(body, "");
-                        if (index == 0)
-                        {
-                            Text(body, ""); // Name
-                            Vector(body, avatar.ViewPosition);
-                            body.Write(0); // VisemeBlendShapes
-                            Text(body, ""); // unityVersion
-                            Text(body, ""); // sdkVersion
-                            body.Write(0); // networkIDs
-                            body.Write(0); // baseAnimationLayers
-                            body.Write(0); // specialAnimationLayers
-                        }
+                        if (index == 0) WriteDescriptor(body, avatar, root, plan);
                         else if (index == 1)
                         {
                             Text(body, ""); // blueprintId

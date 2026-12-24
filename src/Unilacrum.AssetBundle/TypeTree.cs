@@ -220,7 +220,19 @@ namespace Unilacrum.AssetBundle
         {
             Text("Name");
             Floats("ViewPosition", "xyz");
+            Field("int", "lipSync", 4);
+            Pointer("$Transform", "lipSyncJawBone");
+            void JawRotation(string name) => Field("Quaternionf", name, 16, 0x200000, () =>
+            {
+                foreach (char axis in "xyzw") Field("float", axis.ToString(), 4, 0x200000);
+            });
+            JawRotation("lipSyncJawClosed");
+            JawRotation("lipSyncJawOpen");
+            Pointer("$SkinnedMeshRenderer", "VisemeSkinnedMesh");
+            Text("MouthOpenBlendShapeName");
             ListField("VisemeBlendShapes", () => Text("data"), 0);
+            Field("bool", "autoFootsteps", 1, Align);
+            Field("bool", "autoLocomotion", 1, Align);
             Text("unityVersion");
             Text("sdkVersion");
             ListField("networkIDs", () => Field("NetworkIDPair", "data", -1, Variable, () =>

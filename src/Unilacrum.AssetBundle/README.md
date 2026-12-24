@@ -60,7 +60,10 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 Humanoid のボーン対応・初期姿勢を同じノードに記録する。Writer は対応表と骨の順序を照合する。
 リグを変更した場合は Unity で Avatar を作成し直して再取得する。
 出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
-Local Test 用には視点とコンポーネント参照に加え、既定レイヤーと口形の空配列も明示する。
+Local Test 用には視点とコンポーネント参照に加え、口形の名前・対象スキン、顎の参照と回転、
+自動歩行の設定を記録する。Humanoid は SDK の標準の
+[Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) を使う。
+通常 5 層と特殊 3 層を既定指定で記録し、カスタムコントローラーやマスクは含めない。
 スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元は対象外。
 
 Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
