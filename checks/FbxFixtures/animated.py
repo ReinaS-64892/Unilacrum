@@ -613,6 +613,46 @@ data = animate(rig, 46, [
       keepOriginalPositionY: 0
       cycleOffset: 0.25"""))
 
+# Animate a non-skeleton mesh and its shape alongside a mapped arm.
+rig = (directory / "AutoHuman.fbx").read_text()
+deformed = (directory / "Deformed.fbx").read_text()
+shapes = deformed[deformed.index("    Geometry: 930,"):deformed.index("}\nConnections:  {")]
+rig = replace_once(rig, "    Count: 46\n", "    Count: 49\n")
+rig = replace_once(rig, '    ObjectType: "Geometry" {\n        Count: 1', '''    ObjectType: "Geometry" {
+        Count: 2
+    }
+    ObjectType: "Deformer" {
+        Count: 2''')
+rig = replace_once(rig, "}\nConnections:  {\n", shapes + '''}
+Connections:  {
+    C: "OO",931,98765
+    C: "OO",932,931
+    C: "OO",930,932
+''')
+data = animate(rig, 49, [
+    ("R", {"X": 0, "Y": 0, "Z": 0}, "Z", 35, 12, "Lcl Rotation"),
+    ("T", {"X": 0, "Y": 0, "Z": 0}, "X", 100, 90, "Lcl Translation"),
+    ("DeformPercent", {"DeformPercent": 0}, "DeformPercent", 100, 932, "DeformPercent"),
+])
+(directory / "HumanShape.fbx").write_text(data)
+(directory / "HumanShape.fbx.meta").write_text(
+    (directory / "Wave.fbx.meta").read_text().replace("548a97de", "826c72f3"))
+
+with (directory / "HumanShape.fbx.meta").open("a") as meta:
+    meta.write("""    clipAnimations:
+    - serializedVersion: 16
+      name: Mixed
+      takeName: Motion
+      firstFrame: 6
+      lastFrame: 24
+      hasAdditiveReferencePose: 1
+      additiveReferencePoseFrame: 2
+      maskType: 0
+      transformMask:
+      - path: Body
+        weight: 1
+""")
+
 # Disable each Humanoid body part independently, then include an unmasked control.
 (directory / "MaskedWave.fbx").write_bytes((directory / "Wave.fbx").read_bytes())
 meta = (directory / "Wave.fbx.meta").read_text().replace("548a97de", "867b12cf") + "    clipAnimations:\n"

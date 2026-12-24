@@ -388,6 +388,7 @@ public static class AnimatedProbe
         VerifySplit();
         NumericChecks.Report("animation");
         VerifyAdditive();
+        VerifyHumanShape();
         VerifyHumanAdditive(false);
         VerifyHumanAdditive(true);
         VerifyPlayback();
@@ -949,6 +950,55 @@ public static class AnimatedProbe
         finally
         {
             foreach (var clip in restored.Concat(previews)) UnityEngine.Object.DestroyImmediate(clip);
+        }
+    }
+
+    private static void VerifyHumanShape()
+    {
+        const string path = "Assets/HumanShape.fbx";
+        var clip = Clips(path).Single();
+        var compact = Unilacrum.Editor.HumanMotionImporter.Import(clip, false);
+        if (compact.HasImportedCurves || compact.AdditiveReference.Source.HasImportedCurves)
+            throw new InvalidDataException("Pose-only import retained bindings.");
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clip));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        bytes.Position = 0;
+        var saved = ScenePackage.Read(bytes).Animations.Single();
+        var restored = Unilacrum.Editor.AnimationClipExporter.CreateAll(new[] { saved }, out var previews);
+        try
+        {
+            var original = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
+            Compare(clip, restored.Single());
+            Compare(original, previews.Single());
+            VerifyHumanPlayback(clip, restored.Single(), AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<Animator>());
+        }
+        finally
+        {
+            foreach (var c in restored.Concat(previews)) UnityEngine.Object.DestroyImmediate(c);
+        }
+        Debug.Log("HUMAN_SHAPE_OK");
+
+        static void Compare(AnimationClip source, AnimationClip copy)
+        {
+            var bindings = AnimationUtility.GetCurveBindings(source);
+            var rebuilt = AnimationUtility.GetCurveBindings(copy);
+            if (!bindings.Any(b => b.type == typeof(Transform)) ||
+                !bindings.Any(b => b.propertyName == "blendShape.Raise") || bindings.Length != rebuilt.Length)
+                throw new InvalidDataException("Missing mixed Humanoid channels.");
+            foreach (var b in bindings.Where(b => b.type != typeof(Animator)))
+            {
+                var a = AnimationUtility.GetEditorCurve(source, b);
+                var c = AnimationUtility.GetEditorCurve(copy, b);
+                if (c == null) throw new InvalidDataException("Missing " + b.propertyName);
+                foreach (float fraction in new[] { 0f, .17f, .63f, 1f })
+                {
+                    float t = fraction * source.length;
+                    Check(a.Evaluate(t), c.Evaluate(t), TransformTolerance, b.propertyName);
+                }
+            }
         }
     }
 

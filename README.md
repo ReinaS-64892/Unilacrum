@@ -585,8 +585,7 @@ Unity Editor で FBX のサブアセットを指定すると、モデル階層�
 `AnimationClipExporter.Create` は保存した `ImportedCurves` を使って編集可能なクリップを生成する。
 `ImportedCurves` が未取得でも、`HumanMotionImporter.Import` が保存した `HumanMotion.SourceCurves` から
 ルートの Animator カーブを復元できる。部位マスクで除外されたカーブは生成しない。
-外部の加算参照クリップを含む場合は `CreateAll` を使う。Transform や BlendShape などの
-カーブも必要な場合は `AnimationCurveImporter.Attach` で取得しておく。
+外部の加算参照クリップを含む場合は `CreateAll` を使う。
 
 ```csharp
 // using Unilacrum.Editor;
@@ -846,8 +845,12 @@ existing.SetHumanMotion(index, motion);
 `SampleHumanPose` はフレーム間で保存したカーブを評価する。浮動小数点演算や重み付き接線の
 計算により Unity と微差が生じる場合がある。容量を抑えるには `preserveCurves: false` で
 姿勢サンプルだけを保存し、フレーム間は位置・筋肉を線形補間、回転を球面線形補間する。
-この API の対象外となるボーンのローカルカーブ、メッシュなどを残すには
-既存の FBX 変換結果に `SetHumanMotion` で姿勢を追加する。
+`Import` は Transform や BlendShape などの数値カーブも含む場合、クリップの全数値カーブを
+`ImportedCurves` に保存する。加算参照用のプレビューも同様に扱う。この場合はルートの
+Animator カーブが両方に保存されるため、ファイルサイズが増える。`preserveCurves: false` では
+どちらのカーブも保存しない。
+`Read` は姿勢データだけを返す。メッシュや階層を含む既存の FBX 変換結果に
+`SetHumanMotion` で姿勢を追加し、全数値カーブも必要な場合は `AnimationCurveImporter.Attach` を使う。
 
 **Humanoid の姿勢を体格の異なるリグに適用する**
 

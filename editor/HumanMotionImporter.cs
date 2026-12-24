@@ -22,11 +22,28 @@ namespace Unilacrum.Editor
             if (grid.AdditiveReference is { UsesPreview: true } reference)
             {
                 var source = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
-                var preview = reference.Source.WithHumanMotion(Read(source, reference.Source, preserveCurves));
+                var preview = Capture(source, reference.Source);
                 grid = grid.WithAdditiveReference(reference.Frame, preview);
             }
-            return grid.WithHumanMotion(Read(clip, grid, preserveCurves));
+            return Capture(clip, grid);
+
+            SceneAnimation Capture(AnimationClip source, SceneAnimation target)
+            {
+                var motion = Read(source, target, preserveCurves);
+                var result = target.WithHumanMotion(motion);
+                if (!preserveCurves) return result;
+                var bindings = AnimationUtility.GetCurveBindings(source);
+                // Pure pose clips already have every binding in SourceCurves.
+                if (bindings.All(IsRootAnimator)) return result;
+                var channels = motion.SourceCurves.ToDictionary(c => c.Name);
+                return result.WithImportedCurves(bindings.Select(b => IsRootAnimator(b)
+                    ? new BoundCurve(b.path, b.type.FullName, channels[b.propertyName], b.isDiscreteCurve)
+                    : AnimationCurveImporter.ReadBinding(source, b)));
+            }
         }
+
+        private static bool IsRootAnimator(EditorCurveBinding binding) =>
+            binding.type == typeof(Animator) && binding.path == "";
 
         /// <summary>Samples a single playable on a temporary copy of the Avatar's transform hierarchy.</summary>
         public static SceneAnimation ImportPlayback(AnimationClip clip, Animator rig)
@@ -105,7 +122,7 @@ namespace Unilacrum.Editor
                 throw new InvalidDataException("Expected a Humanoid clip matching the animation duration.");
 
             var curves = AnimationUtility.GetCurveBindings(clip)
-                .Where(b => b.type == typeof(Animator) && b.path == "")
+                .Where(IsRootAnimator)
                 .ToDictionary(b => b.propertyName, b => AnimationUtility.GetEditorCurve(clip, b));
             var names = HumanTrait.MuscleName;
             var muscles = new AnimationCurve[names.Length];
@@ -273,11 +290,13 @@ namespace Unilacrum.Editor
         public static IReadOnlyList<BoundCurve> Read(AnimationClip clip)
         {
             if (!clip) throw new ArgumentNullException(nameof(clip));
-            return AnimationUtility.GetCurveBindings(clip).Select(binding =>
-                new BoundCurve(binding.path, binding.type.FullName,
-                    ReadCurve(binding.propertyName, AnimationUtility.GetEditorCurve(clip, binding)),
-                    binding.isDiscreteCurve)).ToArray();
+            return AnimationUtility.GetCurveBindings(clip).Select(b => ReadBinding(clip, b)).ToArray();
         }
+
+        internal static BoundCurve ReadBinding(AnimationClip clip, EditorCurveBinding binding) =>
+            new BoundCurve(binding.path, binding.type.FullName,
+                ReadCurve(binding.propertyName, AnimationUtility.GetEditorCurve(clip, binding)),
+                binding.isDiscreteCurve);
 
         public static void Attach(SceneDocument scene, int index, AnimationClip clip)
         {
