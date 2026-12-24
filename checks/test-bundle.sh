@@ -62,13 +62,15 @@ META
     python3 checks/FbxFixtures/visibility.py "$work/fbx"
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
     python3 checks/FbxFixtures/weld.py "$work/fbx"
-    for kind in Joined DifferentSkin DifferentShape; do
+    shapes=(Joined DifferentSkin DifferentShape Converge Diverge)
+    skinned=(Deformed Weights VisibilityOnlySkin VisibilityOnlyShape "${shapes[@]}")
+    for kind in "${shapes[@]}"; do
         python3 checks/FbxFixtures/deformed.py "$work/fbx/Weld.fbx" "$p/Assets/$kind.fbx" "$kind"
     done
     python3 checks/FbxFixtures/cameras.py "$work/fbx"
     python3 checks/FbxFixtures/lights.py "$work/fbx"
     cp "$work/fbx/"{Cam.fbx,SimpleCam.fbx,SimpleCam.fbx.meta,Lamp.fbx,LampLimits.fbx} "$p/Assets/"
-    for model in Cam SimpleCam Lamp LampLimits Textured Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape Joined DifferentSkin DifferentShape; do
+    for model in Cam SimpleCam Lamp LampLimits Textured Colored Multi ColliderMulti "${skinned[@]}"; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi
@@ -82,7 +84,7 @@ echo "Report: $work/compatibility.json"
 if [[ ${2:-} == ufbx ]]; then
     grep -F '"expected": "unity-fbx"' "$work/compatibility.json" >/dev/null
     grep -F "TEXTURE_BUNDLE_OK" "$work/editor.log"
-    for model in Deformed Weights VisibilityOnlySkin VisibilityOnlyShape Joined DifferentSkin DifferentShape; do
+    for model in "${skinned[@]}"; do
         grep -F "SKIN_BUNDLE_OK $model" "$work/editor.log"
     done
     grep -F "FBX_NUMERIC bundle-" "$work/editor.log"

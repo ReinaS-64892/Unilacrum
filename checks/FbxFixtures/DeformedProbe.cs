@@ -23,6 +23,7 @@ public static class DeformedProbe
         public BindPose[] bindposes;
         public VertexWeight[] boneWeights;
         public Vector3[] positions;
+        public Vector4[] tangents;
         public Shape[] blendShapes;
     }
 
@@ -625,6 +626,10 @@ public static class DeformedProbe
         VerifyWeld("FarUV", 5);
         VerifyWeld("NearNormal", 4);
         VerifyWeld("FarNormal", 5);
+        VerifyWeld("NormalInside", 4);
+        VerifyWeld("NormalOutside", 5);
+        VerifyWeld("TangentInside", 4);
+        VerifyWeld("TangentOutside", 6);
         VerifyWeld("Skew", 4);
         VerifyWeld("Mirror", 6);
         VerifyWeld("SplitEdge", 6);
@@ -833,11 +838,16 @@ public static class DeformedProbe
         const string bakedPath = "Assets/BakeDeformed.fbx";
         Compare(Observe(AssetDatabase.LoadAssetAtPath<GameObject>(bakedPath), bakedPath),
             Observe(bakedCopy.Roots.Single(), "BakeDeformed.ulac"));
-        foreach (var kind in new[] { "Joined", "Filtered", "DifferentSkin", "DifferentShape" })
+        foreach (var kind in new[] { "Joined", "Filtered", "DifferentSkin", "DifferentShape", "ShapeInside", "ShapeOutside", "Converge", "Diverge" })
         {
             string path = $"Assets/Flex{kind}.fbx";
             var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(path), path);
-            int count = kind == "Joined" || kind == "Filtered" ? 4 : 5;
+            int count = kind switch
+            {
+                "Joined" or "Filtered" => 4,
+                "ShapeOutside" or "Diverge" => 6,
+                _ => 5
+            };
             if (reference.positions.Length != count)
                 throw new InvalidDataException($"Unexpected reference vertex count for {kind}.");
             using var input = File.OpenRead($"Flex{kind}.ulac");
@@ -952,6 +962,7 @@ public static class DeformedProbe
             bindposes = bindposes.Select(matrix => new BindPose(matrix)).ToArray(),
             boneWeights = weights.Select(weight => new VertexWeight(weight)).ToArray(),
             positions = mesh.vertices,
+            tangents = mesh.tangents,
             blendShapes = shapes,
         };
     }
@@ -1003,6 +1014,9 @@ public static class DeformedProbe
             if (matches.Length != 1 || !used.Add(matches[0]))
                 throw new InvalidDataException($"No unique matching vertex for base position {position}.");
             int actualIndex = vertexMap[vertex] = matches[0];
+            if (expected.tangents.Length != actual.tangents.Length ||
+                (expected.tangents.Length > 0 && Vector4.Distance(expected.tangents[vertex], actual.tangents[actualIndex]) > Tolerance))
+                throw new InvalidDataException($"Base tangent mismatch on {expected.rootName} vertex {vertex}.");
             for (int bone = 0; bone < boneMap.Length; bone++)
                 CheckNumber(WeightForBone(expected.boneWeights[vertex], bone, boneMap.Length),
                     WeightForBone(actual.boneWeights[actualIndex], boneMap[bone], boneMap.Length),

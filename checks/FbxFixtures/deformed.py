@@ -91,6 +91,8 @@ objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
 '''
 # Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
 # Arm and Body are children of Rig, and Tip is a child of Arm.
+motions = {"ShapeInside": 4.804, "ShapeOutside": 4.805, "Converge": 6, "Diverge": 3}
+split = flex == "Split" or flex in motions
 duplicates = ("Joined", "Filtered", "DifferentSkin", "DifferentShape")
 if flex in ("Filtered", "DifferentSkin"):
     weight = "0.00001" if flex == "Filtered" else "0.1"
@@ -105,7 +107,7 @@ if flex == "Weights":
         objects += f'    Model: {10+i}, "Model::Joint{i}", "LimbNode" {{\n        Version: 232\n    }}\n'
         objects += f'    NodeAttribute: {950+i}, "NodeAttribute::Joint{i}", "LimbNode" {{\n        TypeFlags: "Skeleton"\n    }}\n'
         objects += cluster(913+i, f"Joint{i}", 300, "0", weight)
-elif flex == "Split" or flex in duplicates:
+elif split or flex in duplicates:
     objects += cluster(912, "Tip", 600, "1,2,3,4", "0.5,1,1,1")
 elif flex:
     objects += cluster(912, "Tip", 600, "1,2,3", "0.5,1,1")
@@ -173,7 +175,7 @@ elif flex:
         text = replace_once(text, "Vertices: *12", "Vertices: *15")
         text = replace_once(text, "0,100,0,100,100,0", "0,100,0,100,100,0,0,100,0")
         text = replace_once(text, "0,1,-3,2,1,-4", "0,1,-3,4,1,-4")
-    if flex in ("Slide", "Split", "Authored") or flex in duplicates:
+    if split or flex in ("Slide", "Authored") or flex in duplicates:
         text = replace_once(text, "a: 0,0,50\n", "a: 0,50,0\n")
     if flex in ("Tiny", "Above"):
         x = "0.000001" if flex == "Tiny" else "0.00000101"
@@ -183,10 +185,16 @@ elif flex:
     if flex == "Authored":
         text = replace_once(text, ",".join(["0,0,1"] * 6), ",".join(["0.6,0,0.8"] * 6))
         text = replace_once(text, "a: 0,0,0\n", "a: 0.6,0,-0.2\n")
-    if flex == "Split":
+    if split:
+        if flex != "Split":
+            distance = motions[flex]
+            text = replace_once(text, "a: 0,50,0\n", f"a: 0,{distance},0\n")
         # Two faces share only their origin. Only one tangent rotates in the shape.
         text = replace_once(text, "Vertices: *12", "Vertices: *15")
         text = replace_once(text, "0,100,0,100,100,0", "0,100,0,-100,0,0,0,-100,0")
+        if flex in ("Converge", "Diverge"):
+            y = -3 if flex == "Converge" else 3
+            text = replace_once(text, "-100,0,0,0,-100", f"-100,{y},0,0,-100")
         text = replace_once(text, "0,1,-3,2,1,-4", "0,1,-3,0,3,-5")
         text = replace_once(text, "1,1,0.25,1", "-1,0,0,-1")
         text = replace_once(text, "0,1,2,2,1,3", "0,1,2,0,3,4")

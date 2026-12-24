@@ -46,9 +46,13 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Cam, SimpleCam, Lamp, LampLimits, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape, Joined, DifferentSkin, DifferentShape (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits",
-                    "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape", "Joined", "DifferentSkin", "DifferentShape" })
+                var models = new List<string>
+                {
+                    "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits"
+                };
+                models.AddRange(Fixtures.Skinned);
+                report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
+                foreach (string fixture in models)
                     Verify(work, fixture, report);
             }
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
@@ -100,8 +104,7 @@ public static class BundleSmoke
     {
         var prefix = Path.Combine(work, fixture);
         bool optics = fixture is "Cam" or "SimpleCam" or "Lamp" or "LampLimits";
-        bool skin = fixture is "Deformed" or "Weights" or "VisibilityOnlySkin" or "VisibilityOnlyShape"
-            or "Joined" or "DifferentSkin" or "DifferentShape";
+        bool skin = Array.IndexOf(Fixtures.Skinned, fixture) >= 0;
         var snapshots = new Dictionary<string, Snapshot>();
         void Add(string name, Snapshot snapshot)
         {

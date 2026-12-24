@@ -27,7 +27,8 @@ static class SkinFixture
             int expectedVertices = prefab.name switch
             {
                 "Joined" => 4,
-                "DifferentSkin" or "DifferentShape" => 5,
+                "DifferentSkin" or "DifferentShape" or "Converge" => 5,
+                "Diverge" => 6,
                 _ => 3
             };
             if (!renderer.enabled ||
@@ -39,9 +40,11 @@ static class SkinFixture
             var motion = new Vector3[vertices.Length];
             if (prefab.name == "DifferentShape")
                 mesh.GetBlendShapeFrameVertices(0, 0, motion, null, null);
+            var tangents = mesh.tangents;
             int[] order = Enumerable.Range(0, vertices.Length).OrderBy(i => vertices[i].x)
                 .ThenBy(i => vertices[i].y).ThenBy(i => vertices[i].z)
-                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y).ToArray();
+                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y)
+                .ThenBy(i => tangents.Length > 0 ? tangents[i].y : 0).ToArray();
             var jointOrder = Enumerable.Range(0, bones.Length).OrderBy(i => bones[i].name, StringComparer.Ordinal).ToArray();
             var names = new List<string> { prefab.name, renderer.name, renderer.rootBone ? renderer.rootBone.name : "" };
             var poses = new List<float>();
@@ -80,6 +83,15 @@ static class SkinFixture
             names.Add(shape);
             var shapes = new List<float> { hasShape ? renderer.GetBlendShapeWeight(0) : 0f };
             Append(shapes, vertices);
+            if (prefab.name is "Converge" or "Diverge")
+            {
+                if (tangents.Length != vertices.Length) throw new InvalidDataException("Missing base tangents.");
+                foreach (int i in order)
+                {
+                    var t = tangents[i];
+                    shapes.Add(t.x); shapes.Add(t.y); shapes.Add(t.z); shapes.Add(t.w);
+                }
+            }
             int frames = hasShape ? mesh.GetBlendShapeFrameCount(0) : 0;
             sizes.Add(frames);
             for (int frame = 0; frame < frames; frame++)

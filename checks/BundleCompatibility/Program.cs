@@ -66,7 +66,7 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
             throw new InvalidDataException("Incorrect generated collider count: " + fixture);
         scenes.Add(imported);
     }
-    foreach (string fixture in new[] { "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape", "Joined", "DifferentSkin", "DifferentShape" })
+    foreach (string fixture in Fixtures.Skinned)
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
         var imported = ScenePackage.Read(file);

@@ -3,6 +3,15 @@ using System.Collections.Generic;
 
 namespace BundleCompatibility
 {
+    public static class Fixtures
+    {
+        public static readonly string[] Skinned =
+        {
+            "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape",
+            "Joined", "DifferentSkin", "DifferentShape", "Converge", "Diverge"
+        };
+    }
+
     [Serializable]
     public sealed class Snapshot
     {

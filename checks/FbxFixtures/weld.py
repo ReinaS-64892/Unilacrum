@@ -56,6 +56,13 @@ for name, offset in [("NearUV", 0.001), ("FarUV", 0.00101)]:
     changed = geometry.replace("0,1,2,2,1,3", "0,1,2,4,1,3").replace("0.25,1", f"{offset},1")
     (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
 
+# Tilting around X keeps the tangent fixed and isolates the normal comparison.
+for name, y in [("NormalInside", 0.048045), ("NormalOutside", 0.048052)]:
+    values = ["0,0,1"] * 6
+    values[3] = f"0,{y},1"
+    changed = geometry.replace(",".join(["0,0,1"] * 6), ",".join(values))
+    (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
+
 for name, x in [("NearNormal", 0.047), ("FarNormal", 0.049)]:
     values = ["0,0,1"] * 6
     values[3] = f"{x},0,1"
@@ -69,7 +76,8 @@ for name, corner in [("Skew", "1.85,0.45"), ("Mirror", "0.1,0.2")]:
 
 # A small change at one endpoint breaks MikkTSpace adjacency. Both endpoints
 # then get independent tangents, which may or may not be close enough to weld.
-for name, v in [("SplitEdge", 1.055), ("SmoothEdge", 1.045)]:
+for name, v in [("SplitEdge", 1.055), ("SmoothEdge", 1.045),
+                ("TangentInside", 1.05047), ("TangentOutside", 1.05050)]:
     changed = geometry.replace("1,1,0.25,1", f"1,{v},0.25,1")
     values = ["0,0,1"] * 6
     values[3] = "0.000001,0,1"

@@ -82,7 +82,7 @@ if [[ $backend == ufbx ]]; then
     for polygon in "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
         import_model "$polygon" "$p/$(basename "$polygon" .fbx).ulac"
     done
-    for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam NearUV FarUV NearNormal FarNormal Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
+    for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam NearUV FarUV NearNormal FarNormal NormalInside NormalOutside TangentInside TangentOutside Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"
@@ -131,7 +131,7 @@ META
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
     done
-    for shape in Joined Filtered DifferentSkin DifferentShape Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
+    for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         case "$shape" in
             Authored) suffix=5;;

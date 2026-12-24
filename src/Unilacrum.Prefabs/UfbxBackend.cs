@@ -598,13 +598,16 @@ public sealed class UfbxBackend : IModelImportBackend
 
         readonly record struct VertexKey(int Control, Vector3 Position, Vector4 Color, float Orientation);
 
+        // Measured with independent normal, Mikk tangent and shape sweeps on Unity 6000.0.
+        const float WeldDirectionDot = .99884766f;
+
         // Empirical thresholds from the two-triangle FBX fixtures. Nearness is not
         // transitive, so compare to retained corners instead of using fuzzy hash keys.
         static bool SameCorner(int a, int b, Vector3[]? normals, Vector2[][] uv, Vector4 t, Vector4 u)
         {
-            if (normals != null && normals[a] != normals[b] && Vector3.Dot(normals[a], normals[b]) < .99885f)
+            if (normals != null && normals[a] != normals[b] && Vector3.Dot(normals[a], normals[b]) < WeldDirectionDot)
                 return false;
-            if (t != u && t.X*u.X + t.Y*u.Y + t.Z*u.Z < .99885f) return false;
+            if (t != u && t.X*u.X + t.Y*u.Y + t.Z*u.Z < WeldDirectionDot) return false;
             foreach (var channel in uv)
                 if (Vector2.DistanceSquared(channel[a], channel[b]) > .001f * .001f) return false;
             return true;
@@ -736,13 +739,20 @@ public sealed class UfbxBackend : IModelImportBackend
             var copies = new List<int>();
             int length = positions.Length;
             var frames = ReadFrames(m, info[5], corners, positions, ns, calculateMikk ? uv[0] : null,
-                indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies);
+                perCorner, indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies);
             if (copies.Count != 0)
             {
                 positions = Expand(positions, length, copies);
                 corners = Expand(corners, length, copies);
                 ns = Expand(ns, length, copies);
-                if (ts != null) ts = Expand(ts, length, copies);
+                if (ts != null)
+                {
+                    ts = Expand(ts, length, copies);
+                    // A split may recover a different original tangent on the second face.
+                    if (perCorner != null)
+                        for (int k = indices.Count - 1; k >= 0; k--)
+                            if (indices[k] >= length) ts[indices[k]] = perCorner[k];
+                }
                 if (colors != null) colors = Expand(colors, length, copies);
                 for (int i = 0; i < uv.Length; i++) uv[i] = Expand(uv[i], length, copies);
             }
@@ -919,7 +929,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         List<SceneBlendFrame> ReadFrames(int m, int blends, int[] vertices, Vector3[] positions,
-            Vector3[] ns, Vector2[]? uv, List<int> indices, int[] starts, List<int> copies)
+            Vector3[] ns, Vector2[]? uv, Vector4[]? baseTangents, List<int> indices, int[] starts, List<int> copies)
         {
             var frames = new List<SceneBlendFrame>();
             if (blends == 0) return frames;
@@ -1004,11 +1014,22 @@ public sealed class UfbxBackend : IModelImportBackend
                                 shaped = Tangents(Expand(p, length, copies), n, indices.ToArray(), Expand(uv!, length, copies));
                             }
                             else shaped = Tangents(p, n, original, uv!);
+                            // Compare final directions. Two close base tangents can converge
+                            // or diverge even when their changes suggest the opposite.
+                            // Recalculation uses scaled, welded positions. Apply its delta
+                            // to the actual per-corner tangent so an unchanged face keeps
+                            // its original direction.
                             dt = SplitCorners(indices, length, copies, k =>
                             {
-                                var delta = shaped[k] - basis[k];
-                                return new Vector3(delta.X, delta.Y, delta.Z);
+                                var t = baseTangents![k] + (shaped[k] - basis[k]);
+                                return new Vector3(t.X, t.Y, t.Z);
                             });
+                            // The first corner represents each retained vertex.
+                            for (int k = indices.Count - 1; k >= 0; k--)
+                            {
+                                var delta = shaped[k] - basis[k];
+                                dt[indices[k]] = new Vector3(delta.X, delta.Y, delta.Z);
+                            }
                         }
                         frames.Add(new SceneBlendFrame(label, target, deltas, dn, dt, current));
                     }
@@ -1029,7 +1050,7 @@ public sealed class UfbxBackend : IModelImportBackend
             Func<int, Vector3> cornerDelta)
         {
             // Match the base tangent angular tolerance (about 0.048 chord length).
-            const float toleranceSquared = 2 * (1 - .99885f);
+            const float toleranceSquared = 2 * (1 - WeldDirectionDot);
             var seen = new bool[length + copies.Count];
             var saved = new List<Vector3>(new Vector3[seen.Length]);
             var splits = new Dictionary<int, List<int>>();
