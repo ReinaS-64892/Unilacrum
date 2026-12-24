@@ -259,6 +259,25 @@ public static class AnimatedProbe
             try
             {
                 result.BindLegacyClips(clips);
+                var model = result.Roots.Single();
+                foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var rebuilt = model.GetComponentsInChildren<SkinnedMeshRenderer>(true).Single(r => r.name == skin.name);
+                    if (rebuilt.rootBone?.name != skin.rootBone?.name || rebuilt.updateWhenOffscreen != skin.updateWhenOffscreen ||
+                        !rebuilt.bones.Select(b => b.name).SequenceEqual(skin.bones.Select(b => b.name)))
+                        throw new InvalidDataException(name + " Legacy skin settings");
+                }
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mesh = filter.sharedMesh;
+                    if (mesh.blendShapeCount == 0) continue;
+                    var target = model.GetComponentsInChildren<MeshFilter>(true).Single(f => f.name == filter.name);
+                    var copyMesh = target.sharedMesh;
+                    if (!target.GetComponent<MeshRenderer>() || target.GetComponent<SkinnedMeshRenderer>() ||
+                        copyMesh.bindposeCount != 0 || copyMesh.blendShapeCount != mesh.blendShapeCount ||
+                        copyMesh.GetBlendShapeName(0) != mesh.GetBlendShapeName(0) || copyMesh.bounds != mesh.bounds)
+                        throw new InvalidDataException(name + " Legacy static blend shapes");
+                }
                 foreach (var node in nodes)
                 {
                     var original = originals.Single(a => a.name == node.Name);

@@ -60,6 +60,9 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
         readonly Dictionary<int, Geometry> meshes = new();
+        readonly Dictionary<string, string> rendererTargets = new();
+
+        string RendererId(int index) => rendererTargets.GetValueOrDefault(Id(index), Id(index));
         readonly Dictionary<int, string> materials = new();
         readonly Yaml.YamlMapping? meshSettings;
         readonly Node[] nodes;
@@ -223,6 +226,29 @@ public sealed class UfbxBackend : IModelImportBackend
                 var ordered = Children(n.Index);
                 if (sort) ordered = ordered.OrderBy(c => c.Name, FbxNodeNames.Order);
                 foreach (var child in ordered) queue.Enqueue(child);
+            }
+            if (animation.Legacy && animation.LegacyGeneration is 1 or 2 or 3)
+            {
+                // Older Legacy modes attach the renderer to the skeleton root. The
+                // original mesh node still owns its per-object animation clips.
+                var objects = result.Nodes.ToDictionary(n => n.Id);
+                foreach (var node in nodes)
+                {
+                    if (node.Mesh < 0 || meshes[node.Mesh].Skin is not { } skin) continue;
+                    var source = objects[Id(node.Index)];
+                    var target = objects[Id(skin.Root)];
+                    if (source == target || target.MeshId.Length != 0) continue;
+                    target.MeshId = source.MeshId;
+                    target.SetMaterials(source.MaterialIds);
+                    target.RendererEnabled = source.RendererEnabled;
+                    var deformation = source.Deformation!;
+                    target.SetDeformation(deformation.Bones, deformation.Influences, deformation.Frames, null, deformation.Renderer);
+                    source.SetDeformation([], [], []);
+                    source.MeshId = "";
+                    source.SetMaterials([]);
+                    rendererTargets.Add(source.Id, target.Id);
+                    if (lodNodes.ContainsKey(node.Index)) lodNodes[node.Index] = target;
+                }
             }
             if (animation.Constraints) ReadConstraints();
             FbxModel.ImportLods(result, meshSettings, root.Index, i => byParent[i], lodNodes);
@@ -747,9 +773,11 @@ public sealed class UfbxBackend : IModelImportBackend
             void SplitLegacy(SceneAnimation clip)
             {
                 var transforms = clip.Transforms.ToLookup(t => t.NodeId);
-                var shapes = clip.BlendShapes.ToLookup(t => t.NodeId);
-                var visibility = clip.Visibility.ToLookup(t => t.NodeId);
-                var properties = clip.Properties.ToLookup(t => t.NodeId);
+                var owners = rendererTargets.ToDictionary(p => p.Value, p => p.Key);
+                string Owner(string id) => owners.GetValueOrDefault(id, id);
+                var shapes = clip.BlendShapes.ToLookup(t => Owner(t.NodeId));
+                var visibility = clip.Visibility.ToLookup(t => Owner(t.NodeId));
+                var properties = clip.Properties.ToLookup(t => t.MaterialSlot >= 0 ? Owner(t.NodeId) : t.NodeId);
                 foreach (string id in players.Keys)
                 {
                     if (!transforms.Contains(id) && !shapes.Contains(id) && !visibility.Contains(id) &&
@@ -824,7 +852,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     if ((diffuse | emission | factor | transparent) < 0)
                         throw new InvalidDataException("Invalid animated FBX material.");
 
-                    string id = Id(node.Index);
+                    string id = RendererId(node.Index);
                     void Add(AnimatedProperty property, float[] samples)
                     {
                         if (!legacy && property == AnimatedProperty.MaterialAlpha)
@@ -915,7 +943,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (importVisibility)
                     {
                         var values = Read(node.Index, -2, -1, () => buffer[0]);
-                        if (values != null) visibility.Add(new VisibilityTrack(Id(node.Index), values));
+                        if (values != null) visibility.Add(new VisibilityTrack(RendererId(node.Index), values));
                     }
                     if (materialMode != "0" && node.Slots != 0 && (materialMode == "1" || ul_material_layer(scene, m) != 0))
                     {
@@ -932,7 +960,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     {
                         var weights = Read(m, channel.Deformer, channel.Index, () => buffer[0]);
                         if (weights != null)
-                            shapes.Add(new BlendShapeTrack(Id(node.Index), channel.Name, channel.NameOccurrence, weights));
+                            shapes.Add(new BlendShapeTrack(RendererId(node.Index), channel.Name, channel.NameOccurrence, weights));
                     }
                 }
                 foreach (var (index, owner, slot) in constraintBindings)
@@ -1088,7 +1116,7 @@ public sealed class UfbxBackend : IModelImportBackend
             if (info[1] == 0) return EmptyMesh();
             if (info[6] == 0)
                 throw new NotSupportedException("Expected FBX mesh normals.");
-            var skin = info[4] > 0 ? ReadPalette(m) : null;
+            var skin = info[4] > 0 && !(animation.Legacy && animation.LegacyGeneration == 0) ? ReadPalette(m) : null;
             if (!importShapes) info[5] = 0;
             var corners = new int[info[0]];
             var positions = new Vector3[corners.Length];
@@ -1601,8 +1629,15 @@ public sealed class UfbxBackend : IModelImportBackend
                         weights.Add(new SceneInfluence(i, influences[j].Bone, influences[j].Weight));
                 }
             }
-            item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames,
-                geometry.Skin == null ? null : Id(geometry.Skin.Root), SkinBounds(geometry, weights));
+            var settings = SkinBounds(geometry, weights);
+            if (animation.Legacy && animation.LegacyGeneration == 0)
+            {
+                item.SetStaticBlendShapes(geometry.Frames, settings.MeshBounds);
+                return;
+            }
+            var root = geometry.Skin == null || animation.Legacy && animation.LegacyGeneration < 4
+                ? null : Id(geometry.Skin.Root);
+            item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames, root, settings);
         }
 
         SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneInfluence> weights)
@@ -1623,7 +1658,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 }
             }
             var mesh = Bounds(min.Aggregate(Vector3.Min), max.Aggregate(Vector3.Max));
-            if (geometry.Skin is not { } skin || weights.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, true);
+            if (geometry.Skin is not { } skin || weights.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, !animation.Legacy);
             var bones = skin.Bones;
 
             // Enclose all vertices affected by each bone separately, regardless of weight.
