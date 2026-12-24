@@ -115,6 +115,25 @@ namespace Unilacrum.AssetBundle
                 return value;
             }
 
+            var resources = scene.Materials;
+            long[] MaterialSlots(SceneNode node)
+            {
+                // Scene meshes assign one material per submesh. A captured Renderer can
+                // have extra passes on its last submesh, or fewer slots than submeshes.
+                if (!allowAvatarRoot || !node.Snapshots.TryGetValue("Renderer.materials", out var renderer))
+                    return node.MaterialIds.Select(id => Resource(materials, id)).ToArray();
+                if (node.MeshId.Length == 0 || renderer.Fields.Count != 1 ||
+                    renderer.Fields[0] is not { Name: "m_Materials", ElementType: "PPtr<Material>" } slots)
+                    throw new InvalidDataException($"Invalid material slots on '{node.Id}'.");
+                return slots.Children.Select(slot =>
+                {
+                    if (!slot.IsReference || slot.TypeName != slots.ElementType || slot.Value is not string id ||
+                        (id.Length != 0 && !resources.ContainsKey(id)))
+                        throw new InvalidDataException($"Unresolved renderer material on '{node.Id}'.");
+                    return Resource(materials, id);
+                }).ToArray();
+            }
+
             foreach (var node in ordered)
             {
                 if (node.LinkedRendering != null || node.Components.Count != 0)
@@ -130,11 +149,10 @@ namespace Unilacrum.AssetBundle
                 // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
                 long mesh = node.Deformation != null ? next++ : Resource(meshes, node.MeshId);
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
-                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned, camera, light,
+                    MaterialSlots(node), node.MeshCollider, skinned, camera, light,
                     Resource(meshes, node.RetainedMeshFilterId)));
             }
             var textures = new Dictionary<string, long>();
-            var resources = scene.Materials;
             foreach (string id in materials.Keys)
                 foreach (var binding in resources[id].Textures) Resource(textures, binding.Id);
             Textures = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(textures);

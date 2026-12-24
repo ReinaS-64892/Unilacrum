@@ -10,12 +10,14 @@ public class TypeTreeTests
     [InlineData(4, "55ef5908c66860587f939791f59650e6")]
     [InlineData(21, "c60098ac66a28b50aa0580db11bf018c")]
     [InlineData(23, "b47811b5366005e2b97826a07b238fa2")]
+    [InlineData(28, "4646d2d1d56c2968fe29697e1cbff20c")]
     [InlineData(33, "9d1630b1d7e3bc24abe46e5860a2a179")]
     [InlineData(43, "c18fd529f71dbfc0f9b3cdbfb98ea7cd")]
     [InlineData(48, "2ec7223dce3af4232b14ae1441bd7999")]
     [InlineData(90, "06fc117ca6d965140ccc18ca840cc1a1")]
     [InlineData(95, "a33b5c17a664fcb2f4bcdfa05c45774b")]
     [InlineData(115, "1ef11aca485740f58970222ce928d7e9")]
+    [InlineData(137, "7c67a729806278472108dc8d8e14315b")]
     [InlineData(142, "97da5f4688e45a57c8b42d4f42497297")]
     public void ComputesPlayerLayoutIdentifier(int classId, string expected)
     {
