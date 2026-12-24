@@ -118,6 +118,27 @@ public class RenderingAndSettingsTests
         scene.Validate();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OptimizationPreservesSkeletonAndOptionalPaths(bool expose)
+    {
+        var scene = new SceneDocument();
+        var root = scene.AddNode("rig", "Rig");
+        scene.AddNode("arm", "Arm", root.Id);
+        scene.AddNode("tip", "Tip", "arm");
+        string[] paths = expose ? ["Arm/Tip", "Missing"] : [];
+        root.OptimizedHierarchyPaths = paths;
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        root.GenericAvatar = new SceneGenericAvatar("RigAvatar");
+        var copy = Package(scene, 62);
+        Assert.Equal(paths, copy.Roots.Single().OptimizedHierarchyPaths);
+        Assert.Equal("arm", copy.Nodes.Single(n => n.Id == "tip").ParentId);
+        Assert.Null(copy.Nodes.Single(n => n.Id == "arm").OptimizedHierarchyPaths);
+        root.OptimizedHierarchyPaths = ["Arm\0Tip"];
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
     [Fact]
     public void GenericAvatarKeepsMotionNodeAndCullingWithoutClips()
     {

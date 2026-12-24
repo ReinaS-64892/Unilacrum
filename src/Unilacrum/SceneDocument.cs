@@ -41,6 +41,14 @@ namespace Unilacrum
             Components = components.AsReadOnly();
             foreach (var doc in data.Components) components.Add(new SceneComponent(doc, scene));
         }
+        /// <summary>Null keeps the full hierarchy. An empty list optimizes without extra exposed transforms.</summary>
+        public IReadOnlyList<string>? OptimizedHierarchyPaths
+        {
+            get => Data.HierarchyOptimization is { } settings ? Array.AsReadOnly(settings.ExposedPaths.ToArray()) : null;
+            set => Data.HierarchyOptimization = value == null ? null : new Wire.HierarchyOptimization
+                { ExposedPaths = { value } };
+        }
+
         public string Id => Data.Id;
         public bool Active
         {
@@ -224,6 +232,14 @@ namespace Unilacrum
             {
                 if (string.IsNullOrWhiteSpace(node.Id) || !ids.Add(node.Id))
                     throw new InvalidDataException($"Empty or duplicate ID '{node.Id}'.");
+                if (node.Data.HierarchyOptimization is { } optimization)
+                {
+                    if (node.GenericAvatar == null && node.HumanoidAvatar == null)
+                        throw new InvalidDataException("Hierarchy optimization requires a local Animator avatar.");
+                    if (optimization.ExposedPaths.Any(path => path.Contains('\0')))
+                        throw new InvalidDataException("Invalid exposed transform path.");
+                    if (Manifest.Minor < 62) Manifest.Minor = 62;
+                }
                 if (node.Layer is < 0 or > 31 || string.IsNullOrWhiteSpace(node.Tag))
                     throw new InvalidDataException($"Invalid layer or tag on '{node.Id}'.");
                 if (Manifest.Minor < 3 && (!node.Active || node.Layer != 0 || node.Tag != "Untagged" || node.StaticFlags != 0))
