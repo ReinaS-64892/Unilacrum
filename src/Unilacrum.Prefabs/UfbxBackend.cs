@@ -446,7 +446,8 @@ public sealed class UfbxBackend : IModelImportBackend
 
         readonly record struct Clip(int Stack, string Name, string Take, double Start, double End,
             double Rate, bool LoopTime, SceneAnimationEvent[] Events, AnimatorCurve[] Curves, double TakeStart,
-            SceneAnimationMask? Mask = null, RootMotionSettings? RootSettings = null, bool LoopPose = false, float CycleOffset = 0);
+            SceneAnimationMask? Mask = null, RootMotionSettings? RootSettings = null, bool LoopPose = false, float CycleOffset = 0,
+            ClipWrap WrapMode = ClipWrap.Default);
 
         IEnumerable<(Clip Slice, double? Reference, Clip? Preview)> Clips()
         {
@@ -456,7 +457,7 @@ public sealed class UfbxBackend : IModelImportBackend
             {
                 var info = new double[3];
                 string name = Text(ul_clip(scene, i, info));
-                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], [], info[0]);
+                var clip = new Clip(i, name, "", info[0], info[1], info[2], false, [], [], info[0], WrapMode: animation.WrapMode);
                 if (animation.Clips.Count == 0) yield return (clip, null, null);
                 else if (!takes.TryAdd(name, clip)) takes[name] = null;
             }
@@ -482,7 +483,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         (float)(k.OutSlope / span), k.TangentMode, k.Weights, k.InWeight, k.OutWeight)),
                     c.PreWrap, c.PostWrap)).ToArray();
                 var slice = new Clip(take.Stack, range.Name, take.Name, start, end, take.Rate, range.LoopTime, events, curves, take.Start,
-                    range.Mask, range.RootSettings, range.LoopPose, range.CycleOffset);
+                    range.Mask, range.RootSettings, range.LoopPose, range.CycleOffset, range.WrapMode);
                 // Unity selects the reference source before clipping the requested tail to the take.
                 bool outside = range.AdditiveFrame is double frame && (frame < range.First || frame > range.Last);
                 yield return (slice, range.AdditiveFrame, outside ? take : null);
@@ -950,7 +951,7 @@ public sealed class UfbxBackend : IModelImportBackend
                         motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
                 return new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
                     clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves.Concat(custom), motion, clip.RootSettings,
-                    clip.LoopPose, clip.CycleOffset);
+                    clip.LoopPose, clip.CycleOffset).WithPlayback(animation.Legacy, clip.WrapMode);
             }
         }
 

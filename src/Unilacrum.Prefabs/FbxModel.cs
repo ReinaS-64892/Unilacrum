@@ -366,7 +366,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
     internal sealed record ClipRange(string Name, string Take, double First, double Last, bool LoopTime,
         IReadOnlyList<ClipEvent> Events, SceneAnimationMask? Mask, IReadOnlyList<AnimatorCurve> NormalizedCurves,
-        RootMotionSettings RootSettings, bool LoopPose, float CycleOffset, double? AdditiveFrame);
+        RootMotionSettings RootSettings, bool LoopPose, float CycleOffset, double? AdditiveFrame, ClipWrap WrapMode);
 
     static RootMotionSettings ReadRootSettings(YamlMapping clip)
     {
@@ -510,7 +510,14 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal sealed record AnimationSettings(bool Enabled, IReadOnlyList<ClipRange> Clips, double ReductionError = .005, string MotionNode = "", bool Constraints = false,
-        bool CustomProperties = false);
+        bool CustomProperties = false, bool Legacy = false, ClipWrap WrapMode = ClipWrap.Default);
+
+    static ClipWrap ReadWrap(string? value) => value switch
+    {
+        null or "0" => ClipWrap.Default, "1" => ClipWrap.Once, "2" => ClipWrap.Loop,
+        "4" => ClipWrap.PingPong, "8" => ClipWrap.ClampForever,
+        _ => throw new InvalidDataException("Invalid animation wrap mode.")
+    };
 
     private static AnimationSettings ReadAnimationSettings(YamlMapping importer)
     {
@@ -546,7 +553,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                 };
                 clips.Add(new ClipRange(name, GetSetting(clip, "takeName") ?? "", first, last,
                     GetSetting(clip, "loopTime") == "1", ReadEvents(clip).ToArray(), ReadMask(clip), ReadCurves(clip).ToArray(),
-                    ReadRootSettings(clip), loopPose, offset, reference));
+                    ReadRootSettings(clip), loopPose, offset, reference, ReadWrap(GetSetting(clip, "wrapMode"))));
             }
         }
         string motion = GetSetting(settings, "motionNodeName") ?? "";
@@ -624,6 +631,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 animation = ReadAnimationSettings(importer) with
                 {
+                    Legacy = rigType == "1",
+                    WrapMode = ReadWrap(GetSetting(options, "animationWrapMode")),
                     Constraints = GetSetting(options, "importConstraints") == "1",
                     CustomProperties = GetSetting(options, "importAnimatedCustomProperties") == "1"
                 };
