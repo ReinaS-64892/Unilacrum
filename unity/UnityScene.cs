@@ -485,7 +485,7 @@ namespace Unilacrum.Unity
             if (!materials.TryGetValue(color.Id, out var material))
             {
                 if (!shader && !UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline)
-                    shader = Shader.Find(color.Opacity < 1 || color.EmissionColor != null ? "Standard" : "Unlit/Color");
+                    shader = Shader.Find(color.Opacity < 1 || color.EmissionColor != null || color.Smoothness.HasValue ? "Standard" : "Unlit/Color");
                 if (!shader) throw new NotSupportedException("Supply a solid-color shader for this render pipeline.");
                 material = new Material(shader);
                 materials.Add(color.Id, material);
@@ -495,6 +495,12 @@ namespace Unilacrum.Unity
                     throw new NotSupportedException("Shader requires _BaseColor or _Color.");
                 var rgb = color.BaseColor;
                 material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, color.Opacity));
+                if (color.Smoothness is float smoothness)
+                {
+                    var gloss = material.HasProperty("_Smoothness") ? "_Smoothness" : "_Glossiness";
+                    if (!material.HasProperty(gloss)) throw new NotSupportedException("Shader requires a smoothness property.");
+                    material.SetFloat(gloss, smoothness);
+                }
                 if (color.EmissionColor is { } e)
                 {
                     if (!material.HasProperty("_EmissionColor"))

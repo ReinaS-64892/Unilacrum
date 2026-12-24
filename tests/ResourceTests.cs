@@ -308,6 +308,28 @@ public class ResourceTests
     }
 
     [Fact]
+    public void StandardSmoothnessKeepsZeroAndAboveOneDistinctFromUnset()
+    {
+        var scene = new SceneDocument();
+        scene.AddMaterial("plain", Vector3.One);
+        scene.AddStandardMaterial("rough", Vector3.One, 0);
+        scene.AddStandardMaterial("polished", Vector3.One, 1.6f, opacity: .8f, emissionColor: Vector4.One);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 42);
+        Assert.Null(copy.Materials["plain"].Smoothness);
+        Assert.Equal(0f, copy.Materials["rough"].Smoothness);
+        Assert.Equal(1.6f, copy.Materials["polished"].Smoothness);
+        Assert.Equal(.8f, copy.Materials["polished"].Opacity);
+        Assert.True(copy.Materials["polished"].EmitsLight);
+        foreach (float invalid in new[] { -1f, float.PositiveInfinity, float.NaN })
+            Assert.Throws<InvalidDataException>(() => scene.AddStandardMaterial("bad", Vector3.One, invalid));
+        var opaque = new SceneDocument();
+        opaque.AddStandardMaterial("smooth", Vector3.One, .5f);
+        Assert.Throws<NotSupportedException>(() => Unilacrum.Yaml.SceneYaml.Export(opaque, "Smooth.prefab"));
+    }
+
+    [Fact]
     public void EmissionPreservesHdrAlphaIndependentlyOfOpacity()
     {
         var scene = new SceneDocument();

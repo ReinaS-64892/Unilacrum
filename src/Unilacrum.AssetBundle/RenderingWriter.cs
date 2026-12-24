@@ -75,7 +75,7 @@ namespace Unilacrum.AssetBundle
             Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
             bool transparent = material.Opacity < 1;
-            w.Write(1); w.Write(textured || transparent || material.EmissionColor != null ? 46L : 10755L); // Built-in Standard or Unlit/Color
+            w.Write(1); w.Write(textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue ? 46L : 10755L); // Built-in Standard or Unlit/Color
             w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
             if (material.EmitsLight) Text(w, "_EMISSION");
@@ -95,7 +95,11 @@ namespace Unilacrum.AssetBundle
                 w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
             }
             w.Write(0); // Ints
-            w.Write(transparent ? 4 : 0);
+            w.Write((transparent ? 4 : 0) + (material.Smoothness.HasValue ? 1 : 0));
+            if (material.Smoothness is float smoothness)
+            {
+                Text(w, "_Glossiness"); w.Write(smoothness);
+            }
             if (transparent)
             {
                 Text(w, "_DstBlend"); w.Write(10f);

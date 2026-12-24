@@ -58,7 +58,7 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
             throw new InvalidDataException("Missing camera or light: " + fixture);
         scenes.Add(imported);
     }
-    foreach (string fixture in new[] { "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "ColliderMulti" })
+    foreach (string fixture in new[] { "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "MatMode2Phong", "MatMode2PhongHigh", "MatMode2PhongGlass", "ColliderMulti" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
         var imported = ScenePackage.Read(file);
@@ -104,7 +104,7 @@ foreach (var scene in scenes)
         }
     }
     // These fixtures use the FBX itself as the reference for pose and mesh observations.
-    if (scene.Textures.Count != 0 || scene.Materials.Values.Any(m => m.Opacity < 1 || m.EmissionColor != null) || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
+    if (scene.Textures.Count != 0 || scene.Materials.Values.Any(m => m.Opacity < 1 || m.EmissionColor != null || m.Smoothness.HasValue) || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
     var snapshot = Expected(scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));

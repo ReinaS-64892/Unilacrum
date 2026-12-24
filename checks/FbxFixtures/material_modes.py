@@ -1,4 +1,4 @@
-"""Lambert color and alpha under the three ModelImporter material modes."""
+"""Lambert and Phong properties under the three ModelImporter material modes."""
 from pathlib import Path
 import sys
 
@@ -27,13 +27,25 @@ variants = {
     "GlowGlass": source.replace(factor, emission + "\n" + strength + "0.5\n"
                                 '            P: "TransparencyFactor", "Number", "", "A",0.2'),
 }
+phong = source.replace('"lambert"', '"phong"')
+shine = '            P: "Shininess", "Number", "", "A",'
+exponent = '            P: "ShininessExponent", "Number", "", "A",25'
+variants.update({
+    "Phong": phong.replace(factor, shine + "50"),
+    "PhongHigh": phong.replace(factor, shine + "256"),
+    "PhongExponent": phong.replace(factor, exponent),
+    "PhongBoth": phong.replace(factor, shine + "9\n" + exponent),
+    "PhongGlass": phong.replace(factor, shine + '16\n            P: "TransparencyFactor", "Number", "", "A",0.2'),
+    "PhongDefault": phong,
+    "LambertShine": source.replace(factor, shine + "4"),
+})
 for mode in range(3):
     cases = variants if mode else {"None": source}
     for index, (name, text) in enumerate(cases.items()):
         model = root / f"MatMode{mode}{name}.fbx"
         model.write_text(text)
         model.with_suffix(".fbx.meta").write_text(f"""fileFormatVersion: 2
-guid: 99aabbbbbbbbbbbbbbbbbbbbbbbbbb{mode}{index:x}
+guid: 99aabbbbbbbbbbbbbbbbbbbbbbbbb{mode}{index:02x}
 ModelImporter:
   serializedVersion: 22200
   materials:

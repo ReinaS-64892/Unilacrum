@@ -48,7 +48,7 @@ public static class BundleSmoke
             {
                 var models = new List<string>
                 {
-                    "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "ColliderMulti", "Cam", "SimpleCam", "Lamp", "LampLimits"
+                    "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "MatMode2Phong", "MatMode2PhongHigh", "MatMode2PhongGlass", "ColliderMulti", "Cam", "SimpleCam", "Lamp", "LampLimits"
                 };
                 models.AddRange(Fixtures.Textured);
                 models.AddRange(Fixtures.Skinned);
@@ -134,7 +134,7 @@ public static class BundleSmoke
             importer.anisoLevel = 1;
             importer.SaveAndReimport();
         }
-        if (optics || skin || textured || fixture is "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff")
+        if (optics || skin || textured || fixture is "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
@@ -179,7 +179,7 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, Capture(root, asset));
                 if (fixture == "Room") RoomFixture.Check(root);
-                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "ColliderMulti")
+                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass" or "ColliderMulti")
                 {
                     var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
                     TriangleFixture.VerifyCollider(original, fixture == "ColliderMulti");

@@ -198,6 +198,8 @@ public sealed class UfbxBackend : IModelImportBackend
             var color = Vector3.One;
             float opacity = 1;
             Vector4? emission = null;
+            SceneEmissionMode? emissionMode = null;
+            float? smoothness = null;
             var bindings = new List<SceneTextureBinding>();
             if (index >= 0)
             {
@@ -231,15 +233,17 @@ public sealed class UfbxBackend : IModelImportBackend
                     ? Vector3.One : new Vector3(rgba[0], rgba[1], rgba[2]);
                 if (bindings.Any(b => b.Property == "EmissiveColor"))
                 {
-                    var mode = materialMode == "1" ? SceneEmissionMode.Baked :
+                    emission = Vector4.One;
+                    emissionMode = materialMode == "1" ? SceneEmissionMode.Baked :
                         colors == 3 ? SceneEmissionMode.Disabled : SceneEmissionMode.Realtime;
-                    var mapped = result.AddHdrMaterial($"material-{index}", color, Vector4.One, mode, bindings, opacity);
-                    materials.Add(index, mapped.Id);
-                    return mapped.Id;
                 }
+                int phong = ul_material_shininess(scene, index, out float shininess);
+                if (phong < 0) throw new InvalidDataException("Invalid FBX material.");
+                if (phong != 0 || emission.HasValue || opacity < 1 || bindings.Count != 0)
+                    smoothness = materialMode == "1" ? 0 : MathF.Sqrt(shininess / 100f);
             }
-            string id = emission is { } e
-                ? result.AddHdrMaterial($"material-{index}", color, e, bindings, opacity).Id
+            string id = smoothness.HasValue
+                ? result.AddStandardMaterial($"material-{index}", color, smoothness.Value, bindings, opacity, emission, emissionMode).Id
                 : result.AddHdrMaterial($"material-{index}", color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;

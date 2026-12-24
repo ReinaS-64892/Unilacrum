@@ -110,6 +110,7 @@ namespace Unilacrum
         public Vector3 BaseColor { get; }
         public IReadOnlyList<SceneTextureBinding> Textures { get; }
         public float Opacity { get; }
+        public float? Smoothness { get; }
         public Vector4? EmissionColor { get; }
         public SceneEmissionMode EmissionMode { get; }
         public bool EmitsLight => EmissionMode != SceneEmissionMode.Disabled;
@@ -121,6 +122,12 @@ namespace Unilacrum
             Textures = Array.AsReadOnly(data.Textures.Select(SceneTextureBinding.FromWire).ToArray());
             Opacity = data.HasOpacity ? data.Opacity : 1;
             if (!(Opacity >= 0 && Opacity <= 1)) throw new InvalidDataException("Invalid opacity.");
+            if (data.HasSmoothness)
+            {
+                if (!float.IsFinite(data.Smoothness) || data.Smoothness < 0)
+                    throw new InvalidDataException($"Invalid smoothness on '{Id}'.");
+                Smoothness = data.Smoothness;
+            }
             var emission = data.EmissionColor;
             if (emission.Count != 0)
             {
@@ -137,7 +144,7 @@ namespace Unilacrum
             {
                 External = new ResourceReference(ComponentValue.Reference(link.FileId, link.Guid, link.Type));
                 if (External.IsNull || External.IsLocal || link.Type < 0 || data.BaseColor.Count != 0 ||
-                    data.HasOpacity || EmissionColor != null || Textures.Count != 0)
+                    data.HasOpacity || data.HasSmoothness || EmissionColor != null || Textures.Count != 0)
                     throw new InvalidDataException("Invalid external material.");
                 return;
             }
@@ -178,6 +185,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
+                if (mat.HasSmoothness && Manifest.Minor < 42) Manifest.Minor = 42;
                 if (mat.HasEmissionMode && Manifest.Minor < 41) Manifest.Minor = 41;
                 if (mat.EmissionColor.Count > 0 && Manifest.Minor < 40) Manifest.Minor = 40;
                 if ((mat.Textures.Count != 0 || mat.HasOpacity) && Manifest.Minor < 12) Manifest.Minor = 12;
@@ -272,16 +280,24 @@ namespace Unilacrum
             SceneEmissionMode mode, IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1) =>
             AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true, emissionColor, mode);
 
+        public SceneMaterial AddStandardMaterial(string id, Vector3 baseColor, float smoothness,
+            IEnumerable<SceneTextureBinding>? textures = null, float opacity = 1,
+            Vector4? emissionColor = null, SceneEmissionMode? emissionMode = null) =>
+            AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true,
+                emissionColor, emissionMode, smoothness);
+
         private SceneMaterial AddMaterialCore(string id, Vector3 baseColor,
             IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr, Vector4? emissionColor = null,
-            SceneEmissionMode? mode = null)
+            SceneEmissionMode? mode = null, float? smoothness = null)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
             if (opacity != 1) data.Opacity = opacity;
+            if (smoothness.HasValue) data.Smoothness = smoothness.Value;
             if (mode.HasValue) data.EmissionMode = (uint)mode.Value;
             if (emissionColor is { } e) data.EmissionColor.Add(new[] { e.X, e.Y, e.Z, e.W });
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (smoothness.HasValue && Manifest.Minor < 42) Manifest.Minor = 42;
             if (mode.HasValue && Manifest.Minor < 41) Manifest.Minor = 41;
             if (emissionColor != null && Manifest.Minor < 40) Manifest.Minor = 40;
             if (Manifest.Minor < 39 && (baseColor.X > 1 || baseColor.Y > 1 || baseColor.Z > 1))

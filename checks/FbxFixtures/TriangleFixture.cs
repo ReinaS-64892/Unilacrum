@@ -88,6 +88,19 @@ internal static class TriangleFixture
         {
             if (NumericChecks.Differs(Vector4.Distance(colors[slot].color, savedColor(materials[slot])), .0001f))
                 throw new InvalidDataException($"{name} slot {slot}: {colors[slot].color} vs {savedColor(materials[slot])}");
+            if (name.Contains("Phong") || name.Contains("Shine") || name.StartsWith("MatMode2") &&
+                (colors[slot].color.a < 1 || colors[slot].IsKeywordEnabled("_EMISSION")))
+            {
+                var saved = new Material(materials[slot]);
+                try
+                {
+                    if (!saved.HasProperty("_Glossiness")) saved.shader = Shader.Find(materials[slot].shader.name);
+                    if (!saved.HasProperty("_Glossiness") || NumericChecks.Differs(
+                            Mathf.Abs(colors[slot].GetFloat("_Glossiness") - saved.GetFloat("_Glossiness")), .0001f))
+                        throw new InvalidDataException($"{name} slot {slot} smoothness differs.");
+                }
+                finally { Object.DestroyImmediate(saved); }
+            }
             if (name.Contains("Glow")) CheckEmission(name, colors[slot], materials[slot]);
             if (colors[slot].color.a < 1) CheckTransparent(name, colors[slot], materials[slot]);
             int[] a = reference.GetTriangles(slot), b = mesh.GetTriangles(slot);
