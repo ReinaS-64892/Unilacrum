@@ -680,7 +680,7 @@ ufbx では Z-up のスキン付きアニメーションも再生し、変形後
 複雑な面の分割、法線の平滑化、ピボット、接線生成が Unity と常に一致する保証はない。
 `bash checks/test-fbx.sh` は自作の ASCII・バイナリ FBX と色付き三角形、2マテリアル・8 UV セットのモデルで、Unity が直接インポートした
 モデルと .ulac 経由で生成した Prefab の階層、変換、面の向き、頂点属性、拡散色を比較する。
-独自 AssetBundle 出力はまだ Mesh を含むモデルに対応していない。
+独自 AssetBundle 出力では静的メッシュと、ボーンまたは BlendShape を持つメッシュを扱える。制約は下記の Phase 7・8 を参照。
 
 ### FBX と Variant を通常 Prefab に展開する（実験版）
 
@@ -1058,13 +1058,21 @@ Stand で21組比較する。FBX と Prefab の比較ではアセットのパス
 
 さらに頂点色付きの Colored、2つのサブメッシュと8組の UV を持つ Multi、
 同じ FBX で `addColliders` を有効にした ColliderMulti を各15組比較する。
-合計126組のうち74組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
+ここまでの126組のうち74組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
 インデックス数、法線、接線、頂点色、UV を照合する。別途 Unity の直接 FBX インポート結果と
 各 Bundle の三角形をスロットごとに照合し、頂点の巡回シフトだけを許して面の向きと各頂点の属性、
 マテリアルの色を比較する。ColliderMulti では MeshCollider の設定と Mesh の共有を検証し、
 インスタンスの両方の三角形にレイを当て、交点と法線を確認する。この照合の許容値は 1e-4 で、結果は editor.log の `FBX_NUMERIC bundle-` 行に記録する。
 
-階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
+変形の検証では Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape を各15組比較する。
+この4例では Unity が直接取り込んだ FBX を基準に、そこから Editor で作った Prefab、
+その Unity 製 Bundle 2種と、ufbx → .ulac 経由の独自 Bundle 2種を比較する。
+対象はボーンとルートの対応、バインドポーズ、頂点ごとのウェイト、BlendShape のフレームと
+位置・法線・接線差分、`BakeMesh` で得た変形後の頂点。各ボーンを動かし、シェイプがある場合は
+重みを 0、50、100 と変える。材質や画面の描画結果はこの4例の比較に含まない。
+ufbx 指定時は全体で186組、うち110組が独自出力を含む。
+
+静的モデルの階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
 座標・頂点・色などの浮動小数点値は絶対誤差 1e-5 以内、回転は四元数の符号反転を許容する。
 -nographics で Bundle のシェーダーが _Color を公開しない場合は、マテリアルの複製に
@@ -1080,7 +1088,7 @@ Editor の同名シェーダーを指定して保存色を確認する。描画�
 ## Phase 7・8 — Unity 非依存の最小 AssetBundle 生成
 
 [Unilacrum.AssetBundle](src/Unilacrum.AssetBundle/README.md) で、Transform 階層と
-静的な MeshFilter・MeshRenderer と任意の MeshCollider を持つ Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
+静的メッシュ（MeshCollider は任意）、SkinnedMeshRenderer を持つ Prefab を Unity 6000.0.67f1 向けに出力できる。Unity のインストールは生成時には不要。
 
 ```csharp
 using Unilacrum;
@@ -1106,7 +1114,9 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 タグは Untagged、Respawn、Finish、MainCamera、Player、GameController に対応。
 メッシュは三角形、法線、接線、頂点色、UV0〜7、複数サブメッシュに対応する。
 マテリアルは組み込み Unlit/Color を参照する不透明な単色に限定する。
-外部マテリアル、テクスチャ、スキニング、BlendShape、アニメーション、静的フラグは未対応。
+スキニングと BlendShape はノード別のメッシュに格納する。4本を超えるボーンのウェイトは
+可変長の16ビット正規化形式にも保存する。1頂点につき最大255本までで、量子化誤差が生じうる。
+外部マテリアル、テクスチャ、アニメーション、Avatar、静的フラグは未対応。
 
 ## 開発順と受け入れテスト（計画）
 

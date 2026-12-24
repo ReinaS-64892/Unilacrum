@@ -18,9 +18,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ulac-bundle.XXXXXXXX")
 echo "Bundle project and log: $work"
 p="$work/project"
 mkdir -p "$p"/{Assets/Editor,Packages,ProjectSettings}
-cp editor/BundleBuilder.cs checks/FbxFixtures/TriangleFixture.cs checks/{RoomFixture,BundleSmoke,BundleCapture}.cs checks/BundleCompatibility/{Snapshot,Comparison}.cs "$p/Assets/Editor/"
+cp editor/BundleBuilder.cs checks/FbxFixtures/TriangleFixture.cs checks/{RoomFixture,SkinFixture,BundleSmoke,BundleCapture}.cs checks/BundleCompatibility/{Snapshot,Comparison}.cs "$p/Assets/Editor/"
 printf 'm_EditorVersion: %s\n' "$version" > "$p/ProjectSettings/ProjectVersion.txt"
-echo '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0","com.unity.modules.physics":"1.0.0"}}' > "$p/Packages/manifest.json"
+echo '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0","com.unity.modules.physics":"1.0.0","com.unity.modules.animation":"1.0.0"}}' > "$p/Packages/manifest.json"
 dotnet run -c Release --project samples -- "$work/sample.ulac"
 if [[ ${2:-} == ufbx ]]; then
     mkdir "$work/fbx"
@@ -44,7 +44,22 @@ ModelImporter:
     fileIdsGeneration: 2
     sortHierarchyByName: 1
 META
-    for model in Colored Multi ColliderMulti; do
+    python3 checks/FbxFixtures/deformed.py "$work/fbx/Sample.fbx" "$p/Assets/Deformed.fbx"
+    python3 checks/FbxFixtures/deformed.py "$work/fbx/Sample.fbx" "$p/Assets/Weights.fbx" Weights
+    cat > "$p/Assets/Weights.fbx.meta" <<'META'
+fileFormatVersion: 2
+guid: 60000000000000000000000000100000
+ModelImporter:
+  serializedVersion: 22200
+  meshes:
+    skinWeightsMode: 1
+    maxBonesPerVertex: 6
+    minBoneWeight: 0
+META
+    cp "$p/Assets/Deformed.fbx" "$work/fbx/"
+    python3 checks/FbxFixtures/visibility.py "$work/fbx"
+    cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
+    for model in Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi
@@ -57,5 +72,8 @@ grep -F "\"target\": \"$expected\"" "$work/compatibility.json"
 echo "Report: $work/compatibility.json"
 if [[ ${2:-} == ufbx ]]; then
     grep -F '"expected": "unity-fbx"' "$work/compatibility.json" >/dev/null
+    for model in Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
+        grep -F "SKIN_BUNDLE_OK $model" "$work/editor.log"
+    done
     grep -F "FBX_NUMERIC bundle-" "$work/editor.log"
 fi

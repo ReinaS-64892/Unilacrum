@@ -1,7 +1,7 @@
 # Phase 7・8 — 独自 AssetBundle 出力の基盤
 
 対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。
-このライブラリは Unity に依存しない。Transform 階層と静的メッシュを持つ Prefab を
+このライブラリは Unity に依存しない。Transform 階層、静的メッシュ、スキニングや BlendShape を持つ Prefab を
 SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuilder.cs)は比較用に維持する。
 
 ## 公開資料と採用範囲
@@ -28,7 +28,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
    compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
-   Transform、MeshFilter、MeshRenderer、MeshCollider、Mesh、Material を生成する。型名・フィールド名は各 TypeTree 内で管理する。
+   Transform、MeshFilter、MeshRenderer、MeshCollider、SkinnedMeshRenderer、Mesh、Material を生成する。型名・フィールド名は各 TypeTree 内で管理する。
    UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
    圧縮で縮まないブロックはそのまま格納する。
 
@@ -46,7 +46,16 @@ FBX インポートで生成した MeshCollider は非凸・非トリガー、�
 クッキング設定で出力し、MeshFilter と Mesh を共有する。Physics モジュールを有効にした
 Unity Editor で読み込み、両サブメッシュに対するレイの交点と法線を確認する。
 単色マテリアルは組み込みリソースの Unlit/Color を外部参照し、シェーダー本体は同梱しない。
-スキニング、BlendShape、テクスチャ、外部マテリアルには対応しない。
+テクスチャ、外部マテリアル、アニメーションクリップ、Avatar には対応しない。
 
-Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+変形を持つノードでは Mesh を個別に採番し、SkinnedMeshRenderer から Mesh と各ボーンの
+Transform を参照する。静的メッシュの共有表は `PrefabPlan.Meshes`、ノードごとの参照先は
+`NodeReferences.Mesh` で確認できる。バインドポーズは行列を転置して出力する。
+4本を超えるウェイトは可変長配列を追加し、上位4本だけの頂点チャンネルも生成する。
+BlendShape はチャンネル別にフレームをまとめ、位置・法線・接線のいずれかが変化する頂点を記録する。
+境界は実行時に再計算する設定を使い、ボーンは明示的に参照する。最適化された Avatar 用の
+パスハッシュによるボーン再解決には対応しない。
+
+Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti、
+Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

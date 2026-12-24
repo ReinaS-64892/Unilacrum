@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace Unilacrum.AssetBundle
 {
-    /// <summary>Unity 6000.0.67f1 standalone, one static prefab, embedded type trees.</summary>
+    /// <summary>Unity 6000.0.67f1 standalone, one prefab, embedded type trees.</summary>
     public static partial class PrefabBundleWriter
     {
         public static void Write(Stream output, SceneDocument scene, string bundleName,
@@ -25,7 +25,8 @@ namespace Unilacrum.AssetBundle
             var children = scene.Nodes.ToLookup(n => n.ParentId);
             if (nodes.Any(n => n.StaticFlags != 0))
                 throw new NotSupportedException("Static flags are unsupported.");
-            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider })
+            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider,
+                n.SkinnedMeshRenderer, n.SkinnedMeshRenderer == 0 ? 0 : n.Mesh })
                 .Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
@@ -63,14 +64,16 @@ namespace Unilacrum.AssetBundle
                 body.Write(7); // Path flags
                 body.Write(0);
             });
+            var meshes = scene.Meshes;
             foreach (var node in nodes)
             {
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    body.Write(item.Mesh == 0 ? 1 : item.MeshCollider == 0 ? 3 : 4);
+                    body.Write(item.Mesh == 0 ? 1 : item.SkinnedMeshRenderer != 0 ? 2 : item.MeshCollider == 0 ? 3 : 4);
                     Reference(body, item.Transform);
-                    if (item.Mesh != 0)
+                    if (item.SkinnedMeshRenderer != 0) Reference(body, item.SkinnedMeshRenderer);
+                    else if (item.Mesh != 0)
                     {
                         Reference(body, item.MeshFilter);
                         Reference(body, item.MeshRenderer);
@@ -102,7 +105,13 @@ namespace Unilacrum.AssetBundle
                     foreach (var child in nested) Reference(body, plan.Nodes[child.Id].Transform);
                     Reference(body, item.ParentTransform);
                 });
-                if (item.Mesh != 0)
+                if (node.Deformation is { } skin)
+                {
+                    var geometry = meshes[node.MeshId];
+                    Record(item.SkinnedMeshRenderer, 137, () => SkinnedRenderer(body, item, node.RendererEnabled, skin, plan, geometry));
+                    Record(item.Mesh, 43, () => Mesh(body, geometry, skin));
+                }
+                else if (item.Mesh != 0)
                 {
                     Record(item.MeshFilter, 33, () =>
                     {
@@ -114,7 +123,6 @@ namespace Unilacrum.AssetBundle
                         Record(item.MeshCollider, 64, () => Collider(body, item));
                 }
             }
-            var meshes = scene.Meshes;
             var materials = scene.Materials;
             foreach (var pair in plan.Meshes)
                 Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));

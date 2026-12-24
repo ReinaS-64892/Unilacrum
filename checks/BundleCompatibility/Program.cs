@@ -50,11 +50,22 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
             throw new InvalidDataException("Incorrect generated collider count: " + fixture);
         scenes.Add(imported);
     }
+    foreach (string fixture in new[] { "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape" })
+    {
+        using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
+        var imported = ScenePackage.Read(file);
+        var skin = imported.Nodes.Single(n => n.Deformation != null).Deformation!;
+        int expected = fixture == "VisibilityOnlyShape" ? 0 : fixture == "Weights" ? 6 : 2;
+        if (imported.Roots.Single().Name != fixture || skin.Frames.Count != (fixture == "VisibilityOnlySkin" ? 0 : 1) ||
+            skin.Influences.GroupBy(i => i.Vertex).Select(g => g.Count()).DefaultIfEmpty().Max() != expected)
+            throw new InvalidDataException("Missing deformation data: " + fixture);
+        scenes.Add(imported);
+    }
 }
 foreach (var scene in scenes)
 {
     var name = scene.Roots.Single().Name;
-    var snapshot = Expected(scene);
+
     var plan = new PrefabPlan(scene, target);
     File.WriteAllText(Path.Combine(work, name + ".plan.json"),
         JsonSerializer.Serialize(plan, new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
@@ -72,6 +83,9 @@ foreach (var scene in scenes)
             PrefabBundleWriter.Write(bundle, source, key, target, mode);
         }
     }
+    // Skinned fixtures use the FBX itself as the reference for pose and mesh observations.
+    if (scene.Nodes.Any(n => n.Deformation != null)) continue;
+    var snapshot = Expected(scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));
     foreach (var asset in SceneYaml.Export(scene, name + ".prefab"))

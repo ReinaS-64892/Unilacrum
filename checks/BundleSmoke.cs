@@ -46,8 +46,9 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti" })
+                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti",
+                    "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape" })
                     Verify(work, fixture, report);
             }
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
@@ -98,8 +99,8 @@ public static class BundleSmoke
     static void Verify(string work, string fixture, Report report)
     {
         var prefix = Path.Combine(work, fixture);
-        var expected = JsonUtility.FromJson<Snapshot>(File.ReadAllText(prefix + ".expected.json"));
-        var snapshots = new Dictionary<string, Snapshot> { { "source", expected } };
+        bool skin = fixture is "Deformed" or "Weights" or "VisibilityOnlySkin" or "VisibilityOnlyShape";
+        var snapshots = new Dictionary<string, Snapshot>();
         void Add(string name, Snapshot snapshot)
         {
             File.WriteAllText(prefix + "." + name + ".json", JsonUtility.ToJson(snapshot, true));
@@ -112,12 +113,31 @@ public static class BundleSmoke
             snapshots.Add(name, snapshot);
         }
 
-        var asset = expected.asset;
+        string asset;
+        if (skin)
+        {
+            asset = $"Assets/{fixture}.prefab";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
+            Add("unity-fbx", SkinFixture.Read(asset, source));
+            var instance = UnityEngine.Object.Instantiate(source);
+            try
+            {
+                instance.name = fixture;
+                PrefabUtility.SaveAsPrefabAsset(instance, asset);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(instance); }
+        }
+        else
+        {
+            var expected = JsonUtility.FromJson<Snapshot>(File.ReadAllText(prefix + ".expected.json"));
+            snapshots.Add("source", expected);
+            asset = expected.asset;
+        }
         // Compare the same hierarchy under its destination prefab path.
         if (fixture == "Stand")
             Add("unity-fbx", BundleCapture.Read(asset, AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Stand.fbx")));
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
-        Add("import", BundleCapture.Read(asset, prefab));
+        Add("import", skin ? SkinFixture.Read(asset, prefab) : BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);
         var builders = new IFixtureBuilder[]
         {
@@ -137,7 +157,7 @@ public static class BundleSmoke
                 if (names.Length != 1 || !string.Equals(asset, names[0], StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"Unexpected asset list for {fixture} from {builder.Name}");
                 var root = bundle.LoadAsset<GameObject>(asset);
-                Add(builder.Name, BundleCapture.Read(asset, root));
+                Add(builder.Name, skin ? SkinFixture.Read(asset, root) : BundleCapture.Read(asset, root));
                 if (fixture == "Room") RoomFixture.Check(root);
                 if (fixture is "Colored" or "Multi" or "ColliderMulti")
                 {
@@ -155,6 +175,7 @@ public static class BundleSmoke
             }
             finally { bundle.Unload(true); }
         }
+        if (skin) Debug.Log("SKIN_BUNDLE_OK " + fixture);
     }
 }
 

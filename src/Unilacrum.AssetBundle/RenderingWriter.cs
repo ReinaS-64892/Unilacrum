@@ -23,7 +23,7 @@ namespace Unilacrum.AssetBundle
             Reference(w, item.Mesh);
         }
 
-        static void Renderer(BinaryWriter w, NodeReferences item, bool enabled)
+        static void RendererBase(BinaryWriter w, NodeReferences item, bool enabled)
         {
             Reference(w, item.GameObject);
             w.Write(enabled);
@@ -44,6 +44,11 @@ namespace Unilacrum.AssetBundle
             w.Write(0); // Static batch
             Reference(w, 0); Reference(w, 0); Reference(w, 0);
             w.Write(0L); // Sorting layer and order
+        }
+
+        static void Renderer(BinaryWriter w, NodeReferences item, bool enabled)
+        {
+            RendererBase(w, item, enabled);
             Reference(w, 0); Reference(w, 0);
         }
 
@@ -64,7 +69,7 @@ namespace Unilacrum.AssetBundle
             w.Write(0); // Texture stacks
         }
 
-        static void Mesh(BinaryWriter w, SceneMesh mesh)
+        static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin = null)
         {
             var vertices = mesh.Vertices;
             int width = vertices.Count > ushort.MaxValue ? 4 : 2;
@@ -97,7 +102,7 @@ namespace Unilacrum.AssetBundle
                 Bounds(min, max);
                 start += count;
             }
-            w.Write(new byte[9 * 4]); // Empty blend shape and skinning fields
+            var influences = WriteDeformation(w, mesh, skin);
             w.Write(new byte[] { 0, 1, 1, 1 }); // Uncompressed, CPU readable
             w.Write(width == 4 ? 1 : 0);
             w.Write(checked(mesh.Triangles.Count * width));
@@ -112,13 +117,15 @@ namespace Unilacrum.AssetBundle
             if (mesh.Colors.Count > 0) channels[3] = 4;
             for (int i = 0; i < 8; i++)
                 if (mesh.GetUVs(i).Count > 0) channels[i + 4] = 2;
+            if (influences != null) channels[12] = channels[13] = 4;
             w.Write(channels.Length);
             int stride = 0;
-            foreach (byte dimension in channels)
+            for (int channel = 0; channel < channels.Length; channel++)
             {
+                byte dimension = channels[channel];
                 w.Write((byte)0); // One interleaved stream
                 w.Write((byte)(dimension == 0 ? 0 : stride));
-                w.Write((byte)0); // Float32
+                w.Write((byte)(channel == 13 && dimension != 0 ? 10 : 0)); // UInt32 bone indices, Float32 otherwise
                 w.Write(dimension);
                 stride += 4 * dimension;
             }
@@ -140,6 +147,11 @@ namespace Unilacrum.AssetBundle
                         var uv = mesh.GetUVs(j)[i];
                         w.Write(uv.X); w.Write(uv.Y);
                     }
+                if (influences != null)
+                {
+                    for (int j = 0; j < 4; j++) w.Write(influences[i * 4 + j].Weight);
+                    for (int j = 0; j < 4; j++) w.Write(influences[i * 4 + j].Bone);
+                }
             }
             w.Write(new byte[5 * 20 + 5 * 12 + 4]); // Empty packed channels and UV info
             Bounds(low, high);

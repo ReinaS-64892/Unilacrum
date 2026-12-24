@@ -16,6 +16,12 @@ namespace BundleCompatibility
         public void Compare(Snapshot a, Snapshot b)
         {
             Equal("asset", a.asset, b.asset);
+            Items<string>("skinNames", a.skinNames, b.skinNames, Equal);
+            Items<int>("skinCounts", a.skinCounts, b.skinCounts, Equal);
+            Items("bindPoses", a.bindPoses, b.bindPoses, Near);
+            Items("boneWeights", a.boneWeights, b.boneWeights, Near);
+            Items("shapeValues", a.shapeValues, b.shapeValues, Near);
+            Items("bakedPositions", a.bakedPositions, b.bakedPositions, Near);
             Items("nodes", a.nodes, b.nodes, (path, x, y) =>
             {
                 Equal(path + ".name", x.name, y.name);

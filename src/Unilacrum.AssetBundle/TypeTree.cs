@@ -138,6 +138,7 @@ namespace Unilacrum.AssetBundle
                 case 33: tree.Field("MeshFilter", "Base", 24, 0, tree.Filter); break;
                 case 43: tree.Field("Mesh", "Base", -1, Variable, tree.Mesh, 11); break;
                 case 64: tree.Field("MeshCollider", "Base", 56, Variable, tree.Collider, 5); break;
+                case 137: tree.Field("SkinnedMeshRenderer", "Base", -1, Variable, tree.SkinnedRenderer, 2); break;
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
                 default: throw new NotSupportedException();
             }

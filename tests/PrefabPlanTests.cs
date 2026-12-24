@@ -5,6 +5,42 @@ using Xunit;
 
 public class PrefabPlanTests
 {
+    [Fact]
+    public void SeparatesDeformedInstancesOfSharedGeometryAndPreservesMaterialSharing()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Rig");
+        scene.AddMesh("shared", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        scene.AddMaterial("color", Vector3.One);
+        var skin = root.CreateChild("Skin");
+        var morph = root.CreateChild("Morph");
+        foreach (var node in new[] { root, skin, morph })
+        {
+            node.MeshId = "shared";
+            node.MaterialId = "color";
+        }
+        skin.SetDeformation([new SceneBone(root.Id, Matrix4x4.Identity)],
+            [new SceneInfluence(0, 0, 1), new SceneInfluence(1, 0, 1), new SceneInfluence(2, 0, 1)], [], root.Id);
+        morph.SetDeformation([], [], [
+            new SceneBlendFrame("Up", 50, [Vector3.Zero, Vector3.UnitY, Vector3.Zero]),
+            new SceneBlendFrame("Bent", 100, [Vector3.UnitZ, Vector3.Zero, Vector3.Zero]),
+            new SceneBlendFrame("Up", 100, [Vector3.Zero, Vector3.UnitY * 2, Vector3.Zero])]);
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneLinux64);
+        Assert.Equal(3, plan.Nodes.Values.Select(n => n.Mesh).Distinct().Count());
+        Assert.Single(plan.Nodes.Values.Select(n => n.Material).Distinct());
+        Assert.Equal(0, plan.Nodes[root.Id].SkinnedMeshRenderer);
+        foreach (var node in new[] { skin, morph })
+        {
+            var item = plan.Nodes[node.Id];
+            Assert.NotEqual(0, item.SkinnedMeshRenderer);
+            Assert.Equal(0, item.MeshRenderer);
+            Assert.Equal(0, item.MeshFilter);
+        }
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "rig", plan.Target);
+        Assert.True(output.Length > 0);
+    }
+
     [Theory]
     [InlineData(BundleTarget.StandaloneLinux64)]
     [InlineData(BundleTarget.StandaloneWindows64)]

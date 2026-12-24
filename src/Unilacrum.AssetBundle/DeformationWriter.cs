@@ -1,0 +1,174 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+
+namespace Unilacrum.AssetBundle
+{
+    public static partial class PrefabBundleWriter
+    {
+        static void SkinnedRenderer(BinaryWriter w, NodeReferences item, bool enabled,
+            SceneDeformation skin, PrefabPlan plan, SceneMesh mesh)
+        {
+            RendererBase(w, item, enabled);
+            w.Write(0); // Automatic quality
+            w.Write(true); // Update bounds when offscreen, as in UnityScene.Export
+            w.Write(true); // Skinned motion vectors
+            Align(w, 4);
+            Reference(w, item.Mesh);
+            w.Write(skin.Bones.Count);
+            foreach (var bone in skin.Bones) Reference(w, plan.Nodes[bone.NodeId].Transform);
+            var shapes = skin.Frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToArray();
+            w.Write(shapes.Length);
+            foreach (var group in shapes) w.Write(group.First().Weight);
+            Reference(w, skin.RootBoneId == null ? 0 : plan.Nodes[skin.RootBoneId].Transform);
+            var min = mesh.Vertices.Aggregate(Vector3.Min);
+            var max = mesh.Vertices.Aggregate(Vector3.Max);
+            Vector(w, min * .5f + max * .5f);
+            Vector(w, max * .5f - min * .5f);
+            w.Write(true); // Recompute bounds from the pose
+            Align(w, 4);
+        }
+
+        static uint ShapeHash(string name)
+        {
+            uint crc = uint.MaxValue;
+            foreach (byte b in Encoding.UTF8.GetBytes(name))
+            {
+                crc ^= b;
+                for (int i = 0; i < 8; i++)
+                    crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320u : 0u);
+            }
+            return ~crc;
+        }
+
+        static void WriteShapes(BinaryWriter w, SceneDeformation skin)
+        {
+            var groups = skin.Frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToArray();
+            var frames = groups.SelectMany(g => g).ToArray();
+            var starts = new int[frames.Length + 1];
+            long countOffset = w.BaseStream.Position;
+            w.Write(0);
+            int count = 0;
+            for (int f = 0; f < frames.Length; f++)
+            {
+                var frame = frames[f];
+                for (int i = 0; i < frame.DeltaVertices.Count; i++)
+                {
+                    var v = frame.DeltaVertices[i];
+                    var n = frame.DeltaNormals.Count > 0 ? frame.DeltaNormals[i] : Vector3.Zero;
+                    var t = frame.DeltaTangents.Count > 0 ? frame.DeltaTangents[i] : Vector3.Zero;
+                    if (v == Vector3.Zero && n == Vector3.Zero && t == Vector3.Zero) continue;
+                    Vector(w, v); Vector(w, n); Vector(w, t);
+                    w.Write(i);
+                    count++;
+                }
+                starts[f + 1] = count;
+            }
+            long end = w.BaseStream.Position;
+            w.BaseStream.Position = countOffset;
+            w.Write(count);
+            w.BaseStream.Position = end;
+            w.Write(frames.Length);
+            for (int i = 0; i < frames.Length; i++)
+            {
+                w.Write(starts[i]);
+                w.Write(starts[i + 1] - starts[i]);
+                w.Write(frames[i].DeltaNormals.Count != 0);
+                w.Write(frames[i].DeltaTangents.Count != 0);
+                Align(w, 4);
+            }
+            w.Write(groups.Length);
+            int first = 0;
+            foreach (var group in groups)
+            {
+                Text(w, group.Key);
+                w.Write(ShapeHash(group.Key));
+                w.Write(first);
+                w.Write(group.Count());
+                first += group.Count();
+            }
+            w.Write(frames.Length);
+            foreach (var frame in frames) w.Write(frame.FrameWeight);
+        }
+
+        static SceneInfluence[]? WriteDeformation(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin)
+        {
+            if (skin == null)
+            {
+                w.Write(new byte[9 * 4]);
+                return null;
+            }
+            WriteShapes(w, skin);
+            w.Write(skin.Bones.Count);
+            foreach (var bone in skin.Bones)
+            {
+                // Numerics uses row vectors. Store the transposed matrix in row order.
+                var m = bone.BindPose;
+                w.Write(m.M11); w.Write(m.M21); w.Write(m.M31); w.Write(m.M41);
+                w.Write(m.M12); w.Write(m.M22); w.Write(m.M32); w.Write(m.M42);
+                w.Write(m.M13); w.Write(m.M23); w.Write(m.M33); w.Write(m.M43);
+                w.Write(m.M14); w.Write(m.M24); w.Write(m.M34); w.Write(m.M44);
+            }
+            w.Write(0L); // Bone paths are resolved by explicit Transform references
+            w.Write(skin.Bones.Count);
+            var min = Enumerable.Repeat(new Vector3(float.MaxValue), skin.Bones.Count).ToArray();
+            var max = Enumerable.Repeat(new Vector3(float.MinValue), skin.Bones.Count).ToArray();
+            var influences = skin.Bones.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
+            var ordered = skin.Influences.OrderBy(i => i.Vertex).ThenByDescending(i => i.Weight).ToArray();
+            bool variable = false;
+            foreach (var group in ordered.GroupBy(i => i.Vertex))
+            {
+                int slot = 0;
+                float sum = group.Take(4).Sum(i => i.Weight);
+                foreach (var influence in group)
+                {
+                    if (slot == byte.MaxValue)
+                        throw new NotSupportedException("Unity supports at most 255 influences per vertex.");
+                    if (slot < 4)
+                        influences![group.Key * 4 + slot] = new SceneInfluence(group.Key, influence.Bone,
+                            group.Count() > 4 ? influence.Weight / sum : influence.Weight);
+                    else variable = true;
+                    slot++;
+                    int bone = influence.Bone;
+                    var position = Vector3.Transform(mesh.Vertices[group.Key], skin.Bones[bone].BindPose);
+                    min[bone] = Vector3.Min(min[bone], position);
+                    max[bone] = Vector3.Max(max[bone], position);
+                }
+            }
+            for (int i = 0; i < min.Length; i++)
+            {
+                if (min[i].X > max[i].X) min[i] = max[i] = Vector3.Zero;
+                Vector(w, min[i]); Vector(w, max[i]);
+            }
+            if (variable) WriteVariableWeights(w, mesh.Vertices.Count, ordered);
+            else w.Write(0);
+            return influences;
+        }
+
+        // Offsets (including a sentinel) and packed UNorm16 weight / UInt16 bone pairs.
+        static void WriteVariableWeights(BinaryWriter w, int vertices, SceneInfluence[] ordered)
+        {
+            int first = checked(vertices + 1);
+            w.Write(checked(first + ordered.Length));
+            int cursor = 0;
+            for (int v = 0; v <= vertices; v++)
+            {
+                while (cursor < ordered.Length && ordered[cursor].Vertex < v) cursor++;
+                w.Write(first + cursor);
+            }
+            int remaining = 0;
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var influence = ordered[i];
+                if (i == 0 || ordered[i - 1].Vertex != influence.Vertex) remaining = ushort.MaxValue;
+                int weight = i + 1 == ordered.Length || ordered[i + 1].Vertex != influence.Vertex
+                    ? remaining : Math.Min(remaining, (int)Math.Round(influence.Weight * ushort.MaxValue));
+                w.Write(checked((ushort)influence.Bone));
+                w.Write((ushort)weight);
+                remaining -= weight;
+            }
+        }
+    }
+}

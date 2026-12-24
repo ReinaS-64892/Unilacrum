@@ -7,6 +7,10 @@ namespace BundleCompatibility
     public sealed class Snapshot
     {
         public string asset;
+        public string[] skinNames = Array.Empty<string>();
+        public int[] skinCounts = Array.Empty<int>();
+        public float[] bindPoses = Array.Empty<float>(), boneWeights = Array.Empty<float>();
+        public float[] shapeValues = Array.Empty<float>(), bakedPositions = Array.Empty<float>();
         public List<Node> nodes = new List<Node>();
         public List<Geometry> meshes = new List<Geometry>();
         public List<Surface> materials = new List<Surface>();

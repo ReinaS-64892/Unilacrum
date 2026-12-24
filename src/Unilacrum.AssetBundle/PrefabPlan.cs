@@ -14,6 +14,7 @@ namespace Unilacrum.AssetBundle
         public long GameObject { get; }
         public long Transform { get; }
         public long ParentTransform { get; }
+        public long SkinnedMeshRenderer { get; }
         public long MeshFilter { get; }
         public long MeshRenderer { get; }
         public long MeshCollider { get; }
@@ -21,13 +22,18 @@ namespace Unilacrum.AssetBundle
         public IReadOnlyList<long> MaterialSlots { get; }
         public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider)
+        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned)
         {
             GameObject = gameObject;
             Transform = gameObject + 1;
             ParentTransform = parent;
             MaterialSlots = Array.AsReadOnly(materialSlots);
-            if (mesh != 0)
+            if (skinned)
+            {
+                SkinnedMeshRenderer = gameObject + 2;
+                Mesh = mesh;
+            }
+            else if (mesh != 0)
             {
                 MeshFilter = gameObject + 2;
                 MeshRenderer = gameObject + 3;
@@ -84,13 +90,16 @@ namespace Unilacrum.AssetBundle
 
             foreach (var node in ordered)
             {
-                if (node.Deformation != null || node.LinkedRendering != null || node.Components.Count != 0)
+                if (node.LinkedRendering != null || node.Components.Count != 0)
                     throw new NotSupportedException($"Unsupported component on '{node.Id}'.");
                 long parent = node.ParentId == null ? 0 : nodes[node.ParentId].Transform;
                 long gameObject = next;
-                next += node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
-                nodes.Add(node.Id, new NodeReferences(gameObject, parent,
-                    Resource(meshes, node.MeshId), node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider));
+                bool skinned = node.Deformation != null;
+                next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
+                // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
+                long mesh = skinned ? next++ : Resource(meshes, node.MeshId);
+                nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
+                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned));
             }
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);

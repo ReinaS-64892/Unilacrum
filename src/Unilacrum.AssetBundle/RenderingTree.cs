@@ -38,7 +38,7 @@ namespace Unilacrum.AssetBundle
             Pointer("Mesh", "m_Mesh");
         }
 
-        void Renderer()
+        void RendererBase()
         {
             Pointer("GameObject", "m_GameObject", 0x41);
             Field("bool", "m_Enabled", 1, 1);
@@ -66,6 +66,30 @@ namespace Unilacrum.AssetBundle
             Field("int", "m_SortingLayerID", 4, 0x800001);
             Field("SInt16", "m_SortingLayer", 2, 1);
             Field("SInt16", "m_SortingOrder", 2, Align | 1);
+        }
+
+        void SkinnedRenderer()
+        {
+            RendererBase();
+            Field("int", "m_Quality", 4, 0x800000);
+            Field("bool", "m_UpdateWhenOffscreen", 1);
+            Field("bool", "m_SkinnedMotionVectors", 1, Align);
+            Pointer("Mesh", "m_Mesh");
+            Field("vector", "m_Bones", -1, Variable | Align | 1,
+                () => Items(1, () => Pointer("Transform", "data", 1)));
+            ListField("m_BlendShapeWeights", () => Field("float", "data", 4), 0);
+            Pointer("Transform", "m_RootBone");
+            Field("AABB", "m_AABB", 24, 0, () =>
+            {
+                Floats("m_Center", "xyz");
+                Floats("m_Extent", "xyz");
+            });
+            Field("bool", "m_DirtyAABB", 1, Align | 1);
+        }
+
+        void Renderer()
+        {
+            RendererBase();
             Pointer("Mesh", "m_AdditionalVertexStreams", 1);
             Pointer("Mesh", "m_EnlightenVertexStream", 1);
         }
