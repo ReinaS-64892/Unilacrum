@@ -61,6 +61,27 @@ public static class AnimatedProbe
         Debug.Log("SHARED_SHAPES_OK");
     }
 
+    public static void VerifyHumanPlayback(AnimationClip clip, AnimationClip rebuilt, Animator rig)
+    {
+        if (!rebuilt.humanMotion) throw new InvalidDataException("Humanoid bindings lost.");
+        var a = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(clip, rig);
+        var b = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(rebuilt, rig);
+        if (a.SampleCount != b.SampleCount) throw new InvalidDataException("Changed playback length.");
+        for (int i = 0; i < a.SampleCount; i++)
+        {
+            var left = a.HumanMotion.RootMotion[i];
+            var right = b.HumanMotion.RootMotion[i];
+            Check(System.Numerics.Vector3.Distance(left.Position, right.Position), 0, TransformTolerance, "rebuilt human root");
+            Check(Math.Abs(System.Numerics.Quaternion.Dot(left.Rotation, right.Rotation)), 1, TransformTolerance, "rebuilt human turn");
+            var x = a.HumanMotion.Samples[i];
+            var y = b.HumanMotion.Samples[i];
+            Check(System.Numerics.Vector3.Distance(x.BodyPosition, y.BodyPosition), 0, TransformTolerance, "rebuilt body");
+            Check(Math.Abs(System.Numerics.Quaternion.Dot(x.BodyRotation, y.BodyRotation)), 1, TransformTolerance, "rebuilt body turn");
+            for (int j = 0; j < x.Muscles.Count; j++)
+                Check(x.Muscles[j], y.Muscles[j], TransformTolerance, "rebuilt muscle");
+        }
+    }
+
     private static void VerifyClipSettings()
     {
         foreach (string model in new[] { "LoopArm", "Heading", "HumanMirror" })
@@ -92,22 +113,8 @@ public static class AnimatedProbe
                     throw new InvalidDataException($"Rebuilt settings differ for {model}/{clip.name}.");
                 if (model == "HumanMirror")
                 {
-                    if (!rebuilt.humanMotion) throw new InvalidDataException("Humanoid bindings lost.");
                     var rig = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/HumanMirror.fbx").GetComponent<Animator>();
-                    var a = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(clip, rig);
-                    var b = Unilacrum.Editor.HumanMotionImporter.ImportPlayback(rebuilt, rig);
-                    for (int i = 0; i < a.SampleCount; i++)
-                    {
-                        var left = a.HumanMotion.RootMotion[i];
-                        var right = b.HumanMotion.RootMotion[i];
-                        Check(System.Numerics.Vector3.Distance(left.Position, right.Position), 0, TransformTolerance, "rebuilt human root");
-                        Check(Math.Abs(System.Numerics.Quaternion.Dot(left.Rotation, right.Rotation)), 1, TransformTolerance, "rebuilt human turn");
-                        var x = a.HumanMotion.Samples[i];
-                        var y = b.HumanMotion.Samples[i];
-                        Check(System.Numerics.Vector3.Distance(x.BodyPosition, y.BodyPosition), 0, TransformTolerance, "rebuilt body");
-                        for (int j = 0; j < x.Muscles.Count; j++)
-                            Check(x.Muscles[j], y.Muscles[j], TransformTolerance, "rebuilt muscle");
-                    }
+                    VerifyHumanPlayback(clip, rebuilt, rig);
                     using var input = File.OpenRead("HumanMirror.ulac");
                     var fromFbx = ScenePackage.Read(input).Animations.Single();
                     if (!expected.mirror || !expected.heightFromFeet || !fromFbx.RootSettings.Mirror ||
@@ -381,7 +388,8 @@ public static class AnimatedProbe
         VerifySplit();
         NumericChecks.Report("animation");
         VerifyAdditive();
-        VerifyHumanAdditive();
+        VerifyHumanAdditive(false);
+        VerifyHumanAdditive(true);
         VerifyPlayback();
         VerifyMotion();
         VerifyCurves();
@@ -944,7 +952,7 @@ public static class AnimatedProbe
         }
     }
 
-    private static void VerifyHumanAdditive()
+    private static void VerifyHumanAdditive(bool attach)
     {
         var clips = Clips("Assets/HumanAdd.fbx");
         var scene = new SceneDocument();
@@ -959,7 +967,7 @@ public static class AnimatedProbe
             catch (InvalidDataException) { rejected = true; }
             if (!rejected || scene.Animations[i].ImportedCurves.Count != 0)
                 throw new InvalidDataException("Mismatched additive attachment accepted.");
-            Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clips[i]);
+            if (attach) Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clips[i]);
         }
         using var bytes = new MemoryStream();
         ScenePackage.Write(bytes, scene);
@@ -983,6 +991,10 @@ public static class AnimatedProbe
                 var a = Unilacrum.Editor.HumanMotionImporter.Import(expected.additiveReferencePoseClip)
                     .SampleHumanPose(expected.additiveReferencePoseTime);
                 var b = reference.Source.SampleHumanPose(reference.SampleTime);
+                var rebuilt = Unilacrum.Editor.HumanMotionImporter.Import(actual.additiveReferencePoseClip)
+                    .SampleHumanPose(actual.additiveReferencePoseTime);
+                for (int j = 0; j < a.Muscles.Count; j++)
+                    Check(a.Muscles[j], rebuilt.Muscles[j], TransformTolerance, "rebuilt reference muscle");
                 for (int j = 0; j < a.Muscles.Count; j++)
                     Check(a.Muscles[j], b.Muscles[j], TransformTolerance, "Humanoid reference muscle");
             }

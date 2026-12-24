@@ -63,13 +63,19 @@ namespace Unilacrum.Editor
         private static AnimationClip Build(SceneAnimation source, AnimationClip preview,
             Func<ResourceReference, UnityEngine.Object> resolveResource)
         {
+            var entries = source.ImportedCurves;
             if (!source.HasImportedCurves)
-                throw new InvalidDataException("Expected imported Editor curves.");
-            var bindings = new EditorCurveBinding[source.ImportedCurves.Count];
+            {
+                // Pose imports retain only the root Animator bindings, including masked omissions.
+                if (source.HumanMotion?.SourceCurves is not { Count: > 0 } channels)
+                    throw new InvalidDataException("Expected imported Editor curves or Humanoid source curves.");
+                entries = channels.Select(c => new BoundCurve("", typeof(Animator).FullName, c)).ToArray();
+            }
+            var bindings = new EditorCurveBinding[entries.Count];
             var curves = new AnimationCurve[bindings.Length];
             for (int i = 0; i < curves.Length; i++)
             {
-                var entry = source.ImportedCurves[i];
+                var entry = entries[i];
                 var type = Array.Find(Components, t => t.FullName == entry.ComponentType);
                 if (type == null) throw new NotSupportedException("Unknown animation component " + entry.ComponentType);
                 bindings[i] = entry.Discrete

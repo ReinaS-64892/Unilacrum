@@ -583,6 +583,10 @@ result.BindLegacyClips(clips);
 Unity Editor で FBX のサブアセットを指定すると、モデル階層がなくてもクリップを保存できる。
 `AnimationCurveImporter.Import` は数値カーブ、イベント、ループとルートの設定をまとめて読み取る。
 `AnimationClipExporter.Create` は保存した `ImportedCurves` を使って編集可能なクリップを生成する。
+`ImportedCurves` が未取得でも、`HumanMotionImporter.Import` が保存した `HumanMotion.SourceCurves` から
+ルートの Animator カーブを復元できる。部位マスクで除外されたカーブは生成しない。
+外部の加算参照クリップを含む場合は `CreateAll` を使う。Transform や BlendShape などの
+カーブも必要な場合は `AnimationCurveImporter.Attach` で取得しておく。
 
 ```csharp
 // using Unilacrum.Editor;

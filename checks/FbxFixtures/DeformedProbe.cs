@@ -791,6 +791,7 @@ public static class DeformedProbe
 
     private static void VerifyMaskedWave()
     {
+        var rig = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/MaskedWave.fbx").GetComponent<Animator>();
         var clips = AssetDatabase.LoadAllAssetsAtPath("Assets/MaskedWave.fbx").OfType<AnimationClip>()
             .Where(c => c.name.StartsWith("Part", StringComparison.Ordinal)).ToDictionary(c => c.name);
         var scene = new SceneDocument();
@@ -811,6 +812,15 @@ public static class DeformedProbe
             if (animation.Mask == null || animation.Mask.Body.Where((enabled, part) => enabled != (part != i)).Any() ||
                 !channels.Keys.OrderBy(n => n).SequenceEqual(motion.SourceCurves.Select(c => c.Name).OrderBy(n => n)))
                 throw new InvalidDataException("Changed masked channels in " + clip.name);
+            var rebuilt = Unilacrum.Editor.AnimationClipExporter.Create(animation);
+            try
+            {
+                var bindings = AnimationUtility.GetCurveBindings(rebuilt);
+                if (!channels.Keys.OrderBy(n => n).SequenceEqual(bindings.Select(b => b.propertyName).OrderBy(n => n)))
+                    throw new InvalidDataException("Changed rebuilt bindings in " + clip.name);
+                AnimatedProbe.VerifyHumanPlayback(clip, rebuilt, rig);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(rebuilt); }
             foreach (float t in new[] { .17f, .485f, .92f })
             {
                 var pose = animation.SampleHumanPose(t);
