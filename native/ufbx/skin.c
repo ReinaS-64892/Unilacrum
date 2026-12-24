@@ -1,4 +1,4 @@
-#include "ufbx.h"
+#include "attribute.h"
 #include <limits.h>
 #include <string.h>
 
@@ -14,13 +14,15 @@ static ufbx_mesh *mesh_at(ufbx_scene *s, int m) {
 
 static ufbx_skin_deformer *skin_at(ufbx_scene *s, int m) {
     ufbx_mesh *mesh = mesh_at(s, m);
-    return mesh && mesh->skin_deformers.count == 1 ? mesh->skin_deformers.data[0] : NULL;
+    // Unity uses the first connected skin, even when later skins affect other vertices.
+    return mesh && mesh->skin_deformers.count > 0 ? mesh->skin_deformers.data[0] : NULL;
 }
 
 UL_API int ul_bones(ufbx_scene *s, int m) {
     ufbx_skin_deformer *skin = skin_at(s, m);
-    if (!skin || skin->clusters.count > INT_MAX ||
-        skin->skinning_method != UFBX_SKINNING_METHOD_LINEAR) return -1;
+    // Unity Mesh retains cluster weights and bind poses across skinning methods.
+    // BlendWeights select the FBX deformation algorithm, not the bone influences.
+    if (!skin || skin->clusters.count > INT_MAX) return -1;
     return (int)skin->clusters.count;
 }
 
@@ -235,16 +237,15 @@ static int sample_attribute(const ufbx_anim_stack *stack, const ufbx_node *node,
     static const char *const names[] = {
         NULL, "Intensity", "Color", "Color", "Color", "OuterAngle", "FarAttenuationEnd",
         "FocalLength", "FocusDistance", "FilmWidth", "FilmHeight", "FilmOffsetX", "FilmOffsetY",
-        "NearPlane", "FarPlane", "FieldOfView", "FieldOfView"
+        "NearPlane", "FarPlane", "FieldOfView", "FieldOfView", "Roll"
     };
     if (channel <= 0 || (size_t)channel >= sizeof(names) / sizeof(names[0])) return -1;
-    const ufbx_element *element = channel <= 6
-        ? (node->light ? &node->light->element : NULL)
-        : (node->camera ? &node->camera->element : NULL);
+    const ufbx_element *element = ul_default_attribute(node,
+        channel <= 6 ? UFBX_ELEMENT_LIGHT : UFBX_ELEMENT_CAMERA);
     if (!element) return -1;
     const char *name = names[channel];
-    if (channel >= 15) {
-        int64_t mode = ufbx_find_int(&node->camera->props, "ApertureMode", 3);
+    if (channel == 15 || channel == 16) {
+        int64_t mode = ufbx_find_int(&element->props, "ApertureMode", 3);
         if (mode == 0) return 0;
         if (mode == 3) {
             if (channel == 16) return 0;
@@ -299,5 +300,134 @@ UL_API int ul_sample_v4(ufbx_scene *s, int i, int target, int d, int c, double t
     } else {
         out[0] = (float)(100.0 * ufbx_evaluate_blend_weight(stack->anim, channel, time));
     }
+    return 1;
+}
+
+// Channels follow AnimatedProperty. A vector curve can produce all three
+// components even if the source file keys only one of them.
+UL_API int ul_sample_constraint(ufbx_scene *scene, int clip, int index, int source,
+                                int channel, double time, float *out)
+{
+    ufbx_anim_stack *stack = stack_at(scene, clip);
+    if (!stack || (size_t)index >= scene->constraints.count) return -1;
+    const ufbx_constraint *c = scene->constraints.data[index];
+    const char *name;
+    int axis = channel < 20 ? 0 : (channel - 20) % 3;
+    if (channel == 18) name = "Weight";
+    else if (channel == 19) name = ".Weight";
+    else if (channel <= 22) name = c->type == UFBX_CONSTRAINT_PARENT ? ".Offset T" : "Translation";
+    else if (channel <= 25) name = c->type == UFBX_CONSTRAINT_PARENT ? ".Offset R" :
+        c->type == UFBX_CONSTRAINT_AIM ? "RotationOffset" : "Rotation";
+    else if (channel <= 28) name = "Scaling";
+    else if (channel <= 31) name = "AimVector";
+    else if (channel <= 34) name = "UpVector";
+    else if (channel <= 37) name = "WorldUpVector";
+    else return -1;
+    if (name[0] == '.') {
+        if ((size_t)source >= c->targets.count) return -1;
+        ufbx_string parts[] = {c->targets.data[source].node->name, {name, strlen(name)}};
+        const ufbx_prop *p = ufbx_find_prop_concat(&c->props, parts, 2);
+        if (!p) return 0;
+        name = p->name.data;
+    }
+    if (!out) {
+        for (size_t i = 0; i < stack->layers.count; i++) {
+            const ufbx_anim_prop *p = ufbx_find_anim_prop(stack->layers.data[i], &c->element, name);
+            if (!p || !p->anim_value) continue;
+            for (int j = 0; j < 3; j++) {
+                if (j != axis && (channel < 20 || channel > 25)) continue;
+                const ufbx_anim_curve *curve = p->anim_value->curves[j];
+                if (curve && curve->keyframes.count) return 1;
+            }
+        }
+        return 0;
+    }
+    ufbx_prop value = ufbx_evaluate_prop(stack->anim, &c->element, name, time);
+    out[0] = (float)value.value_vec3.v[axis];
+    out[1] = (float)value.value_vec3.x;
+    return 1;
+}
+
+// ufbx recognizes "Float" but leaves the lower-case FBX spelling untyped.
+static bool custom_number(const ufbx_element *element, const ufbx_prop *prop)
+{
+    if (prop->type == UFBX_PROP_NUMBER) return true;
+    if (prop->type != UFBX_PROP_UNKNOWN || !element->dom_node) return false;
+    const ufbx_dom_node *props = ufbx_dom_find(element->dom_node, "Properties70");
+    if (!props) return false;
+    for (size_t i = 0; i < props->children.count; i++) {
+        const ufbx_dom_node *p = props->children.data[i];
+        if (p->values.count < 2) continue;
+        ufbx_string name = p->values.data[0].value_str, type = p->values.data[1].value_str;
+        if (name.length == prop->name.length && !memcmp(name.data, prop->name.data, name.length))
+            return type.length == 5 && !memcmp(type.data, "float", 5);
+    }
+    return false;
+}
+
+// Enumerate only scalar user properties keyed in the selected take. A property
+// animated on multiple layers produces a single blended Animator curve.
+UL_API const char *ul_next_custom(ufbx_scene *scene, int clip, int node, int *cursor)
+{
+    const ufbx_anim_stack *stack = stack_at(scene, clip);
+    if (!stack || (size_t)node >= scene->nodes.count || *cursor < 0) return NULL;
+    const ufbx_element *element = &scene->nodes.data[node]->element;
+    const ufbx_prop_list list = element->props.props;
+    for (size_t i = (size_t)*cursor; i < list.count && i < INT_MAX; i++) {
+        const ufbx_prop *prop = &list.data[i];
+        if (!(prop->flags & UFBX_PROP_FLAG_USER_DEFINED) || !custom_number(element, prop) ||
+            !prop->name.length || strchr(prop->name.data, '|')) continue;
+        for (size_t j = 0; j < stack->layers.count; j++) {
+            const ufbx_anim_prop *p = ufbx_find_anim_prop(stack->layers.data[j], element, prop->name.data);
+            if (!p || !p->anim_value) continue;
+            const ufbx_anim_curve *curve = p->anim_value->curves[0];
+            if (!curve || !curve->keyframes.count) continue;
+            *cursor = (int)i + 1;
+            return prop->name.data;
+        }
+    }
+    return NULL;
+}
+
+UL_API int ul_sample_custom(ufbx_scene *scene, int clip, int node, int index, double time, float *out)
+{
+    const ufbx_anim_stack *stack = stack_at(scene, clip);
+    if (!stack || (size_t)node >= scene->nodes.count) return -1;
+    const ufbx_element *element = &scene->nodes.data[node]->element;
+    if ((size_t)index >= element->props.props.count) return -1;
+    const ufbx_prop *prop = &element->props.props.data[index];
+    if (out) *out = (float)ufbx_evaluate_prop(stack->anim, element, prop->name.data, time).value_real;
+    return 1;
+}
+
+static const char *const material_fields[] = { "DiffuseColor", "EmissiveColor", "TransparencyFactor", "TransparentColor" };
+
+// Material channels are shared by every renderer referencing this FBX material.
+// Return the keyed component mask to distinguish absent and constant channels.
+UL_API int ul_material_keys(ufbx_scene *scene, int clip, int index, int field)
+{
+    const ufbx_anim_stack *stack = stack_at(scene, clip);
+    if (!stack || (size_t)index >= scene->materials.count || (unsigned)field >= 4) return -1;
+    const ufbx_element *element = &scene->materials.data[index]->element;
+    int mask = 0;
+    for (size_t i = 0; i < stack->layers.count; i++) {
+        const ufbx_anim_prop *p = ufbx_find_anim_prop(stack->layers.data[i], element, material_fields[field]);
+        if (!p || !p->anim_value) continue;
+        for (int j = 0; j < 3; j++) {
+            const ufbx_anim_curve *curve = p->anim_value->curves[j];
+            if (curve && curve->keyframes.count) mask |= 1 << j;
+        }
+    }
+    return mask;
+}
+
+UL_API int ul_sample_material(ufbx_scene *scene, int clip, int index, int field, int axis, double time, float *out)
+{
+    const ufbx_anim_stack *stack = stack_at(scene, clip);
+    if (!stack || (size_t)index >= scene->materials.count || (unsigned)field >= 4 || (unsigned)axis >= 3) return -1;
+    if (!out) return 1;
+    const ufbx_element *element = &scene->materials.data[index]->element;
+    ufbx_prop value = ufbx_evaluate_prop(stack->anim, element, material_fields[field], time);
+    *out = (float)value.value_vec3.v[axis];
     return 1;
 }

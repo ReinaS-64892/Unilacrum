@@ -21,6 +21,9 @@ internal static class UfbxNative
     internal static extern IntPtr ul_material_name(IntPtr scene, int index);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr ul_load_custom(byte[] bytes, nuint length, [Out] byte[] error, nuint errorCapacity);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr ul_load(byte[] bytes, nuint length, [Out] byte[] error, nuint errorCapacity);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
@@ -33,6 +36,9 @@ internal static class UfbxNative
     internal static extern double ul_setting(IntPtr scene, int kind);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_sibling_order(IntPtr scene, int count, [Out] int[] order);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr ul_node(IntPtr scene, int index, [Out] int[] info, [Out] float[] trs);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
@@ -42,7 +48,19 @@ internal static class UfbxNative
     internal static extern int ul_light(IntPtr scene, int index, [Out] float[] values);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_transform_constraint(IntPtr scene, int index, [Out] int[] info, [Out] float[] values);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_transform_source(IntPtr scene, int index, int source, [Out] float[] values);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_camera_target(IntPtr scene, int index, out int up, out float roll);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_camera(IntPtr scene, int index, [Out] float[] values);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_material_layer(IntPtr scene, int mesh);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_slot(IntPtr scene, int index, int slot);
@@ -96,6 +114,23 @@ internal static class UfbxNative
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr ul_clip(IntPtr scene, int clip, [Out] double[] info);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr ul_next_custom(IntPtr scene, int clip, int node, ref int cursor);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_material_keys(IntPtr scene, int clip, int index, int field);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_sample_material(IntPtr scene, int clip, int index, int field, int axis,
+        double time, [Out] float[]? output);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_sample_custom(IntPtr scene, int clip, int node, int index, double time, [Out] float[]? output);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_sample_constraint(IntPtr scene, int clip, int index, int source, int channel,
+        double time, [Out] float[]? output);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_sample_v4(IntPtr scene, int clip, int target, int deformer, int channel,
