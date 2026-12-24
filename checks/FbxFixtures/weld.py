@@ -56,6 +56,29 @@ for name, offset in [("NearUV", 0.001), ("FarUV", 0.00101)]:
     changed = geometry.replace("0,1,2,2,1,3", "0,1,2,4,1,3").replace("0.25,1", f"{offset},1")
     (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
 
+# Quantization applies before welding, including alpha and clamped components.
+for name, color in [("ColorMerge", "0.502,0,1,0.301"), ("ColorSplit", "0.4999,0,1,0.3"),
+                    ("AlphaSplit", "0.5,0,1,0.2999")]:
+    values = ["0.5,-0.1,1.1,0.3"] * 6
+    values[3] = color
+    layer = """        LayerElementColor: 0 {
+            Version: 101
+            Name: "Colors"
+            MappingInformationType: "ByPolygonVertex"
+            ReferenceInformationType: "Direct"
+            Colors: *24 {
+                a: %s
+            }
+        }
+""" % ",".join(values)
+    changed = geometry.replace("        Layer: 0", layer + "        Layer: 0")
+    changed = changed.replace("            Version: 100", """            Version: 100
+            LayerElement: {
+                Type: "LayerElementColor"
+                TypedIndex: 0
+            }""")
+    (root / f"{name}.fbx").write_text(source[:start] + changed + source[end:])
+
 # Tilting around X keeps the tangent fixed and isolates the normal comparison.
 for name, y in [("NormalInside", 0.048045), ("NormalOutside", 0.048052)]:
     values = ["0,0,1"] * 6

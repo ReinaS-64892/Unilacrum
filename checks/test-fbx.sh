@@ -89,7 +89,7 @@ if [[ $backend == ufbx ]]; then
     for polygon in "$p"/Assets/CalcNormal*.fbx "$p"/Assets/Quad*.fbx "$p"/Assets/Ngon*.fbx; do
         import_model "$polygon" "$p/$(basename "$polygon" .fbx).ulac"
     done
-    for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam NearUV FarUV NearNormal FarNormal NormalInside NormalOutside TangentInside TangentOutside Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
+    for name in UnmergedWeld UnmergedNearUV UnmergedSeam UnmergedMirror Weld Seam ColorMerge ColorSplit AlphaSplit NearUV FarUV NearNormal FarNormal NormalInside NormalOutside TangentInside TangentOutside Skew Mirror SplitEdge SmoothEdge Opposite Degenerate Collapsed; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/Colored.fbx" "$work/Remapped.fbx"

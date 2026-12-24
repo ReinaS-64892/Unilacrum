@@ -669,6 +669,10 @@ public sealed class UfbxBackend : IModelImportBackend
             var uv = Enumerable.Range(0, info[2]).Select(_ => new Vector2[corners.Length]).ToArray();
             bool calculateMikk = mikk && uv.Length != 0;
             var data = new float[32];
+            // The Editor compares packed Color32 values when welding FBX corners.
+            static float ColorChannel(float value) => float.IsFinite(value)
+                ? MathF.Floor(Math.Clamp(value, 0, 1) * 255 + .5f) / 255
+                : throw new InvalidDataException("Non-finite FBX vertex color.");
             Vector3 Direction(int k) => new(-data[k], data[k+1], data[k+2]);
             for (int i = 0; i < corners.Length; i++)
             {
@@ -678,7 +682,8 @@ public sealed class UfbxBackend : IModelImportBackend
                 ns[i] = Direction(3);
                 if (ts != null && !calculateMikk && info[7] != 0)
                     ts[i] = Tangent(ns[i].LengthSquared() > 0 ? Vector3.Normalize(ns[i]) : ns[i], Direction(6), Direction(9));
-                if (colors != null) colors[i] = new(data[12], data[13], data[14], data[15]);
+                if (colors != null) colors[i] = new(ColorChannel(data[12]), ColorChannel(data[13]),
+                    ColorChannel(data[14]), ColorChannel(data[15]));
                 for (int j = 0; j < uv.Length; j++) uv[j][i] = new(data[16 + j*2], data[17 + j*2]);
             }
 

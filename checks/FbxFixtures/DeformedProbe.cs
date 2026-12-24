@@ -658,6 +658,9 @@ public static class DeformedProbe
         for (int mode = 0; mode <= 4; mode++) VerifyWeld($"QuadNormals{mode}_80", 5, 3);
         VerifyWeld("QuadNormals4_10", 7, 3);
         VerifyWeld("Seam", 5);
+        VerifyWeld("ColorMerge", 4);
+        VerifyWeld("ColorSplit", 5);
+        VerifyWeld("AlphaSplit", 5);
         VerifyWeld("NearUV", 4);
         VerifyWeld("FarUV", 5);
         VerifyWeld("NearNormal", 4);
@@ -801,6 +804,10 @@ public static class DeformedProbe
             source.triangles.Length != triangles * 3 || copy.triangles.Length != triangles * 3)
             throw new InvalidDataException($"{name} vertex counts {source.vertexCount} vs {copy.vertexCount}.");
         var sourceVertices = source.vertices;
+        var sourceColors = source.colors;
+        var copyColors = copy.colors;
+        if (sourceColors.Length != copyColors.Length)
+            throw new InvalidDataException($"{name} vertex color count differs.");
         var sourceUv = source.uv;
         var sourceNormals = source.normals;
         var sourceTangents = source.tangents;
@@ -815,11 +822,13 @@ public static class DeformedProbe
         {
             int j = Enumerable.Range(0, expected).Single(k =>
                 Vector3.Distance(copyVertices[k], sourceVertices[i]) < Tolerance &&
+                (sourceColors.Length == 0 || Vector4.Distance(copyColors[k], sourceColors[i]) < Tolerance) &&
                 (sourceUv.Length == 0 || Vector2.Distance(copyUv[k], sourceUv[i]) < Tolerance) &&
                 Vector3.Distance(copyNormals[k], sourceNormals[i]) < Tolerance &&
                 Vector4.Distance(copyTangents[k], sourceTangents[i]) < Tolerance);
             map[i] = j;
             NumericChecks.Differs(Vector3.Distance(copyVertices[j], sourceVertices[i]), Tolerance);
+            if (sourceColors.Length > 0) NumericChecks.Differs(Vector4.Distance(copyColors[j], sourceColors[i]), Tolerance);
             if (sourceUv.Length > 0) NumericChecks.Differs(Vector2.Distance(copyUv[j], sourceUv[i]), Tolerance);
             NumericChecks.Differs(Vector3.Distance(copyNormals[j], sourceNormals[i]), Tolerance);
             NumericChecks.Differs(Vector4.Distance(copyTangents[j], sourceTangents[i]), Tolerance);
