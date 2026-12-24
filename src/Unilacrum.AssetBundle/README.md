@@ -70,8 +70,23 @@ Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショッ�
 [Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを
 単一の Shader として書き出す。初回のコンパイルには
 [ShaderData.Pass.CompileVariant](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.Pass.CompileVariant.html)
-を使う。対象は Direct3D 11、不透明な単色マテリアル 1 個、位置変換と `_Color` のみ。
-定数バッファーと頂点属性はこのシェーダー専用で、他のシェーダーや描画 API は扱わない。
+を使う。Beacon は単色のマテリアル 1 個に対応する。自作の `Unilacrum/AvatarDiffuse` は
+複数のマテリアルと、各材質の UV0、拡散画像、色を扱う。
+
+Win64 の Local Test では、ルートに `AvatarMaterial.<材質 ID>` と `AvatarShader.<番号>` の
+スナップショットを持たせると、マテリアルごとに参照先の Shader を選べる。画像は
+`SceneTextureBinding.Property` に実際のプロパティ名を記録し、同じ画像の参照を共有する。
+サブメッシュ数とマテリアル数が異なる場合は、対応するノードの `Renderer.materials` から
+追加の描画と空スロットを含めて順番を復元する。
+
+[LocalShaderCapture](../../checks/LocalAvatar/LocalShaderCapture.cs) がプロパティ、タグ、
+`UsePass` の参照先の描画設定を取得する。Writer はコンパイル時の
+[定数バッファー](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.ConstantBufferInfo.html)、
+テクスチャ、頂点属性の情報から各パスのバインド表を作る。プログラム本体は解釈しない。
+対象は D3D11 の ShaderLab target 3.5 で、頂点・フラグメントの各ステージに 1 バリアントを使う。
+定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは検証した lilToon の
+宣言順（trilinear repeat、linear clamp）を前提に、画像に対応しないスロットを補う。
+任意のシェーダーのバインド表を推定する機能はない。
 
 静的な Camera と Light は同一ノードにも配置できる。FBX から取り込んだ投影方式やレンズ設定、
 ライトの種類、色、強度、範囲、外側の照射角、影の指定を反映する。

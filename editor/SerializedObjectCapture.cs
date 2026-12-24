@@ -65,6 +65,15 @@ namespace Unilacrum.Editor
             return new ObjectSnapshot(key, type.Name, fields, type.Namespace ?? "", type.Assembly.GetName().Name + ".dll");
         }
 
+        /// <summary>Capture one subtree without traversing its siblings or following object references.</summary>
+        public static SnapshotField CaptureProperty(SerializedProperty property,
+            Func<Object, string> referenceKey = null, int maxFields = 500000)
+        {
+            if (property == null) throw new ArgumentNullException(nameof(property));
+            if (maxFields <= 0) throw new ArgumentOutOfRangeException(nameof(maxFields));
+            return Read(property, referenceKey, ref maxFields, 1);
+        }
+
         static SnapshotField Read(SerializedProperty property, Func<Object, string> referenceKey,
             ref int remaining, int depth)
         {

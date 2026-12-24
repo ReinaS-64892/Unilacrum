@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Rendering;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Unilacrum;
+using Unilacrum.Editor;
+using Field = Unilacrum.SnapshotField;
+
+// Opt-in Win64 profile. Store the pass settings and compiler's public binding
+// information alongside opaque, locally compiled programs. Never read a bundle.
+public sealed class LocalShaderCapture
+{
+    readonly SceneNode owner;
+    readonly bool sample;
+    readonly Dictionary<Shader, string> shaders = new Dictionary<Shader, string>();
+
+    LocalShaderCapture(SceneNode owner, bool sample)
+    {
+        this.owner = owner;
+        this.sample = sample;
+    }
+
+    public static LocalShaderCapture Create(SceneNode owner)
+    {
+        switch (Environment.GetEnvironmentVariable("ULAC_SHADER_PROFILE"))
+        {
+            case null: case "": return null;
+            case "lilToon": return new LocalShaderCapture(owner, false);
+            case "sample": return new LocalShaderCapture(owner, true);
+            default: throw new InvalidDataException("Unknown ULAC_SHADER_PROFILE.");
+        }
+    }
+
+    void CheckSource(Shader shader)
+    {
+        string path = AssetDatabase.GetAssetPath(shader);
+        bool allowed = sample
+            ? path is "Assets/AvatarDiffuse.shader" or "Assets/AvatarLayers.shader"
+            : path.StartsWith("Packages/jp.lilxyzw.liltoon/", StringComparison.Ordinal) ||
+              path.StartsWith("Assets/lilToon/", StringComparison.Ordinal);
+        if (!allowed || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("Shader outside the selected local shader profile.");
+    }
+
+    static Field Number(string name, int value) => Field.Scalar(name, "int", value);
+    static Field Text(string name, string value) => Field.Scalar(name, "string", value);
+    static Field List(string name, string element, IEnumerable<Field> fields) =>
+        Field.Group(name, "vector", fields, element);
+
+    static Field Compile(ShaderData.Pass pass, ShaderType type, string[] keywords)
+    {
+        var result = pass.CompileVariant(type, keywords, ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
+        if (!result.Success || result.ShaderData.Length == 0)
+            throw new InvalidDataException($"Cannot compile {pass.Name} {type} for D3D11.");
+
+        Field Constant(ShaderData.ConstantInfo field)
+        {
+            if (field.StructSize != 0) throw new NotSupportedException("Structured shader constant.");
+            return Field.Group("data", "Constant", new[] {
+                Text("name", field.Name), Number("offset", field.Index), Number("size", field.ArraySize),
+                Number("type", (int)field.DataType), Number("rows", field.Rows), Number("columns", field.Columns),
+                Text("kind", field.ConstantType.ToString())
+            });
+        }
+
+        return Field.Group(type.ToString(), "D3D11", new[] {
+            Field.Scalar("program", "bytes", result.ShaderData),
+            List("attributes", "int", result.Attributes.Select(a => Number("data", (int)a))),
+            List("buffers", "Buffer", result.ConstantBuffers.Select(b =>
+                Field.Group("data", "Buffer", new[] {
+                    Text("name", b.Name), Number("size", b.Size), List("fields", "Constant", b.Fields.Select(Constant))
+                }))),
+            List("textures", "Texture", result.TextureBindings.Select(t =>
+                Field.Group("data", "Texture", new[] {
+                    Text("name", t.Name), Number("index", t.Index), Number("sampler", t.SamplerIndex),
+                    Number("dimension", (int)t.Dim), Field.Scalar("ms", "bool", t.Multisampled)
+                })))
+        });
+    }
+
+    static Field Read(SerializedProperty parent, string name)
+    {
+        using var property = parent.FindPropertyRelative(name);
+        if (property == null) throw new InvalidDataException($"Missing shader property {name}.");
+        return SerializedObjectCapture.CaptureProperty(property);
+    }
+
+    // ShaderData exposes the resolved passes. SerializedObject also exposes
+    // the UsePass references, which are needed to find their render states.
+    Field RenderState(SerializedProperty pass)
+    {
+        using var use = pass.FindPropertyRelative("m_UseName");
+        string reference = use.stringValue;
+        if (reference.Length == 0) return Read(pass, "m_State");
+        int separator = reference.LastIndexOf('/');
+        if (separator <= 0) throw new InvalidDataException("Invalid UsePass name.");
+        var dependency = Shader.Find(reference.Substring(0, separator));
+        if (!dependency) throw new InvalidDataException("Missing UsePass shader.");
+        CheckSource(dependency);
+        using var source = new SerializedObject(dependency);
+        using var passes = source.FindProperty("m_ParsedForm.m_SubShaders.Array.data[0].m_Passes");
+        for (int i = 0; i < passes.arraySize; i++)
+        {
+            using var candidate = passes.GetArrayElementAtIndex(i);
+            using var name = candidate.FindPropertyRelative("m_State.m_Name");
+            if (name.stringValue == reference.Substring(separator + 1)) return Read(candidate, "m_State");
+        }
+        throw new InvalidDataException("Cannot resolve the requested UsePass.");
+    }
+
+    string ShaderKey(Shader shader)
+    {
+        if (shaders.TryGetValue(shader, out string found)) return found;
+        CheckSource(shader);
+        using var source = new SerializedObject(shader);
+        using var parsed = source.FindProperty("m_ParsedForm");
+        using var sub = parsed.FindPropertyRelative("m_SubShaders.Array.data[0]");
+        using var passes = sub.FindPropertyRelative("m_Passes");
+        var data = ShaderUtil.GetShaderData(shader).GetSubshader(0);
+        if (data.PassCount != passes.arraySize)
+            throw new NotSupportedException("Expected one resolved pass per serialized pass.");
+        var captured = new List<Field>();
+        for (int i = 0; i < data.PassCount; i++)
+        {
+            var pass = data.GetPass(i);
+            string mode = (pass.FindTagValue(new ShaderTagId("LightMode")).name ?? "").ToUpperInvariant();
+            if (mode is "META" or "NEVER") continue;
+            if (mode is not ("" or "FORWARDBASE" or "FORWARDADD" or "SHADOWCASTER") || pass.IsGrabPass ||
+                !pass.HasShaderStage(ShaderType.Vertex) || !pass.HasShaderStage(ShaderType.Fragment) ||
+                pass.HasShaderStage(ShaderType.Geometry) || pass.HasShaderStage(ShaderType.Hull) ||
+                pass.HasShaderStage(ShaderType.Domain))
+                throw new NotSupportedException($"Unsupported pass {pass.Name}.");
+            string[] keywords = mode == "" ? Array.Empty<string>() :
+                new[] { mode == "SHADOWCASTER" ? "SHADOWS_DEPTH" : "DIRECTIONAL" };
+            using var rawPass = passes.GetArrayElementAtIndex(i);
+            captured.Add(Field.Group("data", "Pass", new[] {
+                RenderState(rawPass), Read(rawPass, "m_Tags"),
+                Compile(pass, ShaderType.Vertex, keywords), Compile(pass, ShaderType.Fragment, keywords)
+            }));
+        }
+        if (captured.Count == 0) throw new InvalidDataException("No supported shader passes.");
+        string key = "AvatarShader." + shaders.Count;
+        owner.AddSnapshot(new ObjectSnapshot(key, "Shader", new[] {
+            Text("name", shader.name), Read(parsed, "m_PropInfo"), Read(sub, "m_Tags"), Read(sub, "m_LOD"),
+            List("passes", "Pass", captured)
+        }));
+        shaders.Add(shader, key);
+        Debug.Log($"ULAC_SHADER key={key} passes={captured.Count} properties={shader.GetPropertyCount()}");
+        return key;
+    }
+
+    public void Capture(Material material, string id, Action<string, Texture2D> bind)
+    {
+        if (!material || !material.shader || material.shaderKeywords.Length != 0)
+            throw new NotSupportedException("Expected a material without local shader keywords.");
+        string shader = ShaderKey(material.shader);
+        foreach (string name in material.GetTexturePropertyNames())
+        {
+            var texture = material.GetTexture(name);
+            if (!texture) continue;
+            if (!(texture is Texture2D image))
+                throw new NotSupportedException($"Unsupported texture dimension for {name}.");
+            string path = AssetDatabase.GetAssetPath(image);
+            if (path.Length != 0 && !path.StartsWith("Assets/", StringComparison.Ordinal) &&
+                !path.StartsWith("Packages/", StringComparison.Ordinal))
+                throw new NotSupportedException($"External texture on {name}.");
+            bind(name, image);
+        }
+        using var source = new SerializedObject(material);
+        using var properties = source.FindProperty("m_SavedProperties");
+        using var tags = source.FindProperty("stringTagMap");
+        using var disabled = source.FindProperty("disabledShaderPasses");
+        owner.AddSnapshot(new ObjectSnapshot("AvatarMaterial." + id, "Material", new[] {
+            Field.Reference("shader", "Shader", shader), Number("queue", material.renderQueue),
+            Read(properties, "m_Ints"), Read(properties, "m_Floats"), Read(properties, "m_Colors"),
+            SerializedObjectCapture.CaptureProperty(tags), SerializedObjectCapture.CaptureProperty(disabled)
+        }));
+    }
+}

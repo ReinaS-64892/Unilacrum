@@ -9,7 +9,7 @@ source checks/LocalAvatar/project.sh
 create_local_avatar_project sdk
 add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
-cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,HumanoidSample,VerifyHumanoid}.cs \
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
     "$project/Assets/Editor/"
 bash checks/LocalAvatar/prepare-avatar-shader.sh "$project/AvatarShader.ulac"
 

@@ -20,7 +20,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
     static bool capturing;
 
     // Limit embedded RGBA32 storage while preserving the UV transform.
-    static void ReadDiffuse(SceneDocument doc, string id, Texture2D source)
+    static void ReadTexture(SceneDocument doc, string id, Texture2D source)
     {
         if (source.isReadable && source.format == TextureFormat.RGBA32 &&
             source.width <= 1024 && source.height <= 1024)
@@ -29,17 +29,19 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             return;
         }
         if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-            throw new InvalidOperationException("Capturing a diffuse texture requires a graphics device.");
+            throw new InvalidOperationException("Capturing this texture requires a graphics device.");
         float scale = Mathf.Min(1, 1024f / Mathf.Max(source.width, source.height));
         int width = Mathf.Max(1, Mathf.RoundToInt(source.width * scale));
         int height = Mathf.Max(1, Mathf.RoundToInt(source.height * scale));
         var previous = RenderTexture.active;
         bool srgb = GL.sRGBWrite;
-        var temp = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-        var pixels = new Texture2D(width, height, TextureFormat.RGBA32, true, false);
+        bool linear = !source.isDataSRGB;
+        var temp = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32,
+            linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB);
+        var pixels = new Texture2D(width, height, TextureFormat.RGBA32, source.mipmapCount > 1, linear);
         try
         {
-            GL.sRGBWrite = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            GL.sRGBWrite = !linear && QualitySettings.activeColorSpace == ColorSpace.Linear;
             Graphics.Blit(source, temp);
             RenderTexture.active = temp;
             pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
@@ -47,6 +49,9 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             pixels.name = id;
             pixels.wrapModeU = source.wrapModeU;
             pixels.wrapModeV = source.wrapModeV;
+            pixels.filterMode = source.filterMode;
+            pixels.anisoLevel = source.anisoLevel;
+            pixels.mipMapBias = source.mipMapBias;
             UnityScene.CaptureTexture(doc, id, pixels);
         }
         finally
@@ -134,7 +139,8 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             owner.Name = "LocalAvatar";
             SerializedObjectCapture.CaptureAvatar(owner, animator);
             // Compile the sample separately for D3D11 even if the SDK runs on a Vulkan host.
-            if (File.Exists("AvatarShader.ulac"))
+            var shaders = LocalShaderCapture.Create(owner);
+            if (shaders == null && File.Exists("AvatarShader.ulac"))
             {
                 using var source = File.OpenRead("AvatarShader.ulac");
                 owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
@@ -155,19 +161,22 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 string id = "mat" + doc.Materials.Count;
                 var c = m && m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white;
                 var bindings = new List<SceneTextureBinding>();
-                if (m && m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
+                void Bind(string property, Texture2D image)
                 {
                     if (!images.TryGetValue(image, out var key))
                     {
                         key = "image" + images.Count;
-                        ReadDiffuse(doc, key, image);
+                        ReadTexture(doc, key, image);
                         images.Add(image, key);
                     }
-                    var s = m.GetTextureScale("_MainTex");
-                    var o = m.GetTextureOffset("_MainTex");
-                    bindings.Add(new SceneTextureBinding(key, "DiffuseColor", "", "UV0",
+                    var s = m.GetTextureScale(property);
+                    var o = m.GetTextureOffset(property);
+                    bindings.Add(new SceneTextureBinding(key, shaders == null ? "DiffuseColor" : property, "", "UV0",
                         N.Matrix3x2.Identity, new N.Vector4(s.x, s.y, o.x, o.y), embedded: true));
                 }
+                if (shaders != null && m) shaders.Capture(m, id, Bind);
+                else if (m && m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
+                    Bind("_MainTex", image);
                 doc.AddHdrMaterial(id, new N.Vector3(Mathf.Max(0, c.r), Mathf.Max(0, c.g), Mathf.Max(0, c.b)),
                     bindings, Mathf.Clamp01(c.a));
                 if (m) materials.Add(m, id);

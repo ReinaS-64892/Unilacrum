@@ -1621,27 +1621,57 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 `IVRCSDKPreprocessAvatarCallback` でビルド対象の GameObject を取り込む。
 `BuildAndTest` 成功後に `pending.ulac` を `built.ulac` に改名する。生成された .vrca は読み込まない。
 
-権限のあるアセットの作業用コピーで実行する。単純な色・拡散画像で試す場合は、最初に別の
+#### SDK プロジェクトの準備
+
+権限のあるアセットの作業用コピーに SDK と Unilacrum の Unity ラッパーを導入する。
+`Assets/Editor` に次の 3 ファイルを配置する。
+
+- [SerializedObjectCapture.cs](editor/SerializedObjectCapture.cs)
+- [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs)
+- [LocalShaderCapture.cs](checks/LocalAvatar/LocalShaderCapture.cs)
+
+**lilToon を使う場合**は、作業用コピーに手元の lilToon を導入し、Unity 起動時に
+`ULAC_SHADER_PROFILE=lilToon` を指定する。次は Linux での実行例。
+
+```bash
+umask 077
+export ULAC_SCENE=Assets/Avatar.unity
+export ULAC_SHADER_PROFILE=lilToon
+XDG_DATA_HOME="$(mktemp -d)" "$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Unity" \
+    -batchmode -buildTarget Win64 -projectPath /path/to/working-copy -executeMethod CaptureAvatar.Run
+```
+
+ビルド対象の Material を調べ、使用中のパスを Unity の
+[CompileVariant](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.Pass.CompileVariant.html)
+でコンパイルする。`UsePass` の参照先、ブレンド、ステンシル、描画順、色・数値、MatCap や
+マスクを含む Texture2D と UV の拡縮・オフセットも保存する。lilToon 本体はリポジトリに含めない。
+
+Unity 6000.0.67f1、lilToon 2.4.1 の通常・透過・輪郭線・FakeShadow を組み合わせた
+Humanoid で、VRChat の Local Test へのロード、歩行と外観を確認した。
+対象は Win64 / D3D11 の ForwardBase、ForwardAdd、ShadowCaster で、各パス 1 バリアント。
+全ライト種別・ステレオ描画の切り替え、独自キーワード、ジオメトリやテッセレーションを使う
+シェーダー、任意のシェーダーの混在には対応していない。
+
+**単純な色・拡散画像で試す場合**は `ULAC_SHADER_PROFILE` を設定せず、最初に別の
 一時プロジェクトで自作シェーダーをコンパイルし、SDK プロジェクト直下に配置する。
 
 ```bash
 bash checks/LocalAvatar/prepare-avatar-shader.sh /path/to/working-copy/AvatarShader.ulac
 ```
 
-作業用コピーに SDK と Unilacrum の Unity ラッパーを導入し、
-`editor/SerializedObjectCapture.cs` と `checks/LocalAvatar/CaptureAvatar.cs` を
-`Assets/Editor` に置く。環境変数 `ULAC_SCENE` に有効な VRCAvatarDescriptor が 1 個ある
-シーンのパス（例 `Assets/SampleBeacon.unity`）を設定し、Unity を
-`-batchmode -buildTarget Win64 -executeMethod CaptureAvatar.Run` で起動する。
+この場合も上と同じ `CaptureAvatar.Run` でビルドする。
+`ULAC_SCENE` には有効な VRCAvatarDescriptor が 1 個あるシーンのパスを指定する。
 非同期処理の終了時に自動で閉じるため `-quit` は付けない。出力先はプロジェクト直下。
 既存の同名 .ulac があると開始しない。SDK のテスト出力先を分離するには、
 Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
 
 階層、メッシュ、スキニング、ブレンドシェイプ、サブメッシュ数を超えるマテリアルスロット、
 ビルド済みの Generic / Humanoid Avatar、視点、口形と自動歩行の設定を保存する。
-拡散画像は長辺を最大 1024 ピクセルに縮小する。読み取り可能な小さい RGBA32 画像以外は
+画像は長辺を最大 1024 ピクセルに縮小する。読み取り可能な小さい RGBA32 画像以外は
 取り込みに描画デバイスが必要。PipelineManager からは型情報だけを記録する。
 カスタムのアニメーションコントローラーや公開用の ID は含めず、Humanoid は SDK の標準レイヤーを使う。
+
+#### Unity Editor を起動せずに再ビルドする
 
 ```bash
 bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/local-avatar/Avatars

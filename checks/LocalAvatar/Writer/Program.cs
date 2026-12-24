@@ -28,12 +28,13 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     using var file = File.OpenRead(input);
     var scene = ScenePackage.Read(file, ScenePackage.LargeSceneLimit);
     var root = scene.Roots.Single();
+    bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
     if (!captured && (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
         !root.Snapshots.ContainsKey("Unilacrum/Beacon")))
         throw new InvalidDataException("The Beacon rig or shader is missing. Run checks/LocalAvatar/prepare-beacon.sh first.");
     if (captured && (root.HumanoidAvatar == null && root.GenericAvatar == null ||
-        !root.Snapshots.ContainsKey("Animator.avatar") || !root.Snapshots.ContainsKey("Unilacrum/AvatarDiffuse")))
-        throw new InvalidDataException("Capture the avatar with AvatarShader.ulac prepared in the SDK project first.");
+        !root.Snapshots.ContainsKey("Animator.avatar") || !compiled && !root.Snapshots.ContainsKey("Unilacrum/AvatarDiffuse")))
+        throw new InvalidDataException("Capture the avatar with ULAC_SHADER_PROFILE or AvatarShader.ulac first.");
     if (!scene.Nodes.Any(n => n.MeshId.Length > 0)) throw new InvalidDataException("No meshes.");
 
     using var json = JsonDocument.Parse(File.ReadAllText(metadata));
