@@ -45,12 +45,12 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     // Explicit bottom-up pixels of the four-color image in textured.py.
     textured.AddTexture(binding.Id, "Grid", 2, 2, Convert.FromHexString("0000FFFFFFFFFFFFFF0000FF00FF00FF"));
     scenes.Add(textured);
-    foreach (string fixture in new[] { "Cam", "SimpleCam", "Lamp" })
+    foreach (string fixture in new[] { "Cam", "SimpleCam", "Lamp", "LampLimits" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
         var imported = ScenePackage.Read(file);
         if (imported.Roots.Single().Name != fixture ||
-            imported.Nodes.Count(n => fixture == "Lamp" ? n.Light != null : n.Camera != null) != 5)
+            imported.Nodes.Count(n => fixture is "Lamp" or "LampLimits" ? n.Light != null : n.Camera != null) != 5)
             throw new InvalidDataException("Missing camera or light: " + fixture);
         scenes.Add(imported);
     }

@@ -9,6 +9,7 @@ data = data.replace('    ObjectType: "Model"', '''    ObjectType: "NodeAttribute
         Count: 6
     }
     ObjectType: "Model"''')
+limits = data
 for k in range(6):
     objects = f'''    Model: {100+k}, "Model::Lamp{k}", "Light" {{
         Version: 232
@@ -37,5 +38,17 @@ for k in range(6):
         objects = "".join(line for line in objects.splitlines(keepends=True)
                           if "Attenuation" not in line and "OuterAngle" not in line)
     marker = '}\nConnections:  {\n'
-    data = data.replace(marker, objects + marker + f'    C: "OO",{100+k},1\n    C: "OO",{200+k},{100+k}\n')
+    links = f'    C: "OO",{100+k},1\n    C: "OO",{200+k},{100+k}\n'
+    data = data.replace(marker, objects + marker + links)
+    # Keep Lamp unchanged for property animation tests.
+    angle = [45, 0, 12, 190, 0.5, 48][k]
+    edge = objects.replace('"A",48\n', f'"A",{angle}\n').replace('"A",15\n', '"A",2\n')
+    if k == 1:
+        edge = edge.replace('"A",175\n', '"A",-12\n').replace('"A",350\n', '"A",0\n')
+    if k == 3:
+        edge = edge.replace('            P: "Intensity"', '''            P: "AreaLightWidth", "Number", "", "A",235
+            P: "AreaLightHeight", "Number", "", "A",150
+            P: "Intensity"''')
+    limits = limits.replace(marker, edge + marker + links)
+(root / "LampLimits.fbx").write_text(limits)
 (root / "Lamp.fbx").write_text(data)

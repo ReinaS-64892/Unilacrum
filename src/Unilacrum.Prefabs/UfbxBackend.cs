@@ -123,8 +123,10 @@ public sealed class UfbxBackend : IModelImportBackend
                             4 => SceneLightKind.Rectangle,
                             _ => throw new NotSupportedException("Unknown FBX light type.")
                         };
+                        // Missing OuterAngle yields 45 in the bridge. Non-positive values retain the default.
+                        float angle = values[5] <= 0 ? 30 : Math.Clamp(values[5], 1, 179);
                         lights.Add(i, new SceneLight(kind, new Vector3(values[0], values[1], values[2]),
-                            values[3], values[4] > 0 ? values[4] * scale : 10, values[5], values[6] != 0));
+                            Math.Max(0, values[3]), values[4] > 0 ? values[4] * scale : 10, angle, values[6] != 0));
                     }
                 }
                 nodes[i] = new Node(i, label, info[0], info[1], info[2], info[3] != 0, trs);

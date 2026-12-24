@@ -226,6 +226,8 @@ public class RenderingAndSettingsTests
         Assert.Equal(1.75f, light.Intensity);
         Assert.Equal(3.5f, light.Range);
         Assert.Equal(48, light.SpotAngle);
+        Assert.Equal(21.80208f, light.InnerSpotAngle);
+        Assert.Equal(12f, new SceneLight(SceneLightKind.Spot, color, 1, 10, 12, false).InnerSpotAngle);
         Assert.True(light.HardShadows);
         Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Lamp.prefab").ToArray());
         var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64);

@@ -667,6 +667,7 @@ namespace Unilacrum.Unity
                         light.intensity = sourceLight.Intensity;
                         light.range = sourceLight.Range;
                         light.spotAngle = sourceLight.SpotAngle;
+                        light.innerSpotAngle = sourceLight.InnerSpotAngle;
                         light.shadows = sourceLight.HardShadows ? LightShadows.Hard : LightShadows.None;
                     }
                     if (node.MeshId.Length != 0)

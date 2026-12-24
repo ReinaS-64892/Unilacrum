@@ -46,8 +46,8 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Cam, SimpleCam, Lamp, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp",
+                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Cam, SimpleCam, Lamp, LampLimits, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp", "LampLimits",
                     "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape" })
                     Verify(work, fixture, report);
             }
@@ -99,7 +99,7 @@ public static class BundleSmoke
     static void Verify(string work, string fixture, Report report)
     {
         var prefix = Path.Combine(work, fixture);
-        bool optics = fixture is "Cam" or "SimpleCam" or "Lamp";
+        bool optics = fixture is "Cam" or "SimpleCam" or "Lamp" or "LampLimits";
         bool skin = fixture is "Deformed" or "Weights" or "VisibilityOnlySkin" or "VisibilityOnlyShape";
         var snapshots = new Dictionary<string, Snapshot>();
         void Add(string name, Snapshot snapshot)

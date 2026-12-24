@@ -52,7 +52,7 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 
 静的な Camera と Light は同一ノードにも配置できる。FBX から取り込んだ投影方式やレンズ設定、
 ライトの種類、色、強度、範囲、外側の照射角、影の指定を反映する。
-面光源の寸法や内側の照射角は固定値を使う。
+面光源の寸法は固定値を使い、内側の照射角は外角を超えないように制限する。
 
 変形を持つノードでは Mesh を個別に採番し、SkinnedMeshRenderer から Mesh と各ボーンの
 Transform を参照する。静的メッシュの共有表は `PrefabPlan.Meshes`、ノードごとの参照先は
@@ -63,5 +63,5 @@ BlendShape はチャンネル別にフレームをまとめ、位置・法線・
 パスハッシュによるボーン再解決には対応しない。
 
 Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti、
-Textured、Cam、SimpleCam、Lamp、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Textured、Cam、SimpleCam、Lamp、LampLimits、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

@@ -13,6 +13,8 @@ namespace Unilacrum
         public float Intensity { get; }
         public float Range { get; }
         public float SpotAngle { get; }
+        // Unity limits the initial inner cone to the imported outer angle.
+        public float InnerSpotAngle => Math.Min(21.80208f, SpotAngle);
         public bool HardShadows { get; }
 
         public SceneLight(SceneLightKind kind, Vector3 color, float intensity, float range, float spotAngle, bool hardShadows)

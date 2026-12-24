@@ -126,6 +126,7 @@ META
     done
     python3 checks/FbxFixtures/lights.py "$p/Assets"
     import_model "$p/Assets/Lamp.fbx" "$p/Lamp.ulac"
+    import_model "$p/Assets/LampLimits.fbx" "$p/LampLimits.ulac"
     python3 checks/FbxFixtures/visibility.py "$p/Assets"
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"

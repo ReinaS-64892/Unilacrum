@@ -600,6 +600,7 @@ public static class DeformedProbe
         Verify();
         VerifyVisibility();
         VerifyLights("Lamp");
+        VerifyLights("LampLimits");
         VerifyLights("BakeLamp");
         VerifyCameras("BakeCam");
         VerifyCameras("Cam");

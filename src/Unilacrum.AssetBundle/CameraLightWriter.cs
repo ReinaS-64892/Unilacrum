@@ -42,7 +42,7 @@ namespace Unilacrum.AssetBundle
             w.Write(kind);
             w.Write(light.Color.X); w.Write(light.Color.Y); w.Write(light.Color.Z); w.Write(1f);
             w.Write(light.Intensity); w.Write(light.Range); w.Write(light.SpotAngle);
-            w.Write(21.80208f); w.Write(10f); // inner angle and cookie size
+            w.Write(light.InnerSpotAngle); w.Write(10f); // inner angle and cookie size
             w.Write(light.HardShadows ? 1 : 0); w.Write(-1); w.Write(-1);
             w.Write(1f); w.Write(.05f); w.Write(.4f); w.Write(.2f);
             for (int i = 0; i < 16; i++) w.Write(i % 5 == 0 ? 1f : 0f);
