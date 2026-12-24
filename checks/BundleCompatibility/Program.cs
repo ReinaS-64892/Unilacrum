@@ -45,6 +45,15 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     // Explicit bottom-up pixels of the four-color image in textured.py.
     textured.AddTexture(binding.Id, "Grid", 2, 2, Convert.FromHexString("0000FFFFFFFFFFFFFF0000FF00FF00FF"));
     scenes.Add(textured);
+    foreach (string fixture in new[] { "Cam", "SimpleCam", "Lamp" })
+    {
+        using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
+        var imported = ScenePackage.Read(file);
+        if (imported.Roots.Single().Name != fixture ||
+            imported.Nodes.Count(n => fixture == "Lamp" ? n.Light != null : n.Camera != null) != 5)
+            throw new InvalidDataException("Missing camera or light: " + fixture);
+        scenes.Add(imported);
+    }
     foreach (string fixture in new[] { "Colored", "Multi", "ColliderMulti" })
     {
         using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
@@ -90,8 +99,8 @@ foreach (var scene in scenes)
             PrefabBundleWriter.Write(bundle, source, key, target, mode);
         }
     }
-    // Skinned fixtures use the FBX itself as the reference for pose and mesh observations.
-    if (scene.Textures.Count != 0 || scene.Nodes.Any(n => n.Deformation != null)) continue;
+    // These fixtures use the FBX itself as the reference for pose and mesh observations.
+    if (scene.Textures.Count != 0 || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
     var snapshot = Expected(scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));

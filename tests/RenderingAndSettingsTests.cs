@@ -172,6 +172,21 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void CameraAndLightShareAnOwnerWithDistinctComponentIds()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("rig", "Rig");
+        node.Camera = new SceneCamera(false, false, .3f, 1000, 60, 5, 50, new(36, 24), default, 10, CameraGateFit.Horizontal);
+        node.Light = new SceneLight(SceneLightKind.Point, System.Numerics.Vector3.One, 1, 10, 30, false);
+        var target = Unilacrum.AssetBundle.BundleTarget.StandaloneWindows64;
+        var ids = new Unilacrum.AssetBundle.PrefabPlan(scene, target).Nodes["rig"];
+        Assert.True(ids.Camera > ids.Transform && ids.Light > ids.Camera);
+        using var stream = new MemoryStream();
+        Unilacrum.AssetBundle.PrefabBundleWriter.Write(stream, scene, "rig", target);
+        Assert.True(stream.Length > 0);
+    }
+
+    [Fact]
     public void EmbeddedCameraPreservesLensAndRejectsLossyExports()
     {
         var scene = new SceneDocument();
@@ -189,8 +204,8 @@ public class RenderingAndSettingsTests
         Assert.Equal(50, camera.FocalLength);
         Assert.Equal(10, camera.FocusDistance);
         Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Camera.prefab").ToArray());
-        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(copy,
-            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64);
+        Assert.True(plan.Nodes["camera"].Camera > plan.Nodes["camera"].Transform);
         Assert.Throws<InvalidDataException>(() =>
             new SceneCamera(false, false, 10, 1, 60, 5, 50, sensor, shift, 10, CameraGateFit.None));
         Assert.Throws<InvalidDataException>(() =>
@@ -213,8 +228,8 @@ public class RenderingAndSettingsTests
         Assert.Equal(48, light.SpotAngle);
         Assert.True(light.HardShadows);
         Assert.Throws<NotSupportedException>(() => SceneYaml.Export(copy, "Lamp.prefab").ToArray());
-        Assert.Throws<NotSupportedException>(() => new Unilacrum.AssetBundle.PrefabPlan(copy,
-            Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64));
+        var plan = new Unilacrum.AssetBundle.PrefabPlan(copy, Unilacrum.AssetBundle.BundleTarget.StandaloneLinux64);
+        Assert.True(plan.Nodes["lamp"].Light > plan.Nodes["lamp"].Transform);
         Assert.Throws<InvalidDataException>(() => new SceneLight(SceneLightKind.Point, color, 1, float.NaN, 45, false));
         Assert.Throws<InvalidDataException>(() => new SceneLight((SceneLightKind)99, color, 1, 10, 45, false));
     }

@@ -34,7 +34,7 @@ static class BundleCapture
         finally { Object.DestroyImmediate(copy); }
     }
 
-    public static Snapshot Read(string asset, GameObject root)
+    public static Snapshot Read(string asset, GameObject root, bool includeGeometry = true)
     {
         if (!root) throw new InvalidDataException("Missing GameObject: " + asset);
         var result = new Snapshot { asset = asset };
@@ -47,12 +47,12 @@ static class BundleCapture
             var go = t.gameObject;
             var q = t.localRotation;
             var filter = go.GetComponent<MeshFilter>();
-            var mesh = filter ? filter.sharedMesh : null;
+            var mesh = includeGeometry && filter ? filter.sharedMesh : null;
             var renderer = go.GetComponent<MeshRenderer>();
-            var slots = renderer ? renderer.sharedMaterials.Select(m =>
+            var slots = includeGeometry && renderer ? renderer.sharedMaterials.Select(m =>
                 m ? Snapshot.Intern(materials, m) : -1).ToArray() : System.Array.Empty<int>();
             int index = result.nodes.Count;
-            result.nodes.Add(new Node
+            var node = new Node
             {
                 parent = parent, name = go.name, tag = go.tag, layer = go.layer, active = go.activeSelf,
                 position = XYZ(t.localPosition), scale = XYZ(t.localScale),
@@ -61,7 +61,22 @@ static class BundleCapture
                 mesh = mesh ? Snapshot.Intern(meshes, mesh) : -1,
                 rendererEnabled = renderer && renderer.enabled,
                 slots = slots, material = slots.Length == 0 ? -1 : slots[0]
-            });
+            };
+            var c = t.GetComponent<Camera>();
+            var l = t.GetComponent<Light>();
+            if (c)
+            {
+                node.cameraModes = new[] { c.enabled ? 1 : 0, c.orthographic ? 1 : 0, c.usePhysicalProperties ? 1 : 0, (int)c.gateFit };
+                node.camera = new[] { c.nearClipPlane, c.farClipPlane, c.fieldOfView, c.orthographicSize,
+                    c.focalLength, c.focusDistance, c.sensorSize.x, c.sensorSize.y, c.lensShift.x, c.lensShift.y };
+            }
+            if (l)
+            {
+                node.lightModes = new[] { l.enabled ? 1 : 0, (int)l.type, (int)l.shadows, (int)l.lightUnit, (int)l.lightmapBakeType };
+                node.light = new[] { l.color.r, l.color.g, l.color.b, l.color.a, l.intensity, l.range,
+                    l.spotAngle, l.innerSpotAngle, l.areaSize.x, l.areaSize.y };
+            }
+            result.nodes.Add(node);
             foreach (Transform child in t) Visit(child, index);
         }
 

@@ -26,7 +26,7 @@ namespace Unilacrum.AssetBundle
             if (nodes.Any(n => n.StaticFlags != 0))
                 throw new NotSupportedException("Static flags are unsupported.");
             var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider,
-                n.SkinnedMeshRenderer, n.SkinnedMeshRenderer == 0 ? 0 : n.Mesh })
+                n.Camera, n.Light, n.SkinnedMeshRenderer, n.SkinnedMeshRenderer == 0 ? 0 : n.Mesh })
                 .Concat(plan.Meshes.Values).Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             using var data = new MemoryStream();
@@ -70,7 +70,8 @@ namespace Unilacrum.AssetBundle
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    body.Write(item.Mesh == 0 ? 1 : item.SkinnedMeshRenderer != 0 ? 2 : item.MeshCollider == 0 ? 3 : 4);
+                    int count = item.Mesh == 0 ? 1 : item.SkinnedMeshRenderer != 0 ? 2 : item.MeshCollider == 0 ? 3 : 4;
+                    body.Write(count + (item.Camera == 0 ? 0 : 1) + (item.Light == 0 ? 0 : 1));
                     Reference(body, item.Transform);
                     if (item.SkinnedMeshRenderer != 0) Reference(body, item.SkinnedMeshRenderer);
                     else if (item.Mesh != 0)
@@ -79,6 +80,8 @@ namespace Unilacrum.AssetBundle
                         Reference(body, item.MeshRenderer);
                         if (item.MeshCollider != 0) Reference(body, item.MeshCollider);
                     }
+                    if (item.Camera != 0) Reference(body, item.Camera);
+                    if (item.Light != 0) Reference(body, item.Light);
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
@@ -122,6 +125,10 @@ namespace Unilacrum.AssetBundle
                     if (item.MeshCollider != 0)
                         Record(item.MeshCollider, 64, () => Collider(body, item));
                 }
+                if (node.Camera is { } camera)
+                    Record(item.Camera, 20, () => Camera(body, item.GameObject, camera));
+                if (node.Light is { } light)
+                    Record(item.Light, 108, () => Light(body, item.GameObject, light));
             }
             var materials = scene.Materials;
             foreach (var pair in plan.Meshes)

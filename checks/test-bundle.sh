@@ -61,7 +61,10 @@ META
     cp "$p/Assets/Deformed.fbx" "$work/fbx/"
     python3 checks/FbxFixtures/visibility.py "$work/fbx"
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
-    for model in Textured Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
+    python3 checks/FbxFixtures/cameras.py "$work/fbx"
+    python3 checks/FbxFixtures/lights.py "$work/fbx"
+    cp "$work/fbx/"{Cam.fbx,SimpleCam.fbx,SimpleCam.fbx.meta,Lamp.fbx} "$p/Assets/"
+    for model in Cam SimpleCam Lamp Textured Colored Multi ColliderMulti Deformed Weights VisibilityOnlySkin VisibilityOnlyShape; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi

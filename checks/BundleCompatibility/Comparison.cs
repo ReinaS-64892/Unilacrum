@@ -37,6 +37,10 @@ namespace BundleCompatibility
                 Items<int>(path + ".slots", x.slots, y.slots, Equal);
                 Equal(path + ".mesh", x.mesh, y.mesh);
                 Equal(path + ".material", x.material, y.material);
+                Items<int>(path + ".cameraModes", x.cameraModes, y.cameraModes, Equal);
+                Items<int>(path + ".lightModes", x.lightModes, y.lightModes, Equal);
+                Items(path + ".camera", x.camera, y.camera, Near);
+                Items(path + ".light", x.light, y.light, Near);
                 Items<string>(path + ".components", x.components, y.components, Equal);
                 Items(path + ".position", x.position, y.position, Near);
                 Items(path + ".scale", x.scale, y.scale, Near);

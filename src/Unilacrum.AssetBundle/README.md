@@ -28,7 +28,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
    compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
-   Transform、MeshFilter、MeshRenderer、MeshCollider、SkinnedMeshRenderer、Mesh、Material、Texture2D を生成する。型名・フィールド名は各 TypeTree 内で管理する。
+   Transform、MeshFilter、MeshRenderer、MeshCollider、SkinnedMeshRenderer、Mesh、Material、Texture2D、Camera、Light を生成する。型名・フィールド名は各 TypeTree 内で管理する。
    UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
    圧縮で縮まないブロックはそのまま格納する。
 
@@ -50,6 +50,10 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
 透過、複数マップ、外部マテリアル、アニメーションクリップ、Avatar には対応しない。
 
+静的な Camera と Light は同一ノードにも配置できる。FBX から取り込んだ投影方式やレンズ設定、
+ライトの種類、色、強度、範囲、外側の照射角、影の指定を反映する。
+面光源の寸法や内側の照射角は固定値を使う。
+
 変形を持つノードでは Mesh を個別に採番し、SkinnedMeshRenderer から Mesh と各ボーンの
 Transform を参照する。静的メッシュの共有表は `PrefabPlan.Meshes`、ノードごとの参照先は
 `NodeReferences.Mesh` で確認できる。バインドポーズは行列を転置して出力する。
@@ -59,5 +63,5 @@ BlendShape はチャンネル別にフレームをまとめ、位置・法線・
 パスハッシュによるボーン再解決には対応しない。
 
 Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti、
-Textured、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Textured、Cam、SimpleCam、Lamp、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

@@ -18,12 +18,16 @@ namespace Unilacrum.AssetBundle
         public long MeshFilter { get; }
         public long MeshRenderer { get; }
         public long MeshCollider { get; }
+        public long Camera { get; }
+        public long Light { get; }
         public long Mesh { get; }
         public IReadOnlyList<long> MaterialSlots { get; }
         public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned)
+        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned, long camera, long light)
         {
+            Camera = camera;
+            Light = light;
             GameObject = gameObject;
             Transform = gameObject + 1;
             ParentTransform = parent;
@@ -78,10 +82,6 @@ namespace Unilacrum.AssetBundle
             }
             if (ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
                 throw new NotSupportedException("Avatar export requires UnityScene.Export.");
-            if (ordered.Any(n => n.Camera != null))
-                throw new NotSupportedException("Embedded camera export requires UnityScene.Export.");
-            if (ordered.Any(n => n.Light != null))
-                throw new NotSupportedException("Embedded light export requires UnityScene.Export.");
             if (scene.Animations.Count != 0)
                 throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)
@@ -108,10 +108,12 @@ namespace Unilacrum.AssetBundle
                 long gameObject = next;
                 bool skinned = node.Deformation != null;
                 next += skinned ? 3 : node.MeshId.Length == 0 ? 2 : node.MeshCollider ? 5 : 4;
+                long camera = node.Camera == null ? 0 : next++;
+                long light = node.Light == null ? 0 : next++;
                 // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
                 long mesh = skinned ? next++ : Resource(meshes, node.MeshId);
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
-                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned));
+                    node.MaterialIds.Select(id => Resource(materials, id)).ToArray(), node.MeshCollider, skinned, camera, light));
             }
             var textures = new Dictionary<string, long>();
             var resources = scene.Materials;

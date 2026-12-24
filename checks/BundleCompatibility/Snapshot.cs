@@ -38,6 +38,8 @@ namespace BundleCompatibility
         public int[] slots = Array.Empty<int>();
         public float[] position, rotation, scale;
         public string[] components;
+        public int[] cameraModes = Array.Empty<int>(), lightModes = Array.Empty<int>();
+        public float[] camera = Array.Empty<float>(), light = Array.Empty<float>();
     }
 
     [Serializable]

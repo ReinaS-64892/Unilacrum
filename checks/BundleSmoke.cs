@@ -46,8 +46,8 @@ public static class BundleSmoke
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
             {
-                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
-                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured",
+                report.independentBuilder += ", Stand, Colored, Multi, ColliderMulti, Textured, Cam, SimpleCam, Lamp, Deformed, Weights, VisibilityOnlySkin, VisibilityOnlyShape (none, lz4)";
+                foreach (string fixture in new[] { "Stand", "Colored", "Multi", "ColliderMulti", "Textured", "Cam", "SimpleCam", "Lamp",
                     "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape" })
                     Verify(work, fixture, report);
             }
@@ -99,6 +99,7 @@ public static class BundleSmoke
     static void Verify(string work, string fixture, Report report)
     {
         var prefix = Path.Combine(work, fixture);
+        bool optics = fixture is "Cam" or "SimpleCam" or "Lamp";
         bool skin = fixture is "Deformed" or "Weights" or "VisibilityOnlySkin" or "VisibilityOnlyShape";
         var snapshots = new Dictionary<string, Snapshot>();
         void Add(string name, Snapshot snapshot)
@@ -114,7 +115,8 @@ public static class BundleSmoke
         }
 
         string asset;
-        Snapshot Capture(GameObject model, string path) => fixture == "Textured" ? BundleCapture.Textured(path, model) :
+        Snapshot Capture(GameObject model, string path) => optics ? BundleCapture.Read(path, model, includeGeometry: false) :
+            fixture == "Textured" ? BundleCapture.Textured(path, model) :
             skin ? SkinFixture.Read(path, model) : BundleCapture.Read(path, model);
         if (fixture == "Textured")
         {
@@ -126,7 +128,7 @@ public static class BundleSmoke
             importer.anisoLevel = 1;
             importer.SaveAndReimport();
         }
-        if (skin || fixture == "Textured")
+        if (optics || skin || fixture == "Textured")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
