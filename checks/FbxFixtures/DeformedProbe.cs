@@ -1316,6 +1316,13 @@ public static class DeformedProbe
             VerifyCameras("CamLimit" + kind);
             VerifyCameras("CamLimitSimple" + kind);
         }
+        foreach (var prefix in new[] { "Unused", "ExtraBone" })
+            for (int i = 0; i < 6; i++)
+                for (int mode = 0; mode < 2; mode++)
+                    VerifyWeights(prefix + i + mode);
+        foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8) })
+            for (int i = 0; i < count; i++) VerifyWeights(prefix + i);
+        Debug.Log("BONE_PALETTE_OK");
         VerifyWeights("Weights", 4);
         VerifyWeights("Weights2_0.001", 2);
         VerifyWeights("Weights6_0.001", 6);
@@ -1427,7 +1434,7 @@ public static class DeformedProbe
         Debug.Log("VISIBILITY_OK");
     }
 
-    private static void VerifyWeights(string name, int strongestCount)
+    private static void VerifyWeights(string name, int strongestCount = 0)
     {
         var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
         using var stream = File.OpenRead(name + ".ulac");
@@ -1436,9 +1443,16 @@ public static class DeformedProbe
         var actual = result.Roots.Single().GetComponentInChildren<SkinnedMeshRenderer>();
         var source = expected.sharedMesh;
         var copy = actual.sharedMesh;
-        if (source.vertexCount != 3 || copy.vertexCount != 3 || expected.bones.Length != 6 ||
-            actual.bones.Length != 6 || expected.rootBone.name != actual.rootBone.name)
-            throw new InvalidDataException($"{name} skin hierarchy differs.");
+        if (source.vertexCount != 3 || copy.vertexCount != 3 || strongestCount > 0 && expected.bones.Length != 6 ||
+            !expected.bones.Select(t => t.name).SequenceEqual(actual.bones.Select(t => t.name)) ||
+            expected.rootBone?.name != actual.rootBone?.name || source.bindposeCount != copy.bindposeCount)
+            throw new InvalidDataException($"{name} skin hierarchy differs: {expected.rootBone} vs {actual.rootBone}, " +
+                string.Join(",", expected.bones.Select(t => t.name)) + " vs " + string.Join(",", actual.bones.Select(t => t.name)));
+        for (int i = 0; i < source.bindposeCount; i++)
+            for (int k = 0; k < 16; k++) CheckNumber(source.bindposes[i][k], copy.bindposes[i][k], name + " bind pose " + i);
+        CheckVector(expected.localBounds.center, actual.localBounds.center, name + " skin center");
+        CheckVector(expected.localBounds.extents, actual.localBounds.extents, name + " skin extents");
+        if (source.bindposeCount == 0) return;
         if (expected.quality != actual.quality)
             throw new InvalidDataException($"{name} skin quality differs.");
         var sizes = source.GetBonesPerVertex();
@@ -1454,7 +1468,7 @@ public static class DeformedProbe
             int start = 0;
             for (int k = 0; k < j; k++) start += copySizes[k];
             if (sizes[i] != copySizes[j] || sizes[i] == 0 ||
-                (source.vertices[i] == Vector3.zero && sizes[i] != strongestCount))
+                (strongestCount > 0 && source.vertices[i] == Vector3.zero && sizes[i] != strongestCount))
                 throw new InvalidDataException($"{name} vertex {i} influence count {sizes[i]} vs {copySizes[j]}.");
             for (int k = 0; k < sizes[i]; k++)
             {
