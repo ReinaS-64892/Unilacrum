@@ -740,7 +740,7 @@ public sealed class UfbxBackend : IModelImportBackend
             void AddLegacy(string id, SceneAnimation clip)
             {
                 players[id].Add(result.Animations.Count);
-                result.AddAnimation(clip);
+                result.AddAnimation(clip.WithPlayback(true, clip.WrapMode, LegacyClipBounds.Calculate(result, clip, id)));
             }
 
             // Per-object Legacy clips use paths relative to their owning Animation component.

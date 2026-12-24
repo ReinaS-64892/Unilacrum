@@ -949,6 +949,22 @@ ModelImporter:
 for i, model in enumerate(("Animated", "MotionLamp", "NoKeys", "EmptyTake", "Deformed", "SoloTravel", "Cam")):
     for mode in range(5):
         legacy_player(f"LegacyRig{i}{mode}", model, f"77bd{i:026d}{mode:02d}", mode, 1)
+# Compare weighted vertices, rigid descendants, a moving root and large rotation arcs.
+base_clip = (directory / "Animated.fbx").read_text()
+rigid = base_clip.replace('    C: "OO",910,98765\n', '').replace('    C: "OO",4,1', '    C: "OO",4,2')
+cases = [rigid, rigid.replace('    C: "OO",931,98765\n', ''),
+         replace_once(base_clip, "0,0,0,100,0,0,0,100,0", "0,0,0,1000,0,0,0,100,0"),
+         replace_once(base_clip, "a: 0,30\n", "a: 0,180\n")]
+for target in (4, 3, 1):
+    data = base_clip
+    for channel in (942, 944, 946):
+        data = replace_once(data, f'C: "OP",{channel},2,', f'C: "OP",{channel},{target},')
+    cases.append(data)
+for i, data in enumerate(cases):
+    name = f"LegacyBounds{i}"
+    legacy_player(name, "Animated", f"72bf{i:028d}", 4, 1)
+    (directory / f"{name}.fbx").write_text(data)
+
 legacy_player("CheckAnimated", "Animated", "7c2175be991e849509dd29cd12ee3719", 4, 0)
 legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
 legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)

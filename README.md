@@ -563,7 +563,11 @@ ScenePackage.Write(output, scene);
 `binding.Curve.Evaluate(seconds)` でクリップ先頭からの秒数を指定して個別に評価できる。
 `Attach` は `Legacy`、`WrapMode`、`LocalBounds` も更新し、既存の再生用トラック、イベント、Loop Time は保持する。
 Editor で取得した `AnimationClip.localBounds` は `SceneAnimation.LocalBounds` に中心と各軸の半径を保存し、
-クリップの再生成時に復元する。CLI 単体ではクリップ境界を推定せずゼロにする。
+クリップの再生成時に復元する。ufbx は Legacy のクリップ境界を、動くメッシュと
+スキニング後の頂点から推定する。BlendShape の変位は加算しない。
+各フレームの頂点を囲む範囲を求め、Animation コンポーネントのローカル空間に変換する。
+大きなメッシュや長いクリップでは処理量に応じてサンプルを間引くため、途中の極値を逃す場合がある。
+圧縮やフレーム末尾の丸めによっても差が生じる。
 `HasImportedCurves` は数値カーブが 0 本だった場合にも取得済みかを示す。
 
 ufbx は `animationType: 1` を Legacy として記録する。テイク全体では

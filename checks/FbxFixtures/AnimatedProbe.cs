@@ -206,10 +206,21 @@ public static class AnimatedProbe
         Debug.Log("IMPORTED_CURVES_OK");
     }
 
+    private static void CheckClipBounds(string name, SceneAnimation slice, AnimationClip clip)
+    {
+        // Keyframe reduction on a 180-degree turn moves the extrema by about 0.2 mm.
+        const float boundsTolerance = .0005f;
+        var box = slice.LocalBounds;
+        static Vector3 V(System.Numerics.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+        Check(Vector3.Distance(V(box.Center), clip.localBounds.center), 0, boundsTolerance, name + " clip center");
+        Check(Vector3.Distance(V(box.Extents), clip.localBounds.extents), 0, boundsTolerance, name + " clip extents");
+    }
+
     private static void VerifyLegacyPlayers()
     {
         var names = Enumerable.Range(0, 7).SelectMany(i => Enumerable.Range(0, 5).Select(j => $"LegacyRig{i}{j}"));
-        foreach (var name in names.Concat(new[] { "CheckAnimated", "CheckSample", "CheckLightOnly" }))
+        foreach (var name in names.Concat(Enumerable.Range(0, 7).Select(i => $"LegacyBounds{i}"))
+            .Concat(new[] { "CheckAnimated", "CheckSample", "CheckLightOnly" }))
         {
             var root = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/" + name + ".fbx");
             var originals = root.GetComponentsInChildren<Animation>(true);
@@ -228,6 +239,14 @@ public static class AnimatedProbe
                 foreach (int i in indices)
                 {
                     var clip = player.GetClip(scene.Animations[i].Name);
+                    CheckClipBounds(name, scene.Animations[i], clip);
+                    if (name == "LegacyBounds5")
+                    {
+                        var binding = AnimationUtility.GetCurveBindings(clip).Single(b => b.propertyName == "m_LocalPosition.y");
+                        var y = AnimationUtility.GetEditorCurve(clip, binding).Evaluate(0);
+                        foreach (var sample in scene.Animations[i].Transforms.Single().Samples)
+                            Check(sample.Position.Y, y, TransformTolerance, "unkeyed Tip translation");
+                    }
                     Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clip);
                 }
             }
@@ -279,6 +298,7 @@ public static class AnimatedProbe
                 var slice = scene.Animations[i];
                 var clip = originals.Single(c => c.name == slice.Name);
                 var direct = Unilacrum.Editor.AnimationCurveImporter.Import(clip);
+                CheckClipBounds(name + "/" + slice.Name, slice, clip);
                 foreach (var item in new[] { slice, direct })
                     if (item.Legacy != clip.legacy || (WrapMode)item.WrapMode != clip.wrapMode || item.LoopTime != clip.isLooping)
                         throw new InvalidDataException(name + " playback mode " + slice.Name);
