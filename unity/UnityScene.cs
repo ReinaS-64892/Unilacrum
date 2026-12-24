@@ -436,7 +436,7 @@ namespace Unilacrum.Unity
         }
 
         internal void AttachSkinned(GameObject obj, SceneMesh source, IEnumerable<SceneMaterial> colors,
-            Shader shader, SceneDeformation deformation, bool enabled)
+            Shader shader, SceneDeformation deformation, bool enabled, bool collider)
         {
             if (deformation.Frames.Any(frame => frame.NameOccurrence != 0))
                 throw new NotSupportedException("Mesh.AddBlendShapeFrame cannot distinguish duplicate channel names. Use standalone bundle export.");
@@ -481,8 +481,10 @@ namespace Unilacrum.Unity
             {
                 mesh.bounds = Box(bounds);
                 AttachStatic(obj, mesh, colors, shader, enabled);
+                if (collider) obj.AddComponent<MeshCollider>().sharedMesh = mesh;
                 return;
             }
+            if (collider) obj.AddComponent<MeshCollider>().sharedMesh = mesh;
             var renderer = obj.AddComponent<SkinnedMeshRenderer>();
             renderer.enabled = enabled;
             renderer.sharedMesh = mesh;
@@ -998,7 +1000,8 @@ namespace Unilacrum.Unity
                             obj.AddComponent<MeshFilter>().sharedMesh = result.GetMesh(meshes[node.RetainedMeshFilterId]);
                         if (node.Deformation == null)
                             result.Attach(obj, meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]), shader, node.RendererEnabled);
-                        if (node.MeshCollider) obj.AddComponent<MeshCollider>().sharedMesh = obj.GetComponent<MeshFilter>().sharedMesh;
+                        if (node.MeshCollider && (node.Deformation == null || node.RetainedMeshFilterId.Length != 0))
+                            obj.AddComponent<MeshCollider>().sharedMesh = obj.GetComponent<MeshFilter>().sharedMesh;
                     }
                     else if (node.LinkedRendering is { } link)
                         AttachLinks(obj, link, resolve);
@@ -1006,7 +1009,7 @@ namespace Unilacrum.Unity
                 foreach (var node in ordered)
                     if (node.Deformation is { } deformation)
                         result.AttachSkinned(map[node.Id], meshes[node.MeshId], node.MaterialIds.Select(id => materials[id]),
-                            shader, deformation, node.RendererEnabled);
+                            shader, deformation, node.RendererEnabled, node.MeshCollider && node.RetainedMeshFilterId.Length == 0);
                 foreach (var node in ordered)
                 {
                     for (int i = 0; i < node.Constraints.Count; i++)

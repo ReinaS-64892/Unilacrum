@@ -1027,6 +1027,25 @@ def legacy_pair(i):
 for i in range(20):
     legacy_pair(i)
 
+# A MeshCollider uses the MeshFilter when present, otherwise the bone-free shape mesh.
+collider_sources = [
+    "LegacyPair10", "LegacyPair14", "LegacyPair8", "LegacyRig00", "LegacyRig01", "LegacyRig04",
+    "LegacySkin2", "LegacyBounds0", "LegacyPair0", "LegacySkin3", "LegacySkin2", "VisibilityOnlyShape",
+    "NoCluster0", "NoCluster2", "NoCluster1", "NoCluster3", "Deformed", "ShapeWeights",
+] + [f"NoCluster{i}" for i in range(8)]
+for i, source in enumerate(collider_sources):
+    name = f"LegacyHit{i}"
+    (directory / f"{name}.fbx").write_bytes((directory / f"{source}.fbx").read_bytes())
+    if i < 10 or i >= 18:
+        meta = (directory / f"{source}.fbx.meta").read_text().splitlines()
+        meta[1] = f"guid: 918f{i:028d}"
+        if i < 10:
+            meta.append("  meshes:")
+    else:
+        meta = ["fileFormatVersion: 2", f"guid: 918f{i:028d}", "ModelImporter:",
+                "  serializedVersion: 22200", "  meshes:", f"    optimizeBones: {i % 2}"]
+    (directory / f"{name}.fbx.meta").write_text("\n".join(meta) + "\n    addColliders: 1\n")
+
 legacy_player("CheckAnimated", "Animated", "7c2175be991e849509dd29cd12ee3719", 4, 0)
 legacy_player("CheckSample", "Sample", "77bf0000000000000000000000000001", 4, 1)
 legacy_player("CheckLightOnly", "MotionLamp", "77bf0000000000000000000000000002", 2, 1)

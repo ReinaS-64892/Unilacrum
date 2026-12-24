@@ -191,7 +191,9 @@ public class RenderingAndSettingsTests
         Assert.DoesNotContain(removed[0].Content!.Documents, d => d.ClassId == 64);
         SceneYaml.Import(removed[0].Content!, new ReferenceIndex(removed));
         node.SetDeformation([], [], [new SceneBlendFrame("shape", 100, new System.Numerics.Vector3[3])]);
-        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        var withShape = Package(scene, 69).Nodes.Single();
+        Assert.True(withShape.MeshCollider);
+        Assert.Equal("shape", withShape.Deformation!.Frames.Single().Name);
     }
 
     [Fact]

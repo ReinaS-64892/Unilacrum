@@ -1066,6 +1066,33 @@ public static class DeformedProbe
         Debug.Log("PRIMITIVES_OK");
     }
 
+    private static void VerifyColliderMeshes()
+    {
+        for (int i = 0; i < 26; i++)
+        {
+            string name = $"LegacyHit{i}";
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx");
+            using var input = File.OpenRead(name + ".ulac");
+            using var result = UnityScene.Export(ScenePackage.Read(input));
+            var expected = asset.GetComponentsInChildren<MeshCollider>(true);
+            var actual = result.Roots.Single().GetComponentsInChildren<MeshCollider>(true);
+            if (actual.Length != expected.Length) throw new InvalidDataException(name + " collider count");
+            foreach (var original in expected)
+            {
+                var copy = actual.Single(c => c.name == original.name);
+                static Mesh BaseMesh(MeshCollider c) => c.TryGetComponent<MeshFilter>(out var filter)
+                    ? filter.sharedMesh : c.GetComponent<SkinnedMeshRenderer>().sharedMesh;
+                if (copy.sharedMesh != BaseMesh(copy) || original.sharedMesh != BaseMesh(original) ||
+                    copy.sharedMesh.name != original.sharedMesh.name || copy.convex != original.convex ||
+                    copy.cookingOptions != original.cookingOptions || copy.isTrigger != original.isTrigger)
+                    throw new InvalidDataException(name + " collider mesh or settings");
+                CheckVector(copy.sharedMesh.bounds.center, original.sharedMesh.bounds.center, name + " collider center");
+                CheckVector(copy.sharedMesh.bounds.extents, original.sharedMesh.bounds.extents, name + " collider extents");
+            }
+        }
+        Debug.Log("COLLIDER_MESHES_OK");
+    }
+
     private static void VerifySkinBounds()
     {
         var models = new[] { "Deformed", "Animated", "Weights", "FlexJoined", "FlexSplit", "ShapeWeights",
@@ -1316,6 +1343,7 @@ public static class DeformedProbe
     {
         FbxProbe.Verify();
         VerifyPrimitives();
+        VerifyColliderMeshes();
         VerifySkinBounds();
         VerifyMeshSettings();
         VerifyKeepQuads();

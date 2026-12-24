@@ -215,11 +215,11 @@ public sealed class UfbxBackend : IModelImportBackend
                     item.MeshId = geometry.Mesh.Id;
                     if (item.Name.Contains("_LOD", StringComparison.Ordinal)) lodNodes.Add(n.Index, item);
                     item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
+                    item.MeshCollider = addColliders && geometry.Skin == null;
                     if (geometry.Skin != null || geometry.Channels.Count > 0)
                         Deform(item, n, geometry);
                     else
                     {
-                        item.MeshCollider = addColliders;
                         item.RendererEnabled = visibility[n.Index] != 0;
                     }
                 }
@@ -240,7 +240,6 @@ public sealed class UfbxBackend : IModelImportBackend
                     if (target.Deformation == null)
                     {
                         target.RetainedMeshFilterId = target.MeshId;
-                        target.MeshCollider = false;
                         target.MeshId = source.MeshId;
                         target.SetMaterials(source.MaterialIds);
                         target.RendererEnabled = source.RendererEnabled;

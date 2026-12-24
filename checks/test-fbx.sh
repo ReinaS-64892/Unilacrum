@@ -251,7 +251,7 @@ META
     python3 checks/FbxFixtures/humanoid.py "$p/Assets"
     python3 checks/FbxFixtures/constraints.py "$p/Assets"
     python3 checks/FbxFixtures/animated.py "$p/Assets"
-    for name in Optimized{0..4}{0..4} MixedRig{0..2}{0..4} LegacyPair{0..19} LegacySkin{0..15} LegacyBounds{0..6} LegacyRig{0..6}{0..4} CheckAnimated CheckSample CheckLightOnly; do
+    for name in Optimized{0..4}{0..4} MixedRig{0..2}{0..4} LegacyHit{0..25} LegacyPair{0..19} LegacySkin{0..15} LegacyBounds{0..6} LegacyRig{0..6}{0..4} CheckAnimated CheckSample CheckLightOnly; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     python3 checks/FbxFixtures/look_at.py "$p/Assets"
@@ -359,6 +359,7 @@ if [[ $backend == ufbx ]]; then
     grep -F IMPORTED_CURVES_OK "$work/verify.log"
     grep -F PRIMITIVES_OK "$work/verify.log"
     grep -F MESH_SETTINGS_OK "$work/verify.log"
+    grep -Fx COLLIDER_MESHES_OK "$work/verify.log"
     grep -F SKIN_BOUNDS_OK "$work/verify.log"
     grep -F BONE_PALETTE_OK "$work/verify.log"
     grep -F CLIP_PLAYBACK_OK "$work/verify.log"

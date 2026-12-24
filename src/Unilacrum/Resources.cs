@@ -422,9 +422,10 @@ namespace Unilacrum
                 }
                 if (node.MeshCollider)
                 {
-                    if (node.MeshId.Length == 0 || node.Deformation != null)
-                        throw new InvalidDataException($"MeshCollider requires a static embedded mesh on '{node.Id}'.");
-                    if (Manifest.Minor < 21) Manifest.Minor = 21;
+                    if (node.MeshId.Length == 0 || node.Deformation?.Bones.Count > 0 && node.RetainedMeshFilterId.Length == 0)
+                        throw new InvalidDataException($"MeshCollider requires an embedded mesh without bones on '{node.Id}'.");
+                    uint version = node.Deformation == null ? 21u : 69u;
+                    if (Manifest.Minor < version) Manifest.Minor = version;
                 }
                 if (node.Camera is { } camera)
                 {
