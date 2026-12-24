@@ -351,6 +351,7 @@ namespace Unilacrum
         }
 
         internal uint RequiredMinor =>
+            HumanMotion != null && ImportedCurves.Any(c => c.SharesCurve(HumanMotion)) ? 65u :
             HumanMotion?.HasOmittedChannels == true ? 64u :
             Legacy || WrapMode != ClipWrap.Default || HasImportedCurves && ImportedCurves.Count == 0 ? 60u :
             RootSettings.Mirror || RootSettings.HeightFromFeet ? 57u :
@@ -699,10 +700,10 @@ namespace Unilacrum
                 RootMotionSettings.FromWire(data.RootSettings), data.LoopPose, data.CycleOffset);
             if (data.Legacy || data.WrapMode != 0) clip = clip.WithPlayback(data.Legacy, (ClipWrap)data.WrapMode);
             if (data.EmptyBindings && data.ImportedCurves.Count != 0) throw new InvalidDataException("Conflicting curve presence.");
+            if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
             clip.HasImportedCurves = data.EmptyBindings || data.ImportedCurves.Count != 0;
             if (data.ImportedCurves.Count != 0)
-                clip.ImportedCurves = Array.AsReadOnly(data.ImportedCurves.Select(BoundCurve.FromWire).ToArray());
-            if (data.HumanMotion != null) clip.HumanMotion = SceneHumanMotion.FromWire(data.HumanMotion, clip.SampleCount);
+                clip.ImportedCurves = Array.AsReadOnly(data.ImportedCurves.Select(c => BoundCurve.FromWire(c, clip.HumanMotion)).ToArray());
             return clip;
         }
 
@@ -719,18 +720,25 @@ namespace Unilacrum
                     new Vector3(samples[i + 7], samples[i + 8], samples[i + 9]));
         }
 
+        internal void WriteBindings(Wire.Animation data)
+        {
+            data.EmptyBindings = HasImportedCurves && ImportedCurves.Count == 0;
+            data.ImportedCurves.Clear();
+            data.ImportedCurves.Add(ImportedCurves.Select(c => c.ToWire(HumanMotion)));
+        }
+
         internal Wire.Animation ToWire()
         {
             var data = new Wire.Animation
             {
                 Name = Name, StartTime = StartTime, Duration = Duration, FrameRate = FrameRate,
-                Legacy = Legacy, WrapMode = (uint)WrapMode, EmptyBindings = HasImportedCurves && ImportedCurves.Count == 0,
-                ImportedCurves = { ImportedCurves.Select(c => c.ToWire()) },
+                Legacy = Legacy, WrapMode = (uint)WrapMode,
                 HumanMotion = HumanMotion?.ToWire(),
                 RootSettings = RootSettings.ToWire(), LoopPose = LoopPose, CycleOffset = CycleOffset,
                 AnimatorCurves = { AnimatorCurves.Select(c => c.ToWire()) },
                 TakeName = TakeName, LoopTime = LoopTime, Mask = Mask?.ToWire(), Events = { Events.Select(e => e.ToWire()) }
             };
+            WriteBindings(data);
             foreach (var track in Transforms) data.Transforms.Add(WriteTrack(track));
             if (Motion != null)
                 data.Motion = new Wire.Animation.Types.Motion
@@ -854,10 +862,7 @@ namespace Unilacrum
                 clip = clip.WithAdditiveReference(reference.Frame, preview);
                 Manifest.Minor = Math.Max(Manifest.Minor, preview.RequiredMinor);
             }
-            Data.Animations[animationIndex].EmptyBindings = clip.ImportedCurves.Count == 0;
-            var target = Data.Animations[animationIndex].ImportedCurves;
-            target.Clear();
-            target.Add(clip.ImportedCurves.Select(c => c.ToWire()));
+            clip.WriteBindings(Data.Animations[animationIndex]);
             animations[animationIndex] = clip;
             if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
         }
@@ -866,6 +871,8 @@ namespace Unilacrum
         {
             var clip = animations[animationIndex].WithHumanMotion(motion);
             Data.Animations[animationIndex].HumanMotion = motion.ToWire();
+            // Replacing a pose must not retarget bindings that used to share its keys.
+            clip.WriteBindings(Data.Animations[animationIndex]);
             animations[animationIndex] = clip;
             if (Manifest.Minor < clip.RequiredMinor) Manifest.Minor = clip.RequiredMinor;
         }

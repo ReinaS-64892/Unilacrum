@@ -94,6 +94,8 @@ namespace Unilacrum
             return name;
         }
 
+        internal AnimatorCurve? FindCurve(string name) => bindings.TryGetValue(name, out var curve) ? curve : null;
+
         internal bool HasOmittedChannels { get; }
 
         internal SceneHumanPose Evaluate(double time)

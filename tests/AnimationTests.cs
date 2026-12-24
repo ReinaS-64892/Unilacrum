@@ -6,6 +6,47 @@ using Xunit;
 public class AnimationTests
 {
     [Fact]
+    public void SharedHumanoidKeysSurviveBindingAndMotionReplacement()
+    {
+        var pose = new SceneHumanPose(Vector3.Zero, Quaternion.Identity, [0]);
+        AnimatorCurve Jaw(float value) => new("Jaw Close", [new AnimatorKey(0, value, 0, 0)]);
+        SceneHumanMotion Motion(AnimatorCurve curve) => new(["Jaw Close"], [pose, pose], [curve]);
+        BoundCurve Bind(AnimatorCurve curve) => new("", "UnityEngine.Animator", curve);
+        var original = Jaw(.25f);
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        scene.AddAnimation(new SceneAnimation("Face", 0, 1, 1, []).WithHumanMotion(Motion(original)));
+        scene.SetImportedCurves(0, [Bind(original)]);
+        scene = RoundTrip(scene);
+        var clip = scene.Animations.Single();
+        Assert.Same(clip.HumanMotion.SourceCurves.Single(), clip.ImportedCurves.Single().Curve);
+
+        scene.SetHumanMotion(0, Motion(Jaw(.75f)));
+        scene = RoundTrip(scene);
+        clip = scene.Animations.Single();
+        Assert.Equal(.75f, clip.SampleHumanPose(.5).Muscles.Single());
+        Assert.Equal(.25f, clip.ImportedCurves.Single().Curve.Evaluate(.5));
+        scene.SetImportedCurves(0, [Bind(Jaw(.5f))]);
+        Assert.Equal(.5f, RoundTrip(scene).Animations.Single().ImportedCurves.Single().Curve.Evaluate(.5));
+
+        static SceneDocument RoundTrip(SceneDocument source)
+        {
+            using var bytes = new MemoryStream();
+            ScenePackage.Write(bytes, source);
+            bytes.Position = 0;
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, true))
+            using (var stream = zip.GetEntry("manifest.pb").Open())
+            {
+                var prefix = new byte[4];
+                stream.ReadExactly(prefix);
+                Assert.Equal(new byte[] { 8, 1, 16, 65 }, prefix);
+            }
+            bytes.Position = 0;
+            return ScenePackage.Read(bytes);
+        }
+    }
+
+    [Fact]
     public void MaskedHumanChannelsStayAbsentAndSampleNeutralPoses()
     {
         var goals = Enumerable.Repeat(new SceneHumanGoal(Vector3.Zero, Quaternion.Identity), 4);

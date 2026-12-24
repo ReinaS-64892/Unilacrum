@@ -59,14 +59,28 @@ namespace Unilacrum
             Discrete = discrete;
         }
 
-        internal Wire.Animation.Types.BoundCurve ToWire() => new Wire.Animation.Types.BoundCurve
-        {
-            Path = Path, ComponentType = ComponentType, Curve = Curve.ToWire(), Discrete = Discrete
-        };
+        internal bool SharesCurve(SceneHumanMotion? motion) => ReferenceEquals(motion?.FindCurve(Curve.Name), Curve);
 
-        internal static BoundCurve FromWire(Wire.Animation.Types.BoundCurve data) =>
-            new BoundCurve(data.Path, data.ComponentType, AnimatorCurve.FromWire(data.Curve ??
-                throw new InvalidDataException("Missing bound curve.")), data.Discrete);
+        internal Wire.Animation.Types.BoundCurve ToWire(SceneHumanMotion? motion)
+        {
+            var data = new Wire.Animation.Types.BoundCurve
+            {
+                Path = Path, ComponentType = ComponentType, Discrete = Discrete
+            };
+            if (SharesCurve(motion)) data.HumanCurve = Curve.Name;
+            else data.Curve = Curve.ToWire();
+            return data;
+        }
+
+        internal static BoundCurve FromWire(Wire.Animation.Types.BoundCurve data, SceneHumanMotion? motion)
+        {
+            if (data.HasHumanCurve == (data.Curve != null))
+                throw new InvalidDataException("Expected exactly one bound curve source.");
+            var curve = data.HasHumanCurve
+                ? motion?.FindCurve(data.HumanCurve) ?? throw new InvalidDataException("Missing Humanoid source curve.")
+                : AnimatorCurve.FromWire(data.Curve!);
+            return new BoundCurve(data.Path, data.ComponentType, curve, data.Discrete);
+        }
     }
 
     /// <summary>Scalar key curve. Times are clip-relative seconds.</summary>

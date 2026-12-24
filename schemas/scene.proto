@@ -71,6 +71,8 @@ message Animation {
     string component_type = 2;
     AnimatorCurve curve = 3; // name is the property, tangent_mode as in HumanMotion.
     bool discrete = 4;
+    // 1.65. Instead of curve, reference a source_curves entry in this animation by name.
+    optional string human_curve = 5;
   }
   message HumanMotion {
     repeated string muscle_names = 1;
