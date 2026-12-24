@@ -508,7 +508,9 @@ Unity では `result.SampleAdditiveReference(clip)` で明示された参照姿�
 による加算結果と位置・回転・スケール・BlendShape・ライトを照合している。
 
 Editor から切り出しクリップをまとめて取り込むときは、同じテイクを参照するクリップを
-`AnimationCurveImporter.ImportAll` に一緒に渡す。既存の ufbx 変換結果に
+`AnimationCurveImporter.ImportAll` に一緒に渡す。Humanoid の姿勢も保存する場合は
+`HumanMotionImporter.ImportAll(clips)` を使う。どちらも同じプレビューを一度だけ取り込み、
+各クリップが参照するフレームを個別に保持する。既存の ufbx 変換結果に
 `AnimationCurveImporter.Attach` でカーブを追加すると、共有プレビューのカーブも更新される。
 
 ```csharp

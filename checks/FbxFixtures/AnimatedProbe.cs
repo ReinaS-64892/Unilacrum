@@ -1007,13 +1007,18 @@ public static class AnimatedProbe
         var clips = Clips("Assets/HumanAdd.fbx");
         var scene = new SceneDocument();
         scene.AddNode("root", "Root");
-        foreach (var clip in clips)
-            scene.AddAnimation(Unilacrum.Editor.HumanMotionImporter.Import(clip));
-        if (clips.Length != 2) throw new InvalidDataException("Expected two Humanoid additive slices.");
+        if (clips.Length != 3) throw new InvalidDataException("Expected three Humanoid additive slices.");
+        foreach (var slice in Unilacrum.Editor.HumanMotionImporter.ImportAll(clips))
+            scene.AddAnimation(slice);
+        var compact = Unilacrum.Editor.HumanMotionImporter.ImportAll(clips, false);
+        var preview = compact.Where(c => c.AdditiveReference.UsesPreview)
+            .Select(c => c.AdditiveReference.Source).Distinct().Single();
+        if (preview.HumanMotion.SourceCurves.Count != 0 || preview.HasImportedCurves)
+            throw new InvalidDataException("Compact preview retained curves.");
         for (int i = 0; i < clips.Length; i++)
         {
             bool rejected = false;
-            try { Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clips[1 - i]); }
+            try { Unilacrum.Editor.AnimationCurveImporter.Attach(scene, i, clips[(i + 1) % clips.Length]); }
             catch (InvalidDataException) { rejected = true; }
             if (!rejected || scene.Animations[i].ImportedCurves.Count != 0)
                 throw new InvalidDataException("Mismatched additive attachment accepted.");
@@ -1032,11 +1037,11 @@ public static class AnimatedProbe
                 var reference = saved.Animations[i].AdditiveReference;
                 var expected = AnimationUtility.GetAnimationClipSettings(clips[i]);
                 var actual = AnimationUtility.GetAnimationClipSettings(restored[i]);
-                bool external = clips[i].name == "Outside";
+                bool external = clips[i].name != "Inside";
                 if (reference == null || reference.UsesPreview != external || !actual.hasAdditiveReferencePose ||
                     actual.additiveReferencePoseClip != (external ? previews[0] : restored[i]))
                     throw new InvalidDataException("Changed Humanoid reference.");
-                Check(reference.Frame, external ? 2 : 10.5, TransformTolerance, "Humanoid reference frame");
+                Check(reference.Frame, clips[i].name == "After" ? 28 : external ? 2 : 10.5, TransformTolerance, "Humanoid reference frame");
                 Check(actual.additiveReferencePoseTime, expected.additiveReferencePoseTime, TransformTolerance, "Humanoid reference time");
                 var a = Unilacrum.Editor.HumanMotionImporter.Import(expected.additiveReferencePoseClip)
                     .SampleHumanPose(expected.additiveReferencePoseTime);

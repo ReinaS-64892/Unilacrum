@@ -16,16 +16,13 @@ namespace Unilacrum.Editor
         /// <summary>Creates a pose animation with events on the imported clip's local time grid.</summary>
         public static SceneAnimation Import(AnimationClip clip) => Import(clip, true);
 
-        public static SceneAnimation Import(AnimationClip clip, bool preserveCurves)
+        public static SceneAnimation Import(AnimationClip clip, bool preserveCurves) =>
+            ImportAll(new[] { clip }, preserveCurves)[0];
+
+        /// <summary>Imports Humanoid slices in order and captures each shared additive preview once.</summary>
+        public static IReadOnlyList<SceneAnimation> ImportAll(IEnumerable<AnimationClip> clips, bool preserveCurves = true)
         {
-            var grid = AnimationCurveImporter.ImportGrid(clip);
-            if (grid.AdditiveReference is { UsesPreview: true } reference)
-            {
-                var source = AnimationUtility.GetAnimationClipSettings(clip).additiveReferencePoseClip;
-                var preview = Capture(source, reference.Source);
-                grid = grid.WithAdditiveReference(reference.Frame, preview);
-            }
-            return Capture(clip, grid);
+            return AnimationCurveImporter.CaptureAll(clips, Capture);
 
             SceneAnimation Capture(AnimationClip source, SceneAnimation target)
             {
@@ -183,14 +180,18 @@ namespace Unilacrum.Editor
         public static SceneAnimation Import(AnimationClip clip) => ImportAll(new[] { clip })[0];
 
         /// <summary>Preserves shared take previews across slices of the same imported model.</summary>
-        public static IReadOnlyList<SceneAnimation> ImportAll(IEnumerable<AnimationClip> clips)
+        public static IReadOnlyList<SceneAnimation> ImportAll(IEnumerable<AnimationClip> clips) =>
+            CaptureAll(clips, (clip, grid) => grid.WithImportedCurves(Read(clip)));
+
+        internal static IReadOnlyList<SceneAnimation> CaptureAll(IEnumerable<AnimationClip> clips,
+            Func<AnimationClip, SceneAnimation, SceneAnimation> capture)
         {
             var previews = new Dictionary<AnimationClip, SceneAnimation>();
-            return clips.Select(clip => ImportGrid(clip, previews).WithImportedCurves(Read(clip))).ToArray();
+            return clips.Select(clip => capture(clip, ImportGrid(clip, previews, capture))).ToArray();
         }
 
-        internal static SceneAnimation ImportGrid(AnimationClip clip,
-            Dictionary<AnimationClip, SceneAnimation> previews = null)
+        private static SceneAnimation ImportGrid(AnimationClip clip,
+            Dictionary<AnimationClip, SceneAnimation> previews, Func<AnimationClip, SceneAnimation, SceneAnimation> capture)
         {
             if (!clip) throw new ArgumentNullException(nameof(clip));
             var path = AssetDatabase.GetAssetPath(clip);
@@ -204,16 +205,11 @@ namespace Unilacrum.Editor
                 var source = settings.additiveReferencePoseClip;
                 if (!source) throw new InvalidDataException("Missing additive reference clip.");
                 SceneAnimation preview = null;
-                if (source != clip && (previews == null || !previews.TryGetValue(source, out preview)))
+                if (source != clip && !previews.TryGetValue(source, out preview))
                 {
                     // Preview keys retain absolute take times, even when the take starts after zero.
-                    preview = Grid(source, true);
-                    // Pose-only imports capture the preview through HumanMotionImporter.Read.
-                    if (previews != null)
-                    {
-                        preview = preview.WithImportedCurves(Read(source));
-                        previews.Add(source, preview);
-                    }
+                    preview = capture(source, Grid(source, true));
+                    previews.Add(source, preview);
                 }
                 double time = settings.additiveReferencePoseTime + (preview == null ? start : 0);
                 double frame = slice != null && slice.hasAdditiveReferencePose

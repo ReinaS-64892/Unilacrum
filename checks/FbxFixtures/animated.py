@@ -685,6 +685,13 @@ for i in range(14):
       lastFrame: 24
       hasAdditiveReferencePose: 1
       additiveReferencePoseFrame: 2
+    - serializedVersion: 16
+      name: After
+      takeName: Motion
+      firstFrame: 6
+      lastFrame: 24
+      hasAdditiveReferencePose: 1
+      additiveReferencePoseFrame: 28
 """)
 
 # Use Unity's keyframe reduction on the same fingers and resample the imported clip.
