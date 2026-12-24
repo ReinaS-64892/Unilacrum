@@ -6,7 +6,6 @@ using BundleCompatibility;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-// These synthetic models have one triangle with three distinct base positions.
 // Order by position and bone name so importer-specific indices do not affect comparison.
 static class SkinFixture
 {
@@ -22,17 +21,17 @@ static class SkinFixture
             var bones = renderer.bones;
             var matrices = mesh.bindposes;
             var vertices = mesh.vertices;
-            bool hasShape = prefab.name != "VisibilityOnlySkin";
+            int shapeCount = Fixtures.ShapeCount(prefab.name);
             bool hasBones = prefab.name != "VisibilityOnlyShape";
             int expectedVertices = prefab.name switch
             {
                 "Joined" => 4,
-                "DifferentSkin" or "DifferentShape" or "Converge" => 5,
-                "Diverge" => 6,
+                "DifferentSkin" or "DifferentShape" or "Converge" or "NormalSplit" => 5,
+                "Diverge" or "LaterSplit" or "EarlySplit" or "Inbetween" => 6,
                 _ => 3
             };
             if (!renderer.enabled ||
-                (renderer.rootBone != null) != hasBones || vertices.Length != expectedVertices || mesh.blendShapeCount != (hasShape ? 1 : 0) ||
+                (renderer.rootBone != null) != hasBones || vertices.Length != expectedVertices || mesh.blendShapeCount != shapeCount ||
                 matrices.Length != bones.Length || bones.Any(b => !b || !b.IsChildOf(instance.transform)))
                 throw new InvalidDataException("Incomplete skinned renderer in " + asset);
             var counts = mesh.GetBonesPerVertex();
@@ -40,10 +39,15 @@ static class SkinFixture
             var motion = new Vector3[vertices.Length];
             if (prefab.name == "DifferentShape")
                 mesh.GetBlendShapeFrameVertices(0, 0, motion, null, null);
+            if (shapeCount == 2 || prefab.name == "Inbetween")
+            {
+                if (prefab.name == "NormalSplit") mesh.GetBlendShapeFrameVertices(1, 0, new Vector3[vertices.Length], motion, null);
+                else mesh.GetBlendShapeFrameVertices(0, 0, new Vector3[vertices.Length], null, motion);
+            }
             var tangents = mesh.tangents;
             int[] order = Enumerable.Range(0, vertices.Length).OrderBy(i => vertices[i].x)
                 .ThenBy(i => vertices[i].y).ThenBy(i => vertices[i].z)
-                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y)
+                .ThenBy(i => hasBones ? counts[i] : 0).ThenBy(i => motion[i].y).ThenBy(i => motion[i].x)
                 .ThenBy(i => tangents.Length > 0 ? tangents[i].y : 0).ToArray();
             var jointOrder = Enumerable.Range(0, bones.Length).OrderBy(i => bones[i].name, StringComparer.Ordinal).ToArray();
             var names = new List<string> { prefab.name, renderer.name, renderer.rootBone ? renderer.rootBone.name : "" };
@@ -78,10 +82,8 @@ static class SkinFixture
                     destination.Add(v.x); destination.Add(v.y); destination.Add(v.z);
                 }
             }
-            var shape = hasShape ? mesh.GetBlendShapeName(0) : "";
-            if (hasShape && mesh.GetBlendShapeIndex(shape) != 0) throw new InvalidDataException("Shape lookup failed.");
-            names.Add(shape);
-            var shapes = new List<float> { hasShape ? renderer.GetBlendShapeWeight(0) : 0f };
+            var shapes = new List<float>();
+            sizes.Add(shapeCount);
             Append(shapes, vertices);
             if (prefab.name is "Converge" or "Diverge")
             {
@@ -92,16 +94,23 @@ static class SkinFixture
                     shapes.Add(t.x); shapes.Add(t.y); shapes.Add(t.z); shapes.Add(t.w);
                 }
             }
-            int frames = hasShape ? mesh.GetBlendShapeFrameCount(0) : 0;
-            sizes.Add(frames);
-            for (int frame = 0; frame < frames; frame++)
+            for (int channel = 0; channel < shapeCount; channel++)
             {
-                shapes.Add(mesh.GetBlendShapeFrameWeight(0, frame));
-                var dv = new Vector3[vertices.Length];
-                var dn = new Vector3[vertices.Length];
-                var dt = new Vector3[vertices.Length];
-                mesh.GetBlendShapeFrameVertices(0, frame, dv, dn, dt);
-                Append(shapes, dv); Append(shapes, dn); Append(shapes, dt);
+                string name = mesh.GetBlendShapeName(channel);
+                if (mesh.GetBlendShapeIndex(name) != channel) throw new InvalidDataException("Shape lookup failed.");
+                names.Add(name);
+                shapes.Add(renderer.GetBlendShapeWeight(channel));
+                int frames = mesh.GetBlendShapeFrameCount(channel);
+                sizes.Add(frames);
+                for (int frame = 0; frame < frames; frame++)
+                {
+                    shapes.Add(mesh.GetBlendShapeFrameWeight(channel, frame));
+                    var dv = new Vector3[vertices.Length];
+                    var dn = new Vector3[vertices.Length];
+                    var dt = new Vector3[vertices.Length];
+                    mesh.GetBlendShapeFrameVertices(channel, frame, dv, dn, dt);
+                    Append(shapes, dv); Append(shapes, dn); Append(shapes, dt);
+                }
             }
             var positions = new List<float>();
             void Bake()
@@ -116,9 +125,20 @@ static class SkinFixture
                 bone.localRotation *= Quaternion.AngleAxis(5 * (i + 1), Vector3.forward);
                 bone.localPosition += new Vector3(.01f * i, 0, .02f * (i + 1));
             }
-            foreach (float amount in new[] { 0f, 50f, 100f })
+            for (int channel = 0; channel < shapeCount; channel++) renderer.SetBlendShapeWeight(channel, 0);
+            Bake();
+            for (int channel = 0; channel < shapeCount; channel++)
             {
-                if (hasShape) renderer.SetBlendShapeWeight(0, amount);
+                foreach (float weight in new[] { 25f, 50f, 75f, 100f })
+                {
+                    renderer.SetBlendShapeWeight(channel, weight);
+                    Bake();
+                }
+                renderer.SetBlendShapeWeight(channel, 0);
+            }
+            if (shapeCount > 1)
+            {
+                for (int channel = 0; channel < shapeCount; channel++) renderer.SetBlendShapeWeight(channel, 50);
                 Bake();
             }
             return new Snapshot

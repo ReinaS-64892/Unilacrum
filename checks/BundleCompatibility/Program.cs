@@ -72,7 +72,7 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
         var imported = ScenePackage.Read(file);
         var skin = imported.Nodes.Single(n => n.Deformation != null).Deformation!;
         int expected = fixture == "VisibilityOnlyShape" ? 0 : fixture == "Weights" ? 6 : 2;
-        if (imported.Roots.Single().Name != fixture || skin.Frames.Count != (fixture == "VisibilityOnlySkin" ? 0 : 1) ||
+        if (imported.Roots.Single().Name != fixture || skin.Frames.Count != (fixture == "Inbetween" ? 2 : Fixtures.ShapeCount(fixture)) ||
             skin.Influences.GroupBy(i => i.Vertex).Select(g => g.Count()).DefaultIfEmpty().Max() != expected)
             throw new InvalidDataException("Missing deformation data: " + fixture);
         scenes.Add(imported);

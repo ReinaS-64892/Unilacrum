@@ -131,7 +131,7 @@ META
     for model in "$p"/Assets/Visibility*.fbx; do
         import_model "$model" "$p/$(basename "$model" .fbx).ulac"
     done
-    for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
+    for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         case "$shape" in
             Authored) suffix=5;;
@@ -140,6 +140,7 @@ META
             NoTangents) suffix=8;;
             Tiny) suffix=9;;
             Above) suffix=a;;
+            NormalSplit) suffix=b;;
             *) suffix=;;
         esac
         if [[ -n $suffix ]]; then
@@ -151,7 +152,7 @@ ModelImporter:
   tangentSpace:
     blendShapeNormalImportMode: 0
 META
-            if [[ $shape == NoTangents ]]; then
+            if [[ $shape == NoTangents || $shape == NormalSplit ]]; then
                 echo '    tangentImportMode: 2' >> "$p/Assets/Flex$shape.fbx.meta"
             fi
         fi

@@ -62,11 +62,20 @@ META
     python3 checks/FbxFixtures/visibility.py "$work/fbx"
     cp "$work/fbx/"VisibilityOnly{Skin,Shape}.fbx "$p/Assets/"
     python3 checks/FbxFixtures/weld.py "$work/fbx"
-    shapes=(Joined DifferentSkin DifferentShape Converge Diverge)
+    shapes=(Joined DifferentSkin DifferentShape Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween)
     skinned=(Deformed Weights VisibilityOnlySkin VisibilityOnlyShape "${shapes[@]}")
     for kind in "${shapes[@]}"; do
         python3 checks/FbxFixtures/deformed.py "$work/fbx/Weld.fbx" "$p/Assets/$kind.fbx" "$kind"
     done
+    cat > "$p/Assets/NormalSplit.fbx.meta" <<'META'
+fileFormatVersion: 2
+guid: 5555555555555555555555555555555b
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    blendShapeNormalImportMode: 0
+    tangentImportMode: 2
+META
     python3 checks/FbxFixtures/cameras.py "$work/fbx"
     python3 checks/FbxFixtures/lights.py "$work/fbx"
     cp "$work/fbx/"{Cam.fbx,SimpleCam.fbx,SimpleCam.fbx.meta,Lamp.fbx,LampLimits.fbx} "$p/Assets/"

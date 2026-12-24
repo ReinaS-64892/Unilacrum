@@ -838,16 +838,21 @@ public static class DeformedProbe
         const string bakedPath = "Assets/BakeDeformed.fbx";
         Compare(Observe(AssetDatabase.LoadAssetAtPath<GameObject>(bakedPath), bakedPath),
             Observe(bakedCopy.Roots.Single(), "BakeDeformed.ulac"));
-        foreach (var kind in new[] { "Joined", "Filtered", "DifferentSkin", "DifferentShape", "ShapeInside", "ShapeOutside", "Converge", "Diverge" })
+        foreach (var kind in new[] { "Joined", "Filtered", "DifferentSkin", "DifferentShape", "ShapeInside", "ShapeOutside", "Converge", "Diverge",
+            "LaterSplit", "EarlySplit", "NormalSplit", "Inbetween" })
         {
             string path = $"Assets/Flex{kind}.fbx";
             var reference = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(path), path);
             int count = kind switch
             {
                 "Joined" or "Filtered" => 4,
-                "ShapeOutside" or "Diverge" => 6,
+                "ShapeOutside" or "Diverge" or "LaterSplit" or "EarlySplit" or "Inbetween" => 6,
                 _ => 5
             };
+            if ((kind is "LaterSplit" or "EarlySplit" or "NormalSplit") && reference.blendShapes.Length != 2)
+                throw new InvalidDataException($"Expected two shapes in {path}.");
+            if (kind == "Inbetween" && !reference.blendShapes.Single().frames.Select(f => f.weight).SequenceEqual(new[] { 50f, 100f }))
+                throw new InvalidDataException("Expected two progressive shape frames.");
             if (reference.positions.Length != count)
                 throw new InvalidDataException($"Unexpected reference vertex count for {kind}.");
             using var input = File.OpenRead($"Flex{kind}.ulac");
@@ -999,18 +1004,18 @@ public static class DeformedProbe
             var position = expected.positions[vertex];
             var matches = Enumerable.Range(0, actual.positions.Length)
                 .Where(index => Vector3.Distance(position, actual.positions[index]) <= Tolerance).ToArray();
-            if (matches.Length > 1 && expected.blendShapes.Length == 1 && actual.blendShapes.Length == 1)
-                matches = matches.Where(index => Vector3.Distance(
-                    expected.blendShapes[0].frames[0].deltaTangents[vertex],
-                    actual.blendShapes[0].frames[0].deltaTangents[index]) <= Tolerance &&
-                    Vector3.Distance(expected.blendShapes[0].frames[0].deltaNormals[vertex],
-                        actual.blendShapes[0].frames[0].deltaNormals[index]) <= Tolerance).ToArray();
             if (matches.Length > 1)
                 matches = matches.Where(index => Enumerable.Range(0, boneMap.Length).All(bone =>
                     Mathf.Abs(WeightForBone(expected.boneWeights[vertex], bone, boneMap.Length) -
                         WeightForBone(actual.boneWeights[index], boneMap[bone], boneMap.Length)) <= Tolerance) &&
-                    expected.blendShapes.Zip(actual.blendShapes, (a, b) =>
-                        Vector3.Distance(a.frames[0].deltaVertices[vertex], b.frames[0].deltaVertices[index]) <= Tolerance).All(x => x)).ToArray();
+                    expected.blendShapes.All(shape =>
+                    {
+                        var other = actual.blendShapes.Single(s => s.name == shape.name);
+                        return shape.frames.Zip(other.frames, (a, b) =>
+                            Vector3.Distance(a.deltaVertices[vertex], b.deltaVertices[index]) <= Tolerance &&
+                            Vector3.Distance(a.deltaNormals[vertex], b.deltaNormals[index]) <= Tolerance &&
+                            Vector3.Distance(a.deltaTangents[vertex], b.deltaTangents[index]) <= Tolerance).All(x => x);
+                    })).ToArray();
             if (matches.Length != 1 || !used.Add(matches[0]))
                 throw new InvalidDataException($"No unique matching vertex for base position {position}.");
             int actualIndex = vertexMap[vertex] = matches[0];

@@ -64,5 +64,5 @@ BlendShape はチャンネル別にフレームをまとめ、位置・法線・
 
 Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、ColliderMulti、
 Textured、Cam、SimpleCam、Lamp、LampLimits、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape、
-Joined、DifferentSkin、DifferentShape、Converge、Diverge の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
+Joined、DifferentSkin、DifferentShape、Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
 元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。

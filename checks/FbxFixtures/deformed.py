@@ -91,7 +91,7 @@ objects = '''    NodeAttribute: 901, "NodeAttribute::Arm", "LimbNode" {
 '''
 # Sample's local translations are Rig=100, Arm=200, Tip=300, Body=400 along Y.
 # Arm and Body are children of Rig, and Tip is a child of Arm.
-motions = {"ShapeInside": 4.804, "ShapeOutside": 4.805, "Converge": 6, "Diverge": 3}
+motions = {"Inbetween": 3, "LaterSplit": 3, "EarlySplit": 10, "ShapeInside": 4.804, "ShapeOutside": 4.805, "Converge": 6, "Diverge": 3}
 split = flex == "Split" or flex in motions
 duplicates = ("Joined", "Filtered", "DifferentSkin", "DifferentShape")
 if flex in ("Filtered", "DifferentSkin"):
@@ -198,4 +198,30 @@ elif flex:
         text = replace_once(text, "0,1,-3,2,1,-4", "0,1,-3,0,3,-5")
         text = replace_once(text, "1,1,0.25,1", "-1,0,0,-1")
         text = replace_once(text, "0,1,2,2,1,3", "0,1,2,0,3,4")
+if flex in ("LaterSplit", "EarlySplit", "NormalSplit", "Inbetween"):
+    # One shape keeps a shared vertex, the other separates its two corners.
+    # Swap their order to check whether an earlier frame loses the second delta.
+    if flex == "NormalSplit":
+        text = replace_once(text, "a: 0,0,50\n", "a: 0,0,1\n")
+        move = "0,0,30"
+    else:
+        move = "0,10,0" if flex in ("LaterSplit", "Inbetween") else "0,3,0"
+    geo = text[text.index("    Geometry: 930"):text.index("    Deformer: 931")]
+    geo = geo.replace("930,", "940,").replace("Raise", "Bend")
+    old = "0,0,1" if flex == "NormalSplit" else f"0,{motions[flex]},0"
+    geo = replace_once(geo, f"a: {old}\n", f"a: {move}\n")
+    text = replace_once(text, 'ObjectType: "Geometry" {\n        Count: 2', 'ObjectType: "Geometry" {\n        Count: 3')
+    if flex == "Inbetween":
+        # Both geometries belong to a single progressive blend shape.
+        text = replace_once(text, "}\nConnections:", geo + "}\nConnections:")
+        text = replace_once(text, '    C: "OO",930,932', '    C: "OO",930,932\n    C: "OO",940,932')
+        text = replace_once(text, "FullWeights: *1 {\n            a: 100", "FullWeights: *2 {\n            a: 50,100")
+        text = replace_once(text, "Count: 15", "Count: 16")
+    else:
+        channel = text[text.index("    Deformer: 932"):text.index("}\nConnections:")]
+        channel = channel.replace("932,", "942,").replace("Raise", "Bend")
+        text = replace_once(text, "}\nConnections:", geo + channel + "}\nConnections:")
+        text = replace_once(text, '    C: "OO",930,932', '    C: "OO",930,932\n    C: "OO",942,931\n    C: "OO",940,942')
+        text = replace_once(text, "Count: 15", "Count: 17")
+        text = replace_once(text, "Count: 5", "Count: 6")
 output.write_text(text, encoding="utf-8")

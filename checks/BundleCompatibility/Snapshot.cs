@@ -5,10 +5,18 @@ namespace BundleCompatibility
 {
     public static class Fixtures
     {
+        public static int ShapeCount(string name) => name switch
+        {
+            "VisibilityOnlySkin" => 0,
+            "LaterSplit" or "EarlySplit" or "NormalSplit" => 2,
+            _ => 1
+        };
+
         public static readonly string[] Skinned =
         {
             "Deformed", "Weights", "VisibilityOnlySkin", "VisibilityOnlyShape",
-            "Joined", "DifferentSkin", "DifferentShape", "Converge", "Diverge"
+            "Joined", "DifferentSkin", "DifferentShape", "Converge", "Diverge",
+            "LaterSplit", "EarlySplit", "NormalSplit", "Inbetween"
         };
     }
 

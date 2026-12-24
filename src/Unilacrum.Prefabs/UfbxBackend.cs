@@ -943,6 +943,10 @@ public sealed class UfbxBackend : IModelImportBackend
                     throw new InvalidDataException("Cannot generate blend shape tangents.");
                 return result;
             }
+            // A later channel may separate corners that share a vertex in this frame.
+            // Keep only deviations from each retained representative until topology is final.
+            var normalChanges = new List<(int Frame, int Corner, Vector3 Value)>();
+            var tangentChanges = new List<(int Frame, int Corner, Vector3 Value)>();
             var basis = !shapeNormals || uv == null ? null : Tangents(positions, ns, original, uv);
             for (int d = 0; d < blends; d++)
             {
@@ -984,7 +988,7 @@ public sealed class UfbxBackend : IModelImportBackend
                             {
                                 Vector3 Point(int v) => positions[v] + deltas[v];
                                 var offsets = dn;
-                                dn = SplitCorners(indices, length, copies, k =>
+                                dn = SplitCorners(indices, length, copies, frames.Count, normalChanges, k =>
                                 {
                                     int v = original[k];
                                     if (!fallback[v]) return offsets[v];
@@ -1019,63 +1023,89 @@ public sealed class UfbxBackend : IModelImportBackend
                             // Recalculation uses scaled, welded positions. Apply its delta
                             // to the actual per-corner tangent so an unchanged face keeps
                             // its original direction.
-                            dt = SplitCorners(indices, length, copies, k =>
-                            {
-                                var t = baseTangents![k] + (shaped[k] - basis[k]);
-                                return new Vector3(t.X, t.Y, t.Z);
-                            });
-                            // The first corner represents each retained vertex.
-                            for (int k = indices.Count - 1; k >= 0; k--)
+                            dt = SplitCorners(indices, length, copies, frames.Count, tangentChanges, k =>
                             {
                                 var delta = shaped[k] - basis[k];
-                                dt[indices[k]] = new Vector3(delta.X, delta.Y, delta.Z);
-                            }
+                                return new Vector3(delta.X, delta.Y, delta.Z);
+                            }, baseTangents);
                         }
                         frames.Add(new SceneBlendFrame(label, target, deltas, dn, dt, current));
                     }
                 }
             }
             if (copies.Count == 0) return frames;
+            var first = new int[length + copies.Count];
+            for (int k = indices.Count - 1; k >= 0; k--) first[indices[k]] = k;
+            int normalIndex = 0, tangentIndex = 0;
+            Vector3[] Restore(IReadOnlyList<Vector3> source, int frame,
+                List<(int Frame, int Corner, Vector3 Value)> changes, ref int cursor)
+            {
+                var result = Expand(source, length, copies);
+                while (cursor < changes.Count && changes[cursor].Frame == frame)
+                {
+                    var change = changes[cursor++];
+                    int vertex = indices[change.Corner];
+                    if (first[vertex] == change.Corner) result[vertex] = change.Value;
+                }
+                return result;
+            }
             for (int i = 0; i < frames.Count; i++)
             {
                 var frame = frames[i];
                 frames[i] = new SceneBlendFrame(frame.Name, frame.FrameWeight,
-                    Expand(frame.DeltaVertices, length, copies), Expand(frame.DeltaNormals, length, copies),
-                    frame.DeltaTangents.Count == 0 ? null : Expand(frame.DeltaTangents, length, copies), frame.Weight);
+                    Expand(frame.DeltaVertices, length, copies),
+                    Restore(frame.DeltaNormals, i, normalChanges, ref normalIndex),
+                    frame.DeltaTangents.Count == 0 ? null : Restore(frame.DeltaTangents, i, tangentChanges, ref tangentIndex),
+                    frame.Weight);
             }
             return frames;
         }
 
-        static Vector3[] SplitCorners(List<int> indices, int length, List<int> copies,
-            Func<int, Vector3> cornerDelta)
+        static Vector3[] SplitCorners(List<int> indices, int length, List<int> copies, int frame,
+            List<(int Frame, int Corner, Vector3 Value)> changes, Func<int, Vector3> cornerDelta,
+            Vector4[]? baseTangents = null)
         {
-            // Match the base tangent angular tolerance (about 0.048 chord length).
             const float toleranceSquared = 2 * (1 - WeldDirectionDot);
-            var seen = new bool[length + copies.Count];
-            var saved = new List<Vector3>(new Vector3[seen.Length]);
+            var representatives = new List<int>(Enumerable.Repeat(-1, length + copies.Count));
+            var saved = new List<Vector3>(new Vector3[representatives.Count]);
             var splits = new Dictionary<int, List<int>>();
+            Vector3 Direction(int k, Vector3 delta)
+            {
+                if (baseTangents == null) return delta;
+                var t = baseTangents[k];
+                return new Vector3(t.X, t.Y, t.Z) + delta;
+            }
+            bool Matches(int j, Vector3 direction) => Vector3.DistanceSquared(direction,
+                Direction(representatives[j], saved[j])) <= toleranceSquared;
             for (int k = 0; k < indices.Count; k++)
             {
                 int v = indices[k];
                 var xyz = cornerDelta(k);
-                if (!seen[v])
+                if (representatives[v] < 0)
                 {
-                    seen[v] = true;
+                    representatives[v] = k;
                     saved[v] = xyz;
                     continue;
                 }
-                if (Vector3.DistanceSquared(xyz, saved[v]) <= toleranceSquared) continue;
-                if (!splits.TryGetValue(v, out var variants))
-                    splits.Add(v, variants = new List<int>());
-                int match = variants.FindIndex(j => Vector3.DistanceSquared(xyz, saved[j]) <= toleranceSquared);
-                if (match >= 0) indices[k] = variants[match];
-                else
+                var direction = Direction(k, xyz);
+                if (!Matches(v, direction))
                 {
-                    indices[k] = saved.Count;
-                    variants.Add(saved.Count);
-                    saved.Add(xyz);
-                    copies.Add(v);
+                    if (!splits.TryGetValue(v, out var variants))
+                        splits.Add(v, variants = new List<int>());
+                    int match = -1;
+                    foreach (int variant in variants)
+                        if (Matches(variant, direction)) { match = variant; break; }
+                    if (match < 0)
+                    {
+                        match = saved.Count;
+                        variants.Add(match);
+                        representatives.Add(k);
+                        saved.Add(xyz);
+                        copies.Add(v);
+                    }
+                    indices[k] = v = match;
                 }
+                if (saved[v] != xyz) changes.Add((frame, k, xyz));
             }
             return saved.ToArray();
         }
