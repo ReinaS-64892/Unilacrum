@@ -8,6 +8,376 @@ public class ResourceTests
     private static readonly Vector3[] Points = [Vector3.Zero, Vector3.UnitY, Vector3.UnitX];
 
     [Fact]
+    public void SkinnedRendererKeepsIndependentBoundsAndFlags()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Body");
+        node.MeshId = scene.AddMesh("body", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        var mesh = new SceneBounds(Vector3.One, new Vector3(1, 2, 3));
+        var local = new SceneBounds(new Vector3(-2, 4, 6), new Vector3(4, 5, 0));
+        node.SetDeformation([], [], [new SceneBlendFrame("Smile", 100, new Vector3[3])], null,
+            new SceneSkinnedRenderer(mesh, local, false, false, SceneSkinQuality.Bone2));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = Assert.Single(ReadPackage(bytes, 59).Roots).Deformation!.Renderer!;
+        Assert.Equal(mesh, copy.MeshBounds);
+        Assert.Equal(local, copy.LocalBounds);
+        Assert.False(copy.UpdateWhenOffscreen);
+        Assert.False(copy.SkinnedMotionVectors);
+        Assert.Equal(SceneSkinQuality.Bone2, copy.Quality);
+        Assert.Throws<InvalidDataException>(() => new SceneBounds(Vector3.Zero, -Vector3.UnitY));
+        Assert.Throws<InvalidDataException>(() => new SceneBounds(new Vector3(float.NaN), Vector3.One));
+        Assert.Throws<InvalidDataException>(() => new SceneSkinnedRenderer(mesh, local, true, true, (SceneSkinQuality)3));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void MeshStorageSurvivesPackageAndYaml(bool readable, bool wide)
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Body");
+        node.MeshId = scene.AddMesh("body", Points, [0, 1, 2], null, null, null, null, null, null, null,
+            readable, wide, "Body: 表示名").Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var restored = ReadPackage(bytes, 58);
+        var assets = Unilacrum.Yaml.SceneYaml.Export(restored, "Body.prefab");
+        var imported = Unilacrum.Yaml.SceneYaml.Import(assets[0].Content, new Unilacrum.Yaml.ReferenceIndex(assets));
+        Assert.Empty(imported.Diagnostics);
+        foreach (var copy in new[] { restored, imported.Document })
+        {
+            var mesh = Assert.Single(copy.Meshes.Values);
+            Assert.Equal("Body: 表示名", mesh.Name);
+            Assert.Equal(readable, mesh.IsReadable);
+            Assert.Equal(wide, mesh.Uses32BitIndices);
+            Assert.Equal(Points, mesh.Vertices);
+            Assert.Equal(new[] { 0, 1, 2 }, mesh.Triangles);
+        }
+    }
+
+    [Fact]
+    public void AttachingEditorCurvesUpdatesOnlySlicesSharingTheSamePreview()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        var slice = new SceneAnimation("clip", 1, 1, 1, []);
+        var source = new SceneAnimation("take", 0, 3, 1, []);
+        scene.AddAnimation(slice.WithAdditiveReference(.25, source));
+        scene.AddAnimation(slice.WithAdditiveReference(2.75, source));
+        scene.AddAnimation(slice.WithAdditiveReference(1.5));
+        var curve = new BoundCurve("", "UnityEngine.Transform",
+            new AnimatorCurve("m_LocalPosition.x", [new AnimatorKey(.5, 1, 0, 0)]));
+        scene.SetImportedCurves(0, [curve], [curve]);
+        Assert.Empty(source.ImportedCurves);
+        Assert.Empty(scene.Animations[1].ImportedCurves);
+        Assert.Same(scene.Animations[0].AdditiveReference.Source, scene.Animations[1].AdditiveReference.Source);
+        Assert.Throws<InvalidDataException>(() => scene.SetImportedCurves(2, [curve], [curve]));
+        Assert.Empty(scene.Animations[2].ImportedCurves);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var saved = ReadPackage(bytes, 55).Animations;
+        Assert.Single(saved[0].ImportedCurves);
+        var preview = saved[0].AdditiveReference.Source;
+        Assert.Single(preview.ImportedCurves);
+        Assert.Same(preview, saved[1].AdditiveReference.Source);
+        Assert.Equal(2.75, saved[1].AdditiveReference.Frame);
+        Assert.Same(saved[2], saved[2].AdditiveReference.Source);
+    }
+
+    [Fact]
+    public void MirroringAndFootHeightAreIndependentClipSettings()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        foreach (var (mirror, feet) in new[] { (true, false), (false, true), (true, true) })
+        {
+            var settings = new RootMotionSettings(false, false, false, false, true, false, 0, 0, mirror, feet);
+            scene.AddAnimation(new SceneAnimation($"clip{scene.Animations.Count}", 0, 1, 1, [], null,
+                "", true, null, null, null, null, null, null, settings));
+        }
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var saved = ReadPackage(bytes, 57).Animations;
+        Assert.Equal(new[] { true, false, true }, saved.Select(a => a.RootSettings.Mirror));
+        Assert.Equal(new[] { false, true, true }, saved.Select(a => a.RootSettings.HeightFromFeet));
+    }
+
+    [Fact]
+    public void HumanRootDisplacementRoundTripsAndInterpolatesIndependentlyOfBody()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("rig", "Rig");
+        var pose = new SceneHumanPose(Vector3.UnitY, Quaternion.Identity, [0]);
+        var start = new SceneHumanRoot(Vector3.Zero, Quaternion.Identity);
+        var end = new SceneHumanRoot(Vector3.UnitX, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2));
+        var motion = new SceneHumanMotion(["Jaw Close"], [pose, pose], [], [start, end]);
+        scene.AddAnimation(new SceneAnimation("walk", 0, 1, 1, []).WithHumanMotion(motion));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var saved = Assert.Single(ReadPackage(bytes, 56).Animations);
+        var middle = saved.SampleHumanRoot(.5);
+        Assert.Equal(Vector3.UnitX / 2, middle.Position);
+        Assert.Equal(MathF.Sin(MathF.PI / 8), middle.Rotation.Y, 5);
+        Assert.Equal(Vector3.UnitY, saved.SampleHumanPose(.5).BodyPosition);
+        Assert.Equal(end.Position, saved.SampleHumanRoot(2).Position);
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Jaw Close"], [pose], [], [start, end]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanMotion(["Jaw Close"], [pose], [], [default]));
+        Assert.Throws<InvalidDataException>(() => new SceneHumanRoot(Vector3.Zero, default));
+    }
+
+    [Fact]
+    public void ImportedCurvesKeepComponentPathsAndKeyMetadata()
+    {
+        var scene = new SceneDocument();
+        scene.AddNode("root", "Root");
+        var clip = new SceneAnimation("motion", 0, 1, 30, []);
+        var curve = new AnimatorCurve("m_Enabled", [
+            new AnimatorKey(0, 1, 0, float.PositiveInfinity, 17, CurveWeights.In, .2f),
+            new AnimatorKey(1, 0, 0, 0)
+        ], CurveWrap.Once, CurveWrap.Default);
+        scene.AddAnimation(clip);
+        scene.SetImportedCurves(0, [
+            new BoundCurve("Body", "UnityEngine.MeshRenderer", curve, true),
+            new BoundCurve("Head", "UnityEngine.MeshRenderer", curve, true)
+        ]);
+        Assert.Empty(clip.ImportedCurves);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var bindings = Assert.Single(ReadPackage(bytes, 55).Animations).ImportedCurves;
+        Assert.Equal(new[] { "Body", "Head" }, bindings.Select(b => b.Path));
+        Assert.True(bindings[0].Discrete);
+        Assert.Equal("UnityEngine.MeshRenderer", bindings[0].ComponentType);
+        Assert.Equal("m_Enabled", bindings[0].Curve.Name);
+        Assert.Equal(CurveWrap.Once, bindings[0].Curve.PreWrap);
+        Assert.Equal(CurveWrap.Default, bindings[0].Curve.PostWrap);
+        Assert.Equal(17, bindings[0].Curve.Keys[0].TangentMode);
+        Assert.Equal(.2f, bindings[0].Curve.Keys[0].InWeight);
+        Assert.Equal(1f, bindings[0].Curve.Evaluate(.9));
+        Assert.Throws<InvalidDataException>(() => new BoundCurve("", "", curve));
+    }
+
+    [Fact]
+    public void EmptyMeshRetainsRendererThroughPackage()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Empty");
+        node.MeshId = scene.AddMesh("empty", [], []).Id;
+        node.MaterialId = scene.AddMaterial("mat", Vector3.One).Id;
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var restored = ReadPackage(bytes, 54);
+        var mesh = restored.Meshes[Assert.Single(restored.Nodes).MeshId];
+        Assert.Empty(mesh.Vertices);
+        Assert.Empty(mesh.Triangles);
+        Assert.Equal(0, Assert.Single(mesh.SubMeshIndexCounts));
+        Assert.Throws<InvalidDataException>(() => scene.AddMesh("bad", [], [0, 1, 2]));
+        Assert.Throws<InvalidDataException>(() => scene.AddMesh("bad", Points, []));
+    }
+
+    [Fact]
+    public void QuadSubMeshesPreserveTriangleFallbackAndValidatePairs()
+    {
+        var scene = new SceneDocument();
+        SceneMesh Add(int[] indices, int[] quads) =>
+            scene.AddMesh("mixed", [.. Points, Vector3.One], indices, null, null, null, null,
+                [3, 6], null, quads);
+        int[] valid = [0, 1, 2, 0, 1, 2, 0, 2, 3];
+        Assert.Throws<InvalidDataException>(() => Add(valid, [0]));
+        Assert.Throws<InvalidDataException>(() => Add(valid, [2]));
+        Assert.Throws<InvalidDataException>(() => Add(valid, [1, 1]));
+        Assert.Throws<InvalidDataException>(() => Add([0, 1, 2, 0, 1, 2, 0, 1, 3], [1]));
+        Add(valid, [1]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var mesh = ReadPackage(bytes, 53).Meshes["mixed"];
+        Assert.Equal(1, Assert.Single(mesh.QuadSubMeshes));
+        Assert.Equal(valid, mesh.Triangles);
+    }
+
+    [Fact]
+    public void MaterialAnimationRoundTripsRendererChannelsAndChecksSlots()
+    {
+        var scene = new SceneDocument();
+        var node = scene.AddNode("body", "Body");
+        node.MeshId = scene.AddMesh("triangle", Points, [0, 1, 2]).Id;
+        node.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        static PropertyTrack Track(int slot) =>
+            new("body", AnimatedProperty.MaterialAlpha, [.8f, .3f], [0, 1], [.5f, .5f], materialSlot: slot);
+        static SceneAnimation Clip(string name, params PropertyTrack[] tracks) =>
+            new(name, 0, 1, 1, [], null, "", false, null, tracks);
+        scene.AddAnimation(Clip("fade", Track(0),
+            new PropertyTrack("body", AnimatedProperty.EmissionGreen, [0, 2], [], [], materialSlot: 0)));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var restored = ReadPackage(bytes, 52);
+        var clip = Assert.Single(restored.Animations);
+        Assert.Equal(0, clip.Properties[0].MaterialSlot);
+        Assert.Equal(AnimatedProperty.MaterialAlpha, clip.Properties[0].Property);
+        Assert.Equal(.76875f, clip.Sample(clip.Properties[0], .25), 5);
+        Assert.Equal(1f, clip.Sample(clip.Properties[1], .5));
+        Assert.Throws<InvalidDataException>(() => Clip("duplicate", Track(0), Track(0)));
+        Assert.Throws<InvalidDataException>(() => new PropertyTrack("body", AnimatedProperty.MaterialRed, [1, 0]));
+        restored.AddAnimation(Clip("missing", Track(1)));
+        Assert.Throws<InvalidDataException>(() => restored.Validate());
+    }
+
+    [Fact]
+    public void ConstraintAnimationDistinguishesComponentsAndSourceSlots()
+    {
+        var scene = new SceneDocument();
+        var root = scene.AddNode("root", "Rig");
+        var a = root.CreateChild("A");
+        var b = root.CreateChild("B");
+        root.SetConstraints([
+            new SceneConstraint(ConstraintKind.Position, ConstraintAxes.All, true, 1,
+                Vector3.Zero, Vector3.Zero, [(a.Id, 1f), (b.Id, 0f)]),
+            new SceneConstraint(ConstraintKind.Scale, ConstraintAxes.All, true, 1,
+                Vector3.One, Vector3.Zero, [(b.Id, 1f)])
+        ]);
+        static PropertyTrack Track(int component, int source) =>
+            new("root", AnimatedProperty.ConstraintSourceWeight, [0, 1], [], [], component, source);
+        static SceneAnimation Clip(params PropertyTrack[] tracks) =>
+            new("motion", 0, 1, 1, [], null, "", false, null, tracks);
+        Assert.Throws<InvalidDataException>(() => Clip(Track(0, 0), Track(0, 0)));
+        scene.AddAnimation(Clip(Track(0, 0), Track(0, 1), Track(1, 0)));
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 51);
+        var clip = Assert.Single(copy.Animations);
+        Assert.Equal(new[] { (0, 0), (0, 1), (1, 0) }, clip.Properties.Select(t => (t.ConstraintIndex, t.SourceIndex)));
+        Assert.Equal(.5f, clip.Sample(clip.Properties[1], .5));
+        copy.AddAnimation(new SceneAnimation("missing", 0, 1, 1, [], null, "", false, null, [Track(1, 1)]));
+        Assert.Throws<InvalidDataException>(() => copy.Validate());
+    }
+
+    [Fact]
+    public void ParentAndAimConstraintsPreservePerSourceOffsetsAndWorldUp()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Rig");
+        var owner = root.CreateChild("Constrained");
+        var source = root.CreateChild("Source");
+        var parent = new ParentSettings(ConstraintAxes.Y, new Vector3(10, 20, 30),
+            [(Vector3.UnitX, new Vector3(410, -40, 30)), (Vector3.UnitY, Vector3.UnitZ)]);
+        SceneConstraint Aim(string upId) => new(ConstraintKind.Aim, ConstraintAxes.All, true, .8f,
+            Vector3.Zero, Vector3.One, [(source.Id, 1f)], aim: new AimSettings(-Vector3.UnitX, Vector3.UnitY,
+                Vector3.UnitZ, ConstraintWorldUp.ObjectRotationUp, upId));
+        owner.SetConstraints([
+            new SceneConstraint(ConstraintKind.Parent, ConstraintAxes.Z, true, 1, Vector3.UnitY, Vector3.Zero,
+                [(source.Id, .25f), (root.Id, .75f)], parent),
+            Aim(root.Id)
+        ]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 50).Nodes.Single(n => n.Id == owner.Id).Constraints;
+        var restored = copy[0].Parent!;
+        Assert.Equal(parent.RotationAxes, restored.RotationAxes);
+        Assert.Equal(parent.RotationAtRest, restored.RotationAtRest);
+        Assert.Equal(parent.Offsets, restored.Offsets);
+        var aim = copy[1].Aim!;
+        Assert.Equal(root.Id, aim.WorldUpId);
+        Assert.Equal(ConstraintWorldUp.ObjectRotationUp, aim.WorldUpType);
+        Assert.Equal(-Vector3.UnitX, aim.Direction);
+        Assert.Equal(Vector3.UnitY, aim.Up);
+        Assert.Equal(Vector3.UnitZ, aim.WorldUp);
+        Assert.Throws<InvalidDataException>(() => new SceneConstraint(ConstraintKind.Parent, ConstraintAxes.All,
+            true, 1, Vector3.Zero, Vector3.Zero, [(source.Id, 1f)], parent));
+        owner.SetConstraints([Aim("missing")]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+    }
+
+    [Fact]
+    public void TransformConstraintsPreserveSourcesAxesAndOffsets()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Rig");
+        var a = root.CreateChild("A");
+        var b = root.CreateChild("B");
+        var owner = root.CreateChild("Owner");
+        owner.SetConstraints([
+            new SceneConstraint(ConstraintKind.Position, ConstraintAxes.X | ConstraintAxes.Z, true, .65f,
+                Vector3.UnitY, Vector3.One, [(b.Id, .3f), (a.Id, .7f)]),
+            new SceneConstraint(ConstraintKind.Rotation, ConstraintAxes.All, false, 1,
+                Vector3.Zero, new Vector3(10, -20, -30), [(a.Id, 1f)])
+        ]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var constraints = ReadPackage(bytes, 49).Nodes.Single(n => n.Id == owner.Id).Constraints;
+        Assert.Equal(2, constraints.Count);
+        Assert.Equal(ConstraintAxes.X | ConstraintAxes.Z, constraints[0].Axes);
+        Assert.Equal(owner.Constraints[0].Sources, constraints[0].Sources);
+        Assert.Equal(.65f, constraints[0].Weight);
+        Assert.Equal(Vector3.UnitY, constraints[0].AtRest);
+        Assert.False(constraints[1].Active);
+        Assert.Equal(new Vector3(10, -20, -30), constraints[1].Offset);
+        Assert.Throws<InvalidDataException>(() => new SceneConstraint(ConstraintKind.Scale,
+            ConstraintAxes.All, true, 1, Vector3.One, Vector3.Zero, [(a.Id, float.NaN)]));
+        owner.SetConstraints([new SceneConstraint(ConstraintKind.Position, ConstraintAxes.All, true, 1,
+            Vector3.Zero, Vector3.Zero, [("missing", 1f)])]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        owner.SetConstraints([]);
+        scene.Validate();
+    }
+
+    [Fact]
+    public void LookAtPreservesReferencesAndRejectsMissingNodes()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Rig");
+        var target = root.CreateChild("Target");
+        var up = root.CreateChild("Up");
+        var camera = root.CreateChild("Camera");
+        camera.LookAt = new SceneLookAt(target.Id, up.Id);
+        var rolled = root.CreateChild("Rolled");
+        rolled.LookAt = new SceneLookAt(target.Id, roll: -37);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 48);
+        var aim = copy.Nodes.Single(n => n.Id == camera.Id).LookAt!;
+        Assert.Equal(target.Id, aim.TargetId);
+        Assert.Equal(up.Id, aim.UpId);
+        Assert.Equal(-37, copy.Nodes.Single(n => n.Id == rolled.Id).LookAt!.Roll);
+        Assert.Throws<InvalidDataException>(() => new SceneLookAt(target.Id, roll: float.NaN));
+        camera.LookAt = new SceneLookAt("missing");
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        camera.LookAt = new SceneLookAt(target.Id, "missing");
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        camera.LookAt = null;
+        scene.Validate();
+    }
+
+    [Fact]
+    public void LodGroupsPreserveRendererReferencesAndRejectMissingMeshes()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Group");
+        var near = root.CreateChild("Near");
+        var far = root.CreateChild("Far");
+        near.MeshId = far.MeshId = scene.AddMesh("triangle", Points, [0, 1, 2]).Id;
+        near.MaterialId = far.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+        root.SetLods([new(.25f, [near.Id]), new(.01f, [far.Id])]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 46).Roots.Single();
+        Assert.Equal(2, copy.Lods.Count);
+        Assert.Equal(.25f, copy.Lods[0].ScreenRelativeTransitionHeight);
+        Assert.Equal(near.Id, Assert.Single(copy.Lods[0].RendererIds));
+        Assert.Equal(far.Id, Assert.Single(copy.Lods[1].RendererIds));
+        Assert.Throws<InvalidDataException>(() => new SceneLod(float.NaN, [far.Id]));
+        Assert.Throws<InvalidDataException>(() => new SceneLod(float.PositiveInfinity, [far.Id]));
+        Assert.Throws<InvalidDataException>(() => new SceneLod(.5f, [far.Id, far.Id]));
+        Assert.Throws<InvalidDataException>(() => root.SetLods(Enumerable.Repeat(copy.Lods[0], 9)));
+        root.SetLods([new(.1f, [root.Id])]);
+        Assert.Throws<InvalidDataException>(() => scene.Validate());
+        root.SetLods([]);
+        scene.Validate();
+    }
+
+    [Fact]
     public void EmbeddedRgbaTextureKeepsMipLevelsAndSharedBinding()
     {
         var scene = new SceneDocument();
@@ -62,6 +432,22 @@ public class ResourceTests
         Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 2, 2, new byte[16], 2));
         Assert.Throws<InvalidDataException>(() => scene.AddTexture("t", "T", 1, 1, new byte[4], mipBias: float.NaN));
         Assert.Empty(scene.Textures);
+    }
+
+    [Fact]
+    public void TransparentRenderingCanKeepFullOpacity()
+    {
+        var scene = new SceneDocument();
+        scene.AddStandardMaterial("glass", Vector3.One, 0, forceTransparent: true);
+        scene.AddStandardMaterial("opaque", Vector3.One, 0);
+        scene.AddStandardMaterial("faded", Vector3.One, 0, opacity: .5f);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 45);
+        Assert.Equal(1f, copy.Materials["glass"].Opacity);
+        Assert.True(copy.Materials["glass"].IsTransparent);
+        Assert.False(copy.Materials["opaque"].IsTransparent);
+        Assert.True(copy.Materials["faded"].IsTransparent);
     }
 
     [Theory]
