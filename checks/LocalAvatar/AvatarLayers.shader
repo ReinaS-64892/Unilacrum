@@ -1,0 +1,52 @@
+// Self-authored fixture for multiple programs, material state and UsePass.
+Shader "Unilacrum/AvatarLayers" {
+    Properties {
+        _Color ("Color", Color) = (1, 1, 1, 1)
+        _MainTex ("Diffuse", 2D) = "white" {}
+        _Mask ("Mask", 2D) = "white" {}
+        _Gain ("Gain", Range(0, 1)) = 1
+        _SrcBlend ("Source", Float) = 1
+        _DstBlend ("Destination", Float) = 0
+        _Ref ("Reference", Float) = 0
+    }
+    SubShader {
+        Tags { "Queue" = "Transparent" }
+        Pass {
+            Name "LAYER"
+            Tags { "LightMode" = "ForwardBase" }
+            Blend [_SrcBlend] [_DstBlend]
+            Stencil { Ref [_Ref] Comp Equal }
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma only_renderers d3d11
+            #pragma vertex Position
+            #pragma fragment Paint
+
+            cbuffer Frame { float4x4 unity_MatrixVP; }
+            cbuffer Draw { float4x4 unity_ObjectToWorld; }
+            float4 _Color;
+            float4 _Mask_ST;
+            float _Gain;
+            Texture2D _Mask;
+            SamplerState sampler_Mask;
+
+            struct Vertex {
+                float4 position : SV_POSITION;
+                float2 uv : TEXCOORD0;
+            };
+
+            Vertex Position(float4 position : POSITION, float3 normal : NORMAL, float2 uv : TEXCOORD0) {
+                Vertex v;
+                v.position = mul(unity_MatrixVP, mul(unity_ObjectToWorld, position));
+                v.uv = uv * _Mask_ST.xy + _Mask_ST.zw + normal.xy;
+                return v;
+            }
+
+            float4 Paint(Vertex v) : SV_Target {
+                return lerp(_Color, _Mask.Sample(sampler_Mask, v.uv), _Gain);
+            }
+            ENDHLSL
+        }
+        UsePass "Unilacrum/AvatarDiffuse/BASE"
+    }
+}

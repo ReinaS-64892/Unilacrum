@@ -5,6 +5,7 @@ Shader "Unilacrum/AvatarDiffuse" {
     }
     SubShader {
         Pass {
+            Name "BASE"
             Cull Off
             HLSLPROGRAM
             #pragma target 3.5

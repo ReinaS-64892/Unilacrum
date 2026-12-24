@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 0 ]]; then
-    echo "Usage: $0" >&2
+unset ULAC_SHADER_PROFILE
+if [[ $# == 1 && $1 == --shaders ]]; then
+    export ULAC_SHADER_PROFILE=sample
+elif [[ $# != 0 ]]; then
+    echo "Usage: $0 [--shaders]" >&2
     exit 2
 fi
 cd "$(dirname "$0")/../.."
@@ -11,7 +14,11 @@ add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
 cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
     "$project/Assets/Editor/"
-bash checks/LocalAvatar/prepare-avatar-shader.sh "$project/AvatarShader.ulac"
+if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
+    cp checks/LocalAvatar/AvatarLayers.shader "$project/Assets/"
+else
+    bash checks/LocalAvatar/prepare-avatar-shader.sh "$project/AvatarShader.ulac"
+fi
 
 run_local_avatar_editor -logFile "$project/import.log" -quit
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
@@ -24,4 +31,7 @@ grep -F 'ULAC_CAPTURE_OK' "$project/capture.log"
 bash checks/LocalAvatar/write-avatar.sh "$project/built.ulac" "$project"
 test -s "$project/UnilacrumAvatarDirect.vrca"
 run_local_avatar_editor -logFile "$project/verify.log" -quit -executeMethod VerifyHumanoid.Run
+if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
+    grep -F 'HUMANOID_SHADERS_OK' "$project/verify.log"
+fi
 grep -F 'HUMANOID_DIRECT_OK' "$project/verify.log"

@@ -26,11 +26,11 @@ public static class VerifyHumanoid
         throw new InvalidDataException("Missing saved material color.");
     }
 
-    static (Texture2D Image, Vector2 Scale, Vector2 Offset) ReadDiffuse(Material material)
+    static (Texture2D Image, Vector2 Scale, Vector2 Offset) ReadTexture(Material material, string property)
     {
-        if (material.HasProperty("_MainTex"))
-            return ((Texture2D)material.GetTexture("_MainTex"), material.GetTextureScale("_MainTex"),
-                material.GetTextureOffset("_MainTex"));
+        if (material.HasProperty(property))
+            return ((Texture2D)material.GetTexture(property), material.GetTextureScale(property),
+                material.GetTextureOffset(property));
 
         using var saved = new SerializedObject(material);
         using var textures = saved.FindProperty("m_SavedProperties.m_TexEnvs");
@@ -38,14 +38,52 @@ public static class VerifyHumanoid
         {
             using var entry = textures.GetArrayElementAtIndex(i);
             using var name = entry.FindPropertyRelative("first");
-            if (name.stringValue != "_MainTex") continue;
+            if (name.stringValue != property) continue;
             using var value = entry.FindPropertyRelative("second");
             using var texture = value.FindPropertyRelative("m_Texture");
             using var scale = value.FindPropertyRelative("m_Scale");
             using var offset = value.FindPropertyRelative("m_Offset");
             return ((Texture2D)texture.objectReferenceValue, scale.vector2Value, offset.vector2Value);
         }
-        throw new InvalidDataException("Missing saved diffuse texture binding.");
+        throw new InvalidDataException($"Missing saved texture binding {property}.");
+    }
+
+    static void VerifyLayers(Material material, Texture2D expectedImage)
+    {
+        var (image, scale, offset) = ReadTexture(material, "_Mask");
+        if (image != expectedImage || scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset ||
+            material.renderQueue != 2505 || material.GetTag("RenderType", false) != "Transparent")
+            throw new InvalidDataException("Missing shared mask, UVs, queue or tag.");
+        using var saved = new SerializedObject(material);
+        using var floats = saved.FindProperty("m_SavedProperties.m_Floats");
+        float Value(string property)
+        {
+            for (int i = 0; i < floats.arraySize; i++)
+            {
+                using var entry = floats.GetArrayElementAtIndex(i);
+                using var name = entry.FindPropertyRelative("first");
+                if (name.stringValue != property) continue;
+                using var value = entry.FindPropertyRelative("second");
+                return value.floatValue;
+            }
+            throw new InvalidDataException($"Missing saved float {property}.");
+        }
+        if (Value("_Gain") != .625f || Value("_SrcBlend") != 0 || Value("_DstBlend") != 3 || Value("_Ref") != 73)
+            throw new InvalidDataException("Wrong shader property values.");
+        using var shader = new SerializedObject(material.shader);
+        using var passes = shader.FindProperty("m_ParsedForm.m_SubShaders.Array.data[0].m_Passes");
+        if (passes == null || passes.arraySize != 2) throw new InvalidDataException("Expected two shader passes.");
+        using var layer = passes.GetArrayElementAtIndex(0);
+        using var shared = passes.GetArrayElementAtIndex(1);
+        using var layerName = layer.FindPropertyRelative("m_State.m_Name");
+        using var blend = layer.FindPropertyRelative("m_State.rtBlend0.destBlend.name");
+        using var stencil = layer.FindPropertyRelative("m_State.stencilRef.name");
+        using var sharedName = shared.FindPropertyRelative("m_State.m_Name");
+        using var sharedType = shared.FindPropertyRelative("m_Type");
+        if (layerName.stringValue != "LAYER" || blend.stringValue != "_DstBlend" || stencil.stringValue != "_Ref" ||
+            sharedName.stringValue != "BASE" || sharedType.intValue != 0)
+            throw new InvalidDataException("Missing blend, stencil or resolved UsePass state.");
+        Debug.Log("HUMANOID_SHADERS_OK");
     }
 
     static void VerifySkin(SkinnedMeshRenderer skin)
@@ -68,17 +106,19 @@ public static class VerifyHumanoid
             throw new InvalidDataException("Incorrect Humanoid blend shape deltas.");
 
         var materials = skin.sharedMaterials;
-        if (materials.Length != 2 || materials[0] == materials[1] || materials.Any(material =>
-            !material || !material.shader || material.shader.name != "Unilacrum/AvatarDiffuse") ||
+        if (materials.Length != 2 || materials[0] == materials[1] || materials.Any(m => !m || !m.shader) ||
+            materials[0].shader.name != "Unilacrum/AvatarDiffuse" ||
+            materials[1].shader.name != (HumanoidSample.UseLayers ? "Unilacrum/AvatarLayers" : "Unilacrum/AvatarDiffuse") ||
             ReadColor(materials[0]) != HumanoidSample.FirstColor || ReadColor(materials[1]) != HumanoidSample.SecondColor)
             throw new InvalidDataException("Incorrect Humanoid shader or material slots.");
-        var (image, scale, offset) = ReadDiffuse(materials[0]);
+        var (image, scale, offset) = ReadTexture(materials[0], "_MainTex");
         if (!image || !image.isReadable || image.width != 2 || image.height != 2 ||
             image.format != TextureFormat.RGBA32 || image.mipmapCount != 1 ||
             image.wrapModeU != TextureWrapMode.Clamp || image.wrapModeV != TextureWrapMode.Repeat ||
             !image.GetPixels32().SequenceEqual(HumanoidSample.Pixels) ||
             scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset)
             throw new InvalidDataException("Incorrect Humanoid texture, sampler, or UV transform.");
+        if (HumanoidSample.UseLayers) VerifyLayers(materials[1], image);
     }
 
     public static void Run()

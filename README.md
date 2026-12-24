@@ -1684,9 +1684,15 @@ bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/lo
 自作の Humanoid でこの経路を検査するには次を実行する。
 
 ```bash
-VRC_PACKAGES=/path/to/UnityProject/Packages bash checks/LocalAvatar/verify-humanoid.sh
+export VRC_PACKAGES=/path/to/UnityProject/Packages
+bash checks/LocalAvatar/verify-humanoid.sh
+bash checks/LocalAvatar/verify-humanoid.sh --shaders
 ```
 
 一時プロジェクトに骨格とスキン付き三角形を作成し、SDK ビルド、.ulac への保存、
 独自 Writer での出力まで実行する。その場で作った独自出力だけを Unity Editor の公開 API で開き、
 ボーン、視点、口形、既定レイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
+`--shaders` は自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
+lilToon をインストールせずに同じパス取得処理を通す。2 個の Shader で画像を共有し、
+マスクの UV、描画順、ブレンド、ステンシルと `UsePass` の参照先が正しければ
+`HUMANOID_SHADERS_OK` も出す。どちらの検査も実機の Local Test は更新しない。

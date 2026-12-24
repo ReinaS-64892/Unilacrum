@@ -8,6 +8,7 @@ using VRC.SDKBase;
 
 public static class HumanoidSample
 {
+    public static bool UseLayers => System.Environment.GetEnvironmentVariable("ULAC_SHADER_PROFILE") == "sample";
     public const string ScenePath = "Assets/Humanoid.unity";
     public const string ShapeName = "Open";
     public const int VisemeCount = 15;
@@ -103,8 +104,22 @@ public static class HumanoidSample
         first.SetTextureScale("_MainTex", TextureScale);
         first.SetTextureOffset("_MainTex", TextureOffset);
         AssetDatabase.CreateAsset(first, "Assets/HumanoidTextured.mat");
-        var second = new Material(shader) { name = "HumanoidSolid" };
+        if (UseLayers) shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarLayers.shader");
+        if (!shader) throw new InvalidDataException("Missing the sample's AvatarLayers shader.");
+        var second = new Material(shader) { name = "HumanoidOverlay" };
         second.SetColor("_Color", SecondColor);
+        if (UseLayers)
+        {
+            second.renderQueue = 2505;
+            second.SetTexture("_Mask", texture);
+            second.SetTextureScale("_Mask", TextureScale);
+            second.SetTextureOffset("_Mask", TextureOffset);
+            second.SetFloat("_Gain", .625f);
+            second.SetFloat("_SrcBlend", 0);
+            second.SetFloat("_DstBlend", 3);
+            second.SetFloat("_Ref", 73);
+            second.SetOverrideTag("RenderType", "Transparent");
+        }
         AssetDatabase.CreateAsset(second, "Assets/HumanoidSolid.mat");
 
         var skin = body.gameObject.AddComponent<SkinnedMeshRenderer>();
