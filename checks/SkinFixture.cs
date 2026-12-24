@@ -18,6 +18,9 @@ static class SkinFixture
         {
             var renderer = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true).Single();
             var mesh = renderer.sharedMesh;
+            var bounds = new[] { mesh.bounds.center, mesh.bounds.extents, renderer.localBounds.center, renderer.localBounds.extents }
+                .SelectMany(v => new[] { v.x, v.y, v.z }).ToArray();
+            var settings = new[] { (int)renderer.quality, renderer.updateWhenOffscreen ? 1 : 0, renderer.skinnedMotionVectors ? 1 : 0 };
             var bones = renderer.bones;
             var matrices = mesh.bindposes;
             var vertices = mesh.vertices;
@@ -143,6 +146,7 @@ static class SkinFixture
             }
             return new Snapshot
             {
+                skinBounds = bounds, skinSettings = settings,
                 asset = asset, skinNames = names.ToArray(), skinCounts = sizes.ToArray(),
                 bindPoses = poses.ToArray(), boneWeights = values.ToArray(),
                 shapeValues = shapes.ToArray(), bakedPositions = positions.ToArray()

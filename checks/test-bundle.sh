@@ -30,6 +30,7 @@ if [[ ${2:-} == ufbx ]]; then
     python3 checks/FbxFixtures/material_modes.py "$work/fbx"
     cp "$work/fbx/"MatMode2{Hdr,Opacity,Zero,Glow,GlowGlass,GlowOff,Phong,PhongHigh,PhongGlass}.fbx{,.meta} "$p/Assets/"
     python3 checks/FbxFixtures/textured.py "$work/fbx"
+    cp "$work/fbx/"TexSlot{1,2}TransparentColor.fbx{,.meta} "$p/Assets/"
     cp "$work/fbx/"{Textured.fbx,Grid.png,Bump*.fbx,Bump*.fbx.meta,Tile*.fbx,Tile*.fbx.meta,Glow*.fbx,Glow*.fbx.meta} "$p/Assets/"
     cp checks/FbxFixtures/Stand.fbx{,.meta} "$p/Assets/"
     export LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -82,7 +83,7 @@ META
     python3 checks/FbxFixtures/cameras.py "$work/fbx"
     python3 checks/FbxFixtures/lights.py "$work/fbx"
     cp "$work/fbx/"{Cam.fbx,SimpleCam.fbx,SimpleCam.fbx.meta,Lamp.fbx,LampLimits.fbx} "$p/Assets/"
-    for model in Cam SimpleCam Lamp LampLimits Textured GlowMap GlowDual GlowDark GlowLegacy TileDiffuse TileMirror TileZero GlowTile BumpNormal BumpZero BumpBoth BumpLegacy Colored Multi MatMode2Hdr MatMode2Opacity MatMode2Zero MatMode2Glow MatMode2GlowGlass MatMode2GlowOff MatMode2Phong MatMode2PhongHigh MatMode2PhongGlass ColliderMulti "${skinned[@]}"; do
+    for model in TexSlot1TransparentColor TexSlot2TransparentColor Cam SimpleCam Lamp LampLimits Textured GlowMap GlowDual GlowDark GlowLegacy TileDiffuse TileMirror TileZero GlowTile BumpNormal BumpZero BumpBoth BumpLegacy Colored Multi MatMode2Hdr MatMode2Opacity MatMode2Zero MatMode2Glow MatMode2GlowGlass MatMode2GlowOff MatMode2Phong MatMode2PhongHigh MatMode2PhongGlass ColliderMulti "${skinned[@]}"; do
         dotnet "$cli" model-to-scene "$p/Assets/$model.fbx" "$work/$model.input.ulac" --backend ufbx
     done
 fi

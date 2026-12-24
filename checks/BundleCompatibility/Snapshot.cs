@@ -12,6 +12,8 @@ namespace BundleCompatibility
             _ => 1
         };
 
+        public static readonly string[] TransparentMaps = { "TexSlot1TransparentColor", "TexSlot2TransparentColor" };
+
         public static readonly string[] Textured = { "Textured", "GlowMap", "GlowDual", "GlowDark", "GlowLegacy", "TileDiffuse", "TileMirror", "TileZero", "GlowTile", "BumpNormal", "BumpZero", "BumpBoth", "BumpLegacy" };
 
         public static readonly string[] Skinned =
@@ -31,6 +33,8 @@ namespace BundleCompatibility
         public bool hasNormalMap;
         public float normalScale;
         public float[] uvTransform = Array.Empty<float>();
+        public float[] skinBounds = Array.Empty<float>();
+        public int[] skinSettings = Array.Empty<int>();
         public string[] skinNames = Array.Empty<string>();
         public int[] skinCounts = Array.Empty<int>();
         public float[] bindPoses = Array.Empty<float>(), boneWeights = Array.Empty<float>();

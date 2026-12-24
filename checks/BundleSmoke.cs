@@ -50,6 +50,7 @@ public static class BundleSmoke
                 {
                     "Stand", "Colored", "Multi", "MatMode2Hdr", "MatMode2Opacity", "MatMode2Zero", "MatMode2Glow", "MatMode2GlowGlass", "MatMode2GlowOff", "MatMode2Phong", "MatMode2PhongHigh", "MatMode2PhongGlass", "ColliderMulti", "Cam", "SimpleCam", "Lamp", "LampLimits"
                 };
+                models.AddRange(Fixtures.TransparentMaps);
                 models.AddRange(Fixtures.Textured);
                 models.AddRange(Fixtures.Skinned);
                 report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
@@ -104,6 +105,7 @@ public static class BundleSmoke
     static void Verify(string work, string fixture, Report report)
     {
         var prefix = Path.Combine(work, fixture);
+        bool transparentMap = Array.IndexOf(Fixtures.TransparentMaps, fixture) >= 0;
         bool textured = Array.IndexOf(Fixtures.Textured, fixture) >= 0;
         bool optics = fixture is "Cam" or "SimpleCam" or "Lamp" or "LampLimits";
         bool skin = Array.IndexOf(Fixtures.Skinned, fixture) >= 0;
@@ -134,7 +136,7 @@ public static class BundleSmoke
             importer.anisoLevel = 1;
             importer.SaveAndReimport();
         }
-        if (optics || skin || textured || fixture is "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass")
+        if (optics || skin || textured || transparentMap || fixture is "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass")
         {
             asset = $"Assets/{fixture}.prefab";
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
@@ -179,7 +181,7 @@ public static class BundleSmoke
                 var root = bundle.LoadAsset<GameObject>(asset);
                 Add(builder.Name, Capture(root, asset));
                 if (fixture == "Room") RoomFixture.Check(root);
-                if (fixture is "Colored" or "Multi" or "MatMode2Hdr" or "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass" or "ColliderMulti")
+                if (transparentMap || fixture is "Colored" or "Multi" or "MatMode2Hdr" or "MatMode2Opacity" or "MatMode2Zero" or "MatMode2Glow" or "MatMode2GlowGlass" or "MatMode2GlowOff" or "MatMode2Phong" or "MatMode2PhongHigh" or "MatMode2PhongGlass" or "ColliderMulti")
                 {
                     var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{fixture}.fbx");
                     TriangleFixture.VerifyCollider(original, fixture == "ColliderMulti");

@@ -22,6 +22,8 @@ namespace BundleCompatibility
             Equal("hasNormalMap", a.hasNormalMap, b.hasNormalMap);
             if (a.hasNormalMap && b.hasNormalMap) Near("normalScale", a.normalScale, b.normalScale);
             Items("uvTransform", a.uvTransform, b.uvTransform, Near);
+            Items("skinBounds", a.skinBounds, b.skinBounds, Near);
+            Items<int>("skinSettings", a.skinSettings, b.skinSettings, Equal);
             Items<string>("skinNames", a.skinNames, b.skinNames, Equal);
             Items<int>("skinCounts", a.skinCounts, b.skinCounts, Equal);
             Items("bindPoses", a.bindPoses, b.bindPoses, Near);

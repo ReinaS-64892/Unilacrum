@@ -38,6 +38,15 @@ if (File.Exists(Path.Combine(work, "input.ulac")))
     if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
         throw new InvalidDataException("Missing FBX transform hierarchy.");
     scenes.Add(stand);
+    foreach (string fixture in Fixtures.TransparentMaps)
+    {
+        using var file = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
+        var imported = ScenePackage.Read(file);
+        var material = imported.Materials.Values.Single();
+        if (!material.IsTransparent || material.Opacity != 1 || material.Textures.Count != 0)
+            throw new InvalidDataException("Expected transparent rendering at full opacity: " + fixture);
+        scenes.Add(imported);
+    }
     foreach (string fixture in Fixtures.Textured)
     {
         using var texFile = File.OpenRead(Path.Combine(work, fixture + ".input.ulac"));
@@ -104,7 +113,7 @@ foreach (var scene in scenes)
         }
     }
     // These fixtures use the FBX itself as the reference for pose and mesh observations.
-    if (scene.Textures.Count != 0 || scene.Materials.Values.Any(m => m.Opacity < 1 || m.EmissionColor != null || m.Smoothness.HasValue) || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
+    if (scene.Textures.Count != 0 || scene.Materials.Values.Any(m => m.IsTransparent || m.EmissionColor != null || m.Smoothness.HasValue) || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
     var snapshot = Expected(scene);
     File.WriteAllText(Path.Combine(work, name + ".expected.json"),
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { IncludeFields = true }));

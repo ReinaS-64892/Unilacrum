@@ -112,3 +112,20 @@ ModelImporter:
   materials:
     materialImportMode: {mode}
 """)
+
+# Standard ignores these image slots but TransparentColor still enables blending.
+phong = (root / "TileDiffuse.fbx").read_text().replace('"lambert"', '"phong"')
+for index, prop in enumerate(("SpecularColor", "SpecularFactor", "Shininess", "ShininessExponent",
+                              "ReflectionColor", "ReflectionFactor", "TransparentColor", "TransparencyFactor",
+                              "Opacity", "AmbientColor", "AmbientFactor", "DiffuseFactor", "EmissiveFactor",
+                              "DisplacementColor", "VectorDisplacementColor")):
+    for mode in (1, 2):
+        name = f"TexSlot{mode}{prop}"
+        (root / f"{name}.fbx").write_text(phong.replace('950,900,"DiffuseColor"', f'950,900,"{prop}"'))
+        (root / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 77cd{index:027d}{mode}
+ModelImporter:
+  serializedVersion: 22200
+  materials:
+    materialImportMode: {mode}
+""")
