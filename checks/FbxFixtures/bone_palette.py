@@ -119,3 +119,12 @@ for i, scale in enumerate(("0,1,1", "1,0,1", "1,1,0", "0,0,0")):
         translation = f'"A",0,{y},0'
         scaling = f'\n            P: "Lcl Scaling", "Lcl Scaling", "", "A",{scale}'
         save(f"ZeroScale{i+4*j}", base.replace(translation, translation + scaling), j)
+
+for i in range(8):
+    text = auxiliary(2)
+    target = ['100,20,0', '0,200,0', '0,300,0', '0,400,0'][i%4]
+    key = '"A",' + target
+    extra = '\n            P: "Lcl Scaling", "Lcl Scaling", "", "A",0,2,1'
+    if i >= 4:
+        extra += '\n            P: "Lcl Rotation", "Lcl Rotation", "", "A",20,30,40'
+    save(f"Collapse{i}", text.replace(key, key + extra))

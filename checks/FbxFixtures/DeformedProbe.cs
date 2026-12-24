@@ -1320,7 +1320,7 @@ public static class DeformedProbe
             for (int i = 0; i < 6; i++)
                 for (int mode = 0; mode < 2; mode++)
                     VerifyWeights(prefix + i + mode);
-        foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8), ("ZeroScale", 8) })
+        foreach (var (prefix, count) in new[] { ("Signed", 6), ("AuxBone", 8), ("Palette", 5), ("OrderBone", 5), ("Branch", 8), ("Tree", 8), ("ZeroScale", 8), ("Collapse", 8) })
             for (int i = 0; i < count; i++) VerifyWeights(prefix + i);
         for (int i = 0; i < 8; i++)
         {
