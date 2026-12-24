@@ -30,7 +30,16 @@ pivot.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .625f);
 pivot.LocalScale = new Vector3(.5f, 3, 2);
 pivot.Layer = 5;
 pivot.Active = false;
-foreach (var scene in new[] { minimal, moved, hierarchy, ScenePackage.Read(stream) })
+var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream) };
+if (File.Exists(Path.Combine(work, "input.ulac")))
+{
+    using var model = File.OpenRead(Path.Combine(work, "input.ulac"));
+    var stand = ScenePackage.Read(model);
+    if (stand.Roots.Single().Name != "Stand" || stand.Nodes.Count != 5)
+        throw new InvalidDataException("Missing FBX transform hierarchy.");
+    scenes.Add(stand);
+}
+foreach (var scene in scenes)
 {
     var name = scene.Roots.Single().Name;
     var snapshot = Expected(scene);

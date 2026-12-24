@@ -8,6 +8,9 @@ namespace BundleCompatibility
     {
         public const float Tolerance = 1e-5f;
         public string fixture, expected, actual;
+        public int exactFloats, withinTolerance;
+        public float maxAcceptedError;
+        public string maxAcceptedPath = "";
         public List<string> differences = new List<string>();
 
         public void Compare(Snapshot a, Snapshot b)
@@ -62,8 +65,20 @@ namespace BundleCompatibility
 
         void Near(string path, float a, float b)
         {
-            if (!(Math.Abs(a - b) <= Tolerance))
+            float error = Math.Abs(a - b);
+            if (!(error <= Tolerance))
                 differences.Add($"{path}: expected {a:R}, got {b:R}");
+            else if (error == 0)
+                exactFloats++;
+            else
+            {
+                withinTolerance++;
+                if (error > maxAcceptedError)
+                {
+                    maxAcceptedError = error;
+                    maxAcceptedPath = path;
+                }
+            }
         }
     }
 }

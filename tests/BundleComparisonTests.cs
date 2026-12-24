@@ -27,6 +27,10 @@ public class BundleComparisonTests
         var diff = new Comparison();
         diff.Compare(Sample(), value);
         Assert.Empty(diff.differences);
+        Assert.Equal(32, diff.exactFloats);
+        Assert.Equal(1, diff.withinTolerance);
+        Assert.Equal(Comparison.Tolerance, diff.maxAcceptedError);
+        Assert.Equal("meshes[0].vertices[0]", diff.maxAcceptedPath);
     }
 
     [Fact]

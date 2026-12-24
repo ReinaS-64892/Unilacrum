@@ -44,6 +44,11 @@ public static class BundleSmoke
         {
             foreach (var fixture in new[] { "Root", "Pivot", "Hierarchy", "Room" })
                 Verify(work, fixture, report);
+            if (File.Exists(Path.Combine(work, "input.ulac")))
+            {
+                report.independentBuilder += ", Stand (none, lz4)";
+                Verify(work, "Stand", report);
+            }
             report.passed = report.comparisons.TrueForAll(c => c.differences.Count == 0);
         }
         catch (Exception ex)
@@ -77,6 +82,9 @@ public static class BundleSmoke
         }
 
         var asset = expected.asset;
+        // Compare the same hierarchy under its destination prefab path.
+        if (fixture == "Stand")
+            Add("unity-fbx", BundleCapture.Read(asset, AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Stand.fbx")));
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
         Add("import", BundleCapture.Read(asset, prefab));
         if (fixture == "Room") RoomFixture.Check(prefab);

@@ -1043,6 +1043,18 @@ Root、位置・回転・スケール・レイヤー・有効状態を変えた 
 Hierarchy では6種類を各15組比較する。共有 Mesh・Material を持つ Room は先頭4種類を6組比較する。
 合計51組のうち27組が独自出力を含む。
 
+自作の静的な Transform 階層 `Stand.fbx` を ufbx 経由で取り込む場合は次のように実行する。
+
+```sh
+bash checks/test-bundle.sh Linux64 ufbx
+bash checks/test-bundle.sh Win64 ufbx
+```
+
+この場合は Unity Editor の FBX インポート結果（`unity-fbx`）を加えた7種類を
+Stand で21組比較し、全体で72組になる。FBX と Prefab の比較ではアセットのパスを
+出力先の `Assets/Stand.prefab` に揃える。位置・回転・非一様スケール、親子と兄弟順、
+日本語の子名を確認する。この FBX はメッシュやアニメーションを含まない。
+
 階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
 座標・頂点・色などの浮動小数点値は絶対誤差 1e-5 以内、回転は四元数の符号反転を許容する。
@@ -1052,7 +1064,9 @@ Editor の同名シェーダーを指定して保存色を確認する。描画�
 表示された一時ディレクトリに各スナップショット、editor.log、Bundles 以下の出力と
 `compatibility.json` が残る。差分があると終了コードは非ゼロになり、
 `comparisons[].differences` で対象フィールドと期待値・実測値を確認できる。
-ビルドやロード時の例外は `error` に記録する。
+浮動小数点の比較ごとに完全一致数を `exactFloats`、許容誤差内の非ゼロ差の件数を
+`withinTolerance`、その最大値と該当箇所を `maxAcceptedError` と `maxAcceptedPath` に記録する。
+回転の比較では四元数の符号を合わせてから数える。ビルドやロード時の例外は `error` に記録する。
 
 ## Phase 7・8 — Unity 非依存の最小 AssetBundle 生成
 
