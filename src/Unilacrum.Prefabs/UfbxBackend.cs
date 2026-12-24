@@ -199,7 +199,7 @@ public sealed class UfbxBackend : IModelImportBackend
             float opacity = 1;
             Vector4? emission = null;
             SceneEmissionMode? emissionMode = null;
-            float? smoothness = null;
+            float? smoothness = null, normalScale = null;
             var bindings = new List<SceneTextureBinding>();
             if (index >= 0)
             {
@@ -237,14 +237,27 @@ public sealed class UfbxBackend : IModelImportBackend
                     emissionMode = materialMode == "1" ? SceneEmissionMode.Baked :
                         colors == 3 ? SceneEmissionMode.Disabled : SceneEmissionMode.Realtime;
                 }
-                int phong = ul_material_shininess(scene, index, out float shininess);
+                int phong = ul_material_surface(scene, index, out float shininess, out float bump);
                 if (phong < 0) throw new InvalidDataException("Invalid FBX material.");
+                if (bindings.Any(b => b.IsNormalMap))
+                {
+                    // Both properties target one Standard shader slot. The preferred
+                    // FBX connection depends on the material import mode.
+                    bool legacy = materialMode == "1";
+                    string preferred = legacy ? "NormalMap" : "Bump";
+                    if (bindings.Any(b => b.Property == preferred))
+                        bindings.RemoveAll(b => b.IsNormalMap && b.Property != preferred);
+                    normalScale = legacy ? 1 : bump;
+                }
                 if (phong != 0 || emission.HasValue || opacity < 1 || bindings.Count != 0)
                     smoothness = materialMode == "1" ? 0 : MathF.Sqrt(shininess / 100f);
             }
-            string id = smoothness.HasValue
-                ? result.AddStandardMaterial($"material-{index}", color, smoothness.Value, bindings, opacity, emission, emissionMode).Id
-                : result.AddHdrMaterial($"material-{index}", color, bindings, opacity).Id;
+            string key = $"material-{index}";
+            string id = normalScale is float scale
+                ? result.AddStandardMaterial(key, color, smoothness ?? 0, scale, bindings, opacity, emission, emissionMode).Id
+                : smoothness.HasValue
+                    ? result.AddStandardMaterial(key, color, smoothness.Value, bindings, opacity, emission, emissionMode).Id
+                    : result.AddHdrMaterial(key, color, bindings, opacity).Id;
             materials.Add(index, id);
             return id;
         }

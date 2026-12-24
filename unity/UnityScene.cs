@@ -455,17 +455,18 @@ namespace Unilacrum.Unity
         internal void BindImage(Material material, SceneTextureBinding binding, SceneTexture image)
         {
             var m = binding.MaterialUVTransform;
-            if (binding.Property is not ("DiffuseColor" or "EmissiveColor") || m.M12 != 0 || m.M21 != 0)
+            if ((!binding.IsNormalMap && binding.Property is not ("DiffuseColor" or "EmissiveColor")) || m.M12 != 0 || m.M21 != 0)
                 throw new NotSupportedException("Provide a texture callback for custom texture connections or rotated UVs.");
             if (!ownedTextures.TryGetValue(image.Id, out var texture))
                 ownedTextures.Add(image.Id, texture = UnityScene.CreateTexture(image));
-            if (binding.Property == "EmissiveColor")
+            if (binding.IsNormalMap || binding.Property == "EmissiveColor")
             {
-                if (!material.HasProperty("_EmissionMap"))
-                    throw new NotSupportedException("Shader requires _EmissionMap.");
-                material.SetTexture("_EmissionMap", texture);
-                material.SetTextureScale("_EmissionMap", new Vector2(m.M11, m.M22));
-                material.SetTextureOffset("_EmissionMap", new Vector2(m.M31, m.M32));
+                string property = binding.IsNormalMap ? "_BumpMap" : "_EmissionMap";
+                if (!material.HasProperty(property))
+                    throw new NotSupportedException($"Shader requires {property}.");
+                material.SetTexture(property, texture);
+                material.SetTextureScale(property, new Vector2(m.M11, m.M22));
+                material.SetTextureOffset(property, new Vector2(m.M31, m.M32));
                 return;
             }
             material.mainTexture = texture;
@@ -495,6 +496,11 @@ namespace Unilacrum.Unity
                     throw new NotSupportedException("Shader requires _BaseColor or _Color.");
                 var rgb = color.BaseColor;
                 material.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, color.Opacity));
+                if (color.NormalScale is float scale && material.HasProperty("_BumpScale"))
+                {
+                    material.SetFloat("_BumpScale", scale);
+                    material.EnableKeyword("_NORMALMAP");
+                }
                 if (color.Smoothness is float smoothness)
                 {
                     var gloss = material.HasProperty("_Smoothness") ? "_Smoothness" : "_Glossiness";
@@ -635,8 +641,8 @@ namespace Unilacrum.Unity
             var images = scene.Textures;
             bool textured = scene.Materials.Values.Any(m => m.Textures.Count != 0);
             if (textured && (!shader || (bindTexture == null && scene.Materials.Values.Any(m =>
-                m.Textures.Select(t => t.Property).Distinct().Count() != m.Textures.Count || m.Textures.Any(t => !images.ContainsKey(t.Id))))))
-                throw new NotSupportedException("Provide a shader and embedded diffuse or emission images or a texture binding callback.");
+                m.Textures.Count(t => t.IsNormalMap) > 1 || m.Textures.Select(t => t.Property).Distinct().Count() != m.Textures.Count || m.Textures.Any(t => !images.ContainsKey(t.Id))))))
+                throw new NotSupportedException("Provide a shader and embedded diffuse, normal or emission images or a texture binding callback.");
             if (scene.Settings.Count != 0)
                 throw new NotSupportedException("Use SceneYaml.Export with a .unity file to preserve scene settings.");
             if (scene.PrefabInstances.Count != 0)

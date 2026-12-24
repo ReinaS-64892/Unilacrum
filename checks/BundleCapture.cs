@@ -19,7 +19,10 @@ static class BundleCapture
             // Headless builds can omit shader property metadata.
             copy.shader = Shader.Find(shader);
             bool emission = fixture.StartsWith("Glow");
-            string property = emission ? "_EmissionMap" : "_MainTex";
+            bool normal = fixture.StartsWith("Bump");
+            string property = normal ? "_BumpMap" : emission ? "_EmissionMap" : "_MainTex";
+            if (normal && (!material.shaderKeywords.Contains("_NORMALMAP") || !copy.HasProperty("_BumpScale")))
+                throw new InvalidDataException("Missing normal map settings in " + asset);
             var image = copy.GetTexture(property) as Texture2D;
             if (emission)
             {
@@ -42,6 +45,8 @@ static class BundleCapture
                     (int)image.wrapModeU, (int)image.wrapModeV, (int)image.filterMode, image.anisoLevel },
                 pixels = image.GetPixels32().SelectMany(c => new[] { (int)c.r, c.g, c.b, c.a }).ToArray(),
                 uvTransform = new[] { scale.x, scale.y, offset.x, offset.y, image.mipMapBias },
+                hasNormalMap = normal,
+                normalScale = normal ? copy.GetFloat("_BumpScale") : 0,
                 materials = { new Surface { shader = shader, color = new[] { color.r, color.g, color.b, color.a } } }
             };
         }

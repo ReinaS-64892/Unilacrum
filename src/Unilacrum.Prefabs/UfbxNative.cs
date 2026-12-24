@@ -48,7 +48,7 @@ internal static class UfbxNative
     internal static extern int ul_slot(IntPtr scene, int index, int slot);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ul_material_shininess(IntPtr scene, int index, out float value);
+    internal static extern int ul_material_surface(IntPtr scene, int index, out float value, out float bump);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_material_colors(IntPtr scene, int index, int legacy, [Out] float[] rgba);

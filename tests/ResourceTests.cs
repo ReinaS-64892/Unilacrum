@@ -64,6 +64,26 @@ public class ResourceTests
         Assert.Empty(scene.Textures);
     }
 
+    [Theory]
+    [InlineData("NormalMap", -1f)]
+    [InlineData("Bump", 0f)]
+    [InlineData("NormalMap", 2f)]
+    public void NormalMapPreservesSignedScale(string property, float scale)
+    {
+        var scene = new SceneDocument();
+        var binding = new SceneTextureBinding("grid", property, "Grid.png", "UVMap", Matrix3x2.Identity);
+        scene.AddStandardMaterial("mapped", Vector3.One, .5f, scale, [binding]);
+        using var bytes = new MemoryStream();
+        ScenePackage.Write(bytes, scene);
+        var copy = ReadPackage(bytes, 44);
+        var mapped = copy.Materials["mapped"];
+        Assert.Equal(scale, mapped.NormalScale);
+        Assert.Equal(property, Assert.Single(mapped.Textures).Property);
+        Assert.Throws<InvalidDataException>(() => scene.AddStandardMaterial("bad", Vector3.One, 0, float.NaN, [binding]));
+        Assert.Throws<InvalidDataException>(() => scene.AddStandardMaterial("bad", Vector3.One, 0, 1, []));
+        Assert.Throws<InvalidDataException>(() => scene.AddStandardMaterial("bad", Vector3.One, 0, 1, [binding, binding]));
+    }
+
     [Fact]
     public void MaterialTilingPreservesTheOriginalAffineTransform()
     {

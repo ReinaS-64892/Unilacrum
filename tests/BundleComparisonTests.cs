@@ -24,6 +24,23 @@ public class BundleComparisonTests
         Assert.Contains(diff.differences, d => d.StartsWith("meshes[0].uvCounts[0]:"));
     }
 
+    [Fact]
+    public void DistinguishesMissingNormalMapFromZeroAndSignedStrength()
+    {
+        var expected = Sample();
+        expected.hasNormalMap = true;
+        var actual = Sample();
+        var missing = new Comparison();
+        missing.Compare(expected, actual);
+        Assert.Contains(missing.differences, d => d.StartsWith("hasNormalMap:"));
+
+        actual.hasNormalMap = true;
+        actual.normalScale = -1;
+        var strength = new Comparison();
+        strength.Compare(expected, actual);
+        Assert.Contains(strength.differences, d => d.StartsWith("normalScale:"));
+    }
+
     static Snapshot Sample() => new()
     {
         asset = "Assets/Root.prefab",

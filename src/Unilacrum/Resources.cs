@@ -111,6 +111,7 @@ namespace Unilacrum
         public IReadOnlyList<SceneTextureBinding> Textures { get; }
         public float Opacity { get; }
         public float? Smoothness { get; }
+        public float? NormalScale { get; }
         public Vector4? EmissionColor { get; }
         public SceneEmissionMode EmissionMode { get; }
         public bool EmitsLight => EmissionMode != SceneEmissionMode.Disabled;
@@ -122,6 +123,9 @@ namespace Unilacrum
             Textures = Array.AsReadOnly(data.Textures.Select(SceneTextureBinding.FromWire).ToArray());
             Opacity = data.HasOpacity ? data.Opacity : 1;
             if (!(Opacity >= 0 && Opacity <= 1)) throw new InvalidDataException("Invalid opacity.");
+            if (data.HasNormalScale && (!float.IsFinite(data.NormalScale) || Textures.Count(t => t.IsNormalMap) != 1))
+                throw new InvalidDataException($"Expected a finite scale and one normal map on '{Id}'.");
+            if (Textures.Any(t => t.IsNormalMap)) NormalScale = data.HasNormalScale ? data.NormalScale : 1;
             if (data.HasSmoothness)
             {
                 if (!float.IsFinite(data.Smoothness) || data.Smoothness < 0)
@@ -185,6 +189,7 @@ namespace Unilacrum
             foreach (var mat in Data.Materials)
             {
                 Register(materials, mat.Id, new SceneMaterial(mat, Manifest.Minor >= 39));
+                if (mat.HasNormalScale && Manifest.Minor < 44) Manifest.Minor = 44;
                 if (Manifest.Minor < 43 && mat.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
                 if (mat.HasSmoothness && Manifest.Minor < 42) Manifest.Minor = 42;
                 if (mat.HasEmissionMode && Manifest.Minor < 41) Manifest.Minor = 41;
@@ -287,17 +292,24 @@ namespace Unilacrum
             AddMaterialCore(id, baseColor, textures ?? Array.Empty<SceneTextureBinding>(), opacity, true,
                 emissionColor, emissionMode, smoothness);
 
+        public SceneMaterial AddStandardMaterial(string id, Vector3 baseColor, float smoothness, float normalScale,
+            IEnumerable<SceneTextureBinding> textures, float opacity = 1,
+            Vector4? emissionColor = null, SceneEmissionMode? emissionMode = null) =>
+            AddMaterialCore(id, baseColor, textures, opacity, true, emissionColor, emissionMode, smoothness, normalScale);
+
         private SceneMaterial AddMaterialCore(string id, Vector3 baseColor,
             IEnumerable<SceneTextureBinding> textures, float opacity, bool allowHdr, Vector4? emissionColor = null,
-            SceneEmissionMode? mode = null, float? smoothness = null)
+            SceneEmissionMode? mode = null, float? smoothness = null, float? normalScale = null)
         {
             var data = new Wire.Material { Id = id, BaseColor = { baseColor.X, baseColor.Y, baseColor.Z } };
             if (opacity != 1) data.Opacity = opacity;
+            if (normalScale.HasValue) data.NormalScale = normalScale.Value;
             if (smoothness.HasValue) data.Smoothness = smoothness.Value;
             if (mode.HasValue) data.EmissionMode = (uint)mode.Value;
             if (emissionColor is { } e) data.EmissionColor.Add(new[] { e.X, e.Y, e.Z, e.W });
             foreach (var binding in textures) data.Textures.Add(binding.ToWire());
             var mat = Register(materials, id, new SceneMaterial(data, allowHdr));
+            if (normalScale.HasValue && Manifest.Minor < 44) Manifest.Minor = 44;
             if (Manifest.Minor < 43 && data.Textures.Any(t => t.MaterialScaleOffset.Count != 0)) Manifest.Minor = 43;
             if (smoothness.HasValue && Manifest.Minor < 42) Manifest.Minor = 42;
             if (mode.HasValue && Manifest.Minor < 41) Manifest.Minor = 41;

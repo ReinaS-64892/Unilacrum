@@ -76,9 +76,10 @@ namespace Unilacrum.AssetBundle
             bool textured = material.Textures.Count != 0;
             bool transparent = material.Opacity < 1;
             w.Write(1); w.Write(textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue ? 46L : 10755L); // Built-in Standard or Unlit/Color
-            w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0));
+            w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");
             if (material.EmitsLight) Text(w, "_EMISSION");
+            if (material.NormalScale.HasValue) Text(w, "_NORMALMAP");
             w.Write(0); // Invalid keywords
             w.Write(material.EmitsLight ? (int)material.EmissionMode : 4); // Realtime, baked, or black
             w.Write(0); // Instancing and double-sided GI
@@ -89,13 +90,17 @@ namespace Unilacrum.AssetBundle
             w.Write(material.Textures.Count);
             foreach (var binding in material.Textures)
             {
-                Text(w, binding.Property == "EmissiveColor" ? "_EmissionMap" : "_MainTex");
+                Text(w, binding.IsNormalMap ? "_BumpMap" : binding.Property == "EmissiveColor" ? "_EmissionMap" : "_MainTex");
                 Reference(w, plan.Textures[binding.Id]);
                 var uv = binding.MaterialUVTransform;
                 w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
             }
             w.Write(0); // Ints
-            w.Write((transparent ? 4 : 0) + (material.Smoothness.HasValue ? 1 : 0));
+            w.Write((transparent ? 4 : 0) + (material.Smoothness.HasValue ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
+            if (material.NormalScale is float scale)
+            {
+                Text(w, "_BumpScale"); w.Write(scale);
+            }
             if (material.Smoothness is float smoothness)
             {
                 Text(w, "_Glossiness"); w.Write(smoothness);

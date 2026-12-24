@@ -151,13 +151,14 @@ UL_API int UL_CALL ul_slot(void *handle, int index, int slot)
 
 // Keep Shininess separate from ShininessExponent: the Editor ignores the
 // latter even when both properties occur on the same material.
-UL_API int UL_CALL ul_material_shininess(void *handle, int index, float *value)
+UL_API int UL_CALL ul_material_surface(void *handle, int index, float *value, float *bump)
 {
     const ufbx_scene *scene = handle;
-    if (!scene || !valid_index(index, scene->materials.count) || !value) return -1;
+    if (!scene || !valid_index(index, scene->materials.count) || !value || !bump) return -1;
     const ufbx_material *material = scene->materials.data[index];
     const ufbx_props *props = &material->props;
     *value = (float)ufbx_find_real(props, "Shininess", 0);
+    *bump = (float)ufbx_find_real(props, "BumpFactor", 1);
     return material->shader_type == UFBX_SHADER_FBX_PHONG ||
         ufbx_find_prop(props, "Shininess") || ufbx_find_prop(props, "ShininessExponent");
 }

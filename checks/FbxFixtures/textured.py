@@ -85,3 +85,30 @@ ModelImporter:
   materials:
     materialImportMode: {mode}
 """)
+
+# Both FBX texture properties feed the same Standard slot. Distinct tiling
+# makes the selected connection observable even with the same synthetic PNG.
+for index, (name, mode, prop, strength) in enumerate([
+        ("BumpNormal", 2, "NormalMap", 0.3), ("BumpZero", 2, "Bump", 0),
+        ("BumpBoth", 2, "Both", -1), ("BumpLegacy", 1, "Both", 2)]):
+    text = source.replace('P: "DiffuseFactor"', f'''P: "BumpFactor", "Number", "", "A",{strength}
+            P: "DiffuseFactor"''').replace('P: "UVSet"', '''P: "Scaling", "Vector3D", "Vector", "",2,3,1
+            P: "Translation", "Vector3D", "Vector", "",0.25,-0.125,0
+            P: "UVSet"''')
+    if prop == "Both":
+        extra = text[text.index("    Texture: 950"):text.index("    Material: 900")]
+        extra = extra.replace("950", "952").replace("2,3,1", "4,5,1")
+        text = text.replace("    Material: 900", extra + "    Material: 900")
+        text = text.replace('    C: "OO",951,950', '''    C: "OO",951,950
+    C: "OO",951,952
+    C: "OP",952,900,"Bump"''')
+        prop = "NormalMap"
+    text = text.replace('950,900,"DiffuseColor"', f'950,900,"{prop}"')
+    (root / f"{name}.fbx").write_text(text)
+    (root / f"{name}.fbx.meta").write_text(f"""fileFormatVersion: 2
+guid: 55aabbbbbbbbbbbbbbbbbbbbbbbbbb2{index}
+ModelImporter:
+  serializedVersion: 22200
+  materials:
+    materialImportMode: {mode}
+""")

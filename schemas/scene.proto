@@ -259,6 +259,7 @@ message Material {
   External external = 3;
   repeated TextureBinding textures = 4;
   optional float opacity = 5;
+  optional float normal_scale = 9; // 1.44. Signed scale of the selected NormalMap or Bump texture.
   optional float smoothness = 8; // 1.42. Standard shader glossiness, finite and non-negative.
   optional uint32 emission_mode = 7; // 1.41. 0 disabled, 1 realtime, 2 baked. Absent derives from RGB.
   repeated float emission_color = 6; // 1.40. Optional HDR RGBA, separate from opacity.

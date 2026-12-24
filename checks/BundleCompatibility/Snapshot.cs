@@ -12,7 +12,7 @@ namespace BundleCompatibility
             _ => 1
         };
 
-        public static readonly string[] Textured = { "Textured", "GlowMap", "GlowDual", "GlowDark", "GlowLegacy", "TileDiffuse", "TileMirror", "TileZero", "GlowTile" };
+        public static readonly string[] Textured = { "Textured", "GlowMap", "GlowDual", "GlowDark", "GlowLegacy", "TileDiffuse", "TileMirror", "TileZero", "GlowTile", "BumpNormal", "BumpZero", "BumpBoth", "BumpLegacy" };
 
         public static readonly string[] Skinned =
         {
@@ -28,6 +28,8 @@ namespace BundleCompatibility
         public string asset;
         public string imageName = "";
         public int[] imageSettings = Array.Empty<int>(), pixels = Array.Empty<int>();
+        public bool hasNormalMap;
+        public float normalScale;
         public float[] uvTransform = Array.Empty<float>();
         public string[] skinNames = Array.Empty<string>();
         public int[] skinCounts = Array.Empty<int>();

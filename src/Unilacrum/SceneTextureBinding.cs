@@ -8,6 +8,7 @@ namespace Unilacrum
     {
         public string Id { get; }
         public string Property { get; }
+        public bool IsNormalMap => Property is "Bump" or "NormalMap";
         public string FileName { get; }
         public string UVSet { get; }
         public Matrix3x2 UVToTexture { get; }

@@ -19,6 +19,8 @@ namespace BundleCompatibility
             Equal("imageName", a.imageName, b.imageName);
             Items<int>("imageSettings", a.imageSettings, b.imageSettings, Equal);
             Items<int>("pixels", a.pixels, b.pixels, Equal);
+            Equal("hasNormalMap", a.hasNormalMap, b.hasNormalMap);
+            if (a.hasNormalMap && b.hasNormalMap) Near("normalScale", a.normalScale, b.normalScale);
             Items("uvTransform", a.uvTransform, b.uvTransform, Near);
             Items<string>("skinNames", a.skinNames, b.skinNames, Equal);
             Items<int>("skinCounts", a.skinCounts, b.skinCounts, Equal);

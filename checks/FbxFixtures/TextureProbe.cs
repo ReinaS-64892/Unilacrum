@@ -80,7 +80,7 @@ public static class TextureProbe
                 throw new InvalidDataException($"Emission map differs for {name}.");
             Debug.Log("EMISSION_MAP_OK " + name);
         }
-        foreach (string name in new[] { "TileDiffuse", "TileMirror", "TileZero", "GlowTile" })
+        foreach (string name in new[] { "TileDiffuse", "TileMirror", "TileZero", "GlowTile", "BumpNormal", "BumpZero", "BumpBoth", "BumpLegacy" })
         {
             var original = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/{name}.fbx")
                 .GetComponentInChildren<MeshRenderer>().sharedMaterial;
@@ -92,7 +92,11 @@ public static class TextureProbe
             UnityScene.CaptureTexture(mapped, binding.Id, grid);
             using var result = UnityScene.Export(mapped, null, original.shader);
             var copy = result.Roots.Single().GetComponentInChildren<MeshRenderer>().sharedMaterial;
-            var property = name == "GlowTile" ? "_EmissionMap" : "_MainTex";
+            bool normal = name.StartsWith("Bump");
+            if (normal && (!binding.IsNormalMap || !copy.IsKeywordEnabled("_NORMALMAP") ||
+                copy.GetFloat("_BumpScale") != original.GetFloat("_BumpScale")))
+                throw new InvalidDataException($"Normal map strength differs for {name}.");
+            var property = normal ? "_BumpMap" : name == "GlowTile" ? "_EmissionMap" : "_MainTex";
             if (!copy.GetTexture(property) || original.GetTexture(property) != grid ||
                 copy.GetTextureOffset(property) != original.GetTextureOffset(property) ||
                 copy.GetTextureScale(property) != original.GetTextureScale(property))
