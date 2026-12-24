@@ -1525,9 +1525,56 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 ## VRChat PC アバターの Local Test（実験版）
 
 自作の Generic アバター UnilacrumBeacon は青緑の八面体で、視点はローカル座標 (0, 1.4, 0.2)。
-Linux 上の Unity 6000.0.67f1 と Windows Build Support、.NET 10 で検証した。
+VRChat の Local Test で SDK 版と独自 Writer 版の両方をロードし、同じ見た目で表示されることを確認した。
+検証環境は Linux、Unity 6000.0.67f1、Windows Build Support、.NET SDK 11（Writer は net10.0）。
 Unity の場所は `UnityData` で指定できる。既定は `~/Unity/Hub/Editor/6000.0.67f1/Editor/Data`。
 アップロードやクライアントの起動は行わない。
+
+### 独自 Writer で UnilacrumBeaconDirect を生成する
+
+```bash
+# 初回だけ Unity Editor で .ulac を準備する。VRChat SDK は不要。
+bash checks/LocalAvatar/prepare-beacon.sh
+# 以降は .NET だけで .ulac から .vrca を再生成できる。
+bash checks/LocalAvatar/write-beacon.sh
+```
+
+1. `prepare-beacon.sh` が一時プロジェクトで Beacon を作成する。公開 API で Generic Avatar の
+   シリアライズ項目と、自作の [Beacon.shader](checks/LocalAvatar/Beacon.shader) をコンパイルした
+   頂点・フラグメントプログラムを取得し、モデルと一緒に `dist/local-avatar/BeaconRig.ulac` に保存する。
+2. `write-beacon.sh` がこの .ulac と [beacon.json](checks/LocalAvatar/beacon.json) の
+   コンポーネント参照・視点を使い、Win64 向けの LZ4HC Bundle を新規作成する。
+   成功時に `dist/local-avatar/Avatars/UnilacrumBeaconDirect.vrca` だけを置き換える。
+   Bundle 内部の識別子は毎回変わる。SDK 版の .vrca は入力に使わない。
+
+別の場所で試す場合は `prepare-beacon.sh OUTPUT.ulac` と
+`write-beacon.sh INPUT.ulac OUTPUT_DIRECTORY` を使う。対象は Direct3D 11 の単色マテリアルと
+Generic リグを持つこのサンプル。任意の Humanoid やシェーダーの出力には対応していない。
+
+#### Steam / Proton の Local Test に配置する
+
+```bash
+# 初回だけ。既存の Avatars 全体を Avatars.before-unilacrum に退避する。
+bash checks/LocalAvatar/link-local.sh
+```
+
+下記の Steam 標準パスの `Avatars` を `dist/local-avatar/Avatars/` へのシンボリックリンクにする。
+既存の SDK 版も並べる場合は、退避先から必要な .vrca を `install.sh` で配置する。
+リンクを使わずに独自版を一度だけ配置するには `bash checks/LocalAvatar/install.sh --direct` を使う。
+VRChat の SDK Test Avatars から `UnilacrumBeaconDirect` を選択し、Apply で表示を確認する。
+[起動オプション](https://docs.vrchat.com/docs/launch-options) の `--watch-avatars` を使う場合も、
+更新が反映されなければ対象を選び直す。
+
+#### SDK を参照して生成結果を検査する
+
+```bash
+VRC_PACKAGES=/path/to/UnityProject/Packages bash checks/LocalAvatar/verify-beacon.sh
+```
+
+次節と同じ SDK と Python 3 を使う。新しい一時ディレクトリで上記の生成をやり直し、
+自作の出力だけを Unity Editor の公開 API でロードする。Local Test 用コンポーネント、視点、
+Animator、メッシュ、シェーダーと色が正しければ `BEACON_DIRECT_OK` を出力する。
+VRChat が参照するディレクトリや表示中のアバターは更新しない。
 
 ### SDK で比較用の UnilacrumBeacon をビルドする
 

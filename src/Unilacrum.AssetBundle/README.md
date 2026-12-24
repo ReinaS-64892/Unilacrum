@@ -83,4 +83,8 @@ Root、Pivot、Hierarchy、Room と、ufbx 経由の Stand、Colored、Multi、C
 Textured、Cam、SimpleCam、Lamp、LampLimits、Deformed、Weights、VisibilityOnlySkin、VisibilityOnlyShape、
 Joined、DifferentSkin、DifferentShape、Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween、
 ShapeFallback、ShapeWeights、SharedName の非圧縮・LZ4 を Linux Editor の公開 API で読み込み、両ターゲットについて
-元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。実機 Player、別バージョン、実際の描画結果は未確認。
+元の抽象表現、インポート済み Prefab、Unity 製の出力と比較した。これらの比較用 Prefab は Editor でのみ確認した。
+
+別途、[Beacon の Local Test](../../README.md#vrchat-pc-アバターの-local-test実験版) では
+Win64 向けの LZ4HC 出力を VRChat でロードし、SDK 版と同じ青緑の八面体が表示されることを確認した。
+このサンプルは外部の組み込みシェーダー参照を使わず、専用の Shader を Bundle 内に持つ。
