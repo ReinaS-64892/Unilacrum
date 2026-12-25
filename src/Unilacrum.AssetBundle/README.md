@@ -8,7 +8,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 
 - [Unity 6 の AssetBundle 概要](https://docs.unity3d.com/6000.0/Documentation/Manual/AssetBundlesIntro.html)
   に沿って、オブジェクトを保持する SerializedFile と外側のアーカイブを分ける。
-  初期対象は単一 Prefab、単一 SerializedFile。外部リソースストリームは対象外。
+  対象は単一 Prefab、単一 SerializedFile。音声がある場合は同じアーカイブに音声用のリソースも格納する。
 - [Unity 6 の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)
   に合わせ、非圧縮と 128 KiB 単位の LZ4 を選択できるようにした。
   ライブラリの `BundleCompression.Lz4HC` はデータとブロック表の両方を高圧縮モードで圧縮し、
@@ -25,14 +25,16 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 1. PrefabPlan は SceneDocument.Validate の親優先順で GameObject と Transform を採番する。
    0 は参照なし、1 は Bundle 用に予約する。Mesh と Material は種類別に初出時に採番し、
    同じリソースへの参照を再利用する。ID はこの計画内だけで有効。
-   パーティクルだけが参照するリソースも事前読み込みに含め、全 ID と出力レコードの対応を検査する。
+   パーティクル、表情メニュー、アニメーションだけが参照するリソースも事前読み込みに含め、
+   全 ID と出力レコードの対応を検査する。
    複数ルート、汎用コンポーネント、外部描画参照、未展開 Prefab、シーン設定を拒否する。
 2. リポジトリ直下で `bash checks/test-bundle.sh Win64` または `bash checks/test-bundle.sh Linux64`
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
    compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
    Transform、MeshFilter、MeshRenderer、MeshCollider、SkinnedMeshRenderer、Mesh、Material、Texture2D、Camera、Light を生成する。型名・フィールド名は各 TypeTree 内で管理する。
-   UnityFsWriter はこの単一ファイルを格納する。全ブロックをメモリに保持するため小規模な実験向け。
+   UnityFsWriter は SerializedFile と、必要に応じて音声用の `.resource` を格納する。
+   全ブロックをメモリに保持するため小規模な実験向け。
    圧縮で縮まないブロックはそのまま格納する。
 
 ## 形式確認と制約
@@ -54,7 +56,7 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 通常の単色マテリアルは組み込みリソースの Unlit/Color を外部参照する。
 拡散画像付きの不透明な材質には組み込み Standard を参照し、RGBA32 の全ミップを Texture2D に格納する。
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
-外部マテリアルとアニメーションクリップの生成には対応しない。
+外部マテリアルと `SceneDocument.Animations` からのクリップ生成には対応しない。
 
 ルートの Generic / Humanoid Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
 保存したシーンから生成できる。`SerializedObjectCapture.CaptureAvatar` がビルド済みの骨格と
@@ -62,10 +64,29 @@ Humanoid のボーン対応・初期姿勢を同じノードに記録する。Wr
 リグを変更した場合は Unity で Avatar を作成し直して再取得する。
 出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
 Local Test 用には視点とコンポーネント参照に加え、口形の名前・対象スキン、顎の参照と回転、
-自動歩行の設定を記録する。Humanoid は SDK の標準の
-[Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) を使う。
-通常 5 層と特殊 3 層を既定指定で記録し、カスタムコントローラーやマスクは含めない。
+自動歩行の設定を記録する。Humanoid の
+[Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
+カスタム指定のない層は SDK の既定値を使う。
 スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元は対象外。
+
+[AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
+Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。
+同じクリップを複数の状態に割り当てた場合も、共有先の AnimationClip は 1 個になる。
+
+| ルートのキー | 出力 |
+| --- | --- |
+| `AvatarPlayback` | Animator のコントローラー、Playable Layers、表情メニューとパラメーターへの参照 |
+| `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
+| `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定、各レイヤーのマスク |
+| `AvatarClip.*` | [数値カーブとマテリアルスロットの切り替え](AnimationWriter.cs) |
+| `AvatarBehaviour.*`、`AvatarExpressions.*` | [対応する SDK の状態制御と表情設定](PlaybackScripts.cs) |
+| `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
+
+数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
+Transform の各軸は 1 個のバインディングにまとめる。マテリアルキーは補間せず、時刻ごとに
+参照先を切り替える。マテリアルに固有の画像とシェーダーも収録する。
+通常の `SceneDocument.Animations` や汎用コンポーネントから SDK の設定を推測する機能はない。
+取り込み手順と対象外の機能は [Local Test の手順](../../README.md#playable-layers-と表情メニュー) を参照。
 
 通常の Prefab でも `SceneNode.Constraints` と `SceneNode.LookAt` は
 [Unity の標準制約](NativeConstraints.cs)に変換できる。位置、回転、スケール、親、エイム、注視の
@@ -84,6 +105,9 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
 - [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
   粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
   SkinnedMeshRenderer を直接参照する。サブエミッターは別の ParticleSystem を参照する。
+- [音声](AudioWriter.cs) は AudioSource と VRCSpatialAudioSource の設定を保持する。
+  同じクリップを参照する音源は AudioClip を共有する。モノラルとステレオのインターリーブ PCM16 を
+  クリップごとに 32 バイト境界に配置し、アーカイブ内の開始位置と長さを記録する。
 
 Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
 [Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを

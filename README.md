@@ -623,7 +623,8 @@ AssetDatabase.CreateAsset(rebuilt, AssetDatabase.GenerateUniqueAssetPath("Assets
 Transform、GameObject、Animator、MeshRenderer、SkinnedMeshRenderer、ライト、カメラ、
 Unity の標準制約の数値カーブに対応する。CLI のサンプル列だけからのクリップ生成、
 オブジェクト参照カーブ、FBX 本体の元の接線の復元には未対応。
-アニメーションを含むシーンの YAML 出力と独自 Bundle 出力はデータの欠落を防ぐため拒否する。
+`SceneDocument.Animations` を含むシーンの YAML 出力と独自 Bundle 出力はデータの欠落を防ぐため拒否する。
+Local Test 用の AnimatorController とクリップは別途、SDK ビルド中にルートのスナップショットに記録する。
 
 複数の頂点カラー層がある場合、ufbx は Unity の Mesh 用に先頭の層を使う。
 各成分は 0〜1 に収めて 8 ビットに丸め、アルファを含む丸め後の値で頂点の統合を判定する。
@@ -1515,7 +1516,7 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 スキニングと BlendShape はノード別のメッシュに格納する。4本を超えるボーンのウェイトは
 可変長の16ビット正規化形式にも保存する。1頂点につき最大255本までで、量子化誤差が生じうる。
 位置・回転・スケール・親・エイム・注視の各制約を同じ Prefab 内の Transform を参照する形で出力する。
-外部マテリアル、UV の回転・せん断、アニメーション、静的フラグは未対応。
+外部マテリアル、UV の回転・せん断、`SceneDocument.Animations`、静的フラグは未対応。
 Avatar を含む場合は下記の Local Test 用 Writer を使う。
 
 ## 開発順と受け入れテスト（計画）
@@ -1621,22 +1622,30 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 
 [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs) は SDK の公開コールバック
 `IVRCSDKPreprocessAvatarCallback` でビルド対象の GameObject を取り込む。
-`BuildAndTest` 成功後に `pending.ulac` を `built.ulac` に改名する。生成された .vrca は読み込まない。
+`BuildAndTest` 成功後、音声データの読み込みを待って `pending.ulac` を書き、`built.ulac` に改名する。
+SDK が生成した .vrca は読み込まない。
 
 #### SDK プロジェクトの準備
 
 権限のあるアセットの作業用コピーに SDK と Unilacrum の Unity ラッパーを導入する。
-`Assets/Editor` に次の 4 ファイルを配置する。
+`Assets/Editor` に次のファイルを配置する。
 
 - [SerializedObjectCapture.cs](editor/SerializedObjectCapture.cs)
 - [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs)
 - [LocalShaderCapture.cs](checks/LocalAvatar/LocalShaderCapture.cs)
 - [AvatarDynamicsCapture.cs](checks/LocalAvatar/AvatarDynamicsCapture.cs)
+- [AvatarAudioCapture.cs](checks/LocalAvatar/AvatarAudioCapture.cs)
+- [AvatarPlaybackCapture.cs](checks/LocalAvatar/AvatarPlaybackCapture.cs)
+- [AvatarControllerCapture.cs](checks/LocalAvatar/AvatarControllerCapture.cs)
+- [AvatarAnimationCapture.cs](checks/LocalAvatar/AvatarAnimationCapture.cs)
 
 パーティクルを含む場合は [AvatarParticles.shader](checks/LocalAvatar/AvatarParticles.shader) を
 `Assets/AvatarParticles.shader` に配置する。検証には Unity 6000.0.67f1 と VRChat SDK
 3.11.0-beta.3 を使用した。古い `.ulac` に存在しないコンポーネントを追加するには、
 上記ファイルの更新後に SDK のビルドからやり直す。
+前処理でレイヤーやマテリアルを生成するパッケージも作業用コピーに導入する。
+`ULAC_MISSING_SCRIPTS` が出た場合は、元のシーンに未解決のコンポーネントがある。
+SDK ビルドが成功しても、そのコンポーネントが生成するはずのアニメーションは含まれないことがある。
 
 **lilToon を使う場合**は、作業用コピーに手元の lilToon を導入し、Unity 起動時に
 `ULAC_SHADER_PROFILE=lilToon` を指定する。次は Linux での実行例。
@@ -1677,7 +1686,36 @@ Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
 ビルド済みの Generic / Humanoid Avatar、視点、口形と自動歩行の設定を保存する。
 画像は長辺を最大 1024 ピクセルに縮小する。読み取り可能な小さい RGBA32 画像以外は
 取り込みに描画デバイスが必要。PipelineManager からは型情報だけを記録する。
-カスタムのアニメーションコントローラーや公開用の ID は含めず、Humanoid は SDK の標準レイヤーを使う。
+公開用の ID は保存しない。
+
+#### Playable Layers と表情メニュー
+
+SDK の前処理後に Animator と VRCAvatarDescriptor が参照するコントローラーを取得する。
+Humanoid の Base、Additive、Gesture、Action、FX と、Sitting、T-Pose、IK Pose について、
+既定指定かカスタム指定かを保ち、コントローラーと AvatarMask の参照を保存する。
+カスタム指定がない場合は従来どおり SDK の既定レイヤーを使う。
+
+- AnimatorController のパラメーターと初期値、レイヤー、入れ子のステートマシン、遷移条件、
+  Any State、Entry、Exit、1D・2D・Direct の Blend Tree、モーション時間のパラメーターに対応する。
+- AnimationClip は Humanoid の筋肉、Transform、表示切り替え、表情、マテリアルの数値、
+  音量、PhysBone やパーティクルの設定などを数値カーブで保持する。
+  重み付き接線のあるカーブは Unity でクリップのフレームレートに合わせて再サンプリングする。
+- Renderer のマテリアルスロットを切り替えるキーは時刻と参照先を保持する。
+  初期状態では使わないマテリアルと画像も収録し、同じマテリアルを複数のキーで共有できる。
+- 表情メニュー、サブメニュー、アイコン、Expression Parameters と、
+  トラッキング・レイヤーの制御、Parameter Driver、Temporary Pose Space を保持する。
+
+同期レイヤー、AnimatorOverrideController、Legacy、アニメーションイベント、別クリップを使う加算参照姿勢、
+マテリアル以外のオブジェクト切り替え、任意の StateMachineBehaviour には対応していない。
+
+#### 音声
+
+AudioSource の音源、音量、ピッチ、ループ、自動再生、距離減衰カーブと
+VRCSpatialAudioSource のゲイン、距離、半径などを取得する。
+取り込み時の AudioClip は `Decompress On Load` のモノラルまたはステレオを使う。
+バックグラウンド読み込みにも対応する。読み込めたサンプルを PCM16 に変換し、
+複数の AudioSource が同じクリップを参照する場合は一度だけ収録する。
+圧縮データのままの取り込み、Streaming、Ambisonic、AudioMixerGroup への接続には対応していない。
 
 #### SDK ビルド中に取得するコンポーネントと参照
 
@@ -1699,8 +1737,6 @@ Unity の制約がすでに VRC 形式に変換されていれば、変換後の
 
 参照先は同じアバター内の対応オブジェクトと収録したリソースに限る。
 Sprite、ライト、Force Field など未対応の参照を含む場合はエラーになる。
-AudioSource、独自の FX コントローラーやメニューはこの経路では生成しない。
-起動後のアニメーションで有効化する仕掛けは保存時の状態で始まる。
 
 #### Unity Editor を起動せずに再ビルドする
 
@@ -1711,8 +1747,10 @@ bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/lo
 この工程は .NET だけで実行できる。Win64 向けに新しい識別子で圧縮し、成功時のみ
 `UnilacrumAvatarDirect.vrca` を置き換える。上記のリンクを設定した場合は SDK Test Avatars
 から `UnilacrumAvatarDirect` を選ぶ。非公開データを含む .ulac と .vrca は共有・コミットしない。
-Writer は出力したコンポーネント数を型ごとに表示する。Local Test ではクライアントログの
-`CacheComponents: ParticleSystems` の数を Writer の出力と照合し、動いたときの揺れと粒子表示を確認する。
+Writer はコンポーネント数のほか、レイヤー、状態、クリップ、数値カーブ、
+マテリアル切り替えのカーブとキー、メニュー、音源などの件数を表示する。
+Local Test ではログの `CacheComponents` の ParticleSystems と AudioSources を照合する。
+さらに、歩行、表情メニュー、ギミックの音、AFK への移行と解除での見た目を実機で確認する。
 
 自作の Humanoid でこの経路を検査するには次を実行する。
 
@@ -1724,7 +1762,12 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 
 一時プロジェクトに骨格とスキン付き三角形を作成し、SDK ビルド、.ulac への保存、
 独自 Writer での出力まで実行する。その場で作った独自出力だけを Unity Editor の公開 API で開き、
-ボーン、視点、口形、既定レイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
+ボーン、視点、口形、既定とカスタムのレイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
+`HUMANOID_MOTION_OK` は元のコントローラーと独自出力に同じ入力を与え、遷移先、位置と腕の角度を比較した結果。
+`HUMANOID_EXPRESSIONS_OK` はサブメニュー、アイコンとパラメーターを検査した結果。
+`HUMANOID_PLAYBACK_OK` は FX の状態とモーション時間に応じた表示、表情、音量、PhysBone と放出の変化、
+`HUMANOID_MATERIAL_SWAP_OK` は 2 スロットのマテリアル切り替えと復帰を確認した結果。
+`HUMANOID_AUDIO_OK` は自作のモノラルとステレオの全サンプル、共有参照、距離減衰と空間音響設定を確認した結果。
 `HUMANOID_DYNAMICS_OK` は同じ GameObject 上の 2 個の Collider、PhysBone とそのネットワーク ID、
 非アクティブな受信側を含む Contact、HeadChop と頭部のコライダー設定、
 VRC の全 6 制約と 17 番目のソースまでを確認した結果。
