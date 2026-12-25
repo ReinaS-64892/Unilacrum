@@ -70,6 +70,8 @@ public static class ControllerSample
             station.stationExitPlayerLocation = new GameObject("Exit").transform;
             station.stationEnterPlayerLocation.SetParent(station.transform, false);
             station.stationExitPlayerLocation.SetParent(station.transform, false);
+            station.stationEnterPlayerLocation.localPosition = Vector3.up * .5f;
+            station.stationExitPlayerLocation.localPosition = Vector3.forward * .75f;
             station.seated = true;
             station.canUseStationFromStation = i == 1;
             station.animatorController = seat;
@@ -136,10 +138,12 @@ public static class ControllerSample
             stations[0].animatorController != stations[1].animatorController ||
             stations[0].animatorController.animationClips.Single().name != "Stride0" ||
             stations[0].canUseStationFromStation || !stations[1].canUseStationFromStation ||
-            stations.Any(s => !s.seated || s.stationEnterPlayerLocation != s.transform.Find("Enter") ||
-                s.stationExitPlayerLocation != s.transform.Find("Exit")))
+            stations.Any(s => !s.seated || !s.stationEnterPlayerLocation || !s.stationExitPlayerLocation ||
+                s.stationEnterPlayerLocation != s.transform.Find("Enter") ||
+                s.stationExitPlayerLocation != s.transform.Find("Exit") ||
+                s.stationEnterPlayerLocation.localPosition != Vector3.up * .5f ||
+                s.stationExitPlayerLocation.localPosition != Vector3.forward * .75f))
             throw new InvalidDataException("Incorrect station locations, options or shared controller.");
-        Debug.Log("HUMANOID_STATIONS_OK");
         var descriptor = root.GetComponent<VRCAvatarDescriptor>();
         var layer = descriptor.baseAnimationLayers[0];
         var mask = layer.mask;
@@ -203,6 +207,13 @@ public static class ControllerSample
             Compare("Walk", .75f, 0, 0, true);
             Compare("Mix", .25f, .75f, 2);
             Debug.Log("HUMANOID_MOTION_OK");
+
+            var seated = Start(root, stations[0].animatorController);
+            seated.Update(.5f);
+            var marker = root.transform.Find("Marker").localPosition;
+            if (!(Vector3.Distance(marker, new Vector3(.25f, 0, .25f)) < .001f))
+                throw new InvalidDataException($"Unexpected station motion at half a second: {marker:F5}.");
+            Debug.Log("HUMANOID_STATIONS_OK");
         }
         finally { Object.DestroyImmediate(reference); }
     }

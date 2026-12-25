@@ -1799,7 +1799,8 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 VRC の全 6 制約と 17 番目のソースまでを確認した結果。
 `HUMANOID_ANCHORS_OK` はアバター外で共有する ParentConstraint の参照先と位置、
 `HUMANOID_PHYSICS_OK` は SpringJoint の接続先、ばね、破断条件と BoxCollider、
-`HUMANOID_STATIONS_OK` は 2 個の Station の乗降位置と共有コントローラーを確認した結果。
+`HUMANOID_STATIONS_OK` は 2 個の Station の乗降位置と共有コントローラーを検査し、
+着席用アニメーションを 0.5 秒再生して座標を確認した結果。
 `HUMANOID_MONITOR_OK` は Camera、Light、Cookie と RenderTexture の設定を検査する。
 `--shaders` ではカメラの出力先とマテリアルの入力が同じ RenderTexture を参照することも検査する。
 `HUMANOID_PARTICLES_OK` はスキンを放出元にした粒子を 0.5 秒シミュレートし、
