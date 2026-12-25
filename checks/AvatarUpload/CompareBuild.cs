@@ -29,6 +29,8 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         public string bundleName, container, rootName;
         public string[] rootComponents, componentCounts, pipeline, descriptor, layers, network;
         [NonSerialized] public string[] hierarchy;
+        [NonSerialized] public ScriptFields fields;
+        public int scriptProperties;
         public int transforms, missing, renderers, vertices, blendShapes, materialSlots, materials,
             shaders, cookieTextures, clips, channels, audioFrames, cameras, renderTextures, lights, joints,
             externalRoots, externalTransforms, menuControls, expressionParameters;
@@ -43,6 +45,8 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
             "Packages/com.vrchat.avatars/package.json").version;
         public Observation input, processed, sdkBundle, writerBundle;
         public string[] sdkOnlyHierarchy, writerOnlyHierarchy;
+        public string[] sdkChangesAfterPreprocess, writerChangesAfterPreprocess, differentScriptProperties;
+        public string[] pipelineOnOriginalAfterBuild;
     }
 
     static Comparison current;
@@ -110,9 +114,11 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                 Enumerable.Range(0, c.sourceCount).Select(i => c.GetSource(i).sourceTransform))
             .Where(t => t && !t.IsChildOf(root.transform)).Select(t => t.root).Distinct().ToArray();
         var particles = all.OfType<ParticleSystemRenderer>().SingleOrDefault(r => r.renderMode == ParticleSystemRenderMode.Mesh);
+        var properties = new ScriptFields(root);
         return new Observation
         {
             stage = stage, rootName = root.name,
+            fields = properties, scriptProperties = properties.Count,
             hierarchy = transforms.Select(t => AnimationUtility.CalculateTransformPath(t, root.transform) +
                 " " + string.Join(",", t.GetComponents<Component>().Select(c => c ? c.GetType().FullName : "missing")))
                 .ToArray(),
@@ -123,7 +129,7 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                 .OrderBy(n => n, StringComparer.Ordinal).ToArray(),
             pipeline = Fields(root.GetComponent<PipelineManager>(), "blueprintId", "assetBundleUnityVersion",
                 "contentType", "fallbackStatus", "launchedFromSDKPipeline", "completedSDKPipeline"),
-            descriptor = Fields(descriptor, "unityVersion", "sdkVersion", "networkIDs", "baseAnimationLayers",
+            descriptor = Fields(descriptor, "unityVersion", "sdkVersion", "networkIDs", "animationHashSet", "baseAnimationLayers",
                 "specialAnimationLayers", "customExpressions", "customizeAnimationLayers", "enableEyeLook",
                 "autoFootsteps", "autoLocomotion", "enableFaceTracking"),
             network = Network(descriptor),
@@ -218,6 +224,8 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                     Path.GetFullPath(built) == Path.GetFullPath(file.BundlePath))
                     throw new InvalidDataException("Missing distinct build results.");
                 file.Check(id);
+                comparison.pipelineOnOriginalAfterBuild = Fields(root.GetComponent<PipelineManager>(),
+                    "assetBundleUnityVersion", "fallbackStatus");
                 File.Copy(Path.Combine(Path.GetDirectoryName(file.BundlePath), "capture.ulac"), sample + ".ulac");
                 comparison.sdkBundle = await CheckLoad(built, "sdk");
                 comparison.writerBundle = await CheckLoad(file.BundlePath, "writer");
@@ -233,10 +241,15 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         var writer = comparison.writerBundle;
         comparison.sdkOnlyHierarchy = sdk.hierarchy.Except(writer.hierarchy).ToArray();
         comparison.writerOnlyHierarchy = writer.hierarchy.Except(sdk.hierarchy).ToArray();
+        comparison.sdkChangesAfterPreprocess = comparison.processed.fields.Differences(sdk.fields);
+        comparison.writerChangesAfterPreprocess = comparison.processed.fields.Differences(writer.fields);
+        comparison.differentScriptProperties = sdk.fields.Differences(writer.fields);
         File.WriteAllText(sample + ".json", JsonUtility.ToJson(comparison, true));
         if (!sdk.componentCounts.SequenceEqual(writer.componentCounts) ||
             comparison.sdkOnlyHierarchy.Length != 0 || comparison.writerOnlyHierarchy.Length != 0)
             throw new InvalidDataException($"Component hierarchy differs. See {sample}.json.");
+        if (comparison.differentScriptProperties.Length != 0)
+            throw new InvalidDataException($"Serialized script fields differ. See {sample}.json.");
         foreach (var item in new[] { sdk, writer })
             if (!item.human || !item.valid || item.missing != 0 || !item.visemeMesh || item.cameraTarget != comparison.input.cameraTarget)
                 throw new InvalidDataException($"Invalid {item.stage} avatar. See {sample}.json.");

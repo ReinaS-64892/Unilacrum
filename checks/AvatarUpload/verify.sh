@@ -32,7 +32,7 @@ else
     ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 fi
 mkdir -p "$project/Assets/Editor/Upload"
-cp checks/AvatarUpload/{UploadSmoke.cs,CompareBuild.cs,Test.asmref} "$project/Assets/Editor/Upload/"
+cp checks/AvatarUpload/{UploadSmoke.cs,CompareBuild.cs,ScriptFields.cs,Test.asmref} "$project/Assets/Editor/Upload/"
 cp checks/LocalAvatar/{AvatarDiffuse,AvatarLayers}.shader "$project/Assets/"
 cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/"
 import_local_avatar_sdk
@@ -42,6 +42,7 @@ if [[ ${1:-} == --compare ]]; then
     for sample in basic full; do
         export ULAC_COMPARE_AVATAR="$sample"
         run_local_avatar_editor -logFile "$project/$sample.log" -executeMethod UploadSmoke.Run
+        grep "^ULAC_SCRIPT_REFRESH" "$project/$sample.log"
         grep "^ULAC_AVATAR_COMPARE_OK $sample" "$project/$sample.log"
         echo "Comparison: $project/$sample.json"
         python3 - "$project/$sample.json" <<'PY'
@@ -63,6 +64,9 @@ def values(stage):
     return fields
 
 sdk, writer = values("sdkBundle"), values("writerBundle")
+print(f"  Script properties compared: {sdk['scriptProperties']}")
+for field in ("sdkChangesAfterPreprocess", "writerChangesAfterPreprocess", "differentScriptProperties"):
+    print(f"  {field}  {len(report[field])}")
 for key, value in sdk.items():
     if value != writer[key]:
         print(f"  {key}  SDK={value!r}  Writer={writer[key]!r}")

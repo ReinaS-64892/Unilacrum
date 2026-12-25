@@ -14,6 +14,7 @@ namespace Unilacrum.AssetBundle
     {
         internal const int Align = 0x4000, Variable = 0x8000;
         readonly List<Action<BinaryWriter>> rows = new();
+        internal int NodeCount => rows.Count;
         readonly Dictionary<string, int> offsets = new();
         readonly List<byte> strings = new();
         readonly IHash structure = HashFactory.Crypto.CreateMD4();
@@ -232,7 +233,7 @@ namespace Unilacrum.AssetBundle
 
         public void Write(BinaryWriter writer)
         {
-            writer.Write(rows.Count);
+            writer.Write(NodeCount);
             writer.Write(strings.Count);
             foreach (var row in rows) row(writer);
             writer.Write(strings.ToArray());

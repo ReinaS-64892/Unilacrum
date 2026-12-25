@@ -19,6 +19,22 @@ public class AvatarSerializationTests
     }
 
     [Fact]
+    public void DescribesNestedScriptLayoutsEvenForDefaultsAndEmptyCollections()
+    {
+        var descriptor = ComponentLayout.DescriptorFields().ToArray();
+        var pipeline = ComponentLayout.PipelineFields().ToArray();
+        var bone = ComponentLayout.For(new ObjectSnapshot("AvatarComponent.0", "VRCPhysBone",
+            [F.Scalar("foldout_transforms", "bool", false)],
+            "VRC.SDK3.Dynamics.PhysBone.Components", "VRC.SDK3.Dynamics.PhysBone.dll"));
+        Assert.Equal(49, descriptor.Length);
+        Assert.Equal(6, pipeline.Length);
+        Assert.Equal(60, bone.Fields.Length);
+        Assert.Equal(642, TypeTree.Create(114, rootFields: descriptor).NodeCount);
+        Assert.Equal(24, TypeTree.Create(114, rootFields: pipeline).NodeCount);
+        Assert.Equal(312, TypeTree.Create(114, bone).NodeCount);
+    }
+
+    [Fact]
     public void PreservesVersionFieldsAndDisabledSettingsInPlayerOrder()
     {
         var scene = new SceneDocument();
