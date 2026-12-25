@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using Unilacrum;
+using Unilacrum.Editor;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Dynamics.Constraint.Components;
+using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
+using Object = UnityEngine.Object;
+
+// Installed next to CaptureAvatar in a disposable SDK project.
+public static class AvatarDynamicsCapture
+{
+    static bool Supported(Component c) => c is
+        VRCPhysBone or VRCPhysBoneCollider or VRCContactSender or VRCContactReceiver or VRCHeadChop or
+        VRCPositionConstraint or VRCRotationConstraint or VRCScaleConstraint or VRCParentConstraint or
+        VRCAimConstraint or VRCLookAtConstraint;
+
+    static bool Include(string name) =>
+        name is not ("m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
+            "m_PrefabAsset" or "m_GameObject" or "m_EditorHideFlags" or "m_Script" or "m_Name" or
+            "m_EditorClassIdentifier" or "showGizmos" or "boneOpacity" or "limitOpacity") &&
+        !name.StartsWith("foldout_", StringComparison.Ordinal);
+
+    public static void Capture(SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes)
+    {
+        // Register all components before capturing any references. Bones and
+        // colliders may refer to each other or share the same GameObject.
+        var components = root.GetComponentsInChildren<Component>(true).Where(Supported).ToArray();
+        var ids = components.Select((c, i) => (c, key: "AvatarComponent." + i)).ToDictionary(x => x.c, x => x.key);
+        var owners = doc.Nodes.ToDictionary(n => n.Id);
+
+        string Resolve(Object target)
+        {
+            if (target is Component c && ids.TryGetValue(c, out string key)) return key;
+            var transform = target switch {
+                GameObject obj => obj.transform, Transform t => t, Renderer r => r.transform, _ => null
+            };
+            return transform && nodes.TryGetValue(transform, out string id) ? id : null;
+        }
+
+        foreach (var c in components)
+            owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Resolve));
+        foreach (var group in components.GroupBy(c => c.GetType().Name))
+            Debug.Log($"ULAC_COMPONENT {group.Key} count={group.Count()}");
+    }
+}

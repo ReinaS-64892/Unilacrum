@@ -66,6 +66,10 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
         BundleTarget.StandaloneWindows64, BundleCompression.Lz4HC, profile);
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);
+    var components = scene.Nodes.SelectMany(n => n.Snapshots.Values)
+        .Where(s => s.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)).GroupBy(s => s.TypeName);
+    foreach (var group in components.OrderBy(g => g.Key, StringComparer.Ordinal))
+        Console.WriteLine($"{group.Key}={group.Count()}");
     Console.WriteLine($"Humanoid={root.HumanoidAvatar != null} Nodes={scene.Nodes.Count} Meshes={scene.Meshes.Count} " +
         $"Materials={scene.Materials.Count} Textures={scene.Textures.Count} Bytes={result.Length}");
 }

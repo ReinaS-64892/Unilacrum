@@ -136,6 +136,7 @@ public static class HumanoidSample
         descriptor.VisemeSkinnedMesh = skin;
         descriptor.VisemeBlendShapes = Enumerable.Repeat(ShapeName, VisemeCount).ToArray();
 
+        DynamicsSample.Create(root.transform, head, skin);
         AssetDatabase.SaveAssets();
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
             throw new IOException("Cannot save the Humanoid sample scene.");

@@ -148,8 +148,10 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             owner.AddSnapshot(SerializedObjectCapture.Capture(avatar, "AvatarDescriptor",
                 n => n is "ViewPosition" or "lipSync" or "VisemeSkinnedMesh" or "VisemeBlendShapes"
                     or "MouthOpenBlendShapeName" or "lipSyncJawBone" or "lipSyncJawClosed" or "lipSyncJawOpen"
-                    or "autoFootsteps" or "autoLocomotion",
-                obj => obj is Component c && map.TryGetValue(c.transform, out var key) ? key : null));
+                    or "autoFootsteps" or "autoLocomotion" or "networkIDs" ||
+                    n.StartsWith("collider_", StringComparison.Ordinal),
+                obj => obj is GameObject go ? map[go.transform] :
+                    obj is Component c && map.TryGetValue(c.transform, out var key) ? key : null));
             // Include the component identity but never copy a publishable blueprint ID.
             owner.AddSnapshot(SerializedObjectCapture.Capture(manager, "PipelineManager", _ => false));
             var meshes = new Dictionary<Mesh, string>();
@@ -216,6 +218,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
                 count++;
             }
+            AvatarDynamicsCapture.Capture(doc, root, map);
             Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
             if (count == 0) throw new InvalidDataException("No geometry.");
             using var file = File.Open("pending.ulac", FileMode.CreateNew);
