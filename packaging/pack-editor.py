@@ -1,0 +1,38 @@
+"""Export a source-only, relocatable copy of the optional Unity Editor package."""
+from pathlib import Path
+import json
+import os
+import subprocess
+import zipfile
+
+root = Path(__file__).resolve().parents[1]
+package = Path("packages/io.github.reinas-64892.unilacrum.unity")
+metadata = json.loads((root / package / "package.json").read_text())
+output = Path(os.environ.get("UNILACRUM_DIST", root / "dist"))
+output.mkdir(parents=True, exist_ok=True)
+archive = output / f'{metadata["name"]}-{metadata["version"]}.zip'
+
+# Never traverse local Unity projects, caches, build products or SDK packages.
+tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
+files = {}
+if (root / "LICENSE").is_file():
+    files["LICENSE.md"] = Path("LICENSE")
+for name in tracked:
+    path = Path(name)
+    if path.is_relative_to(package) and path.suffix in {".asmdef", ".cs", ".csproj", ".json", ".md", ".meta", ".shader"}:
+        files[path.relative_to(package).as_posix()] = path
+    elif (path.parent.as_posix() in {"src/Unilacrum", "src/Unilacrum.AssetBundle", "unity"}
+          and path.suffix in {".cs", ".csproj"} or name == "editor/SerializedObjectCapture.cs"
+          or name in {"schemas/behaviour.proto", "schemas/scene.proto", "schemas/yaml.proto"}
+          or path.match("checks/LocalAvatar/*Capture.cs")):
+        files["Source~/" + name] = path
+
+with zipfile.ZipFile(archive, "w") as stream:
+    for name, path in sorted(files.items()):
+        source = root / path
+        if source.is_symlink():
+            raise ValueError(f"Expected a source file at {path}")
+        entry = zipfile.ZipInfo(f'{metadata["name"]}/{name}')
+        entry.external_attr = 0o100644 << 16
+        stream.writestr(entry, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+print(archive)

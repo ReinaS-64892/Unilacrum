@@ -1526,6 +1526,24 @@ Avatar を含む場合は下記の Local Test 用 Writer を使う。
 3. **可視化** — 外部で生成した三角形を Unity に表示し、頂点、面の向き、色、共有参照を検証する。
 4. **原本の往復と YAML 変換** — YAML、.mat、.asset、FBX、.meta のバイト一致を確認する。別途、対応する Unity YAML の型ごとに原本なしでの出力と再取り込みを検証する。
 
+## Unity Editor から VRChat PC アバターをビルドして送信する（実験版）
+
+[Unilacrum Unity の導入手順と制限](packages/io.github.reinas-64892.unilacrum.unity/README.md)。
+アバターのルートを Hierarchy で 1 個選び、**Tools → Unilacrum → Build and Upload Selected Avatar...** を開く。
+**ビルドと検査のみ** なら ID の予約や送信をせずに試せる。対象は Unity 6000.0.67f1 の Windows x64。
+
+```bash
+# リポジトリ直下で実行する。旧 bindings パッケージとの二重導入は避ける。
+pkg=io.github.reinas-64892.unilacrum.unity
+ln -s "$PWD/packages/$pkg" "/path/to/UnityProject/Packages/$pkg"
+```
+
+SDK の公開 `Build` で処理したアバターを取り込み、独自 Writer の出力を別の Unity Editor で検査する。
+送信先を確認した後、検査済みのファイルを SDK の公開 API に渡す。初回は事前に非公開 ID を予約する。
+独立したコピーが必要な場合は `python3 packaging/pack-editor.py` でソース入り ZIP を作成する。
+自作 Humanoid を使う `VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh` は
+アカウント操作をテスト用に置き換えるため、実際の予約やアップロードは行わない。
+
 ## VRChat PC アバターの Local Test（実験版）
 
 自作の Generic アバター UnilacrumBeacon は青緑の八面体で、視点はローカル座標 (0, 1.4, 0.2)。

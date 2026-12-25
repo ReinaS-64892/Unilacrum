@@ -67,7 +67,11 @@ Local Test 用には視点とコンポーネント参照に加え、口形の名
 自動歩行の設定を記録する。Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
 カスタム指定のない層は SDK の既定値を使う。
-スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元は対象外。
+スクリプト本体は含めない。任意のスクリプトの復元は対象外。
+Local Test の PipelineManager では Blueprint ID を空にし、テスト用マーカーを出力する。
+[Unity パッケージ](../../packages/io.github.reinas-64892.unilacrum.unity/README.md) の
+`AvatarProfile.ForUpload` は送信先 ID を引数で受け取り、Prefab 名と PipelineManager に反映する。
+こちらにはテスト用マーカーを付けない。送信先 ID はキャプチャしたシーンから取得しない。
 
 [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
 Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。
