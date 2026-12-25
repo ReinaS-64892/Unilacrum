@@ -98,11 +98,15 @@ namespace Unilacrum.VRChat
 
     // Only armed between the SDK's start event for our target and completion of
     // its Build task. Unrelated SDK builds run without any capture or upload.
-    public sealed class AvatarBuildCallback : IVRCSDKPreprocessAvatarCallback
+    public sealed class AvatarBuildCallback : AssetPostprocessor, IVRCSDKPreprocessAvatarCallback
     {
         public int callbackOrder => int.MaxValue;
         static Func<GameObject, bool> active;
+        static IAvatarCapture processed;
         public bool OnPreprocessAvatar(GameObject avatar) => active?.Invoke(avatar) ?? true;
+
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] from) =>
+            processed?.OnAssetsImported(imported);
 
         internal static async Task Build(IVRCSdkAvatarBuilderApi sdk, GameObject target, string blueprint, IAvatarCapture capture)
         {
@@ -117,11 +121,13 @@ namespace Unilacrum.VRChat
                         throw new InvalidDataException("Unexpected SDK build target or duplicate avatar callback.");
                     capture.Capture(clone);
                     captured = true;
+                    processed = capture;
                     return true;
                 }
                 catch (Exception e)
                 {
                     failure = e;
+                    processed = null;
                     return false;
                 }
             }
@@ -131,6 +137,7 @@ namespace Unilacrum.VRChat
                 {
                     failure = new InvalidOperationException("Unexpected SDK build during avatar capture.");
                     active = null;
+                    processed = null;
                     return;
                 }
                 started = true;
@@ -152,6 +159,7 @@ namespace Unilacrum.VRChat
             finally
             {
                 active = null;
+                processed = null;
                 sdk.OnSdkBuildStart -= Start;
             }
         }

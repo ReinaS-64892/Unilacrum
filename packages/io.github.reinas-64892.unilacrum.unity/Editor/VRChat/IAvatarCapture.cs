@@ -9,6 +9,7 @@ namespace Unilacrum.VRChat
     public interface IAvatarCapture
     {
         void Capture(GameObject processedAvatar);
+        void OnAssetsImported(string[] paths);
         Task Save(string destination);
     }
 }

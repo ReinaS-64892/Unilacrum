@@ -9,12 +9,56 @@ using Unilacrum.Unity;
 using Unilacrum.Editor;
 using VRC.SDK3.Avatars.Components;
 using N = System.Numerics;
+using Object = UnityEngine.Object;
 
 // One processed SDK clone per capture. Finalize only after the SDK build succeeds.
 public sealed class AvatarCapture
 {
     SceneDocument captured;
     AvatarAudioCapture audio;
+    GameObject processed;
+    readonly List<Action> refresh = new List<Action>();
+    readonly List<Action> attach = new List<Action>();
+    Exception refreshError;
+    bool refreshed;
+
+    // Register dependencies while preprocessing. At prefab import we can
+    // re-read the same live scripts without importing assets or traversing
+    // other objects. Fail on an unregistered reference instead of losing it.
+    internal void Script(SceneNode owner, MonoBehaviour source, string key,
+        Func<Object, string> referenceKey = null, Func<string, bool> include = null)
+    {
+        var references = new Dictionary<Object, string>();
+        string Register(Object target) => references[target] = referenceKey?.Invoke(target);
+        string Resolve(Object target) => references.TryGetValue(target, out var id) ? id : null;
+        var snapshot = SerializedObjectCapture.CaptureScript(source, key, Register, include);
+        refresh.Add(() => snapshot = SerializedObjectCapture.CaptureScript(source, key, Resolve, include));
+        attach.Add(() => owner.AddSnapshot(snapshot));
+    }
+
+    // Preserve relative component order even when script data is refreshed.
+    internal void Native(SceneNode owner, ObjectSnapshot snapshot) => attach.Add(() => owner.AddSnapshot(snapshot));
+
+    public void OnAssetsImported(string[] paths)
+    {
+        // The SDK assigns animation hashes, constraint execution groups and
+        // fallback status after the last preprocess callback. Only use the
+        // import as a timing signal, never as an asset source.
+        if (!processed || refreshError != null ||
+            !paths.Any(path => path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))) return;
+        try
+        {
+            foreach (var update in refresh) update();
+            refreshed = true;
+            Detail($"ULAC_SCRIPT_REFRESH scripts={refresh.Count}");
+        }
+        catch (Exception e)
+        {
+            // An asset import callback cannot cancel the SDK build. Refuse to
+            // write a partially refreshed package after the build returns.
+            refreshError = e;
+        }
+    }
 
     // The batch fixtures use detailed counts. In an interactive Editor a
     // single build can otherwise add hundreds of Console entries.
@@ -92,8 +136,7 @@ public sealed class AvatarCapture
             owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
         }
         // Only the publishing workflow supplies an upload destination.
-        owner.AddSnapshot(SerializedObjectCapture.CaptureScript(manager, "PipelineManager",
-            include: name => name != "blueprintId"));
+        Script(owner, manager, "PipelineManager", include: name => name != "blueprintId");
         var meshes = new Dictionary<Mesh, string>();
         var materials = new Dictionary<Material, string>();
         var images = new Dictionary<Texture, string>();
@@ -177,17 +220,24 @@ public sealed class AvatarCapture
             if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
             count++;
         }
-        var controllerId = AvatarPlaybackCapture.Capture(owner, animator, avatar, map, ImageId, m => MaterialId(m));
-        AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
+        var controllerId = AvatarPlaybackCapture.Capture(this, owner, animator, avatar, map, ImageId, m => MaterialId(m));
+        AvatarDynamicsCapture.Capture(this, doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
             controllerId, TargetId);
         Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
         if (count == 0) throw new InvalidDataException("No geometry.");
         captured = doc;
+        processed = root;
     }
 
     public async Task Save(string path)
     {
         if (captured == null) throw new InvalidDataException("Build callback missing.");
+        processed = null;
+        if (refreshError != null) throw new InvalidDataException("Failed to refresh serialized avatar fields.", refreshError);
+        if (!refreshed) Debug.LogWarning("No prefab import during avatar capture. Using the preprocess script fields.");
+        foreach (var add in attach) add();
+        attach.Clear();
+        refresh.Clear();
         await audio.Save(captured.Roots.Single());
         using var file = File.Open(path, FileMode.CreateNew, FileAccess.Write);
         ScenePackage.Write(file, captured, ScenePackage.AvatarSceneLimit);

@@ -22,8 +22,6 @@ else
 fi
 
 import_local_avatar_sdk
-run_local_avatar_editor -logFile "$project/fields.log" -quit -executeMethod SerializedFieldSample.Verify
-grep -F 'ULAC_PRIVATE_FIELDS_OK' "$project/fields.log"
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
 test -s "$project/Assets/Humanoid.unity"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
@@ -34,6 +32,10 @@ fi
 run_local_avatar_editor -logFile "$project/capture.log" -executeMethod CaptureAvatar.Run
 test -s "$project/built.ulac"
 grep -F 'ULAC_CAPTURE_OK' "$project/capture.log"
+grep -F 'ULAC_SCRIPT_REFRESH' "$project/capture.log"
+run_local_avatar_editor -logFile "$project/fields.log" -quit -executeMethod SerializedFieldSample.VerifyAvatar
+grep -F 'ULAC_PRIVATE_FIELDS_OK' "$project/fields.log"
+grep -F 'ULAC_SCRIPT_FIELDS_OK' "$project/fields.log"
 
 # Only verify the self-authored sample produced by this invocation.
 bash checks/LocalAvatar/write-avatar.sh "$project/built.ulac" "$project"

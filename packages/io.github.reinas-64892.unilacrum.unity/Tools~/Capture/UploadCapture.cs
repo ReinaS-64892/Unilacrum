@@ -10,6 +10,8 @@ namespace Unilacrum.VRChat
         public void Capture(GameObject processedAvatar) => capture.Capture(processedAvatar, "project",
             "Packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader");
 
+        public void OnAssetsImported(string[] paths) => capture.OnAssetsImported(paths);
+
         public Task Save(string destination) => capture.Save(destination);
     }
 }

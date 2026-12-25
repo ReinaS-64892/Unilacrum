@@ -31,7 +31,7 @@ public static class AvatarDynamicsCapture
             "m_AutoUVMaxDistance" or "m_AutoUVMaxAngle" or "m_LightmapParameters" or "m_IsLocked" or
             "m_FOVAxisMode" or "m_ShadowRadius" or "m_ShadowAngle");
 
-    public static void Capture(SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes,
+    public static void Capture(AvatarCapture build, SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes,
         Func<Material, string> materialId, Func<Mesh, string> meshId, Func<Texture2D, string> textureId,
         Func<AudioClip, string> audioId, Func<RuntimeAnimatorController, string> controllerId,
         Func<RenderTexture, string> targetId)
@@ -86,9 +86,9 @@ public static class AvatarDynamicsCapture
                     return Anchor(source);
                 return Resolve(target);
             }
-            owners[nodes[c.transform]].AddSnapshot(c is MonoBehaviour
-                ? SerializedObjectCapture.CaptureScript(c, ids[c], Reference)
-                : SerializedObjectCapture.Capture(c, ids[c], IncludeNative, Reference));
+            var owner = owners[nodes[c.transform]];
+            if (c is MonoBehaviour script) build.Script(owner, script, ids[c], Reference);
+            else build.Native(owner, SerializedObjectCapture.Capture(c, ids[c], IncludeNative, Reference));
         }
         foreach (var group in components.GroupBy(c => c.GetType().Name))
             AvatarCapture.Detail($"ULAC_COMPONENT {group.Key} count={group.Count()}");

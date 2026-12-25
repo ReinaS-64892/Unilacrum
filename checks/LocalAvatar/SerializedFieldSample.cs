@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Unilacrum;
 using Unilacrum.Editor;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 public abstract class SerializedFieldBase : ScriptableObject
@@ -65,5 +68,43 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             DestroyImmediate(go);
             DestroyImmediate(source);
         }
+    }
+
+    // A missing default-valued field may appear unchanged when the Editor
+    // loads an old layout. Compare the actual .ulac declarations separately.
+    public static void VerifyAvatar()
+    {
+        Verify();
+        using var file = File.OpenRead("built.ulac");
+        var doc = ScenePackage.Read(file, ScenePackage.AvatarSceneLimit);
+        var snapshots = doc.Nodes.SelectMany(n => n.Snapshots.Values).ToArray();
+        var scene = EditorSceneManager.OpenScene(HumanoidSample.ScenePath);
+        var scripts = scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<MonoBehaviour>(true));
+        int count = 0, fields = 0;
+        foreach (var group in scripts.GroupBy(script => script.GetType()))
+        {
+            var expected = new List<(string, string)>();
+            var sample = group.First();
+            using var properties = new SerializedObject(sample);
+            using var p = properties.GetIterator();
+            for (bool first = true; p.Next(first); first = false)
+            {
+                if (p.name is "m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
+                    "m_PrefabAsset" or "m_GameObject" or "m_EditorHideFlags" or "m_Script" or "m_Name" or
+                    "m_EditorClassIdentifier") continue;
+                if (sample is VRC.Core.PipelineManager && p.name == "blueprintId") continue;
+                expected.Add((p.name, p.type));
+            }
+            var actual = snapshots.Where(s => s.TypeName == group.Key.Name && s.TypeNamespace == group.Key.Namespace &&
+                s.AssemblyName == group.Key.Assembly.GetName().Name + ".dll").ToArray();
+            if (actual.Length != group.Count() ||
+                actual.Any(s => !expected.SequenceEqual(s.Fields.Select(f => (f.Name, f.TypeName)))))
+                throw new InvalidDataException("Different script fields in .ulac for " + group.Key.Name);
+            count += actual.Length;
+            fields += expected.Count * actual.Length;
+        }
+        if (count == 0 || doc.Roots.Single().Snapshots["AvatarDescriptor"]["animationHashSet"].Children.Count == 0)
+            throw new InvalidDataException("Missing final script fields.");
+        Debug.Log($"ULAC_SCRIPT_FIELDS_OK scripts={count} fields={fields}");
     }
 }

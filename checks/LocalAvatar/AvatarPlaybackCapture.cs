@@ -34,8 +34,9 @@ public sealed partial class AvatarPlaybackCapture
     static F Row(string type, params F[] fields) => F.Group("data", type, fields);
     F Ref(string name, string type, Object obj) => F.Reference(name, "PPtr<" + type + ">", Key(obj));
 
-    public static Func<RuntimeAnimatorController, string> Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
-        IReadOnlyDictionary<Transform, string> nodes, Func<Texture2D, string> texture, Func<Material, string> material)
+    public static Func<RuntimeAnimatorController, string> Capture(AvatarCapture build, SceneNode root, Animator animator,
+        VRCAvatarDescriptor descriptor, IReadOnlyDictionary<Transform, string> nodes,
+        Func<Texture2D, string> texture, Func<Material, string> material)
     {
         var capture = new AvatarPlaybackCapture(root, texture, material);
         string Reference(Object target)
@@ -44,9 +45,9 @@ public sealed partial class AvatarPlaybackCapture
             if (t) return nodes.TryGetValue(t, out var id) ? id : null;
             return capture.Key(target);
         }
-        // Capture the whole descriptor once. Even disabled settings and arrays
+        // Capture the whole descriptor. Even disabled settings and arrays
         // without elements are part of the serialized object.
-        root.AddSnapshot(SerializedObjectCapture.CaptureScript(descriptor, "AvatarDescriptor", Reference));
+        build.Script(root, descriptor, "AvatarDescriptor", Reference);
         // A station can be the only user of a controller, or share one with the avatar.
         foreach (var station in descriptor.GetComponentsInChildren<VRCStation>(true))
             capture.Key(station.animatorController);

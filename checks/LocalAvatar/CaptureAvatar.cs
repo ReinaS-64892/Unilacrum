@@ -9,10 +9,13 @@ using VRC.SDK3A.Editor;
 using VRC.SDKBase.Editor.BuildPipeline;
 
 // Install in Assets/Editor of a disposable project only.
-public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
+public sealed class CaptureAvatar : AssetPostprocessor, IVRCSDKPreprocessAvatarCallback
 {
     public int callbackOrder => int.MaxValue;
     static AvatarCapture capture;
+
+    static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] from) =>
+        capture?.OnAssetsImported(imported);
 
     const string PendingBuild = "Unilacrum.LocalTest.PendingBuild";
 
