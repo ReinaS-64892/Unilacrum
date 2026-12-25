@@ -27,10 +27,10 @@ public static class VerifyHumanoid
         throw new InvalidDataException("Missing saved material color.");
     }
 
-    internal static (Texture2D Image, Vector2 Scale, Vector2 Offset) ReadTexture(Material material, string property)
+    internal static (Texture Image, Vector2 Scale, Vector2 Offset) ReadTexture(Material material, string property)
     {
         if (material.HasProperty(property))
-            return ((Texture2D)material.GetTexture(property), material.GetTextureScale(property),
+            return (material.GetTexture(property), material.GetTextureScale(property),
                 material.GetTextureOffset(property));
 
         using var saved = new SerializedObject(material);
@@ -44,7 +44,7 @@ public static class VerifyHumanoid
             using var texture = value.FindPropertyRelative("m_Texture");
             using var scale = value.FindPropertyRelative("m_Scale");
             using var offset = value.FindPropertyRelative("m_Offset");
-            return ((Texture2D)texture.objectReferenceValue, scale.vector2Value, offset.vector2Value);
+            return ((Texture)texture.objectReferenceValue, scale.vector2Value, offset.vector2Value);
         }
         throw new InvalidDataException($"Missing saved texture binding {property}.");
     }
@@ -81,6 +81,17 @@ public static class VerifyHumanoid
         using var layer = passes.GetArrayElementAtIndex(1);
         using var shared = passes.GetArrayElementAtIndex(2);
         using var shadow = passes.GetArrayElementAtIndex(3);
+        using var tags = shadow.FindPropertyRelative("m_State.m_Tags.tags");
+        bool caster = false;
+        for (int i = 0; i < tags.arraySize; i++)
+        {
+            using var tag = tags.GetArrayElementAtIndex(i);
+            using var key = tag.FindPropertyRelative("first");
+            using var value = tag.FindPropertyRelative("second");
+            if (key.stringValue.Equals("LightMode", System.StringComparison.OrdinalIgnoreCase) &&
+                value.stringValue.Equals("ShadowCaster", System.StringComparison.OrdinalIgnoreCase)) caster = true;
+        }
+        if (!caster) throw new InvalidDataException("Missing ShadowCaster LightMode.");
         if (shadow.FindPropertyRelative("m_State.m_Name").stringValue != "CAST" ||
             shadow.FindPropertyRelative("m_ProgramMask").intValue != 6)
             throw new InvalidDataException("Missing ShadowCaster programs.");
@@ -122,14 +133,42 @@ public static class VerifyHumanoid
             materials[1].shader.name != (HumanoidSample.UseLayers ? "Unilacrum/AvatarLayers" : "Unilacrum/AvatarDiffuse") ||
             ReadColor(materials[0]) != HumanoidSample.FirstColor || ReadColor(materials[1]) != HumanoidSample.SecondColor)
             throw new InvalidDataException("Incorrect Humanoid shader or material slots.");
-        var (image, scale, offset) = ReadTexture(materials[0], "_MainTex");
-        if (!image || !image.isReadable || image.width != 2 || image.height != 2 ||
+        var (diffuse, scale, offset) = ReadTexture(materials[0], "_MainTex");
+        if (diffuse is not Texture2D image || !image || !image.isReadable || image.width != 2 || image.height != 2 ||
             image.format != TextureFormat.RGBA32 || image.mipmapCount != 1 ||
             image.wrapModeU != TextureWrapMode.Clamp || image.wrapModeV != TextureWrapMode.Repeat ||
             !image.GetPixels32().SequenceEqual(HumanoidSample.Pixels) ||
             scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset)
             throw new InvalidDataException("Incorrect Humanoid texture, sampler, or UV transform.");
         if (HumanoidSample.UseLayers) VerifyLayers(materials[1], image);
+    }
+
+    static void VerifyMonitor(GameObject instance, SkinnedMeshRenderer skin)
+    {
+        var camera = instance.GetComponentsInChildren<Camera>(true).Single();
+        var light = instance.GetComponentsInChildren<Light>(true).Single();
+        if (camera.enabled || camera.gameObject.activeSelf || camera.clearFlags != CameraClearFlags.SolidColor ||
+            camera.backgroundColor != Color.magenta || camera.rect != new Rect(.25f, .125f, .5f, .75f) ||
+            !camera.orthographic || camera.orthographicSize != 1.5f || !Mathf.Approximately(camera.fieldOfView, 42) ||
+            camera.cullingMask != 1 << 9 || camera.allowHDR || camera.depth != -3)
+            throw new InvalidDataException("Incorrect camera projection or render settings.");
+        if (!light.enabled || light.type != LightType.Spot || light.color != Color.cyan ||
+            light.intensity != 2.5f || light.range != 6 || light.spotAngle != 56 || light.innerSpotAngle != 21 ||
+            light.shadows != LightShadows.Hard || light.shadowStrength != .75f || light.cullingMask != 1 << 11 ||
+            light.cookie != ReadTexture(skin.sharedMaterial, "_MainTex").Image)
+            throw new InvalidDataException("Incorrect spot light, shadow or cookie.");
+        var target = camera.targetTexture;
+        if (!target || target.width != 128 || target.height != 64 || target.filterMode != FilterMode.Point ||
+            target.wrapMode != TextureWrapMode.Clamp || !target.useMipMap || target.autoGenerateMips)
+            throw new InvalidDataException("Incorrect camera target or sampler.");
+        if (HumanoidSample.UseLayers)
+        {
+            var binding = ReadTexture(skin.sharedMaterials[1], "_Monitor");
+            if (binding.Image != target || binding.Scale != HumanoidSample.TextureScale ||
+                binding.Offset != HumanoidSample.TextureOffset)
+                throw new InvalidDataException("Camera and material did not share a render target with the expected UVs.");
+        }
+        Debug.Log("HUMANOID_MONITOR_OK");
     }
 
     public static async void Run()
@@ -196,6 +235,7 @@ public static class VerifyHumanoid
                 DynamicsSample.Verify(instance, hips, head);
                 await AudioSample.Verify(instance);
                 var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
+                VerifyMonitor(instance, liveSkin);
                 ParticleSample.Verify(instance, liveSkin);
                 PlaybackSample.Verify(instance);
                 ControllerSample.Verify(instance);

@@ -108,8 +108,41 @@ public static class HumanoidSample
         if (!shader) throw new InvalidDataException("Missing the sample's AvatarLayers shader.");
         var second = new Material(shader) { name = "HumanoidOverlay" };
         second.SetColor("_Color", SecondColor);
+        var monitor = Joint("Monitor", root.transform, 0, 1).gameObject;
+        monitor.SetActive(false);
+        var target = new RenderTexture(128, 64, 24, RenderTextureFormat.ARGB32) {
+            name = "MonitorTarget", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point,
+            useMipMap = true, autoGenerateMips = false
+        };
+        AssetDatabase.CreateAsset(target, "Assets/MonitorTarget.renderTexture");
+        var camera = monitor.AddComponent<Camera>();
+        camera.enabled = false;
+        camera.targetTexture = target;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.magenta;
+        camera.rect = new Rect(.25f, .125f, .5f, .75f);
+        camera.orthographic = true;
+        camera.orthographicSize = 1.5f;
+        camera.fieldOfView = 42;
+        camera.cullingMask = 1 << 9;
+        camera.allowHDR = false;
+        camera.depth = -3;
+        var light = monitor.AddComponent<Light>();
+        light.type = LightType.Spot;
+        light.color = Color.cyan;
+        light.intensity = 2.5f;
+        light.range = 6;
+        light.spotAngle = 56;
+        light.innerSpotAngle = 21;
+        light.shadows = LightShadows.Hard;
+        light.shadowStrength = .75f;
+        light.cullingMask = 1 << 11;
+        light.cookie = texture;
         if (UseLayers)
         {
+            second.SetTexture("_Monitor", target);
+            second.SetTextureScale("_Monitor", TextureScale);
+            second.SetTextureOffset("_Monitor", TextureOffset);
             second.renderQueue = 2505;
             second.SetTexture("_Mask", texture);
             second.SetTextureScale("_Mask", TextureScale);

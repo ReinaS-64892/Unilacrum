@@ -4,6 +4,7 @@ Shader "Unilacrum/AvatarLayers" {
         _Color ("Color", Color) = (1, 1, 1, 1)
         _MainTex ("Diffuse", 2D) = "white" {}
         _Mask ("Mask", 2D) = "white" {}
+        _Monitor ("Monitor", 2D) = "black" {}
         _Gain ("Gain", Range(0, 1)) = 1
         _SrcBlend ("Source", Float) = 1
         _DstBlend ("Destination", Float) = 0
@@ -31,6 +32,9 @@ Shader "Unilacrum/AvatarLayers" {
             float _Gain;
             Texture2D _Mask;
             SamplerState sampler_Mask;
+            Texture2D _Monitor;
+            SamplerState sampler_Monitor;
+            float4 _Monitor_ST;
 
             struct Vertex {
                 float4 position : SV_POSITION;
@@ -50,7 +54,8 @@ Shader "Unilacrum/AvatarLayers" {
             }
 
             float4 Paint(Vertex v) : SV_Target {
-                return lerp(_Color, _Mask.Sample(sampler_Mask, v.uv), _Gain);
+                float2 uv = v.uv * _Monitor_ST.xy + _Monitor_ST.zw;
+                return lerp(_Color, _Mask.Sample(sampler_Mask, v.uv), _Gain) + _Monitor.Sample(sampler_Monitor, uv);
             }
             ENDHLSL
         }

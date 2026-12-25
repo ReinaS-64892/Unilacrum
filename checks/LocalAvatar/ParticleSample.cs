@@ -40,6 +40,8 @@ public static class ParticleSample
             return effect;
         }
         var ps = Effect(root, "Effect");
+        var lights = ps.lights;
+        lights.light = root.Find("Monitor").GetComponent<Light>();
         var main = ps.main;
         main.startLifetime = 2;
         main.startSpeed = new ParticleSystem.MinMaxCurve(.25f, .75f);
@@ -91,6 +93,8 @@ public static class ParticleSample
     public static void Verify(GameObject instance, SkinnedMeshRenderer skin)
     {
         var ps = instance.transform.Find("Effect").GetComponent<ParticleSystem>();
+        if (!ps.lights.light || ps.lights.light != instance.transform.Find("Monitor").GetComponent<Light>())
+            throw new InvalidDataException("Missing particle light reference.");
         var spark = ps.transform.Find("Sparks").GetComponent<ParticleSystem>();
         var renderer = ps.GetComponent<ParticleSystemRenderer>();
         var second = spark.GetComponent<ParticleSystemRenderer>();
