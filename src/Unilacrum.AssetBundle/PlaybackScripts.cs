@@ -27,6 +27,7 @@ namespace Unilacrum.AssetBundle
                     Float("goalWeight"), Float("blendDuration"), String("debugString")),
                 Behaviour("VRCPlayableLayerControl", EnumValue("layer"), Float("goalWeight"), Float("blendDuration"),
                     String("debugString"), Int("outputParamHash")),
+                Behaviour("VRCAnimatorLocomotionControl", Bool("disableLocomotion"), String("debugString")),
                 Behaviour("VRCAnimatorTemporaryPoseSpace", Bool("enterPoseSpace"), Bool("fixedDelay"),
                     Float("delayTime"), String("debugString")),
                 Behaviour("VRCAvatarParameterDriver", List("parameters", Group("data", "Parameter",

@@ -37,6 +37,9 @@ public static class ControllerSample
         machine.AddStateMachineTransition(nested, walk);
         var tracking = pose.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
         tracking.debugString = "Sample tracking";
+        var locomotion = pose.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>();
+        locomotion.disableLocomotion = true;
+        locomotion.debugString = "Sample locomotion";
         var layer = walk.AddStateMachineBehaviour<VRCAnimatorLayerControl>();
         layer.layer = 1;
         layer.blendDuration = .5f;
@@ -141,6 +144,9 @@ public static class ControllerSample
             }
             var expected = Start(reference, AssetDatabase.LoadAssetAtPath<AnimatorController>(Path));
             var actual = Start(root, layer.animatorController);
+            var locomotion = actual.GetBehaviour<VRCAnimatorLocomotionControl>();
+            if (!locomotion || !locomotion.disableLocomotion || locomotion.debugString != "Sample locomotion")
+                throw new InvalidDataException("Missing locomotion control.");
             var layerControl = actual.GetBehaviour<VRCAnimatorLayerControl>();
             if (!layerControl || layerControl.goalWeight != .625f || layerControl.layer != 1 ||
                 actual.GetBehaviour<VRCAnimatorTrackingControl>()?.debugString != "Sample tracking")

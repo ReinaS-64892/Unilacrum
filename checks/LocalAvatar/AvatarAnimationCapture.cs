@@ -99,8 +99,11 @@ public sealed partial class AvatarPlaybackCapture
             if (reference)
             {
                 var pose = AnimationUtility.GetEditorCurve(reference, binding);
-                if (pose == null) throw new InvalidDataException("Missing channel in additive reference clip.");
-                fields.Add(Float("reference", pose.Evaluate(settings.additiveReferencePoseTime)));
+                // A sparse reference can omit neutral muscles and blend shapes.
+                if (pose == null && binding.type != typeof(Animator) &&
+                    !(binding.type == typeof(SkinnedMeshRenderer) && binding.propertyName.StartsWith("blendShape.")))
+                    throw new InvalidDataException("Missing channel in additive reference clip.");
+                fields.Add(Float("reference", pose?.Evaluate(settings.additiveReferencePoseTime) ?? 0f));
             }
             return Row("Curve", fields.ToArray());
         }
