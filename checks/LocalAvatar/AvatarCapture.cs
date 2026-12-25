@@ -91,15 +91,9 @@ public sealed class AvatarCapture
             using var source = File.OpenRead("AvatarShader.ulac");
             owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
         }
-        owner.AddSnapshot(SerializedObjectCapture.Capture(avatar, "AvatarDescriptor",
-            n => n is "ViewPosition" or "lipSync" or "VisemeSkinnedMesh" or "VisemeBlendShapes"
-                or "MouthOpenBlendShapeName" or "lipSyncJawBone" or "lipSyncJawClosed" or "lipSyncJawOpen"
-                or "autoFootsteps" or "autoLocomotion" or "networkIDs" ||
-                n.StartsWith("collider_", StringComparison.Ordinal),
-            obj => obj is GameObject go ? map[go.transform] :
-                obj is Component c && map.TryGetValue(c.transform, out var key) ? key : null));
-        // Include the component identity but never copy a publishable blueprint ID.
-        owner.AddSnapshot(SerializedObjectCapture.Capture(manager, "PipelineManager", _ => false));
+        // Only the publishing workflow supplies an upload destination.
+        owner.AddSnapshot(SerializedObjectCapture.CaptureScript(manager, "PipelineManager",
+            include: name => name != "blueprintId"));
         var meshes = new Dictionary<Mesh, string>();
         var materials = new Dictionary<Material, string>();
         var images = new Dictionary<Texture, string>();
@@ -183,7 +177,7 @@ public sealed class AvatarCapture
             if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
             count++;
         }
-        var controllerId = AvatarPlaybackCapture.Capture(owner, animator, avatar, ImageId, m => MaterialId(m));
+        var controllerId = AvatarPlaybackCapture.Capture(owner, animator, avatar, map, ImageId, m => MaterialId(m));
         AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
             controllerId, TargetId);
         Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");

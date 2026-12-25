@@ -52,7 +52,8 @@ namespace Unilacrum.Editor
         /// <summary>
         /// Capture the serialized data of a script, including hidden, inherited and private
         /// fields. Unity stores the owner, script identity and prefab links separately.
-        /// Keep m_Enabled for the player header. Do not drop user fields prefixed with m_.
+        /// Keep m_Enabled and the names of scriptable assets for the player header.
+        /// Do not drop user fields prefixed with m_.
         /// </summary>
         public static ObjectSnapshot CaptureScript(Object source, string key,
             Func<Object, string> referenceKey = null, Func<string, bool> include = null,
@@ -64,7 +65,8 @@ namespace Unilacrum.Editor
             return Capture(source, key, name => name is not (
                 "m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
                 "m_PrefabAsset" or "m_GameObject" or "m_EditorHideFlags" or "m_Script" or
-                "m_Name" or "m_EditorClassIdentifier") && (include == null || include(name)), referenceKey, maxFields);
+                "m_EditorClassIdentifier") && (name != "m_Name" || source is ScriptableObject) &&
+                (include == null || include(name)), referenceKey, maxFields);
         }
 
         public static ObjectSnapshot Capture(Object source, string key,

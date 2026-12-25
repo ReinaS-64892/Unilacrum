@@ -185,6 +185,37 @@ public static class VerifyHumanoid
         }
     }
 
+    static void VerifySerializedSettings(VRCAvatarDescriptor descriptor, SkinnedMeshRenderer skin)
+    {
+        using var data = new SerializedObject(descriptor);
+        SerializedProperty Property(string path) => data.FindProperty(path) ??
+            throw new InvalidDataException("Missing descriptor property " + path);
+        string sdk = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.vrchat.avatars/package.json").version;
+        if (Property("unityVersion").stringValue != Application.unityVersion || Property("sdkVersion").stringValue != sdk)
+            throw new InvalidDataException("Incorrect captured Editor or SDK version.");
+        const string eyes = "customEyeLookSettings.";
+        if (Property("ScaleIPD").boolValue ||
+            Property("portraitCameraPositionOffset").vector3Value != new Vector3(.125f, -.25f, .5f) ||
+            Property(eyes + "eyeMovement.confidence").floatValue != .25f ||
+            Property(eyes + "eyesLookingUp.linked").boolValue ||
+            Property(eyes + "leftEye").objectReferenceValue != descriptor.GetComponentsInChildren<Transform>().Single(t => t.name == "Head") ||
+            Property(eyes + "eyelidsSkinnedMesh").objectReferenceValue != skin)
+            throw new InvalidDataException("Incorrect portrait or eye look configuration.");
+        const string set = "faceTrackingBlendshapesSetList.Array.data[0].";
+        const string input = "faceTrackingParameterBehaviors.Array.data[0].";
+        if (Property("faceTrackingMeshes.Array.data[0]").objectReferenceValue != skin ||
+            Property(set + "setName").stringValue != "Smile" ||
+            Property(set + "faceTrackingBlendshapeMultipliers.Array.data[0]").floatValue != .875f ||
+            !Property(input + "inputInverted.Array.data[0]").boolValue ||
+            Property(input + "combineMode").intValue != 1 || Property("visemeDampenAmount").floatValue != .625f)
+            throw new InvalidDataException("Incorrect face tracking configuration.");
+        using var bone = new SerializedObject(descriptor.GetComponentInChildren<VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone>(true));
+        if (bone.FindProperty("foldout_forces").boolValue || !bone.FindProperty("foldout_gizmos").boolValue ||
+            bone.FindProperty("boneOpacity").floatValue != .375f || bone.FindProperty("limitOpacity").floatValue != .625f)
+            throw new InvalidDataException("Incorrect PhysBone display settings.");
+        Debug.Log("HUMANOID_SERIALIZED_SETTINGS_OK");
+    }
+
     static async Task Verify()
     {
         var bundle = AssetBundle.LoadFromFile("UnilacrumAvatarDirect.vrca");
@@ -211,6 +242,7 @@ public static class VerifyHumanoid
                 descriptor.VisemeBlendShapes == null || descriptor.VisemeBlendShapes.Length != HumanoidSample.VisemeCount ||
                 descriptor.VisemeBlendShapes.Any(shape => shape != HumanoidSample.ShapeName))
                 throw new InvalidDataException("Incorrect Humanoid descriptor or viseme renderer.");
+            VerifySerializedSettings(descriptor, skin);
             var layers = descriptor.baseAnimationLayers;
             var special = descriptor.specialAnimationLayers;
             if (layers == null || special == null ||

@@ -142,8 +142,7 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static TypeTree Create(int classId, short script = -1, ComponentLayout? layout = null,
-            bool descriptorColliders = false, bool playback = false)
+        public static TypeTree Create(int classId, ComponentLayout? layout = null, PlayerField[]? rootFields = null)
         {
             var tree = new TypeTree();
             tree.structure.Initialize();
@@ -220,16 +219,8 @@ namespace Unilacrum.AssetBundle
                         tree.Field("UInt8", "m_Enabled", 1, Align | 0x101);
                         tree.Pointer("MonoScript", "m_Script");
                         tree.Text("m_Name", 0x80001);
-                        if (layout != null)
-                        {
-                            foreach (var field in layout.Fields) field.Describe(tree);
-                        }
-                        else if (script == 0) tree.Descriptor(descriptorColliders, playback);
-                        else if (script == 1)
-                        {
-                            tree.Text("blueprintId");
-                            tree.Text("assetBundleUnityVersion");
-                        }
+                        foreach (var field in layout?.Fields ?? rootFields ?? Array.Empty<PlayerField>())
+                            field.Describe(tree);
                     });
                     break;
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
@@ -237,48 +228,6 @@ namespace Unilacrum.AssetBundle
             }
             tree.StructureHash = tree.structure.TransformFinal().GetBytes();
             return tree;
-        }
-
-        void Descriptor(bool colliders, bool playback)
-        {
-            Text("Name");
-            Floats("ViewPosition", "xyz");
-            Field("int", "lipSync", 4);
-            Pointer("$Transform", "lipSyncJawBone");
-            void JawRotation(string name) => Field("Quaternionf", name, 16, 0x200000, () =>
-            {
-                foreach (char axis in "xyzw") Field("float", axis.ToString(), 4, 0x200000);
-            });
-            JawRotation("lipSyncJawClosed");
-            JawRotation("lipSyncJawOpen");
-            Pointer("$SkinnedMeshRenderer", "VisemeSkinnedMesh");
-            Text("MouthOpenBlendShapeName");
-            ListField("VisemeBlendShapes", () => Text("data"), 0);
-            Field("bool", "autoFootsteps", 1, Align);
-            Field("bool", "autoLocomotion", 1, Align);
-            Text("unityVersion");
-            Text("sdkVersion");
-            ComponentLayout.NetworkIds.Describe(this);
-            if (playback)
-            {
-                Field("bool", "customExpressions", 1, Align);
-                Pointer("$VRCExpressionsMenu", "expressionsMenu");
-                Pointer("$VRCExpressionParameters", "expressionParameters");
-                Field("bool", "customizeAnimationLayers", 1, Align);
-            }
-            void Layers(string name) => ListField(name, () =>
-                Field("CustomAnimLayer", "data", 30, Variable, () =>
-                {
-                    Field("UInt8", "isEnabled", 1, Align | 0x100);
-                    Field("int", "type", 4);
-                    Pointer("$RuntimeAnimatorController", "animatorController");
-                    Pointer("$AvatarMask", "mask");
-                    Field("UInt8", "isDefault", 1, Align | 0x100);
-                }), 0);
-            Layers("baseAnimationLayers");
-            Layers("specialAnimationLayers");
-            if (colliders)
-                foreach (var field in ComponentLayout.DescriptorColliders()) field.Describe(this);
         }
 
         public void Write(BinaryWriter writer)

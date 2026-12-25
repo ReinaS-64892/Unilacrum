@@ -39,6 +39,7 @@ grep -F 'ULAC_CAPTURE_OK' "$project/capture.log"
 bash checks/LocalAvatar/write-avatar.sh "$project/built.ulac" "$project"
 test -s "$project/UnilacrumAvatarDirect.vrca"
 run_local_avatar_editor -logFile "$project/verify.log" -executeMethod VerifyHumanoid.Run
+grep -F 'HUMANOID_SERIALIZED_SETTINGS_OK' "$project/verify.log"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
     grep -F 'HUMANOID_SHADERS_OK' "$project/verify.log"
 fi

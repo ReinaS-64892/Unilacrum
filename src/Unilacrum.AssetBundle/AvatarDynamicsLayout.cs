@@ -19,11 +19,20 @@ namespace Unilacrum.AssetBundle
                     V3("position"), Rotation("rotation"));
         }
 
-        static Field[] PhysBone()
+        // Older captures explicitly removed these UI properties even though the
+        // SDK serializes them with the component. Keep their original layout.
+        static readonly ComponentLayout LegacyPhysBone = new("VRC.SDK3.Dynamics.PhysBone",
+            "VRC.SDK3.Dynamics.PhysBone.Components", "VRCPhysBone", PhysBone(false));
+
+        static Field[] PhysBone(bool display)
         {
             Field Permission(string name) => Group(name, "PermissionFilter",
                 Bool("allowSelf"), Bool("allowOthers"), EnumValue("contentTypes"));
-            return new[] {
+            var fields = new List<Field>();
+            if (display)
+                foreach (var name in new[] { "transforms", "forces", "collision", "stretchsquish", "limits", "grabpose", "options", "gizmos" })
+                    fields.Add(Bool("foldout_" + name));
+            fields.AddRange(new[] {
                 EnumValue("version"), EnumValue("integrationType"), Link("rootTransform", "$Transform"),
                 List("ignoreTransforms", Link("data", "$Transform")), Bool("ignoreOtherPhysBones"),
                 V3("endpointPosition"), EnumValue("multiChildType"),
@@ -39,7 +48,10 @@ namespace Unilacrum.AssetBundle
                 Bool("snapToHand"), Float("grabMovement"), Float("maxStretch"), Curve("maxStretchCurve"),
                 Float("maxSquish"), Curve("maxSquishCurve"), Float("stretchMotion"), Curve("stretchMotionCurve"),
                 Bool("isAnimated"), Bool("resetWhenDisabled"), String("parameter")
-            };
+            });
+            if (display)
+                fields.AddRange(new[] { Bool("showGizmos"), Float("boneOpacity"), Float("limitOpacity") });
+            return fields.ToArray();
         }
 
         static Field[] PhysBoneCollider() => new[] {

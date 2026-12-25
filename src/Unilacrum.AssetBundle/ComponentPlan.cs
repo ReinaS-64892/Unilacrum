@@ -79,6 +79,8 @@ namespace Unilacrum.AssetBundle
                     throw new InvalidDataException("Expected a single particle system for its renderer.");
             }
             Scripts = All.Select(i => i.Layout).Where(l => l.Managed).Distinct().ToArray();
+            if (Scripts.GroupBy(s => s.Identity.Name).Any(g => g.Count() > 1))
+                throw new InvalidDataException("Inconsistent script layouts in the same avatar.");
         }
 
         internal IEnumerable<SnapshotField> Resources()
@@ -146,7 +148,7 @@ namespace Unilacrum.AssetBundle
                     "PPtr<$Transform>" or "PPtr<Transform>" => node.Transform,
                     "PPtr<$GameObject>" or "PPtr<GameObject>" => node.GameObject,
                     "PPtr<$Renderer>" => node.SkinnedMeshRenderer != 0 ? node.SkinnedMeshRenderer : node.MeshRenderer,
-                    "PPtr<SkinnedMeshRenderer>" => node.SkinnedMeshRenderer,
+                    "PPtr<$SkinnedMeshRenderer>" or "PPtr<SkinnedMeshRenderer>" => node.SkinnedMeshRenderer,
                     "PPtr<MeshRenderer>" => node.MeshRenderer,
                     _ => 0
                 };

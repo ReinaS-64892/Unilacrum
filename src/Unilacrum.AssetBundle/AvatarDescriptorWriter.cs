@@ -1,148 +1,154 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
+using Value = Unilacrum.SnapshotField;
 
 namespace Unilacrum.AssetBundle
 {
-    public static partial class PrefabBundleWriter
+    // Pair captured values with known player fields once, before writing either
+    // the MonoBehaviour or its TypeTree. Older packages store only a subset.
+    internal sealed class AvatarScriptData
     {
-        static void WriteDescriptor(BinaryWriter body, AvatarProfile profile, SceneNode root, PrefabPlan plan)
+        internal readonly Field[] Fields;
+        internal readonly bool Enabled;
+        internal readonly IReadOnlyDictionary<string, Value> Values;
+
+        AvatarScriptData(string key, Dictionary<string, Value> values, IEnumerable<Field> schema)
         {
-            root.Snapshots.TryGetValue("AvatarDescriptor", out var snapshot);
-            if (snapshot != null && (snapshot.TypeName != profile.Descriptor.Name ||
-                (snapshot.TypeNamespace.Length != 0 && snapshot.TypeNamespace != profile.Descriptor.Namespace) ||
-                (snapshot.AssemblyName.Length != 0 && snapshot.AssemblyName != profile.Descriptor.Assembly)))
-                throw new InvalidDataException("AvatarDescriptor snapshot does not match the profile script.");
-            var fields = snapshot?.Fields ?? Array.Empty<SnapshotField>();
-
-            SnapshotField? Find(string name, string type)
+            Enabled = true;
+            if (values.Remove("m_Enabled", out var enabled))
             {
-                SnapshotField? field = null;
-                foreach (var candidate in fields)
-                {
-                    if (candidate.Name != name) continue;
-                    if (field != null || candidate.TypeName != type)
-                        throw new InvalidDataException($"Expected one {type} field named '{name}'.");
-                    field = candidate;
-                }
-                return field;
+                if (enabled.TypeName != "bool") throw new InvalidDataException($"Invalid m_Enabled in {key}.");
+                Enabled = enabled.GetValue<bool>();
             }
-
-            T Scalar<T>(string name, string type, T fallback)
+            Values = values;
+            Fields = schema.Where(field => values.ContainsKey(field.Name)).ToArray();
+            if (Fields.Length != values.Count)
             {
-                var field = Find(name, type);
-                if (field == null) return fallback;
-                if (field.IsReference)
-                    throw new InvalidDataException($"Expected a scalar for '{name}'.");
-                return field.GetValue<T>();
+                var extra = values.Keys.Except(Fields.Select(f => f.Name));
+                throw new InvalidDataException($"Unsupported fields in {key}: {string.Join(", ", extra)}.");
             }
+        }
 
-            long Resolve(string name, string target, Func<NodeReferences, long> path)
-            {
-                var field = Find(name, $"PPtr<${target}>");
-                if (field == null) return 0;
-                if (!field.IsReference)
-                    throw new InvalidDataException($"Expected a reference for '{name}'.");
-                string key = field.GetValue<string>();
-                if (key.Length == 0) return 0;
-                if (!plan.Nodes.TryGetValue(key, out var node) || path(node) == 0)
-                    throw new InvalidDataException($"'{name}' does not resolve to a {target} on node '{key}'.");
-                return path(node);
-            }
+        static void Add(Dictionary<string, Value> result, Value field)
+        {
+            if (!result.TryAdd(field.Name, field))
+                throw new InvalidDataException($"Duplicate avatar field '{field.Name}'.");
+        }
 
-            void Rotation(string name)
-            {
-                var field = Find(name, "Quaternion");
-                const string axes = "xyzw";
-                if (field != null && (field.IsArray || field.Children.Count != axes.Length))
-                    throw new InvalidDataException($"Expected four quaternion components for '{name}'.");
-                for (int i = 0; i < axes.Length; i++)
-                {
-                    var part = field?.Children[i];
-                    if (part != null && (part.Name != axes[i].ToString() || part.TypeName != "float"))
-                        throw new InvalidDataException($"Unexpected quaternion component in '{name}'.");
-                    float value = part?.GetValue<float>() ?? (axes[i] == 'w' ? 1f : 0f);
-                    if (!float.IsFinite(value))
-                        throw new InvalidDataException($"Non-finite quaternion component in '{name}'.");
-                    body.Write(value);
-                }
-            }
+        static Dictionary<string, Value> Read(SceneNode root, string key, AvatarProfile.Script identity)
+        {
+            var result = new Dictionary<string, Value>(StringComparer.Ordinal);
+            if (!root.Snapshots.TryGetValue(key, out var snapshot)) return result;
+            if (snapshot.TypeName != identity.Name ||
+                (snapshot.TypeNamespace.Length != 0 && snapshot.TypeNamespace != identity.Namespace) ||
+                (snapshot.AssemblyName.Length != 0 && snapshot.AssemblyName != identity.Assembly))
+                throw new InvalidDataException($"{key} snapshot does not match the profile script.");
+            foreach (var field in snapshot.Fields) Add(result, field);
+            return result;
+        }
 
-            long lipSync = Scalar("lipSync", "Enum", 0L);
-            if (lipSync is < int.MinValue or > int.MaxValue)
-                throw new InvalidDataException("Expected a 32-bit value for 'lipSync'.");
-            var visemes = Find("VisemeBlendShapes", "vector");
-            if (visemes != null && visemes.ElementType != "string")
-                throw new InvalidDataException("Expected a string array for 'VisemeBlendShapes'.");
+        internal static AvatarScriptData Pipeline(AvatarProfile profile, SceneNode root)
+        {
+            var fields = Read(root, "PipelineManager", profile.Pipeline);
+            // An ID in a package can never select or override a destination.
+            fields["blueprintId"] = Value.Scalar("blueprintId", "string", profile.BlueprintId);
+            fields.TryAdd("assetBundleUnityVersion", Value.Scalar("assetBundleUnityVersion", "string",
+                profile.BlueprintId.Length == 0 ? "" : PrefabPlan.Version));
+            return new AvatarScriptData("PipelineManager", fields, ComponentLayout.PipelineFields());
+        }
 
-            Text(body, ""); // Name
-            Vector(body, profile.ViewPosition);
-            body.Write((int)lipSync);
-            Reference(body, Resolve("lipSyncJawBone", "Transform", node => node.Transform));
-            Rotation("lipSyncJawClosed");
-            Rotation("lipSyncJawOpen");
-            Reference(body, Resolve("VisemeSkinnedMesh", "SkinnedMeshRenderer", node => node.SkinnedMeshRenderer));
-            Text(body, Scalar("MouthOpenBlendShapeName", "string", ""));
-            body.Write(visemes?.Children.Count ?? 0);
-            if (visemes != null)
-                foreach (var viseme in visemes.Children)
-                {
-                    if (viseme.TypeName != "string" || viseme.IsReference)
-                        throw new InvalidDataException("Expected string entries in 'VisemeBlendShapes'.");
-                    Text(body, viseme.GetValue<string>());
-                }
-            body.Write(Scalar("autoFootsteps", "bool", true));
-            Align(body, 4);
-            body.Write(Scalar("autoLocomotion", "bool", true));
-            Align(body, 4);
-            Text(body, ""); // unityVersion
-            Text(body, ""); // sdkVersion
-            long Link(SnapshotField field) => plan.Components.Resolve(plan, field);
-            var network = Find("networkIDs", "NetworkIDPair");
-            if (network == null) body.Write(0);
-            else ComponentLayout.NetworkIds.Encode(body, network, Link);
-            var playback = plan.Playback;
-            bool custom = false;
+        internal static AvatarScriptData Descriptor(AvatarProfile profile, SceneNode root, PlaybackPlan playback)
+        {
+            var fields = Read(root, "AvatarDescriptor", profile.Descriptor);
+            // Legacy packages kept expressions and layers next to the animator controller.
             if (playback.Settings is { } settings)
-            {
-                bool expressions = settings["customExpressions"].GetValue<bool>();
-                body.Write(expressions ? 1 : 0);
-                Reference(body, expressions ? playback.Link(settings["expressionsMenu"], "$VRCExpressionsMenu") : 0);
-                Reference(body, expressions ? playback.Link(settings["expressionParameters"], "$VRCExpressionParameters") : 0);
-                custom = settings["customizeAnimationLayers"].GetValue<bool>();
-                body.Write(custom ? 1 : 0);
-            }
-            void Defaults(params int[] types)
-            {
-                body.Write(types.Length);
-                foreach (int type in types)
+                foreach (var field in settings.Fields)
                 {
-                    body.Write(0); // isEnabled (unused for defaults), padded
-                    body.Write(type);
-                    Reference(body, 0); // animatorController
-                    Reference(body, 0); // mask
-                    body.Write(1); // isDefault, padded
+                    if (field.Name == "controller") continue;
+                    if (field.Name is not ("customExpressions" or "expressionsMenu" or "expressionParameters" or
+                        "customizeAnimationLayers" or "baseAnimationLayers" or "specialAnimationLayers"))
+                        throw new InvalidDataException($"Unexpected AvatarPlayback field {field.Name}.");
+                    Add(fields, field);
+                }
+
+            // Keep the original defaults for the Beacon and older, partial captures.
+            void Default(Value field) => fields.TryAdd(field.Name, field);
+            var view = profile.ViewPosition;
+            if (fields.TryGetValue("ViewPosition", out var point) && point.TypeName == "Vector3f" &&
+                point.Value == null && !point.IsArray)
+                fields[point.Name] = Value.Group(point.Name, "Vector3", point.Children);
+            Default(Value.Group("ViewPosition", "Vector3", new[] {
+                Value.Scalar("x", "float", view.X), Value.Scalar("y", "float", view.Y), Value.Scalar("z", "float", view.Z)
+            }));
+            Default(Value.Scalar("Name", "string", ""));
+            Default(Value.Scalar("lipSync", "Enum", 0));
+            Default(Value.Reference("lipSyncJawBone", "PPtr<$Transform>", ""));
+            foreach (var name in new[] { "lipSyncJawClosed", "lipSyncJawOpen" })
+                Default(Value.Group(name, "Quaternion", "xyzw".Select(axis =>
+                    Value.Scalar(axis.ToString(), "float", axis == 'w' ? 1f : 0f))));
+            Default(Value.Reference("VisemeSkinnedMesh", "PPtr<$SkinnedMeshRenderer>", ""));
+            Default(Value.Scalar("MouthOpenBlendShapeName", "string", ""));
+            Default(Value.Group("VisemeBlendShapes", "vector", Array.Empty<Value>(), "string"));
+            Default(Value.Scalar("unityVersion", "string", ""));
+            Default(Value.Scalar("sdkVersion", "string", ""));
+            Default(Value.Group("networkIDs", "NetworkIDPair", Array.Empty<Value>(), "NetworkIDPair"));
+            Default(Value.Scalar("autoFootsteps", "bool", true));
+            Default(Value.Scalar("autoLocomotion", "bool", true));
+            if (fields.TryGetValue("customExpressions", out var expressions))
+            {
+                if (expressions.GetValue<bool>() &&
+                    (!fields.ContainsKey("expressionsMenu") || !fields.ContainsKey("expressionParameters")))
+                    throw new InvalidDataException("Missing custom expression fields.");
+                Default(Value.Reference("expressionsMenu", "PPtr<$VRCExpressionsMenu>", ""));
+                Default(Value.Reference("expressionParameters", "PPtr<$VRCExpressionParameters>", ""));
+            }
+            if (fields.ContainsKey("collider_head"))
+                foreach (var field in ComponentLayout.DescriptorColliders())
+                    if (!fields.ContainsKey(field.Name)) throw new InvalidDataException($"Missing {field.Name}.");
+
+            bool custom = fields.TryGetValue("customizeAnimationLayers", out var flag) && flag.GetValue<bool>();
+            void Layers(string name, params int[] types)
+            {
+                if (custom)
+                {
+                    if (!fields.TryGetValue(name, out var layers) || layers.Children.Count != types.Length)
+                        throw new InvalidDataException($"Invalid playable layer count in {name}.");
+                    for (int i = 0; i < types.Length; i++)
+                    {
+                        var layer = layers.Children[i].Children;
+                        if (layer.Count != 5 || layer[1].Name != "type" || layer[1].GetValue<long>() != types[i])
+                            throw new InvalidDataException($"Incorrect playable layer order in {name}.");
+                    }
+                }
+                else if (!fields.ContainsKey(name))
+                {
+                    var defaults = root.HumanoidAvatar == null ? Array.Empty<int>() : types;
+                    Add(fields, Value.Group(name, "CustomAnimLayer", defaults.Select(type =>
+                        Value.Group("data", "CustomAnimLayer", new[] {
+                            Value.Scalar("isEnabled", "bool", false), Value.Scalar("type", "Enum", type),
+                            Value.Reference("animatorController", "PPtr<$RuntimeAnimatorController>", ""),
+                            Value.Reference("mask", "PPtr<$AvatarMask>", ""), Value.Scalar("isDefault", "bool", true)
+                        })), "CustomAnimLayer"));
                 }
             }
-            if (custom)
+            Layers("baseAnimationLayers", root.HumanoidAvatar == null ? new[] { 0, 4, 5 } : new[] { 0, 2, 3, 4, 5 });
+            Layers("specialAnimationLayers", 6, 7, 8);
+            return new AvatarScriptData("AvatarDescriptor", fields, ComponentLayout.DescriptorFields());
+        }
+
+        internal void Write(BinaryWriter writer, PrefabPlan plan)
+        {
+            long Resolve(Value field) => field.TypeName switch
             {
-                playback.WriteLayers(body, "baseAnimationLayers", root.HumanoidAvatar == null ?
-                    new[] { 0, 4, 5 } : new[] { 0, 2, 3, 4, 5 });
-                playback.WriteLayers(body, "specialAnimationLayers", 6, 7, 8);
-            }
-            else if (root.HumanoidAvatar != null)
-            {
-                Defaults(0, 2, 3, 4, 5); // Base, Additive, Gesture, Action, FX
-                Defaults(6, 7, 8);       // Sitting, T-pose, IK pose
-            }
-            else
-            {
-                body.Write(0);
-                body.Write(0);
-            }
-            if (Find("collider_head", "ColliderConfig") != null)
-                foreach (var field in ComponentLayout.DescriptorColliders())
-                    field.Encode(body, Find(field.Name, field.Type) ??
-                        throw new InvalidDataException($"Missing {field.Name}."), Link);
+                "PPtr<$VRCExpressionsMenu>" => plan.Playback.Link(field, "$VRCExpressionsMenu"),
+                "PPtr<$VRCExpressionParameters>" => plan.Playback.Link(field, "$VRCExpressionParameters"),
+                "PPtr<$AvatarMask>" => plan.Playback.Link(field, "$AvatarMask"),
+                _ => plan.Components.Resolve(plan, field)
+            };
+            foreach (var field in Fields) field.Encode(writer, Values[field.Name], Resolve);
         }
     }
 }

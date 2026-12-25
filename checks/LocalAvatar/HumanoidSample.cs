@@ -185,10 +185,59 @@ public static class HumanoidSample
         PlaybackSample.Create(descriptor);
         ControllerSample.Create(descriptor);
         ParticleSample.Create(root.transform, skin, texture);
+        ConfigureDescriptor(descriptor, head, skin);
         AssetDatabase.SaveAssets();
         if (UseLayers && !PrefabUtility.SaveAsPrefabAsset(root, "Assets/Humanoid.prefab"))
             throw new IOException("Cannot save the Humanoid sample prefab.");
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
             throw new IOException("Cannot save the Humanoid sample scene.");
+    }
+
+    // Leave eye and face tracking inactive. Their serialized configuration
+    // should survive a build even while the associated UI is hidden.
+    public static void ConfigureDescriptor(VRCAvatarDescriptor descriptor, Transform head, SkinnedMeshRenderer skin)
+    {
+        using var data = new SerializedObject(descriptor);
+        SerializedProperty Property(string path) => data.FindProperty(path) ??
+            throw new InvalidDataException("Missing descriptor property " + path);
+        SerializedProperty First(string path)
+        {
+            var array = Property(path);
+            array.arraySize = 1;
+            return array.GetArrayElementAtIndex(0);
+        }
+        Property("ScaleIPD").boolValue = false;
+        Property("portraitCameraPositionOffset").vector3Value = new Vector3(.125f, -.25f, .5f);
+        Property("portraitCameraRotationOffset").quaternionValue = Quaternion.Euler(12, 24, 0);
+        const string eyes = "customEyeLookSettings.";
+        Property(eyes + "eyeMovement.confidence").floatValue = .25f;
+        Property(eyes + "eyeMovement.excitement").floatValue = .75f;
+        Property(eyes + "leftEye").objectReferenceValue = head;
+        Property(eyes + "eyesLookingUp.linked").boolValue = false;
+        Property(eyes + "eyesLookingUp.left").quaternionValue = Quaternion.Euler(-15, 0, 0);
+        Property(eyes + "eyelidsSkinnedMesh").objectReferenceValue = skin;
+        First(eyes + "eyelidsBlendshapes").intValue = 0;
+        First("faceTrackingMeshes").objectReferenceValue = skin;
+        const string set = "faceTrackingBlendshapesSetList";
+        First(set).FindPropertyRelative("setName").stringValue = "Smile";
+        const string weights = set + ".Array.data[0].";
+        Property(weights + "setWeight").floatValue = .375f;
+        First(weights + "faceTrackingBlendshapeNames").stringValue = ShapeName;
+        First(weights + "faceTrackingBlendshapeMultipliers").floatValue = .875f;
+        const string behaviors = "faceTrackingParameterBehaviors";
+        First(behaviors).FindPropertyRelative("outputParameterName").stringValue = "SampleSmile";
+        const string inputs = behaviors + ".Array.data[0].";
+        First(inputs + "inputTrackingKeys").intValue = 1;
+        First(inputs + "inputTrackingKeyNames").stringValue = "Smile";
+        First(inputs + "inputInverted").boolValue = true;
+        Property(inputs + "combineMode").intValue = 1;
+        Property("visemeDampenAmount").floatValue = .625f;
+        data.ApplyModifiedPropertiesWithoutUndo();
+        using var bone = new SerializedObject(descriptor.GetComponentInChildren<VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone>(true));
+        bone.FindProperty("foldout_forces").boolValue = false;
+        bone.FindProperty("foldout_gizmos").boolValue = true;
+        bone.FindProperty("boneOpacity").floatValue = .375f;
+        bone.FindProperty("limitOpacity").floatValue = .625f;
+        bone.ApplyModifiedPropertiesWithoutUndo();
     }
 }

@@ -13,13 +13,23 @@ namespace Unilacrum.AssetBundle
             internal readonly int ClassId;
             internal readonly long Path;
             internal readonly ComponentLayout? Script;
+            internal readonly string? ScriptName;
 
             internal Asset(ObjectSnapshot data, int classId, long path)
             {
                 Data = data;
                 ClassId = classId;
                 Path = path;
-                if (classId == 114) Script = ComponentLayout.PlaybackScript(data);
+                if (classId != 114) return;
+                Script = ComponentLayout.PlaybackScript(data);
+                // Older captures omitted the asset name. An explicit empty name
+                // is a valid value and must stay empty.
+                if (data.Fields.FirstOrDefault(f => f.Name == "m_Name") is { } name)
+                {
+                    if (name.TypeName != "string" || name.IsReference)
+                        throw new InvalidDataException($"Invalid scriptable asset name on {data.Key}.");
+                    ScriptName = name.GetValue<string>();
+                }
             }
         }
 
@@ -79,24 +89,5 @@ namespace Unilacrum.AssetBundle
         internal IEnumerable<SnapshotField> AnimatedMaterials() =>
             All.Where(item => item.ClassId == 74).SelectMany(item => MaterialCurves(item.Data))
                 .SelectMany(curve => curve["frames"].Children).Select(frame => frame["material"]);
-
-        internal void WriteLayers(BinaryWriter writer, string name, params int[] expected)
-        {
-            var records = Settings![name];
-            writer.Write(expected.Length);
-            if (records.ElementType != "CustomAnimLayer" || records.Children.Count != expected.Length)
-                throw new InvalidDataException($"Invalid playable layer count in {name}.");
-            for (int i = 0; i < expected.Length; i++)
-            {
-                var layer = records.Children[i];
-                if (layer["type"].GetValue<long>() != expected[i])
-                    throw new InvalidDataException($"Incorrect playable layer order in {name}.");
-                writer.Write(layer["isEnabled"].GetValue<bool>() ? 1 : 0);
-                writer.Write(expected[i]);
-                PrefabBundleWriter.Reference(writer, Link(layer["animatorController"], "$RuntimeAnimatorController"));
-                PrefabBundleWriter.Reference(writer, Link(layer["mask"], "$AvatarMask"));
-                writer.Write(layer["isDefault"].GetValue<bool>() ? 1 : 0);
-            }
-        }
     }
 }

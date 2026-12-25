@@ -22,15 +22,14 @@ public static class AvatarDynamicsCapture
         VRCAimConstraint or VRCLookAtConstraint or ParticleSystem or ParticleSystemRenderer or
         PositionConstraint or RotationConstraint or ScaleConstraint or ParentConstraint or AimConstraint or LookAtConstraint;
 
-    static bool Include(string name) =>
+    static bool IncludeNative(string name) =>
         name is not ("m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
             "m_PrefabAsset" or "m_GameObject" or "m_EditorHideFlags" or "m_Script" or "m_Name" or
-            "m_EditorClassIdentifier" or "showGizmos" or "boneOpacity" or "limitOpacity" or
+            "m_EditorClassIdentifier" or
             "m_ScaleInLightmap" or "m_ReceiveGI" or "m_PreserveUVs" or "m_IgnoreNormalsForChartDetection" or
             "m_ImportantGI" or "m_StitchLightmapSeams" or "m_SelectedEditorRenderState" or "m_MinimumChartSize" or
             "m_AutoUVMaxDistance" or "m_AutoUVMaxAngle" or "m_LightmapParameters" or "m_IsLocked" or
-            "m_FOVAxisMode" or "m_ShadowRadius" or "m_ShadowAngle") &&
-        !name.StartsWith("foldout_", StringComparison.Ordinal);
+            "m_FOVAxisMode" or "m_ShadowRadius" or "m_ShadowAngle");
 
     public static void Capture(SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes,
         Func<Material, string> materialId, Func<Mesh, string> meshId, Func<Texture2D, string> textureId,
@@ -87,7 +86,9 @@ public static class AvatarDynamicsCapture
                     return Anchor(source);
                 return Resolve(target);
             }
-            owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Reference));
+            owners[nodes[c.transform]].AddSnapshot(c is MonoBehaviour
+                ? SerializedObjectCapture.CaptureScript(c, ids[c], Reference)
+                : SerializedObjectCapture.Capture(c, ids[c], IncludeNative, Reference));
         }
         foreach (var group in components.GroupBy(c => c.GetType().Name))
             AvatarCapture.Detail($"ULAC_COMPONENT {group.Key} count={group.Count()}");

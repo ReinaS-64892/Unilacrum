@@ -153,7 +153,9 @@ public static class ControllerSample
             throw new InvalidDataException("Incorrect base controller or mask.");
         var control = descriptor.expressionsMenu.controls.Single();
         var parameter = descriptor.expressionParameters.parameters.Single();
-        if (!descriptor.customExpressions || !control.icon || !control.subMenu || control.subMenu.controls.Single().parameter.name != "Show" ||
+        if (descriptor.expressionsMenu.name != "Options" || descriptor.expressionParameters.name != "Parameters" ||
+            !descriptor.customExpressions || !control.icon || !control.subMenu || control.subMenu.name != "Toggle" ||
+            control.subMenu.controls.Single().parameter.name != "Show" ||
             parameter.name != "Show" || parameter.valueType != Parameters.ValueType.Bool || !parameter.networkSynced || !parameter.saved)
             throw new InvalidDataException("Invalid expression menu or parameters.");
         Debug.Log("HUMANOID_EXPRESSIONS_OK");

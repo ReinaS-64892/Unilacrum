@@ -37,6 +37,7 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         var go = new GameObject("Target");
         try
         {
+            source.name = "Sample asset";
             source.target = go.transform;
             var doc = new SceneDocument();
             var owner = doc.CreateGameObject("Test");
@@ -47,7 +48,8 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             ScenePackage.Write(stream, doc);
             stream.Position = 0;
             var snapshot = ScenePackage.Read(stream).Roots.Single().Snapshots["script"];
-            if (snapshot["m_Inherited"].GetValue<long>() != source.Inherited ||
+            if (snapshot["m_Name"].GetValue<string>() != source.name ||
+                snapshot["m_Inherited"].GetValue<long>() != source.Inherited ||
                 snapshot["<Setting>k__BackingField"].GetValue<long>() != source.Setting ||
                 snapshot["visible"].GetValue<long>() != source.visible ||
                 !snapshot["entries"].Children.Select(e => e["label"].GetValue<string>())

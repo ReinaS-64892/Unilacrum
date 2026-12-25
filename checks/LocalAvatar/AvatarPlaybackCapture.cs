@@ -35,22 +35,26 @@ public sealed partial class AvatarPlaybackCapture
     F Ref(string name, string type, Object obj) => F.Reference(name, "PPtr<" + type + ">", Key(obj));
 
     public static Func<RuntimeAnimatorController, string> Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
-        Func<Texture2D, string> texture, Func<Material, string> material)
+        IReadOnlyDictionary<Transform, string> nodes, Func<Texture2D, string> texture, Func<Material, string> material)
     {
         var capture = new AvatarPlaybackCapture(root, texture, material);
+        string Reference(Object target)
+        {
+            var t = target switch { GameObject go => go.transform, Component c => c.transform, _ => null };
+            if (t) return nodes.TryGetValue(t, out var id) ? id : null;
+            return capture.Key(target);
+        }
+        // Capture the whole descriptor once. Even disabled settings and arrays
+        // without elements are part of the serialized object.
+        root.AddSnapshot(SerializedObjectCapture.CaptureScript(descriptor, "AvatarDescriptor", Reference));
         // A station can be the only user of a controller, or share one with the avatar.
         foreach (var station in descriptor.GetComponentsInChildren<VRCStation>(true))
             capture.Key(station.animatorController);
         if (!descriptor.customizeAnimationLayers && !descriptor.customExpressions && !animator.runtimeAnimatorController &&
             capture.assets.Count == 0) return capture.Key;
-        var settings = SerializedObjectCapture.Capture(descriptor, "AvatarPlayback",
-            name => name is "customExpressions" or "customizeAnimationLayers" ||
-                descriptor.customExpressions && (name is "expressionsMenu" or "expressionParameters") ||
-                descriptor.customizeAnimationLayers && (name is "baseAnimationLayers" or "specialAnimationLayers"),
-            capture.Key);
-        root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers", settings.Fields.Concat(new[] {
+        root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers", new[] {
             capture.Ref("controller", "RuntimeAnimatorController", animator.runtimeAnimatorController)
-        })));
+        }));
         foreach (var group in capture.assets.Keys.GroupBy(k => k.GetType().Name))
             AvatarCapture.Detail($"ULAC_ANIM {group.Key} count={group.Count()}");
         return capture.Key;
@@ -73,8 +77,7 @@ public sealed partial class AvatarPlaybackCapture
             AnimationClip clip => Clip(clip, key),
             AnimatorController controller => Controller(controller, key),
             AvatarMask mask => Mask(mask, key),
-            _ => SerializedObjectCapture.Capture(asset, key,
-                name => name == "m_Enabled" || !name.StartsWith("m_", StringComparison.Ordinal), Key)
+            _ => SerializedObjectCapture.CaptureScript(asset, key, Key)
         };
         root.AddSnapshot(data);
         return key;

@@ -85,16 +85,16 @@ namespace Unilacrum.AssetBundle
 
             // The class table stores only classes used by this prefab, in first-use order.
             var classes = new List<(int Id, short Script)>();
-            bool descriptorColliders = root.Snapshots.TryGetValue("AvatarDescriptor", out var descriptor) &&
-                descriptor.Fields.Any(f => f.Name == "collider_head");
+            var descriptor = avatar == null ? null : AvatarScriptData.Descriptor(avatar, root, playback);
+            var pipeline = avatar == null ? null : AvatarScriptData.Pipeline(avatar, root);
+            AvatarScriptData? RootScript(short index) => index switch { 0 => descriptor, 1 => pipeline, _ => null };
             var trees = new Dictionary<(int, short), TypeTree>();
             TypeTree Tree(int id, short script)
             {
                 if (!trees.TryGetValue((id, script), out var tree))
                 {
                     var layout = id == 114 && script >= scriptCount ? layouts[script - scriptCount] : null;
-                    trees.Add((id, script), tree = TypeTree.Create(id, script, layout, descriptorColliders,
-                        playback.Settings != null));
+                    trees.Add((id, script), tree = TypeTree.Create(id, layout, id == 114 ? RootScript(script)?.Fields : null));
                 }
                 return tree;
             }
@@ -139,21 +139,17 @@ namespace Unilacrum.AssetBundle
                         body.Write(Tree(114, index).StructureHash);
                         Text(body, script.Name);
                         Text(body, script.Namespace);
-                        Text(body, script.AssemblyName);
+                        Text(body, script.Assembly);
                     });
                     if (index >= scriptCount) return;
                     Record(behaviours + index, 114, () =>
                     {
                         Reference(body, ids.GameObject);
-                        body.Write(1);
+                        var data = RootScript(index);
+                        body.Write(data?.Enabled == false ? 0 : 1);
                         Reference(body, first + index);
                         Text(body, "");
-                        if (index == 0) WriteDescriptor(body, avatar, root, plan);
-                        else if (index == 1)
-                        {
-                            Text(body, avatar.BlueprintId);
-                            Text(body, upload ? PrefabPlan.Version : ""); // assetBundleUnityVersion
-                        }
+                        data?.Write(body, plan);
                     }, index);
                 }
                 for (short i = 0; i < scripts.Length; i++) AddScript(i, scripts[i]);
@@ -196,14 +192,14 @@ namespace Unilacrum.AssetBundle
                             Reference(body, 0);
                             body.Write(asset.Data["m_Enabled"].GetValue<bool>() ? 1 : 0);
                             Reference(body, first + index);
-                            Text(body, asset.Data.TypeName);
+                            Text(body, asset.ScriptName ?? asset.Data.TypeName);
                             asset.Script!.Encode(body, asset.Data, field => field.TypeName switch
                             {
                                 "PPtr<$Texture2D>" => field.GetValue<string>() is { Length: > 0 } icon ? plan.Textures[icon] : 0,
                                 "PPtr<$VRCExpressionsMenu>" => playback.Link(field, "$VRCExpressionsMenu"),
                                 "PPtr<$VRCExpressionParameters>" => playback.Link(field, "$VRCExpressionParameters"),
                                 _ => throw new InvalidDataException($"Invalid asset reference at {field.Name}.")
-                            });
+                            }, hasScriptName: asset.ScriptName != null);
                             break;
                     }
                 }, index);

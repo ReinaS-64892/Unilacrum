@@ -108,7 +108,7 @@ namespace Unilacrum.AssetBundle
                 string assembly = "VRC.SDK3.Dynamics." + family;
                 return new ComponentLayout(assembly, assembly + ".Components", name, fields);
             }
-            yield return Dynamics("PhysBone", "VRCPhysBone", PhysBone());
+            yield return Dynamics("PhysBone", "VRCPhysBone", PhysBone(true));
             yield return Dynamics("PhysBone", "VRCPhysBoneCollider", PhysBoneCollider());
             yield return Dynamics("Contact", "VRCContactSender", Contact(false));
             yield return Dynamics("Contact", "VRCContactReceiver", Contact(true));
@@ -129,14 +129,17 @@ namespace Unilacrum.AssetBundle
             if (!Layouts.TryGetValue(snapshot.TypeName, out var layout) ||
                 snapshot.AssemblyName != layout.Identity.Assembly || snapshot.TypeNamespace != layout.Identity.Namespace)
                 throw new InvalidDataException($"Unsupported component identity for {snapshot.Key}.");
+            if (snapshot.TypeName == "VRCPhysBone" && !snapshot.Fields.Any(f => f.Name == "foldout_transforms"))
+                return LegacyPhysBone;
             return layout;
         }
 
-        internal void Encode(BinaryWriter body, ObjectSnapshot snapshot, Func<SnapshotField, long> resolve)
+        internal void Encode(BinaryWriter body, ObjectSnapshot snapshot, Func<SnapshotField, long> resolve,
+            bool hasScriptName = false)
         {
             try
             {
-                if (snapshot.Fields.Count != Fields.Length + (Managed ? 1 : 0))
+                if (snapshot.Fields.Count != Fields.Length + (Managed ? 1 : 0) + (hasScriptName ? 1 : 0))
                     throw new InvalidDataException($"Unexpected field count in {snapshot.Key} ({Identity.Name}).");
                 foreach (var field in Fields) field.Encode(body, snapshot[field.Name], resolve);
             }
