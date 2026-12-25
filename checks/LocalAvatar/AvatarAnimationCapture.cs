@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using Unilacrum;
+using F = Unilacrum.SnapshotField;
+using Object = UnityEngine.Object;
+
+public sealed partial class AvatarPlaybackCapture
+{
+    // Ask the public curve API to bind one property at a time. The compiled
+    // binding order of a full clip need not follow its list of editor curves.
+    readonly Dictionary<(Type, string, bool), F> targets = new Dictionary<(Type, string, bool), F>();
+
+    F Target(EditorCurveBinding binding)
+    {
+        var id = (binding.type, binding.propertyName, binding.path.Length == 0);
+        if (targets.TryGetValue(id, out F result)) return result;
+        var probe = new AnimationClip();
+        try
+        {
+            AnimationUtility.SetEditorCurve(probe, binding, AnimationCurve.Linear(0, 0, 1, 1));
+            using var source = new SerializedObject(probe);
+            using var bindings = source.FindProperty("m_ClipBindingConstant.genericBindings");
+            if (bindings == null || bindings.arraySize != 1)
+                throw new InvalidDataException($"Cannot resolve {binding.type.Name} animation binding.");
+            using var entry = bindings.GetArrayElementAtIndex(0);
+            int Value(string name)
+            {
+                using var v = entry.FindPropertyRelative(name);
+                return v.intValue;
+            }
+            if (Value("isSerializeReferenceCurve") != 0 || Value("isPPtrCurve") != 0 || Value("isIntCurve") != 0)
+                throw new NotSupportedException("Expected an ordinary float or transform curve.");
+            int type = Value("typeID");
+            result = F.Group("target", "Property", new[] {
+                Number("class", type), Number("attribute", Value("attribute")), Number("custom", Value("customType")),
+                Text("script", type == 114 ? binding.type.FullName : "")
+            });
+            targets.Add(id, result);
+            return result;
+        }
+        finally { Object.DestroyImmediate(probe); }
+    }
+
+    static byte[] Keys(AnimationCurve curve, float rate)
+    {
+        var keys = curve.keys;
+        if (keys.Length == 0) throw new InvalidDataException("Empty animation curve.");
+        // Each little-endian tuple is time, value, incoming and outgoing slope.
+        // Resample weighted segments with Unity's evaluator at the clip rate.
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        void Key(float t, float v, float incoming, float outgoing)
+        {
+            writer.Write(t); writer.Write(v); writer.Write(incoming); writer.Write(outgoing);
+        }
+        if (keys.Any(k => k.weightedMode != WeightedMode.None) && keys.Length > 1)
+        {
+            float first = keys[0].time, end = keys[keys.Length - 1].time;
+            int steps = Mathf.Max(1, Mathf.CeilToInt((end - first) * rate));
+            if (steps > 1000000) throw new InvalidDataException("Weighted curve is too long.");
+            float t = first, v = curve.Evaluate(t), prev = 0;
+            for (int i = 1; i <= steps; i++)
+            {
+                float next = Mathf.Lerp(first, end, (float)i / steps);
+                float value = curve.Evaluate(next);
+                float slope = (value - v) / (next - t);
+                Key(t, v, prev, slope);
+                t = next; v = value; prev = slope;
+            }
+            Key(end, v, prev, 0);
+        }
+        else foreach (var k in keys) Key(k.time, k.value, k.inTangent, k.outTangent);
+        return stream.ToArray();
+    }
+
+    ObjectSnapshot Clip(AnimationClip clip, string key)
+    {
+        if (clip.legacy || clip.events.Length != 0 || AnimationUtility.GetObjectReferenceCurveBindings(clip).Length != 0)
+            throw new NotSupportedException("Expected a non-legacy clip without events or object swaps.");
+        var settings = AnimationUtility.GetAnimationClipSettings(clip);
+        if (settings.hasAdditiveReferencePose)
+            throw new NotSupportedException("Clips with a separate additive reference pose are unsupported.");
+        using var source = new SerializedObject(clip);
+        using var generic = source.FindProperty("m_HasGenericRootTransform");
+        using var motion = source.FindProperty("m_HasMotionFloatCurves");
+        F Track(EditorCurveBinding binding)
+        {
+            var curve = AnimationUtility.GetEditorCurve(clip, binding);
+            return Row("Curve", Text("path", binding.path), Text("property", binding.propertyName),
+                Target(binding), F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)));
+        }
+        var bounds = clip.localBounds;
+        return new ObjectSnapshot(key, "AnimationClip", new[] {
+            Text("name", clip.name), Float("rate", clip.frameRate), Number("wrap", (int)clip.wrapMode),
+            Float("start", settings.startTime), Float("stop", settings.stopTime),
+            Float("orientation", settings.orientationOffsetY), Float("level", settings.level),
+            Float("cycle", settings.cycleOffset), Flag("mirror", settings.mirror), Flag("loop", settings.loopTime),
+            Flag("blend", settings.loopBlend), Flag("blendOrientation", settings.loopBlendOrientation),
+            Flag("blendY", settings.loopBlendPositionY), Flag("blendXZ", settings.loopBlendPositionXZ),
+            Flag("keepOrientation", settings.keepOriginalOrientation), Flag("keepY", settings.keepOriginalPositionY),
+            Flag("keepXZ", settings.keepOriginalPositionXZ), Flag("feet", settings.heightFromFeet),
+            Flag("generic", generic.boolValue), Flag("motion", motion.boolValue),
+            Items("bounds", "float", new[] { bounds.center.x, bounds.center.y, bounds.center.z,
+                bounds.extents.x, bounds.extents.y, bounds.extents.z }.Select(v => Float("data", v))),
+            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).Select(Track))
+        });
+    }
+}

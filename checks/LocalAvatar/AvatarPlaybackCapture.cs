@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor.Animations;
+using UnityEngine;
+using Unilacrum;
+using Unilacrum.Editor;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Avatars.ScriptableObjects;
+using F = Unilacrum.SnapshotField;
+using Object = UnityEngine.Object;
+
+// The editor graph can be replaced by SDK preprocessors. Capture the graph
+// attached to the processed descriptor and share assets across playable layers.
+public sealed partial class AvatarPlaybackCapture
+{
+    readonly SceneNode root;
+    readonly Func<Texture2D, string> texture;
+    readonly Dictionary<Object, string> assets = new Dictionary<Object, string>();
+
+    AvatarPlaybackCapture(SceneNode root, Func<Texture2D, string> texture)
+    {
+        this.root = root;
+        this.texture = texture;
+    }
+
+    static F Number(string name, int value) => F.Scalar(name, "int", value);
+    static F Float(string name, float value) => F.Scalar(name, "float", value);
+    static F Text(string name, string value) => F.Scalar(name, "string", value ?? "");
+    static F Flag(string name, bool value) => F.Scalar(name, "bool", value);
+    static F Items(string name, string element, IEnumerable<F> items) => F.Group(name, "vector", items, element);
+    static F Row(string type, params F[] fields) => F.Group("data", type, fields);
+    F Ref(string name, string type, Object obj) => F.Reference(name, "PPtr<" + type + ">", Key(obj));
+
+    public static void Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
+        Func<Texture2D, string> texture)
+    {
+        var capture = new AvatarPlaybackCapture(root, texture);
+        if (!descriptor.customizeAnimationLayers && !descriptor.customExpressions && !animator.runtimeAnimatorController)
+            return;
+        var settings = SerializedObjectCapture.Capture(descriptor, "AvatarPlayback",
+            name => name is "customExpressions" or "customizeAnimationLayers" ||
+                descriptor.customExpressions && (name is "expressionsMenu" or "expressionParameters") ||
+                descriptor.customizeAnimationLayers && (name is "baseAnimationLayers" or "specialAnimationLayers"),
+            capture.Key);
+        root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers", settings.Fields.Concat(new[] {
+            capture.Ref("controller", "RuntimeAnimatorController", animator.runtimeAnimatorController)
+        })));
+        foreach (var group in capture.assets.Keys.GroupBy(k => k.GetType().Name))
+            Debug.Log($"ULAC_ANIM {group.Key} count={group.Count()}");
+    }
+
+    string Key(Object asset)
+    {
+        if (!asset) return "";
+        if (asset is Texture2D image) return texture(image);
+        if (assets.TryGetValue(asset, out string key)) return key;
+        string prefix = asset switch {
+            AnimationClip => "AvatarClip", AnimatorController => "AvatarController", AvatarMask => "AvatarMask",
+            StateMachineBehaviour => "AvatarBehaviour", VRCExpressionParameters or VRCExpressionsMenu => "AvatarExpressions",
+            _ => throw new NotSupportedException($"Unsupported playback asset {asset.GetType().Name}.")
+        };
+        key = prefix + "." + assets.Count;
+        assets.Add(asset, key); // a submenu may refer back to its parent
+        ObjectSnapshot data = asset switch {
+            AnimationClip clip => Clip(clip, key),
+            AnimatorController controller => Controller(controller, key),
+            AvatarMask mask => Mask(mask, key),
+            _ => SerializedObjectCapture.Capture(asset, key,
+                name => name == "m_Enabled" || !name.StartsWith("m_", StringComparison.Ordinal), Key)
+        };
+        root.AddSnapshot(data);
+        return key;
+    }
+
+    static ObjectSnapshot Mask(AvatarMask mask, string key) => new ObjectSnapshot(key, "AvatarMask", new[] {
+        Text("name", mask.name),
+        Items("body", "bool", Enumerable.Range(0, (int)AvatarMaskBodyPart.LastBodyPart)
+            .Select(i => Flag("data", mask.GetHumanoidBodyPartActive((AvatarMaskBodyPart)i)))),
+        Items("transforms", "TransformMask", Enumerable.Range(0, mask.transformCount).Select(i =>
+            Row("TransformMask", Text("path", mask.GetTransformPath(i)), Flag("active", mask.GetTransformActive(i)))))
+    });
+}
