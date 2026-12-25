@@ -170,6 +170,7 @@ public static class VerifyHumanoid
                     throw new InvalidDataException("Incorrect instantiated Humanoid bone mapping.");
                 DynamicsSample.Verify(instance, hips, head);
                 var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
+                ParticleSample.Verify(instance, liveSkin);
                 if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)
                     throw new InvalidDataException("The instantiated Humanoid skin does not bind to Hips.");
             }
