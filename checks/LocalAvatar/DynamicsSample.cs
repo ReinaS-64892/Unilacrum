@@ -50,6 +50,13 @@ public static class DynamicsSample
         receiver.parameter = "SampleContact";
         receiver.allowOthers = false;
         receiver.allowSelf = true;
+        receiver.gameObject.SetActive(false);
+
+        var descriptor = root.GetComponent<VRCAvatarDescriptor>();
+        descriptor.collider_head.transform = head;
+        descriptor.collider_head.radius = .0625f;
+        descriptor.collider_head.height = .15625f;
+        descriptor.collider_head.position = Vector3.up * .03125f;
 
         var position = Child(root, "Follower").AddComponent<VRCPositionConstraint>();
         position.Sources.Add(new VRCConstraintSource(head, .75f));
@@ -99,8 +106,8 @@ public static class DynamicsSample
             throw new InvalidDataException("Incorrect PhysBone settings.");
         var receiver = Single<VRCContactReceiver>();
         var sender = Single<VRCContactSender>();
-        if (receiver.rootTransform != hips || sender.rootTransform != head || sender.radius != .25f ||
-            !sender.collisionTags.Contains("Sample") || !receiver.collisionTags.Contains("Sample") ||
+        if (receiver.gameObject.activeSelf || receiver.rootTransform != hips || sender.rootTransform != head ||
+            sender.radius != .25f || !sender.collisionTags.Contains("Sample") || !receiver.collisionTags.Contains("Sample") ||
             receiver.allowOthers || !receiver.allowSelf || receiver.parameter != "SampleContact")
             throw new InvalidDataException("Incorrect contacts.");
         var position = Single<VRCPositionConstraint>();
@@ -123,7 +130,12 @@ public static class DynamicsSample
         var target = Single<VRCHeadChop>().targetBones.Single();
         if (target.transform != head.Find("Hat") || target.scaleFactor != .5f)
             throw new InvalidDataException("Incorrect VRCHeadChop target.");
-        using var descriptor = new SerializedObject(Single<VRCAvatarDescriptor>());
+        var avatar = Single<VRCAvatarDescriptor>();
+        var collider = avatar.collider_head;
+        if (collider.transform != head || collider.radius != .0625f || collider.height != .15625f ||
+            collider.position != Vector3.up * .03125f)
+            throw new InvalidDataException("Incorrect descriptor head collider.");
+        using var descriptor = new SerializedObject(avatar);
         using var ids = descriptor.FindProperty("networkIDs");
         bool found = false;
         for (int i = 0; i < ids.arraySize; i++)
