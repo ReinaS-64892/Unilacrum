@@ -107,6 +107,7 @@ namespace Unilacrum.AssetBundle
                     case "bool": writer.Write(value.GetValue<bool>()); break;
                     case "BitField":
                     case "int": writer.Write(checked((int)value.GetValue<long>())); break;
+                    case "unsigned int" when Source == "Enum": writer.Write(checked((uint)value.GetValue<long>())); break;
                     case "unsigned int": writer.Write(checked((uint)value.GetValue<ulong>())); break;
                     case "UInt8" when Source == "bool": writer.Write(value.GetValue<bool>()); break;
                     case "UInt8" when Source == "Enum": writer.Write(checked((byte)value.GetValue<long>())); break;

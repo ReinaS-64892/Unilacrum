@@ -173,7 +173,8 @@ public sealed class LocalShaderCapture
         return key;
     }
 
-    public void Capture(Material material, string id, Action<string, Texture2D> bind, bool particle = false)
+    public void Capture(Material material, string id, Action<string, Texture2D> bind,
+        Func<RenderTexture, string> targetId, bool particle = false)
     {
         if (!material || !material.shader) throw new InvalidDataException("Missing material shader.");
         var selected = material.shader;
@@ -193,14 +194,21 @@ public sealed class LocalShaderCapture
             throw new NotSupportedException("Expected a material without local shader keywords.");
         string shader = ShaderKey(selected);
         bool billboard = selected.name == "Unilacrum/AvatarParticles";
+        var targets = new List<Field>();
         foreach (string name in material.GetTexturePropertyNames())
         {
             if (billboard && selected.FindPropertyIndex(name) < 0) continue;
             var texture = material.GetTexture(name);
             if (!texture) continue;
-            if (project && texture is RenderTexture)
+            if (texture is RenderTexture surface)
             {
-                Debug.LogWarning("ULAC_SHADER_SKIP live render texture");
+                var scale = material.GetTextureScale(name);
+                var offset = material.GetTextureOffset(name);
+                targets.Add(Field.Group("data", "RenderTarget", new[] {
+                    Text("property", name), Field.Reference("texture", "PPtr<RenderTexture>", targetId(surface)),
+                    Field.Scalar("scaleX", "float", scale.x), Field.Scalar("scaleY", "float", scale.y),
+                    Field.Scalar("offsetX", "float", offset.x), Field.Scalar("offsetY", "float", offset.y)
+                }));
                 continue;
             }
             if (!(texture is Texture2D image))
@@ -226,6 +234,7 @@ public sealed class LocalShaderCapture
         }
         owner.AddSnapshot(new ObjectSnapshot("AvatarMaterial." + id, "Material", new[] {
             Field.Reference("shader", "Shader", shader), Number("queue", material.renderQueue),
+            List("renderTargets", "RenderTarget", targets),
             Values("m_Ints"), Values("m_Floats"), Values("m_Colors"),
             SerializedObjectCapture.CaptureProperty(tags), SerializedObjectCapture.CaptureProperty(disabled)
         }));

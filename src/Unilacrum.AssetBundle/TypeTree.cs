@@ -166,12 +166,17 @@ namespace Unilacrum.AssetBundle
                 case 33: tree.Field("MeshFilter", "Base", 24, 0, tree.Filter); break;
                 case 43: tree.Field("Mesh", "Base", -1, Variable, tree.Mesh, 11); break;
                 case 48: tree.Field("Shader", "Base", -1, Variable, tree.Shader, 3); break;
-                case 20: tree.Field("Camera", "Base", 175, Variable, tree.Camera, 2); break;
-                case 108: tree.Field("Light", "Base", 253, Variable, tree.Light, 11); break;
                 case 64: tree.Field("MeshCollider", "Base", 56, Variable, tree.Collider, 5); break;
                 case 74: tree.Field("AnimationClip", "Base", -1, Variable, tree.AnimationClip, 7); break;
                 case 319: tree.Field("AvatarMask", "Base", -1, Variable, tree.AvatarMask); break;
                 case 83: tree.Field("AudioClip", "Base", -1, Variable, tree.AudioClip); break;
+                case 84:
+                    var target = ComponentLayout.RenderTarget;
+                    tree.Field(target.Identity.Name, "Base", -1, Variable, () =>
+                    {
+                        foreach (var field in target.Fields) field.Describe(tree);
+                    }, target.Version);
+                    break;
                 case 137: tree.Field("SkinnedMeshRenderer", "Base", -1, Variable, tree.SkinnedRenderer, 2); break;
                 case 90: AvatarTree(tree); break;
                 case 91: tree.Field("AnimatorController", "Base", -1, Variable, tree.AnimatorController, 5); break;

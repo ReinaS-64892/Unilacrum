@@ -196,6 +196,20 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 images.Add(image, key);
                 return key;
             }
+            string TargetId(RenderTexture target)
+            {
+                if (images.TryGetValue(target, out string key)) return key;
+                if (target.GetType() != typeof(RenderTexture) || target.dimension != UnityEngine.Rendering.TextureDimension.Tex2D)
+                    throw new NotSupportedException("Expected a 2D camera render target.");
+                key = "AvatarRenderTexture." + images.Count;
+                // The player allocates a fresh surface. No framebuffer readback.
+                owner.AddSnapshot(SerializedObjectCapture.Capture(target, key, name =>
+                    name is not ("m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
+                        "m_PrefabAsset" or "m_ImageContentsHash")));
+                images.Add(target, key);
+                Debug.Log($"ULAC_RENDER_TARGET {target.width}x{target.height} samples={target.antiAliasing}");
+                return key;
+            }
             string MaterialId(Material m, bool particle = false)
             {
                 if (m && materials.TryGetValue(m, out string existing)) return existing;
@@ -210,7 +224,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                     bindings.Add(new SceneTextureBinding(key, shaders == null ? "DiffuseColor" : property, "", "UV0",
                         N.Matrix3x2.Identity, new N.Vector4(s.x, s.y, o.x, o.y), embedded: true));
                 }
-                if (shaders != null && m) shaders.Capture(m, id, Bind, particle);
+                if (shaders != null && m) shaders.Capture(m, id, Bind, TargetId, particle);
                 else if (m && m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
                     Bind("_MainTex", image);
                 doc.AddHdrMaterial(id, new N.Vector3(Mathf.Max(0, c.r), Mathf.Max(0, c.g), Mathf.Max(0, c.b)),
@@ -248,7 +262,8 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             }
             var controllerId = AvatarPlaybackCapture.Capture(owner, animator, avatar, ImageId, m => MaterialId(m));
             audio = new AvatarAudioCapture();
-            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key, controllerId);
+            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
+                controllerId, TargetId);
             Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
             if (count == 0) throw new InvalidDataException("No geometry.");
             captured = doc;

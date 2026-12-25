@@ -63,6 +63,7 @@ namespace Unilacrum.AssetBundle
         internal long NextPath { get; }
         internal ComponentPlan Components { get; }
         internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
+        internal IReadOnlyDictionary<string, RenderTargetAsset> RenderTargets { get; }
         internal PlaybackPlan Playback { get; }
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
         public IReadOnlyDictionary<string, long> Meshes { get; }
@@ -158,19 +159,29 @@ namespace Unilacrum.AssetBundle
                     Resource(meshes, node.RetainedMeshFilterId)));
             }
             Components = new ComponentPlan(ordered, nodes, allowAvatarRoot, ref next);
+            var targets = new Dictionary<string, RenderTargetAsset>();
+            if (avatar != null)
+                foreach (var snapshot in avatar.Snapshots.Values)
+                    if (snapshot.Key.StartsWith("AvatarRenderTexture.", StringComparison.Ordinal))
+                    {
+                        if (images.ContainsKey(snapshot.Key)) throw new InvalidDataException("Ambiguous texture key.");
+                        targets.Add(snapshot.Key, new RenderTargetAsset(snapshot, next++));
+                    }
+            RenderTargets = targets;
             var textures = new Dictionary<string, long>();
             var geometry = scene.Meshes;
-            foreach (var field in Components.ParticleResources())
+            foreach (var field in Components.Resources())
             {
-                if (!field.IsReference) throw new InvalidDataException($"Expected a particle resource at {field.Name}.");
+                if (!field.IsReference) throw new InvalidDataException($"Expected a component resource at {field.Name}.");
                 string id = field.GetValue<string>();
                 if (id.Length == 0) continue;
+                if (field.TypeName is ("PPtr<Texture>" or "PPtr<RenderTexture>") && targets.ContainsKey(id)) continue;
                 var table = field.TypeName switch
                 {
                     "PPtr<Material>" when resources.ContainsKey(id) => materials,
                     "PPtr<Mesh>" when geometry.ContainsKey(id) => meshes,
-                    "PPtr<Texture2D>" when images.ContainsKey(id) => textures,
-                    _ => throw new InvalidDataException($"Unresolved particle resource at {field.Name} ({id}).")
+                    "PPtr<Texture2D>" or "PPtr<Texture>" when images.ContainsKey(id) => textures,
+                    _ => throw new InvalidDataException($"Unresolved component resource at {field.Name} ({id}).")
                 };
                 Resource(table, id);
             }

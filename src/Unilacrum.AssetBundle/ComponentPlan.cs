@@ -58,6 +58,9 @@ namespace Unilacrum.AssetBundle
                     if (!snapshot.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)) continue;
                     if (!avatar) throw new NotSupportedException("Avatar components require an avatar profile.");
                     var instance = new Instance(snapshot, owner, next++);
+                    if (instance.Layout.ClassId == 20 && node.Camera != null ||
+                        instance.Layout.ClassId == 108 && node.Light != null)
+                        throw new InvalidDataException("Ambiguous camera or light on the same node.");
                     if (paths.ContainsKey(snapshot.Key) || !instances.TryAdd(snapshot.Key, instance))
                         throw new InvalidDataException($"Ambiguous component key {snapshot.Key}.");
                     all.Add(instance);
@@ -78,11 +81,13 @@ namespace Unilacrum.AssetBundle
             Scripts = All.Select(i => i.Layout).Where(l => l.Managed).Distinct().ToArray();
         }
 
-        internal IEnumerable<SnapshotField> ParticleResources()
+        internal IEnumerable<SnapshotField> Resources()
         {
             foreach (var c in All)
             {
-                if (c.Layout.ClassId == 198)
+                if (c.Layout.ClassId == 20) yield return c.Snapshot["m_TargetTexture"];
+                else if (c.Layout.ClassId == 108) yield return c.Snapshot["m_Cookie"];
+                else if (c.Layout.ClassId == 198)
                 {
                     foreach (var module in c.Snapshot.Fields.Where(f => f.Name == "ShapeModule"))
                         foreach (var field in module.Children)
@@ -113,7 +118,10 @@ namespace Unilacrum.AssetBundle
             else if (field.TypeName == "PPtr<$RuntimeAnimatorController>")
                 return plan.Playback.Link(field, "$RuntimeAnimatorController");
             else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);
-            else if (field.TypeName == "PPtr<Texture2D>") plan.Textures.TryGetValue(id, out path);
+            else if (field.TypeName is ("PPtr<RenderTexture>" or "PPtr<Texture>") &&
+                plan.RenderTargets.TryGetValue(id, out var surface))
+                return surface.Path;
+            else if (field.TypeName is "PPtr<Texture2D>" or "PPtr<Texture>") plan.Textures.TryGetValue(id, out path);
             else if (field.TypeName is "PPtr<AudioClip>" or "PPtr<AudioResource>")
             {
                 if (plan.Audio.TryGetValue(id, out var audio)) path = audio.Path;
@@ -123,6 +131,7 @@ namespace Unilacrum.AssetBundle
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
                     ("PPtr<Rigidbody>", "Rigidbody") => true,
+                    ("PPtr<Light>", "Light") => true,
                     ("PPtr<ParticleSystem>", "ParticleSystem") => true,
                     ("PPtr<$Renderer>", "ParticleSystemRenderer") => true,
                     ("PPtr<$VRCPhysBoneBase>", "VRCPhysBone") => true,

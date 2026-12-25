@@ -1,108 +1,50 @@
+using System.Linq;
+using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
+using static Unilacrum.AssetBundle.TypeTree;
+
 namespace Unilacrum.AssetBundle
 {
-    internal sealed partial class TypeTree
+    // FBX lenses and lights use the same player records as full Editor snapshots.
+    internal sealed partial class ComponentLayout
     {
-        void Behaviour()
-        {
-            Pointer("GameObject", "m_GameObject", 0x41);
-            Field("UInt8", "m_Enabled", 1, Align | 0x101);
-        }
+        static Field Enabled() => new("UInt8", "m_Enabled", 1, Align | 0x101, source: "bool");
 
-        void CullingMask() => Field("BitField", "m_CullingMask", 4, 0,
-            () => Field("unsigned int", "m_Bits", 4, 0x400001), 2);
+        static Field[] Camera() => new[] {
+            Enabled(), new Field("unsigned int", "m_ClearFlags", 4, source: "Enum"), Color("m_BackGroundColor"),
+            Int("m_projectionMatrixMode"), new Field("int", "m_GateFitMode", 4, Align), Int("m_Iso"),
+            Float("m_ShutterSpeed"), Float("m_Aperture"), Float("m_FocusDistance"), Float("m_FocalLength"),
+            Int("m_BladeCount"), V2("m_Curvature"), Float("m_BarrelClipping"), Float("m_Anamorphism"),
+            V2("m_SensorSize"), V2("m_LensShift"),
+            new Field("Rectf", "m_NormalizedViewPortRect", 16, version: 2, source: "Rect",
+                members: new[] { Float("x"), Float("y"), Float("width"), Float("height") }),
+            Float("near clip plane"), Float("far clip plane"), Float("field of view"), Bool("orthographic"),
+            Float("orthographic size"), Float("m_Depth"), LayerMask("m_CullingMask"), EnumValue("m_RenderingPath"),
+            Link("m_TargetTexture", "RenderTexture"), Int("m_TargetDisplay"), Int("m_TargetEye"),
+            Bool("m_HDR", 0), Bool("m_AllowMSAA", 0), Bool("m_AllowDynamicResolution", 0), Bool("m_ForceIntoRT", 0),
+            Bool("m_OcclusionCulling"), Float("m_StereoConvergence"), Float("m_StereoSeparation")
+        };
 
-        void Camera()
-        {
-            Behaviour();
-            Field("unsigned int", "m_ClearFlags", 4);
-            Floats("m_BackGroundColor", "rgba");
-            Field("int", "m_projectionMatrixMode", 4);
-            Field("int", "m_GateFitMode", 4, Align);
-            Field("int", "m_Iso", 4);
-            Field("float", "m_ShutterSpeed", 4);
-            Field("float", "m_Aperture", 4);
-            Field("float", "m_FocusDistance", 4);
-            Field("float", "m_FocalLength", 4, 0x800000);
-            Field("int", "m_BladeCount", 4);
-            Floats("m_Curvature", "xy");
-            Field("float", "m_BarrelClipping", 4);
-            Field("float", "m_Anamorphism", 4);
-            Floats("m_SensorSize", "xy");
-            Floats("m_LensShift", "xy");
-            Field("Rectf", "m_NormalizedViewPortRect", 16, 0, () =>
-            {
-                foreach (var name in new[] { "x", "y", "width", "height" }) Field("float", name, 4);
-            }, 2);
-            Field("float", "near clip plane", 4);
-            Field("float", "far clip plane", 4);
-            Field("float", "field of view", 4, 0x800000);
-            Field("bool", "orthographic", 1, Align);
-            Field("float", "orthographic size", 4);
-            Field("float", "m_Depth", 4);
-            CullingMask();
-            Field("int", "m_RenderingPath", 4, 0x800000);
-            Pointer("RenderTexture", "m_TargetTexture");
-            Field("int", "m_TargetDisplay", 4, 0x800000);
-            Field("int", "m_TargetEye", 4);
-            Field("bool", "m_HDR", 1);
-            Field("bool", "m_AllowMSAA", 1);
-            Field("bool", "m_AllowDynamicResolution", 1, 0x800000);
-            Field("bool", "m_ForceIntoRT", 1);
-            Field("bool", "m_OcclusionCulling", 1, Align);
-            Field("float", "m_StereoConvergence", 4);
-            Field("float", "m_StereoSeparation", 4);
-        }
-
-        void Light()
-        {
-            Behaviour();
-            Field("int", "m_Type", 4);
-            Floats("m_Color", "rgba");
-            foreach (var name in new[] { "Intensity", "Range", "SpotAngle", "InnerSpotAngle", "CookieSize" })
-                Field("float", "m_" + name, 4);
-            Field("ShadowSettings", "m_Shadows", 93, Variable, () =>
-            {
-                Field("int", "m_Type", 4);
-                Field("int", "m_Resolution", 4);
-                Field("int", "m_CustomResolution", 4);
-                foreach (var name in new[] { "Strength", "Bias", "NormalBias", "NearPlane" })
-                    Field("float", "m_" + name, 4);
-                Field("Matrix4x4f", "m_CullingMatrixOverride", 64, 0, () =>
-                {
-                    for (int i = 0; i < 16; i++) Field("float", $"e{i / 4}{i % 4}", 4);
-                });
-                Field("bool", "m_UseCullingMatrixOverride", 1, Align);
-            });
-            Pointer("Texture", "m_Cookie");
-            Field("bool", "m_DrawHalo", 1, Align);
-            Field("LightBakingOutput", "m_BakingOutput", 17, Variable, () =>
-            {
-                Field("int", "probeOcclusionLightIndex", 4);
-                Field("int", "occlusionMaskChannel", 4);
-                Field("LightmapBakeMode", "lightmapBakeMode", 8, 0, () =>
-                {
-                    Field("int", "lightmapBakeType", 4);
-                    Field("int", "mixedLightingMode", 4);
-                });
-                Field("bool", "isBaked", 1, Align);
-            }, 2);
-            Pointer("Flare", "m_Flare");
-            Field("int", "m_RenderMode", 4);
-            CullingMask();
-            Field("unsigned int", "m_RenderingLayerMask", 4);
-            Field("int", "m_Lightmapping", 4);
-            Field("int", "m_LightShadowCasterMode", 4);
-            Floats("m_AreaSize", "xy");
-            Field("float", "m_BounceIntensity", 4);
-            Field("float", "m_ColorTemperature", 4);
-            Field("bool", "m_UseColorTemperature", 1, Align);
-            Floats("m_BoundingSphereOverride", "xyzw");
-            Field("bool", "m_UseBoundingSphereOverride", 1);
-            Field("bool", "m_UseViewFrustumForShadowCasterCull", 1);
-            Field("bool", "m_ForceVisible", 1, Align);
-            Field("int", "m_LightUnit", 4);
-            Field("float", "m_LuxAtDistance", 4);
-            Field("bool", "m_EnableSpotReflector", 1, Align);
-        }
+        static Field[] Light() => new[] {
+            Enabled(), EnumValue("m_Type"), Color("m_Color"), Float("m_Intensity"), Float("m_Range"),
+            Float("m_SpotAngle"), Float("m_InnerSpotAngle"), Float("m_CookieSize"),
+            Group("m_Shadows", "ShadowSettings",
+                EnumValue("m_Type"), EnumValue("m_Resolution"), Int("m_CustomResolution"),
+                Float("m_Strength"), Float("m_Bias"), Float("m_NormalBias"), Float("m_NearPlane"),
+                Group("m_CullingMatrixOverride", "Matrix4x4f",
+                    Enumerable.Range(0, 16).Select(i => Float($"e{i / 4}{i % 4}")).ToArray()),
+                Bool("m_UseCullingMatrixOverride")),
+            Link("m_Cookie", "Texture"), Bool("m_DrawHalo"),
+            Group("m_BakingOutput", "LightBakingOutput", 2,
+                Int("probeOcclusionLightIndex"), Int("occlusionMaskChannel"),
+                Group("lightmapBakeMode", "LightmapBakeMode",
+                    EnumValue("lightmapBakeType"), EnumValue("mixedLightingMode")), Bool("isBaked")),
+            Link("m_Flare", "Flare"), EnumValue("m_RenderMode"), LayerMask("m_CullingMask"),
+            new Field("unsigned int", "m_RenderingLayerMask", 4), EnumValue("m_Lightmapping"),
+            Int("m_LightShadowCasterMode"), V2("m_AreaSize"), Float("m_BounceIntensity"),
+            Float("m_ColorTemperature"), Bool("m_UseColorTemperature"),
+            Coordinates("m_BoundingSphereOverride", "Vector4f", "xyzw"), Bool("m_UseBoundingSphereOverride", 0),
+            Bool("m_UseViewFrustumForShadowCasterCull", 0), Bool("m_ForceVisible"),
+            Int("m_LightUnit"), Float("m_LuxAtDistance"), Bool("m_EnableSpotReflector")
+        };
     }
 }

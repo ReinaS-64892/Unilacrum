@@ -59,6 +59,9 @@ namespace Unilacrum.AssetBundle
 
         static IEnumerable<ComponentLayout> Supported()
         {
+            const string core = "UnityEngine.CoreModule";
+            yield return new ComponentLayout(core, "UnityEngine", "Camera", Camera(), 20, 2, fixedSize: true);
+            yield return new ComponentLayout(core, "UnityEngine", "Light", Light(), 108, 11, fixedSize: true);
             const string physics = "UnityEngine.PhysicsModule";
             yield return new ComponentLayout(physics, "UnityEngine", "Rigidbody", new[] {
                 Float("m_Mass"), Float("m_Drag"), Float("m_AngularDrag"), V3("m_CenterOfMass"),

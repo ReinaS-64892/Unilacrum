@@ -321,6 +321,8 @@ namespace Unilacrum.AssetBundle
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
+            foreach (var surface in plan.RenderTargets.Values)
+                Record(surface.Path, 84, () => surface.Write(body));
             var archiveId = Guid.NewGuid();
             using var resources = new MemoryStream();
             using var audio = new BinaryWriter(resources, Encoding.UTF8, true);
