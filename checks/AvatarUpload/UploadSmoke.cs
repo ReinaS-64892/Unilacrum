@@ -87,12 +87,42 @@ public static class UploadSmoke
         throw new InvalidDataException("Expected " + typeof(T).Name);
     }
 
-    public static async void Run()
+    // A fresh SDK project may recompile assemblies on the first Editor update.
+    // Only the test harness resumes, and only before any build has started.
+    const string Waiting = "Unilacrum.UploadSmoke.Waiting";
+    static double earliestStart;
+    public static void Run()
+    {
+        SessionState.SetBool(Waiting, true);
+        Resume();
+    }
+
+    [InitializeOnLoadMethod]
+    static void Resume()
+    {
+        if (!SessionState.GetBool(Waiting, false)) return;
+        earliestStart = EditorApplication.timeSinceStartup + 2;
+        EditorApplication.update -= WhenReady;
+        EditorApplication.update += WhenReady;
+    }
+
+    static void WhenReady()
+    {
+        if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+        {
+            earliestStart = EditorApplication.timeSinceStartup + 2;
+            return;
+        }
+        if (EditorApplication.timeSinceStartup < earliestStart) return;
+        EditorApplication.update -= WhenReady;
+        SessionState.EraseBool(Waiting);
+        Test();
+    }
+
+    static async void Test()
     {
         try
         {
-            await Task.Delay(2000);
-            while (EditorApplication.isCompiling || EditorApplication.isUpdating) await Task.Delay(100);
             var scene = EditorSceneManager.OpenScene("Assets/Humanoid.unity");
             var root = scene.GetRootGameObjects().Single(o => o.GetComponent<VRCAvatarDescriptor>());
             Selection.objects = new UnityEngine.Object[] { root, root.transform.GetChild(0).gameObject };
@@ -168,7 +198,28 @@ public static class UploadSmoke
                 Check(service.Sends == 3, "Missing or extra publication");
             }
 
-            await AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default);
+            Task Build() => AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default);
+            string fault = Environment.GetEnvironmentVariable("ULAC_WORKER_TEST");
+            if (fault == "missing" || fault == "exit")
+            {
+                bool rejected = false;
+                try { await Build(); }
+                catch (InvalidDataException e) when (fault == "missing" && e.Message.Contains("did not confirm"))
+                {
+                    rejected = true;
+                }
+                catch (InvalidOperationException e) when (fault == "exit" && e.Message.Contains("Simulated verification failure"))
+                {
+                    rejected = true;
+                }
+                Check(rejected && !AvatarBuilder.Busy && folder == null && service.Consents == 0 && service.Sends == 0,
+                    "Worker failure reached the publication step");
+                Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook leaked after failure");
+                Debug.Log("ULAC_UPLOAD_BLOCKED_" + fault);
+                EditorApplication.Exit(0);
+                return;
+            }
+            await Build();
             Check(!AvatarBuilder.Busy && folder != null && !Directory.Exists(folder), "Cleanup");
             Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook leaked");
             Debug.Log("ULAC_UPLOAD_WORKFLOW_OK");
