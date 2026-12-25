@@ -9,6 +9,8 @@ public static class ParticleSample
     public static void Create(Transform root, SkinnedMeshRenderer skin, Texture2D image)
     {
         var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarParticles.shader");
+        if (!shader) shader = AssetDatabase.LoadAssetAtPath<Shader>(
+            "Packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader");
         if (!shader) throw new InvalidDataException("Missing the particle sample shader.");
         var material = new Material(shader) { name = "Sheet", renderQueue = 3001 };
         material.SetTexture("_MainTex", image);

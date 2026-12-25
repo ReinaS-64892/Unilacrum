@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using VRC.Core;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDKBase.Editor.Api;
+using Unilacrum.VRChat;
+using AvatarBuilder = Unilacrum.VRChat.AvatarBuilder;
+
+// Only installed in the disposable project made by verify.sh. The SDK builder
+// and load check are real. All operations involving an account are simulated.
+public static class UploadSmoke
+{
+    const string Id = "avtr_12345678-abcd-4321-8765-abcdef123456";
+    const string Other = "avtr_abcdef12-1234-4321-8765-abcdef123456";
+
+    sealed class Service : IAvatarService
+    {
+        public string Publisher { get; set; } = "author";
+        public VRCAvatar Record;
+        public int Reservations, Consents, Sends;
+        public bool Decline, NoUpdate;
+
+        public Task<VRCAvatar> Reserve(VRCAvatar data, CancellationToken cancel)
+        {
+            Check(++Reservations == 1 && data.ReleaseStatus == "private" && data.Name == "Fixture", "Reservation");
+            data.ID = Id;
+            data.AuthorId = Publisher;
+            data.PendingUpload = true;
+            Record = data;
+            return Task.FromResult(data);
+        }
+
+        public Task<VRCAvatar> Get(string id, CancellationToken cancel)
+        {
+            Check(id == Id, "Wrong request ID");
+            return Task.FromResult(Record);
+        }
+
+        public Task CheckConsent(PipelineManager manager, VRCAvatar data)
+        {
+            Check(manager.blueprintId == data.ID && data.ID == Id, "Consent for wrong avatar");
+            if (Decline) throw new OperationCanceledException();
+            Consents++;
+            return Task.CompletedTask;
+        }
+
+        public Task<VRCAvatar> Send(VRCAvatar data, string bundle, string thumbnail, Action<string, float> progress,
+            CancellationToken cancel)
+        {
+            string folder = Path.GetDirectoryName(bundle);
+            Check(Path.GetFileName(bundle) == "upload.vrca" && new FileInfo(bundle).Length > 0 &&
+                File.Exists(Path.Combine(folder, "capture.ulac")) && File.Exists(Path.Combine(folder, "verified")),
+                "Expected the verified Writer output");
+            Check(data.ID == Id && Consents > Sends && !cancel.IsCancellationRequested, "Destination");
+            Check(data.PendingUpload ? File.Exists(thumbnail) : thumbnail == null, "Thumbnail policy");
+            Sends++;
+            if (NoUpdate) return Task.FromResult(data);
+            data.PendingUpload = false;
+            data.Version++;
+            data.UnityPackages = new List<VRCUnityPackage> {
+                new VRCUnityPackage {
+                    Platform = "standalonewindows", UnityVersion = Application.unityVersion,
+                    AssetUrl = "fixture-" + data.Version
+                }
+            };
+            Record = data;
+            return Task.FromResult(data);
+        }
+    }
+
+    static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidDataException(message);
+    }
+
+    static async Task Fails<T>(Func<Task> action) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new InvalidDataException("Expected " + typeof(T).Name);
+    }
+
+    public static async void Run()
+    {
+        try
+        {
+            await Task.Delay(2000);
+            while (EditorApplication.isCompiling || EditorApplication.isUpdating) await Task.Delay(100);
+            var scene = EditorSceneManager.OpenScene("Assets/Humanoid.unity");
+            var root = scene.GetRootGameObjects().Single(o => o.GetComponent<VRCAvatarDescriptor>());
+            Selection.objects = new UnityEngine.Object[] { root, root.transform.GetChild(0).gameObject };
+            Check(!AvatarBuilder.Selected(), "Accepted multiple objects");
+            Selection.activeGameObject = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Humanoid.prefab");
+            Check(!AvatarBuilder.Selected(), "Accepted a prefab asset");
+            Selection.activeGameObject = root;
+            Check(AvatarBuilder.Selected() == root, "Scene selection");
+            Check(EditorApplication.ExecuteMenuItem("Tools/Unilacrum/Build and Upload Selected Avatar..."), "Menu");
+            EditorWindow.GetWindow<AvatarUploadWindow>().Close();
+            Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook active before build");
+            var pm = root.GetComponent<PipelineManager>();
+            var service = new Service();
+            Task<AvatarPublication> Open() => AvatarPublication.Open(root, pm.blueprintId, service, "Fixture", "", default);
+            if (Environment.GetEnvironmentVariable("ULAC_CHECK_ONLY") == "1")
+            {
+                pm.blueprintId = "";
+                await AvatarBuilder.BuildAndVerify(root, "", Debug.Log, null, default);
+                Check(string.IsNullOrEmpty(pm.blueprintId) && !AvatarBuilder.Busy, "Check-only altered the blueprint");
+                Debug.Log("ULAC_UPLOAD_OFFLINE_OK");
+                EditorApplication.Exit(0);
+                return;
+            }
+            pm.blueprintId = "not-an-avatar";
+            await Fails<InvalidDataException>(() => Open());
+            pm.blueprintId = "";
+            var pending = await Open();
+            Check(pending.NeedsThumbnail && pm.blueprintId == Id, "New blueprint");
+            var retry = await Open();
+            Check(retry.NeedsThumbnail && service.Reservations == 1, "Retry reserved another ID");
+            service.Record.AuthorId = "other";
+            await Fails<InvalidOperationException>(() => Open());
+            service.Record.AuthorId = "author";
+            string folder = null;
+
+            async Task Verified(BuildWorkspace.VerifiedAvatar file)
+            {
+                folder = Path.GetDirectoryName(file.BundlePath);
+                string image = Path.Combine(folder, "thumbnail.png");
+                File.WriteAllText(image, "fixture");
+                Task Send(bool confirm = true, CancellationToken token = default) =>
+                    retry.Send(file, image, (_, bytes) => confirm && bytes > 0, null, token);
+                await Fails<InvalidDataException>(() => retry.Send(file, null, (_, _) => true, null, default));
+                await Fails<OperationCanceledException>(() => Send(false));
+                await Fails<OperationCanceledException>(() => Send(true, new CancellationToken(true)));
+                Check(service.Consents == 0, "Consent requested after cancellation");
+                service.Decline = true;
+                await Fails<OperationCanceledException>(() => Send());
+                service.Decline = false;
+                pm.blueprintId = Other;
+                await Fails<InvalidOperationException>(() => Send());
+                pm.blueprintId = Id;
+                service.Publisher = "other";
+                await Fails<InvalidOperationException>(() => Send());
+                service.Publisher = "author";
+                service.Record.ReleaseStatus = "public";
+                await Fails<InvalidOperationException>(() => Send());
+                service.Record.ReleaseStatus = "private";
+                service.Record.Version++;
+                await Fails<InvalidOperationException>(() => Send());
+                service.Record.Version--;
+                Check(service.Sends == 0, "Unexpected publication");
+                await Send();
+                var existing = await Open();
+                Check(!existing.NeedsThumbnail, "Expected an update");
+                Task Update() => existing.Send(file, image, (_, _) => true, null, default);
+                service.NoUpdate = true;
+                await Fails<InvalidOperationException>(Update);
+                service.NoUpdate = false;
+                await Update();
+                File.SetLastWriteTimeUtc(file.BundlePath, DateTime.UtcNow.AddHours(-1));
+                await Fails<IOException>(Update);
+                Check(service.Sends == 3, "Missing or extra publication");
+            }
+
+            await AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default);
+            Check(!AvatarBuilder.Busy && folder != null && !Directory.Exists(folder), "Cleanup");
+            Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook leaked");
+            Debug.Log("ULAC_UPLOAD_WORKFLOW_OK");
+            EditorApplication.Exit(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            EditorApplication.Exit(1);
+        }
+    }
+}
