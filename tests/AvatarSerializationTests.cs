@@ -34,6 +34,29 @@ public class AvatarSerializationTests
         Assert.Equal(312, TypeTree.Create(114, bone).NodeCount);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Parameters")]
+    public void DistinguishesMissingAndExplicitScriptableAssetNames(string name)
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers",
+            [F.Reference("controller", "PPtr<RuntimeAnimatorController>", "")]));
+        var fields = new List<F> { F.Scalar("m_Enabled", "bool", true) };
+        if (name != null) fields.Add(F.Scalar("m_Name", "string", name));
+        fields.Add(F.Scalar("isEmpty", "bool", true));
+        fields.Add(F.Group("parameters", "Parameter", [], "Parameter"));
+        root.AddSnapshot(new ObjectSnapshot("AvatarExpressions.0", "VRCExpressionParameters", fields,
+            "VRC.SDK3.Avatars.ScriptableObjects", "VRCSDK3A.dll"));
+        long next = 1;
+        Assert.Equal(name, Assert.Single(new PlaybackPlan(root, ref next).All).ScriptName);
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64, BundleCompression.None, Profile);
+        Assert.True(output.Length > 0);
+    }
+
     [Fact]
     public void PreservesVersionFieldsAndDisabledSettingsInPlayerOrder()
     {
