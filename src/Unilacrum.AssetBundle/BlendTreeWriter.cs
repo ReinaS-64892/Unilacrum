@@ -74,7 +74,7 @@ namespace Unilacrum.AssetBundle
             {
                 int n = children.Count;
                 var points = children.Select(c => new Vector2(F(c["x"]), F(c["y"]))).ToArray();
-                if (points.Distinct().Count() != n)
+                if (type != 2 && points.Distinct().Count() != n)
                     throw new InvalidDataException("Coincident blend tree positions.");
                 allocation += 120 + 8L * n;
                 w.Write(n);
@@ -104,7 +104,7 @@ namespace Unilacrum.AssetBundle
                             float angle = lengths[i] == 0 || lengths[j] == 0 ? 0 :
                                 MathF.Atan2(cross == 0 ? 0 : cross, Vector2.Dot(a, b));
                             w.Write(angle);
-                            w.Write(i == j ? 0f : Finite(2 * (lengths[i] - lengths[j]) / (lengths[i] + lengths[j])));
+                            w.Write(a == b ? 0f : Finite(2 * (lengths[i] - lengths[j]) / (lengths[i] + lengths[j])));
                         }
                         else
                         {
@@ -118,13 +118,14 @@ namespace Unilacrum.AssetBundle
                     {
                         float scale = polar ? (lengths[i] + lengths[j]) * .5f :
                             Vector2.DistanceSquared(points[i], points[j]);
-                        w.Write(i == j && scale == 0 ? 0f : Finite(1f / scale));
+                        w.Write(points[i] == points[j] && scale == 0 ? 0f : Finite(1f / scale));
                     }
                 w.Write(n);
                 for (int i = 0; i < n; i++)
                 {
-                    w.Write(n - 1);
-                    for (int j = 0; j < n; j++) if (i != j) w.Write(j);
+                    // Coincident directional samples have no projection onto each other.
+                    w.Write(points.Count(point => point != points[i]));
+                    for (int j = 0; j < n; j++) if (points[i] != points[j]) w.Write(j);
                 }
             }
         }

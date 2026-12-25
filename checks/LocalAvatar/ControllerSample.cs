@@ -58,7 +58,7 @@ public static class ControllerSample
             return clip;
         }
         var points = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.left, Vector2.down,
-            Vector2.one, new Vector2(2, 0) };
+            Vector2.one, new Vector2(2, 0), Vector2.zero };
         var clips = points.Select((p, i) => Sample(i, p)).ToArray();
         var settings = AnimationUtility.GetAnimationClipSettings(clips[1]);
         settings.hasAdditiveReferencePose = true;
