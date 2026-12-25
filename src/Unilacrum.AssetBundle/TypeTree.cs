@@ -81,7 +81,7 @@ namespace Unilacrum.AssetBundle
 
         void Text(string name, int flags = 0) =>
             Field("string", name, -1, Variable | flags,
-                () => Items(flags | 1, () => Field("char", "data", 1, flags | 1)));
+                () => Items((flags & ~Align) | 1, () => Field("char", "data", 1, (flags & ~Align) | 1)));
 
         void Transform()
         {
@@ -168,9 +168,12 @@ namespace Unilacrum.AssetBundle
                 case 20: tree.Field("Camera", "Base", 175, Variable, tree.Camera, 2); break;
                 case 108: tree.Field("Light", "Base", 253, Variable, tree.Light, 11); break;
                 case 64: tree.Field("MeshCollider", "Base", 56, Variable, tree.Collider, 5); break;
+                case 74: tree.Field("AnimationClip", "Base", -1, Variable, tree.AnimationClip, 7); break;
+                case 319: tree.Field("AvatarMask", "Base", -1, Variable, tree.AvatarMask); break;
                 case 83: tree.Field("AudioClip", "Base", -1, Variable, tree.AudioClip); break;
                 case 137: tree.Field("SkinnedMeshRenderer", "Base", -1, Variable, tree.SkinnedRenderer, 2); break;
                 case 90: AvatarTree(tree); break;
+                case 91: tree.Field("AnimatorController", "Base", -1, Variable, tree.AnimatorController, 5); break;
                 case 95:
                     tree.Field("Animator", "Base", 53, Variable, () =>
                     {
