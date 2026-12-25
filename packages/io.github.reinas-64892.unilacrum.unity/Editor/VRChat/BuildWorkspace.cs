@@ -16,7 +16,7 @@ using PackageSource = UnityEditor.PackageManager.PackageSource;
 
 namespace Unilacrum.VRChat
 {
-    // One immutable job directory, outside Assets and the SDK's output tree.
+    // One private job directory, outside Assets and the SDK's output tree.
     internal sealed class BuildWorkspace : IDisposable
     {
         static Assembly adapter;
@@ -129,22 +129,52 @@ namespace Unilacrum.VRChat
             File.Copy(Path.Combine(package, "Tools~/VerifyUpload.cs"), Path.Combine(Project, "Assets/Editor/VerifyUpload.cs"));
         }
 
-        public async Task<string> Verify(string blueprint, CancellationToken cancel)
+        // Keep the blueprint and file metadata from before the load. No caller
+        // of the publishing step supplies an arbitrary SDK or Local Test path.
+        internal sealed class VerifiedAvatar
         {
+            readonly string blueprint;
+            readonly DateTime written;
+            public string BundlePath { get; }
+            public long Length { get; }
+
+            internal VerifiedAvatar(string blueprint, string path)
+            {
+                this.blueprint = blueprint;
+                BundlePath = path;
+                var file = new FileInfo(path);
+                written = file.LastWriteTimeUtc;
+                Length = file.Length;
+            }
+
+            public void Check(string destination)
+            {
+                if (blueprint != destination)
+                    throw new InvalidOperationException("The checked avatar has a different blueprint.");
+                var file = new FileInfo(BundlePath);
+                if (!file.Exists || file.Length != Length || file.LastWriteTimeUtc != written)
+                    throw new IOException("The avatar changed after the load check started.");
+            }
+        }
+
+        public async Task<VerifiedAvatar> Verify(string blueprint, CancellationToken cancel)
+        {
+            var avatar = new VerifiedAvatar(blueprint, Bundle);
             CreateVerifier();
             string ticket = Guid.NewGuid().ToString("N");
             string proof = Path.Combine(directory, "verified");
             if (File.Exists(proof)) throw new IOException("Unexpected verification result.");
             string log = Path.Combine(directory, "verification.log");
             var start = Command(EditorApplication.applicationPath,
-                "-batchmode -nographics -quit -buildTarget Win64 -projectPath Verifier " +
+                "-batchmode -nographics -quit -job-worker-count 2 -buildTarget Win64 -projectPath Verifier " +
                 "-executeMethod Unilacrum.Verification.VerifyUpload.Run -logFile \"" + log + "\"", directory);
             start.EnvironmentVariables["ULAC_AVATAR_ID"] = blueprint;
             start.EnvironmentVariables["ULAC_VERIFY_TICKET"] = ticket;
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)
                 throw new InvalidDataException("The isolated Editor did not confirm the avatar load.");
-            return Bundle;
+            avatar.Check(blueprint);
+            return avatar;
         }
 
         public void Dispose()

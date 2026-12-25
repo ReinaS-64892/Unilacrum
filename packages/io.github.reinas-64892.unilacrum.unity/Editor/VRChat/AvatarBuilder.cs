@@ -50,7 +50,7 @@ namespace Unilacrum.VRChat
         }
 
         public static async Task BuildAndVerify(GameObject root, string blueprint, Action<string> report,
-            Func<string, Task> onVerified, CancellationToken cancel)
+            Func<BuildWorkspace.VerifiedAvatar, Task> onVerified, CancellationToken cancel)
         {
             if (Busy) throw new InvalidOperationException("An Unilacrum build is already running.");
             CheckTarget(root, blueprint);
@@ -80,7 +80,7 @@ namespace Unilacrum.VRChat
                 report("Writing the Unilacrum AssetBundle");
                 await job.Write(destination, cancel);
                 report("Checking the generated prefab in an isolated Unity Editor");
-                string bundle = await job.Verify(destination, cancel);
+                var bundle = await job.Verify(destination, cancel);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
                 if (onVerified != null) await onVerified(bundle);

@@ -155,12 +155,12 @@ namespace Unilacrum.VRChat
                     if (publication.NeedsThumbnail && thumbnail == null) thumbnail = ChooseThumbnail();
                 }
 
-                async Task Send(string path)
+                async Task Send(BuildWorkspace.VerifiedAvatar bundle)
                 {
                     string image = null;
                     if (thumbnail != null)
                     {
-                        image = Path.Combine(Path.GetDirectoryName(path), "thumbnail.png");
+                        image = Path.Combine(Path.GetDirectoryName(bundle.BundlePath), "thumbnail.png");
                         File.WriteAllBytes(image, thumbnail);
                     }
                     Report("検査に成功しました。送信先と SDK の同意画面を確認してください。");
@@ -168,7 +168,7 @@ namespace Unilacrum.VRChat
                     {
                         if (operation?.Token == cancel) Report($"VRChat にアップロード中　{f:P0}");
                     });
-                    await publication.Send(path, image, Confirm, (_, value) => progress.Report(value), cancel);
+                    await publication.Send(bundle, image, Confirm, (_, value) => progress.Report(value), cancel);
                 }
 
                 await AvatarBuilder.BuildAndVerify(target, id, message => Report(message), upload ? Send : null, cancel);

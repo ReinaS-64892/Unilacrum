@@ -81,6 +81,7 @@ namespace Unilacrum.VRChat
         public static async Task<AvatarPublication> Open(GameObject root, string blueprint, IAvatarService service,
             string name, string description, CancellationToken cancel)
         {
+            cancel.ThrowIfCancellationRequested();
             AvatarBuilder.CheckTarget(root, blueprint);
             string owner = service.Publisher;
             if (string.IsNullOrEmpty(blueprint))
@@ -119,28 +120,25 @@ namespace Unilacrum.VRChat
                 throw new InvalidOperationException("The SDK account, avatar owner, version or visibility changed. Build again.");
         }
 
-        public async Task Send(string bundle, string thumbnail, Func<VRCAvatar, long, bool> confirm,
+        public async Task Send(BuildWorkspace.VerifiedAvatar bundle, string thumbnail, Func<VRCAvatar, long, bool> confirm,
             Action<string, float> progress, CancellationToken cancel)
         {
             Check(original, cancel);
             if (NeedsThumbnail && !File.Exists(thumbnail))
                 throw new InvalidDataException("A new avatar requires a thumbnail.");
-            var file = new FileInfo(bundle);
-            var length = file.Length;
-            var timestamp = file.LastWriteTimeUtc;
-            if (!confirm(original, length)) throw new OperationCanceledException();
+            bundle.Check(Blueprint);
+            if (!confirm(original, bundle.Length)) throw new OperationCanceledException();
             Check(original, cancel);
             await service.CheckConsent(root.GetComponent<PipelineManager>(), original);
             Check(original, cancel);
             var remote = await service.Get(Blueprint, cancel);
             Check(remote, cancel);
-            file.Refresh();
-            if (!file.Exists || file.Length != length || file.LastWriteTimeUtc != timestamp)
-                throw new IOException("The verified avatar changed before upload.");
-            var result = await service.Send(remote, bundle, NeedsThumbnail ? thumbnail : null, progress, cancel);
-            if (result.ID != Blueprint || result.PendingUpload ||
-                string.IsNullOrEmpty(result.GetLatestAssetUrlForCurrentPlatform()) ||
-                result.GetLatestAssetUrlForCurrentPlatform() == remote.GetLatestAssetUrlForCurrentPlatform())
+            bundle.Check(Blueprint);
+            string before = remote.GetLatestAssetUrlForCurrentPlatform();
+            var result = await service.Send(remote, bundle.BundlePath, NeedsThumbnail ? thumbnail : null, progress, cancel);
+            bool Updated(VRCAvatar data) => data.ID == Blueprint && !data.PendingUpload &&
+                data.GetLatestAssetUrlForCurrentPlatform() is string url && url.Length > 0 && url != before;
+            if (result.ID != Blueprint || !Updated(result) && !Updated(await service.Get(Blueprint, cancel)))
                 throw new InvalidOperationException("The SDK did not confirm a new avatar bundle. Check the SDK before retrying.");
         }
     }
