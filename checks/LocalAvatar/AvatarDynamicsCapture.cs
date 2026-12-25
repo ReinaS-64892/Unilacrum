@@ -40,6 +40,27 @@ public static class AvatarDynamicsCapture
         var components = root.GetComponentsInChildren<Component>(true).Where(Supported).ToArray();
         var ids = components.Select((c, i) => (c, key: "AvatarComponent." + i)).ToDictionary(x => x.c, x => x.key);
         var owners = doc.Nodes.ToDictionary(n => n.Id);
+        var external = new Dictionary<Transform, string>();
+
+        // A reference to a prefab asset stays outside the instantiated avatar.
+        // Preserve the hierarchy needed for its world pose without importing
+        // unrelated children, scripts or renderers from the other prefab.
+        string Anchor(Transform t)
+        {
+            if (external.TryGetValue(t, out string key)) return key;
+            string parent = t.parent ? Anchor(t.parent) : "";
+            key = "AvatarConstraintSource." + external.Count;
+            var pose = SerializedObjectCapture.Capture(t, key,
+                name => name is "m_LocalRotation" or "m_LocalPosition" or "m_LocalScale");
+            owners[nodes[root.transform]].AddSnapshot(new ObjectSnapshot(key, "Transform", pose.Fields.Concat(new[] {
+                SnapshotField.Reference("m_Father", "PPtr<Transform>", parent),
+                SnapshotField.Scalar("m_Name", "string", t.name),
+                SnapshotField.Scalar("m_Layer", "int", t.gameObject.layer),
+                SnapshotField.Scalar("m_IsActive", "bool", t.gameObject.activeSelf)
+            })));
+            external.Add(t, key);
+            return key;
+        }
 
         string Resolve(Object target)
         {
@@ -60,18 +81,13 @@ public static class AvatarDynamicsCapture
             string Reference(Object target)
             {
                 if (c is IConstraint && target is Transform source && EditorUtility.IsPersistent(source))
-                {
-                    var matches = nodes.Where(n => PrefabUtility.GetCorrespondingObjectFromSource(n.Key) == source)
-                        .Take(2).ToArray();
-                    if (matches.Length == 1) return matches[0].Value;
-                    Debug.LogWarning($"ULAC_EXTERNAL_SOURCE {c.GetType().Name} matches={matches.Length}, writing null");
-                    return "";
-                }
+                    return Anchor(source);
                 return Resolve(target);
             }
             owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Reference));
         }
         foreach (var group in components.GroupBy(c => c.GetType().Name))
             Debug.Log($"ULAC_COMPONENT {group.Key} count={group.Count()}");
+        if (external.Count > 0) Debug.Log($"ULAC_CONSTRAINT_TRANSFORMS count={external.Count}");
     }
 }

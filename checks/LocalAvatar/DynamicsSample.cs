@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Animations;
 using VRC.Dynamics;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
@@ -42,6 +43,23 @@ public static class DynamicsSample
         box.size = new Vector3(.25f, .5f, .125f);
         box.isTrigger = true;
         box.enabled = false;
+        var frame = new GameObject("FixedFrame");
+        frame.transform.localPosition = Vector3.forward * 3;
+        frame.transform.localScale = Vector3.one * 2;
+        Child(frame.transform, "Pivot").transform.localPosition = Vector3.up * .5f;
+        var asset = PrefabUtility.SaveAsPrefabAsset(frame, "Assets/FixedFrame.prefab");
+        Object.DestroyImmediate(frame);
+        // Test a direct prefab-root reference for prefab input and a nested
+        // source that requires its parent for the scene input.
+        var anchor = HumanoidSample.UseLayers ? asset.transform : asset.transform.Find("Pivot");
+        for (int i = 0; i < 2; i++)
+        {
+            var follower = Child(root, "Follower" + i).AddComponent<ParentConstraint>();
+            follower.AddSource(new ConstraintSource { sourceTransform = anchor, weight = 1 });
+            follower.SetTranslationOffset(0, Vector3.right * i);
+            follower.locked = true;
+            follower.constraintActive = true;
+        }
         Child(chain.transform, "Tip").transform.localPosition = new Vector3(0, .1f, 0);
         var ignored = Child(chain.transform, "Ignored");
         var attachments = Child(root, "Colliders");
@@ -127,6 +145,15 @@ public static class DynamicsSample
             box.size != new Vector3(.25f, .5f, .125f) || box.center != Vector3.right * .25f)
             throw new InvalidDataException("Incorrect Rigidbody, SpringJoint or BoxCollider.");
         Debug.Log("HUMANOID_PHYSICS_OK");
+        var followers = instance.GetComponentsInChildren<ParentConstraint>(true);
+        if (followers.Length != 2 || followers.Any(f => f.sourceCount != 1))
+            throw new InvalidDataException("Missing external constraint sources.");
+        var pivot = followers[0].GetSource(0).sourceTransform;
+        if (!pivot || pivot.IsChildOf(instance.transform) || pivot.root.name != "FixedFrame" ||
+            pivot.position != new Vector3(0, HumanoidSample.UseLayers ? 0 : 1, 3) ||
+            followers[1].GetSource(0).sourceTransform != pivot || followers[1].GetTranslationOffset(0) != Vector3.right)
+            throw new InvalidDataException("Incorrect shared external constraint reference.");
+        Debug.Log("HUMANOID_ANCHORS_OK");
         var bone = Single<VRCPhysBone>();
         var colliders = instance.GetComponentsInChildren<VRCPhysBoneCollider>(true);
         if (colliders.Length != 2 || !bone.enabled || bone.rootTransform != head.Find("Chain") ||

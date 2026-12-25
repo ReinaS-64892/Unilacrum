@@ -31,10 +31,13 @@ namespace Unilacrum.AssetBundle
         internal IReadOnlyList<Instance> All => all;
         internal readonly ILookup<long, Instance> ByOwner;
         internal readonly ComponentLayout[] Scripts;
+        internal readonly IReadOnlyDictionary<string, ConstraintAnchor> Anchors;
 
         internal ComponentPlan(IEnumerable<SceneNode> nodes, IReadOnlyDictionary<string, NodeReferences> paths,
             bool avatar, ref long next)
         {
+            var anchors = new Dictionary<string, ConstraintAnchor>();
+            Anchors = anchors;
             foreach (var node in nodes)
             {
                 long owner = paths[node.Id].GameObject;
@@ -44,6 +47,14 @@ namespace Unilacrum.AssetBundle
                     all.Add(new Instance(ComponentLayout.ConstraintSnapshot(null, lookAt, all.Count), owner, next++));
                 foreach (var snapshot in node.Snapshots.Values)
                 {
+                    if (snapshot.Key.StartsWith("AvatarConstraintSource.", StringComparison.Ordinal))
+                    {
+                        if (!avatar || node.ParentId != null || paths.ContainsKey(snapshot.Key))
+                            throw new InvalidDataException("Expected a distinct constraint source on the avatar root.");
+                        anchors.Add(snapshot.Key, new ConstraintAnchor(snapshot, next));
+                        next += 2;
+                        continue;
+                    }
                     if (!snapshot.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)) continue;
                     if (!avatar) throw new NotSupportedException("Avatar components require an avatar profile.");
                     var instance = new Instance(snapshot, owner, next++);
@@ -52,6 +63,7 @@ namespace Unilacrum.AssetBundle
                     all.Add(instance);
                 }
             }
+            ConstraintAnchor.Connect(anchors);
             ByOwner = All.ToLookup(i => i.Owner);
             foreach (var group in ByOwner)
             {
@@ -96,6 +108,8 @@ namespace Unilacrum.AssetBundle
             if (id.Length == 0) return 0;
             long path = 0;
             if (field.TypeName == "PPtr<Material>") plan.Materials.TryGetValue(id, out path);
+            else if (field.TypeName == "PPtr<Transform>" && Anchors.TryGetValue(id, out var anchor))
+                return anchor.Transform;
             else if (field.TypeName == "PPtr<$RuntimeAnimatorController>")
                 return plan.Playback.Link(field, "$RuntimeAnimatorController");
             else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);

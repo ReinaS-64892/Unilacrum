@@ -219,6 +219,11 @@ namespace Unilacrum.AssetBundle
                     layout.Encode(body, component.Snapshot, field => plan.Components.Resolve(plan, field));
                 }, index);
             }
+            foreach (var anchor in plan.Components.Anchors.Values)
+            {
+                Record(anchor.GameObject, 1, () => anchor.WriteObject(body));
+                Record(anchor.Transform, 4, () => anchor.WriteTransform(body));
+            }
             var meshes = scene.Meshes;
             foreach (var node in nodes)
             {
