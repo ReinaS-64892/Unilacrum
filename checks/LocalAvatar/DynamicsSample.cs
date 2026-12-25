@@ -47,6 +47,10 @@ public static class DynamicsSample
         frame.transform.localPosition = Vector3.forward * 3;
         frame.transform.localScale = Vector3.one * 2;
         Child(frame.transform, "Pivot").transform.localPosition = Vector3.up * .5f;
+        // A mixed prefab must not bring in an unrelated branch when only
+        // its nested Pivot is referenced by the scene.
+        if (!HumanoidSample.UseLayers)
+            Child(frame.transform, "Unrelated").AddComponent<BoxCollider>().gameObject.SetActive(false);
         var asset = PrefabUtility.SaveAsPrefabAsset(frame, "Assets/FixedFrame.prefab");
         Object.DestroyImmediate(frame);
         // Test a direct prefab-root reference for prefab input and a nested
@@ -150,6 +154,8 @@ public static class DynamicsSample
             throw new InvalidDataException("Missing external constraint sources.");
         var pivot = followers[0].GetSource(0).sourceTransform;
         if (!pivot || pivot.IsChildOf(instance.transform) || pivot.root.name != "FixedFrame" ||
+            pivot.root.childCount != 1 || pivot.root.GetChild(0).name != "Pivot" ||
+            pivot.root.GetChild(0).localPosition != Vector3.up * .5f ||
             pivot.position != new Vector3(0, HumanoidSample.UseLayers ? 0 : 1, 3) ||
             followers[1].GetSource(0).sourceTransform != pivot || followers[1].GetTranslationOffset(0) != Vector3.right)
             throw new InvalidDataException("Incorrect shared external constraint reference.");

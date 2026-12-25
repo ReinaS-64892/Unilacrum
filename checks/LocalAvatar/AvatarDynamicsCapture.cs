@@ -44,8 +44,6 @@ public static class AvatarDynamicsCapture
         var external = new Dictionary<Transform, string>();
 
         // A reference to a prefab asset stays outside the instantiated avatar.
-        // Preserve the hierarchy needed for its world pose without importing
-        // unrelated children, scripts or renderers from the other prefab.
         string Anchor(Transform t)
         {
             if (external.TryGetValue(t, out string key)) return key;
@@ -61,6 +59,21 @@ public static class AvatarDynamicsCapture
             })));
             external.Add(t, key);
             return key;
+        }
+
+        string ExternalSource(Transform source)
+        {
+            // A transform-only reference frame can be shared as a whole.
+            // For models or prefabs containing other components, keep just
+            // the referenced node and its ancestors needed for world space.
+            var frame = source.root;
+            if (!external.ContainsKey(frame) && PrefabUtility.GetPrefabAssetType(frame) == PrefabAssetType.Regular)
+            {
+                var contents = frame.GetComponentsInChildren<Component>(true);
+                if (contents.All(c => c && c.GetType() == typeof(Transform)))
+                    foreach (var part in contents) Anchor(part.transform);
+            }
+            return Anchor(source);
         }
 
         string Resolve(Object target)
@@ -83,7 +96,7 @@ public static class AvatarDynamicsCapture
             string Reference(Object target)
             {
                 if (c is IConstraint && target is Transform source && EditorUtility.IsPersistent(source))
-                    return Anchor(source);
+                    return ExternalSource(source);
                 return Resolve(target);
             }
             var owner = owners[nodes[c.transform]];

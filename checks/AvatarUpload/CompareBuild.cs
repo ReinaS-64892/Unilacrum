@@ -250,6 +250,10 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
             throw new InvalidDataException($"Component hierarchy differs. See {sample}.json.");
         if (comparison.differentScriptProperties.Length != 0)
             throw new InvalidDataException($"Serialized script fields differ. See {sample}.json.");
+        if (sdk.sharedParticleMesh != writer.sharedParticleMesh || sample == "full" && !writer.sharedParticleMesh)
+            throw new InvalidDataException($"Particle mesh sharing differs. See {sample}.json.");
+        if (sdk.externalRoots != writer.externalRoots || sdk.externalTransforms != writer.externalTransforms)
+            throw new InvalidDataException($"External constraint hierarchy differs. See {sample}.json.");
         foreach (var item in new[] { sdk, writer })
             if (!item.human || !item.valid || item.missing != 0 || !item.visemeMesh || item.cameraTarget != comparison.input.cameraTarget)
                 throw new InvalidDataException($"Invalid {item.stage} avatar. See {sample}.json.");

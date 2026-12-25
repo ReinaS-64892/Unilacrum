@@ -62,6 +62,7 @@ namespace Unilacrum.AssetBundle
         public long BundleId => 1;
         internal long NextPath { get; }
         internal ComponentPlan Components { get; }
+        internal IReadOnlyDictionary<string, long> ComponentMeshes { get; }
         internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
         internal IReadOnlyDictionary<string, RenderTargetAsset> RenderTargets { get; }
         internal PlaybackPlan Playback { get; }
@@ -170,21 +171,33 @@ namespace Unilacrum.AssetBundle
             RenderTargets = targets;
             var textures = new Dictionary<string, long>();
             var geometry = scene.Meshes;
+            var deformed = ordered.Where(n => n.Deformation != null).ToLookup(n => n.MeshId);
+            var componentMeshes = new Dictionary<string, long>();
             foreach (var field in Components.Resources())
             {
                 if (!field.IsReference) throw new InvalidDataException($"Expected a component resource at {field.Name}.");
                 string id = field.GetValue<string>();
                 if (id.Length == 0) continue;
                 if (field.TypeName is ("PPtr<Texture>" or "PPtr<RenderTexture>") && targets.ContainsKey(id)) continue;
+                if (field.TypeName == "PPtr<Mesh>" && geometry.ContainsKey(id))
+                {
+                    // The same Unity mesh can be used for a skin and particles.
+                    // If several node-specific deformations share the geometry,
+                    // there is no unique skin to select. Keep the plain mesh.
+                    var candidates = deformed[id];
+                    componentMeshes[id] = !meshes.ContainsKey(id) && candidates.Count() == 1
+                        ? nodes[candidates.First().Id].Mesh : Resource(meshes, id);
+                    continue;
+                }
                 var table = field.TypeName switch
                 {
                     "PPtr<Material>" when resources.ContainsKey(id) => materials,
-                    "PPtr<Mesh>" when geometry.ContainsKey(id) => meshes,
                     "PPtr<Texture2D>" or "PPtr<Texture>" when images.ContainsKey(id) => textures,
                     _ => throw new InvalidDataException($"Unresolved component resource at {field.Name} ({id}).")
                 };
                 Resource(table, id);
             }
+            ComponentMeshes = componentMeshes;
             Playback = new PlaybackPlan(avatar, ref next);
             foreach (var material in Playback.AnimatedMaterials())
             {

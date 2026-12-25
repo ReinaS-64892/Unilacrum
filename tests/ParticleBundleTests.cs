@@ -41,6 +41,36 @@ public class ParticleBundleTests
     }
 
     [Fact]
+    public void SharesAnUnambiguousDeformedMeshButNeverSelectsBetweenDifferentSkins()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Rig");
+        scene.AddMesh("shared", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        scene.AddMaterial("white", Vector3.One);
+        var mesh = F.Reference("m_Mesh", "PPtr<Mesh>", "shared");
+        root.AddSnapshot(Component(0, false, F.Group("ShapeModule", "ShapeModule", [mesh])));
+        root.AddSnapshot(Component(1, true, mesh));
+        SceneNode Skin(string name, Vector3 delta)
+        {
+            var node = root.CreateChild(name);
+            node.MeshId = "shared";
+            node.MaterialId = "white";
+            node.SetDeformation([], [], [new SceneBlendFrame("Shape", 100, [delta, Vector3.Zero, Vector3.Zero])]);
+            return node;
+        }
+        var first = Skin("First", Vector3.UnitX);
+        var plan = Plan(scene);
+        Assert.Empty(plan.Meshes);
+        Assert.Equal(plan.Nodes[first.Id].Mesh, plan.Components.Resolve(plan, mesh));
+        var second = Skin("Second", Vector3.UnitY);
+        plan = Plan(scene);
+        var plain = plan.Components.Resolve(plan, mesh);
+        Assert.Equal(Assert.Single(plan.Meshes).Value, plain);
+        Assert.NotEqual(plan.Nodes[first.Id].Mesh, plain);
+        Assert.NotEqual(plan.Nodes[second.Id].Mesh, plain);
+    }
+
+    [Fact]
     public void ReservesTheLastParticleOnlyMeshBeforeAvatarScripts()
     {
         var scene = new SceneDocument();

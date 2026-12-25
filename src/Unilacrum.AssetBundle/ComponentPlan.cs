@@ -119,7 +119,7 @@ namespace Unilacrum.AssetBundle
                 return anchor.Transform;
             else if (field.TypeName == "PPtr<$RuntimeAnimatorController>")
                 return plan.Playback.Link(field, "$RuntimeAnimatorController");
-            else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);
+            else if (field.TypeName == "PPtr<Mesh>") plan.ComponentMeshes.TryGetValue(id, out path);
             else if (field.TypeName is ("PPtr<RenderTexture>" or "PPtr<Texture>") &&
                 plan.RenderTargets.TryGetValue(id, out var surface))
                 return surface.Path;

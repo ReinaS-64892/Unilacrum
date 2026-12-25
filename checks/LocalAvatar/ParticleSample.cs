@@ -103,7 +103,7 @@ public static class ParticleSample
         var shared = renderer.sharedMaterial;
         if (!shared || second.sharedMaterial != shared || !renderer.enabled ||
             renderer.probeAnchor != skin.rootBone || renderer.sortingOrder != 7 || renderer.pivot != Vector3.up * .25f ||
-            second.renderMode != ParticleSystemRenderMode.Mesh || !second.mesh || second.mesh.vertexCount != 3 ||
+            second.renderMode != ParticleSystemRenderMode.Mesh || second.mesh != skin.sharedMesh || second.mesh.vertexCount != 3 ||
             HumanoidSample.UseLayers && (shared.shader.name != "Unilacrum/AvatarParticles" || shared.renderQueue != 3001))
             throw new InvalidDataException("Incorrect particle renderer, mesh or material.");
         var image = VerifyHumanoid.ReadTexture(shared, "_MainTex").Image;
