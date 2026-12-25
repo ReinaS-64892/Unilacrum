@@ -328,7 +328,7 @@ namespace Unilacrum.AssetBundle
             return bytes;
         }
 
-        static void Reference(BinaryWriter w, long id)
+        internal static void Reference(BinaryWriter w, long id)
         {
             w.Write(0); // Same file
             w.Write(id);

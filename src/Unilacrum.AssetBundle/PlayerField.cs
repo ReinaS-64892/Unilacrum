@@ -1,0 +1,114 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace Unilacrum.AssetBundle
+{
+    internal sealed partial class TypeTree
+    {
+        // Use a declared player schema, including for empty arrays. The snapshot
+        // supplies values and references, never new player types or script names.
+        internal sealed class PlayerField
+        {
+            public readonly string Type, Name, Source;
+            public readonly int Size, Flags;
+            public readonly ushort Version;
+            public readonly PlayerField[] Members;
+            public readonly PlayerField? Element;
+
+            public PlayerField(string type, string name, int size, int flags = 0, ushort version = 1,
+                PlayerField[]? members = null, PlayerField? element = null, string? source = null)
+            {
+                Type = type;
+                Name = name;
+                Source = source ?? type switch
+                {
+                    "unsigned int" => "uint",
+                    "Vector2f" => "Vector2",
+                    "Vector3f" => "Vector3",
+                    "Vector4f" => "Vector4",
+                    "Quaternionf" => "Quaternion",
+                    "ColorRGBA" => "Color",
+                    "UInt16" => "ushort",
+                    "SInt16" => "short",
+                    "UInt8" => "byte",
+                    "SInt8" => "sbyte",
+                    _ => type
+                };
+                Size = size;
+                Flags = flags;
+                Version = version;
+                Members = members ?? Array.Empty<PlayerField>();
+                Element = element;
+            }
+
+            public void Describe(TypeTree tree)
+            {
+                if (Type == "string") tree.Text(Name, Flags);
+                else if (Type.StartsWith("PPtr<", StringComparison.Ordinal))
+                    tree.Pointer(Type.Substring(5, Type.Length - 6), Name, Flags);
+                else tree.Field(Type, Name, Size, Flags, () =>
+                {
+                    if (Element != null)
+                    {
+                        int arrayFlags = Flags & Variable;
+                        if (Type == "vector" && arrayFlags != 0) arrayFlags |= Align;
+                        tree.Items(0, () => Element.Describe(tree), arrayFlags);
+                    }
+                    foreach (var member in Members) member.Describe(tree);
+                }, Version);
+            }
+
+            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve = null)
+            {
+                bool pointer = Type.StartsWith("PPtr<", StringComparison.Ordinal);
+                if (value.Name != Name || value.TypeName != Source || value.IsReference != pointer ||
+                    value.IsArray != (Element != null))
+                    throw new InvalidDataException($"Expected {Source} {Name}, got {value.TypeName} {value.Name}.");
+                if (pointer)
+                {
+                    if (resolve == null) throw new InvalidDataException($"No resolver for {Name}.");
+                    PrefabBundleWriter.Reference(writer, resolve(value));
+                }
+                else if (Element != null)
+                {
+                    if (value.ElementType != Element.Source)
+                        throw new InvalidDataException($"Expected {Element.Source} entries in {Name}.");
+                    writer.Write(value.Children.Count);
+                    foreach (var child in value.Children) Element.Encode(writer, child, resolve);
+                    if ((Flags & Variable) != 0 && Type == "vector") PrefabBundleWriter.Align(writer, 4);
+                }
+                else if (Type == "BitField")
+                    writer.Write(checked((int)value.GetValue<long>()));
+                else if (Members.Length > 0)
+                {
+                    if (value.Children.Count != Members.Length)
+                        throw new InvalidDataException($"Unexpected {Name} member count.");
+                    for (int i = 0; i < Members.Length; i++) Members[i].Encode(writer, value.Children[i], resolve);
+                }
+                else switch (Type)
+                {
+                    case "bool": writer.Write(value.GetValue<bool>()); break;
+                    case "int": writer.Write(checked((int)value.GetValue<long>())); break;
+                    case "unsigned int": writer.Write(checked((uint)value.GetValue<ulong>())); break;
+                    case "UInt8" when Source == "bool": writer.Write(value.GetValue<bool>()); break;
+                    case "UInt8" when Source == "Enum": writer.Write(checked((byte)value.GetValue<long>())); break;
+                    case "UInt8": writer.Write(checked((byte)value.GetValue<ulong>())); break;
+                    case "SInt8": writer.Write(checked((sbyte)value.GetValue<long>())); break;
+                    case "UInt16": writer.Write(checked((ushort)value.GetValue<ulong>())); break;
+                    case "SInt16": writer.Write(checked((short)value.GetValue<long>())); break;
+                    case "float":
+                        float f = value.GetValue<float>();
+                        // Unity uses infinite slopes for stepped animation keys.
+                        if (!float.IsFinite(f) && (float.IsNaN(f) || Name is not ("inSlope" or "outSlope")))
+                            throw new InvalidDataException($"Non-finite {Name}.");
+                        writer.Write(f);
+                        break;
+                    case "string": PrefabBundleWriter.Text(writer, value.GetValue<string>()); break;
+                    default: throw new InvalidDataException($"Unsupported player field {Type}.");
+                }
+                if ((Flags & Align) != 0) PrefabBundleWriter.Align(writer, 4);
+            }
+        }
+    }
+}
