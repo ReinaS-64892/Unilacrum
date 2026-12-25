@@ -25,16 +25,17 @@ public static class UploadSmoke
         public string Publisher { get; set; } = "author";
         public VRCAvatar Record;
         public int Reservations, Consents, Sends;
-        public bool Decline, NoUpdate;
+        public bool Decline, NoUpdate, WrongReservationOwner, PartialUpdate;
 
         public Task<VRCAvatar> Reserve(VRCAvatar data, CancellationToken cancel)
         {
             Check(++Reservations == 1 && data.ReleaseStatus == "private" && data.Name == "Fixture", "Reservation");
             data.ID = Id;
-            data.AuthorId = Publisher;
+            data.AuthorId = WrongReservationOwner ? "other" : Publisher;
             data.PendingUpload = true;
             Record = data;
-            return Task.FromResult(data);
+            // Just an ID. Only a separate lookup can confirm the reservation.
+            return Task.FromResult(new VRCAvatar { ID = Id });
         }
 
         public Task<VRCAvatar> Get(string id, CancellationToken cancel)
@@ -71,7 +72,7 @@ public static class UploadSmoke
                 }
             };
             Record = data;
-            return Task.FromResult(data);
+            return Task.FromResult(PartialUpdate ? new VRCAvatar { ID = Id } : data);
         }
     }
 
@@ -131,6 +132,10 @@ public static class UploadSmoke
             Check(!AvatarBuilder.Selected(), "Accepted a prefab asset");
             Selection.activeGameObject = root;
             Check(AvatarBuilder.Selected() == root, "Scene selection");
+            var descriptor = root.GetComponent<VRCAvatarDescriptor>();
+            descriptor.enabled = false;
+            Check(!AvatarBuilder.Selected(), "Accepted a disabled descriptor");
+            descriptor.enabled = true;
             Check(EditorApplication.ExecuteMenuItem("Tools/Unilacrum/Build and Upload Selected Avatar..."), "Menu");
             EditorWindow.GetWindow<AvatarUploadWindow>().Close();
             Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook active before build");
@@ -139,8 +144,8 @@ public static class UploadSmoke
             Task<AvatarPublication> Open() => AvatarPublication.Open(root, pm.blueprintId, service, "Fixture", "", default);
             if (Environment.GetEnvironmentVariable("ULAC_CHECK_ONLY") == "1")
             {
-                pm.blueprintId = "";
-                await AvatarBuilder.BuildAndVerify(root, "", Debug.Log, null, default);
+                pm.blueprintId = null;
+                await AvatarBuilder.BuildAndVerify(root, pm.blueprintId, Debug.Log, null, default);
                 Check(string.IsNullOrEmpty(pm.blueprintId) && !AvatarBuilder.Busy, "Check-only altered the blueprint");
                 Debug.Log("ULAC_UPLOAD_OFFLINE_OK");
                 EditorApplication.Exit(0);
@@ -149,8 +154,14 @@ public static class UploadSmoke
             pm.blueprintId = "not-an-avatar";
             await Fails<InvalidDataException>(() => Open());
             pm.blueprintId = "";
+            var wrong = new Service { WrongReservationOwner = true };
+            await Fails<InvalidOperationException>(() => AvatarPublication.Open(root, "", wrong, "Fixture", "", default));
+            Check(pm.blueprintId == "" && wrong.Sends == 0, "Assigned an unconfirmed reservation");
             var pending = await Open();
             Check(pending.NeedsThumbnail && pm.blueprintId == Id, "New blueprint");
+            service.Record.ReleaseStatus = "public";
+            await Fails<InvalidOperationException>(() => Open());
+            service.Record.ReleaseStatus = "private";
             var retry = await Open();
             Check(retry.NeedsThumbnail && service.Reservations == 1, "Retry reserved another ID");
             service.Record.AuthorId = "other";
@@ -186,13 +197,17 @@ public static class UploadSmoke
                 service.Record.Version--;
                 Check(service.Sends == 0, "Unexpected publication");
                 await Send();
+                Check(service.Record.ReleaseStatus == "private", "Published a new avatar publicly");
+                service.Record.ReleaseStatus = "public";
                 var existing = await Open();
                 Check(!existing.NeedsThumbnail, "Expected an update");
                 Task Update() => existing.Send(file, image, (_, _) => true, null, default);
                 service.NoUpdate = true;
                 await Fails<InvalidOperationException>(Update);
                 service.NoUpdate = false;
+                service.PartialUpdate = true;
                 await Update();
+                Check(service.Record.ReleaseStatus == "public", "Changed visibility on update");
                 File.SetLastWriteTimeUtc(file.BundlePath, DateTime.UtcNow.AddHours(-1));
                 await Fails<IOException>(Update);
                 Check(service.Sends == 3, "Missing or extra publication");

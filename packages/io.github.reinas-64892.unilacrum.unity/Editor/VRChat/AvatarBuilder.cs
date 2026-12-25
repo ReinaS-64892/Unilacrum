@@ -18,27 +18,34 @@ namespace Unilacrum.VRChat
     {
         public static bool Busy { get; private set; }
 
-        public static GameObject Selected()
+        static bool IsSceneAvatar(GameObject root) =>
+            root && !EditorUtility.IsPersistent(root) && root.scene.isLoaded && !EditorSceneManager.IsPreviewSceneObject(root) &&
+            root.activeInHierarchy && root.TryGetComponent<VRCAvatarDescriptor>(out var descriptor) && descriptor.enabled;
+
+        public static GameObject Selected() =>
+            Selection.objects.Length == 1 && Selection.activeObject is GameObject root && IsSceneAvatar(root) ? root : null;
+
+        // A new component may have a null string before the SDK clones it.
+        internal static bool Matches(PipelineManager manager, string blueprint) =>
+            manager && (manager.blueprintId ?? "") == (blueprint ?? "");
+
+        public static void CheckScene(GameObject root)
         {
-            if (Selection.objects.Length != 1) return null;
-            var root = Selection.activeGameObject;
-            if (!root || EditorUtility.IsPersistent(root) || !root.scene.isLoaded || EditorSceneManager.IsPreviewSceneObject(root) ||
-                !root.activeInHierarchy || !root.GetComponent<VRCAvatarDescriptor>()) return null;
-            return root;
+            if (Application.unityVersion != "6000.0.67f1" ||
+                EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
+                !BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+                throw new InvalidOperationException("Unity 6000.0.67f1 と Windows Build Support を使用し、ビルド先を Windows x64 にしてください。");
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("再生モードを終了してからビルドしてください。");
+            if (!IsSceneAvatar(root))
+                throw new InvalidOperationException("選択したアバターがシーンにないか、無効になっています。");
         }
 
         public static void CheckTarget(GameObject root, string blueprint)
         {
-            if (Application.unityVersion != "6000.0.67f1" ||
-                EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-                throw new InvalidOperationException("Use Unity 6000.0.67f1 with the Windows x64 build target.");
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-                throw new InvalidOperationException("Leave Play mode before building an avatar.");
-            if (!root || !root.scene.isLoaded || !root.activeInHierarchy || EditorUtility.IsPersistent(root) ||
-                EditorSceneManager.IsPreviewSceneObject(root) ||
-                !root.TryGetComponent<PipelineManager>(out var manager) ||
-                !root.GetComponent<VRCAvatarDescriptor>() || manager.blueprintId != blueprint)
-                throw new InvalidOperationException("The selected avatar or its blueprint changed.");
+            CheckScene(root);
+            if (!Matches(root.GetComponent<PipelineManager>(), blueprint))
+                throw new InvalidOperationException("選択したアバターの Blueprint ID が変わりました。");
         }
 
         static async Task WaitForEditor(CancellationToken cancel)
@@ -63,11 +70,11 @@ namespace Unilacrum.VRChat
             try
             {
                 using var job = new BuildWorkspace();
-                report("Preparing Unilacrum tools");
+                report("Unilacrum のビルドツールを準備しています。");
                 var capture = await job.Prepare(cancel);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
-                report("Building with the VRChat SDK and capturing the processed avatar");
+                report("VRChat SDK でビルドし、前処理後のアバターをキャプチャしています。");
                 EditorWindow.GetWindow<VRCSdkControlPanel>();
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var sdk) ||
                     sdk.BuildState == SdkBuildState.Building || sdk.UploadState == SdkUploadState.Uploading)
@@ -75,11 +82,11 @@ namespace Unilacrum.VRChat
                 await AvatarBuildCallback.Build(sdk, root, blueprint, capture);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
-                report("Saving the captured avatar");
+                report("キャプチャした抽象表現を保存しています。");
                 await capture.Save(job.Scene);
-                report("Writing the Unilacrum AssetBundle");
+                report("Unilacrum で AssetBundle を生成しています。");
                 await job.Write(destination, cancel);
-                report("Checking the generated prefab in an isolated Unity Editor");
+                report("別の Unity Editor で Prefab を読み込んで検査しています。起動には数分かかる場合があります。");
                 var bundle = await job.Verify(destination, cancel);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
@@ -105,8 +112,8 @@ namespace Unilacrum.VRChat
             {
                 try
                 {
-                    if (captured || failure != null || !clone.TryGetComponent<PipelineManager>(out var manager) ||
-                        manager.blueprintId != blueprint || clone.GetComponent<VRC.SDK3.VRCTestMarker>())
+                    if (captured || failure != null || !AvatarBuilder.Matches(clone.GetComponent<PipelineManager>(), blueprint) ||
+                        clone.GetComponent<VRC.SDK3.VRCTestMarker>())
                         throw new InvalidDataException("Unexpected SDK build target or duplicate avatar callback.");
                     capture.Capture(clone);
                     captured = true;

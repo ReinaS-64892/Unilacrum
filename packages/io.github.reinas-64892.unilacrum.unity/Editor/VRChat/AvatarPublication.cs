@@ -84,30 +84,39 @@ namespace Unilacrum.VRChat
             cancel.ThrowIfCancellationRequested();
             AvatarBuilder.CheckTarget(root, blueprint);
             string owner = service.Publisher;
-            if (string.IsNullOrEmpty(blueprint))
+            bool creating = string.IsNullOrEmpty(blueprint);
+            string destination = blueprint;
+            if (creating)
             {
                 if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("An avatar name is required.");
-                // The SDK needs a server-reserved ID on the processed clone. Keep
-                // this pending private record for retry if the build is cancelled.
+                // A reservation can be a partial response. Confirm it against
+                // a fresh read before changing the scene or starting the build.
                 var reserved = await service.Reserve(new VRCAvatar {
                     Name = name.Trim(), Description = description ?? "", ReleaseStatus = "private", Tags = new List<string>()
                 }, cancel);
+                destination = reserved.ID;
+                cancel.ThrowIfCancellationRequested();
                 AvatarBuilder.CheckTarget(root, blueprint);
-                ValidateId(reserved.ID);
-                if (service.Publisher != owner || reserved.AuthorId != owner || !reserved.PendingUpload ||
-                    reserved.ReleaseStatus != "private")
-                    throw new InvalidOperationException("Could not confirm the reserved private avatar.");
+                if (owner != service.Publisher)
+                    throw new InvalidOperationException("The SDK account changed during reservation.");
+            }
+            ValidateId(destination);
+            var record = await service.Get(destination, cancel);
+            cancel.ThrowIfCancellationRequested();
+            AvatarBuilder.CheckTarget(root, blueprint);
+            if (record.ID != destination || owner != service.Publisher || record.AuthorId != owner ||
+                string.IsNullOrEmpty(record.ReleaseStatus) || (record.PendingUpload && record.ReleaseStatus != "private") ||
+                (creating && !record.PendingUpload))
+                throw new InvalidOperationException("Could not confirm the avatar ID, owner or publication status.");
+            if (creating)
+            {
+                // Keep the confirmed private ID for retry if the build is cancelled.
                 var manager = root.GetComponent<PipelineManager>();
                 Undo.RecordObject(manager, "Assign reserved VRChat avatar ID");
-                manager.blueprintId = blueprint = reserved.ID;
+                manager.blueprintId = destination;
                 PrefabUtility.RecordPrefabInstancePropertyModifications(manager);
             }
-            ValidateId(blueprint);
-            var record = await service.Get(blueprint, cancel);
-            var publication = new AvatarPublication(root, service, owner, record);
-            if (blueprint != record.ID) throw new InvalidOperationException("Wrong avatar returned by SDK.");
-            publication.Check(record, cancel);
-            return publication;
+            return new AvatarPublication(root, service, owner, record);
         }
 
         void Check(VRCAvatar remote, CancellationToken cancel)
@@ -116,7 +125,7 @@ namespace Unilacrum.VRChat
             AvatarBuilder.CheckTarget(root, Blueprint);
             if (owner != service.Publisher || remote.AuthorId != owner || remote.ID != Blueprint ||
                 remote.PendingUpload != NeedsThumbnail || remote.Version != original.Version ||
-                remote.ReleaseStatus != original.ReleaseStatus || (NeedsThumbnail && remote.ReleaseStatus != "private"))
+                remote.ReleaseStatus != original.ReleaseStatus)
                 throw new InvalidOperationException("The SDK account, avatar owner, version or visibility changed. Build again.");
         }
 
@@ -136,7 +145,8 @@ namespace Unilacrum.VRChat
             bundle.Check(Blueprint);
             string before = remote.GetLatestAssetUrlForCurrentPlatform();
             var result = await service.Send(remote, bundle.BundlePath, NeedsThumbnail ? thumbnail : null, progress, cancel);
-            bool Updated(VRCAvatar data) => data.ID == Blueprint && !data.PendingUpload &&
+            bool Updated(VRCAvatar data) => data.ID == Blueprint && data.AuthorId == owner && !data.PendingUpload &&
+                data.ReleaseStatus == original.ReleaseStatus &&
                 data.GetLatestAssetUrlForCurrentPlatform() is string url && url.Length > 0 && url != before;
             if (result.ID != Blueprint || !Updated(result) && !Updated(await service.Get(Blueprint, cancel)))
                 throw new InvalidOperationException("The SDK did not confirm a new avatar bundle. Check the SDK before retrying.");

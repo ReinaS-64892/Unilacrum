@@ -19,6 +19,7 @@ namespace Unilacrum.VRChat
         [SerializeField] string description;
         string status;
         MessageType severity;
+        Vector2 scroll;
         CancellationTokenSource operation;
 
         [MenuItem(Menu)]
@@ -38,12 +39,15 @@ namespace Unilacrum.VRChat
             window.avatarName = selected.name;
             window.description = "";
             window.status = "";
+            window.scroll = Vector2.zero;
         }
 
         void OnDisable() => operation?.Cancel();
 
         void OnGUI()
         {
+            using var view = new EditorGUILayout.ScrollViewScope(scroll);
+            scroll = view.scrollPosition;
             GUILayout.Space(8);
             using (new EditorGUI.DisabledScope(true))
                 EditorGUILayout.ObjectField("Avatar", target, typeof(GameObject), true);
@@ -64,7 +68,7 @@ namespace Unilacrum.VRChat
                     EditorGUILayout.HelpBox("新規作成は非公開です。アップロードを選ぶとサムネイルの選択後に ID を予約します。", MessageType.Info);
                 }
                 else
-                    EditorGUILayout.HelpBox("既存のアバターは Windows 版の Bundle だけを更新します。公開範囲と説明は変更しません。", MessageType.Info);
+                    EditorGUILayout.HelpBox("既存アバターは公開範囲を維持して Windows 版だけを更新します。予約済みの新規 ID ではサムネイルを選択します。", MessageType.Info);
                 GUILayout.Label("SDK でビルド → Unilacrum で再生成 → 別の Unity Editor で読み込み検査");
                 GUILayout.Space(6);
                 if (GUILayout.Button("ビルドと検査のみ", GUILayout.Height(28))) StartBuild(false);
@@ -127,28 +131,33 @@ namespace Unilacrum.VRChat
         async void StartBuild(bool upload)
         {
             if (operation != null || AvatarBuilder.Busy || !target) return;
+            if (AvatarBuilder.Selected() != target)
+            {
+                Report("選択が変わりました。表示中のアバターを選び直すか、Tools メニューを開き直してください。", MessageType.Warning);
+                return;
+            }
             operation = new CancellationTokenSource();
             var cancel = operation.Token;
             try
             {
+                AvatarBuilder.CheckScene(target);
                 var manager = target.GetComponent<PipelineManager>();
+                byte[] thumbnail = null;
+                if (upload && (!manager || string.IsNullOrEmpty(manager.blueprintId)))
+                {
+                    thumbnail = ChooseThumbnail();
+                    if (!EditorUtility.DisplayDialog(Title,
+                        $"「{avatarName}」の名前と説明を VRChat に送信し、非公開 ID を予約してシーンに設定します。\n" +
+                        "ビルドや検査を中止した場合も ID は再試行用に残ります。\n" +
+                        "画像と Bundle は読み込み検査と最終確認の後に送信します。", "ID を予約", "キャンセル"))
+                        throw new OperationCanceledException();
+                }
                 if (!manager) manager = Undo.AddComponent<PipelineManager>(target);
                 string id = manager.blueprintId;
-                AvatarBuilder.CheckTarget(target, id);
                 AvatarPublication publication = null;
-                byte[] thumbnail = null;
                 if (upload)
                 {
                     EditorWindow.GetWindow<VRCSdkControlPanel>();
-                    if (string.IsNullOrEmpty(id))
-                    {
-                        thumbnail = ChooseThumbnail();
-                        if (!EditorUtility.DisplayDialog(Title,
-                            $"「{avatarName}」の非公開 ID を VRChat に予約してシーンに設定します。\n" +
-                            "ビルドや検査を中止した場合も ID は再試行用に残ります。\n" +
-                            "画像と Bundle は読み込み検査と最終確認の後に送信します。", "ID を予約", "キャンセル"))
-                            throw new OperationCanceledException();
-                    }
                     Report("VRChat SDK で送信先と所有者を確認しています。");
                     publication = await AvatarPublication.Open(target, id, new SdkAvatarService(), avatarName, description, cancel);
                     id = publication.Blueprint;
