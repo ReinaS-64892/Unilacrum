@@ -1,0 +1,148 @@
+#if UNITY_EDITOR && ULAC_VRC_BASE && ULAC_VRC_AVATARS
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEngine;
+using VRC.Core;
+using VRC.SDKBase;
+using VRC.SDKBase.Editor.Api;
+
+namespace Unilacrum.VRChat
+{
+    // Network operations are confined to this SDK adapter. Offline tests use
+    // an in-memory destination and never enter the SDK's publishing APIs.
+    internal interface IAvatarService
+    {
+        string Publisher { get; }
+        Task<VRCAvatar> Get(string id, CancellationToken cancel);
+        Task<VRCAvatar> Reserve(VRCAvatar data, CancellationToken cancel);
+        Task CheckConsent(PipelineManager manager, VRCAvatar data);
+        Task<VRCAvatar> Send(VRCAvatar data, string bundle, string thumbnail, Action<string, float> progress,
+            CancellationToken cancel);
+    }
+
+    internal sealed class SdkAvatarService : IAvatarService
+    {
+        public string Publisher
+        {
+            get
+            {
+                var user = APIUser.CurrentUser;
+                if (user == null || !user.canPublishAvatars || string.IsNullOrEmpty(user.id))
+                    throw new InvalidOperationException("Log into the VRChat SDK with an account that can publish avatars.");
+                return user.id;
+            }
+        }
+
+        public Task<VRCAvatar> Get(string id, CancellationToken cancel) =>
+            VRCApi.GetAvatar(id, forceRefresh: true, cancellationToken: cancel);
+
+        public Task<VRCAvatar> Reserve(VRCAvatar data, CancellationToken cancel) =>
+            VRCApi.CreateAvatarRecord(data, cancellationToken: cancel);
+
+        public Task CheckConsent(PipelineManager manager, VRCAvatar data) =>
+            VRCCopyrightAgreement.CheckCopyrightAgreement(manager, data);
+
+        public Task<VRCAvatar> Send(VRCAvatar data, string bundle, string thumbnail, Action<string, float> progress,
+            CancellationToken cancel) => data.PendingUpload
+                ? VRCApi.CreateNewAvatar(data.ID, data, bundle, thumbnail, progress, cancel)
+                : VRCApi.UpdateAvatarBundle(data.ID, data, bundle, progress, cancel);
+    }
+
+    internal sealed class AvatarPublication
+    {
+        readonly GameObject root;
+        readonly IAvatarService service;
+        readonly string owner;
+        readonly VRCAvatar original;
+
+        public string Blueprint => original.ID;
+        public bool NeedsThumbnail => original.PendingUpload;
+
+        AvatarPublication(GameObject root, IAvatarService service, string owner, VRCAvatar original)
+        {
+            this.root = root;
+            this.service = service;
+            this.owner = owner;
+            this.original = original;
+        }
+
+        public static void ValidateId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || !id.StartsWith("avtr_", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(id.Substring(5), "D", out var guid) || guid == Guid.Empty ||
+                id != $"avtr_{guid:D}")
+                throw new InvalidDataException("Invalid avatar blueprint ID.");
+        }
+
+        public static async Task<AvatarPublication> Open(GameObject root, string blueprint, IAvatarService service,
+            string name, string description, CancellationToken cancel)
+        {
+            AvatarBuilder.CheckTarget(root, blueprint);
+            string owner = service.Publisher;
+            if (string.IsNullOrEmpty(blueprint))
+            {
+                if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("An avatar name is required.");
+                // The SDK needs a server-reserved ID on the processed clone. Keep
+                // this pending private record for retry if the build is cancelled.
+                var reserved = await service.Reserve(new VRCAvatar {
+                    Name = name.Trim(), Description = description ?? "", ReleaseStatus = "private", Tags = new List<string>()
+                }, cancel);
+                AvatarBuilder.CheckTarget(root, blueprint);
+                ValidateId(reserved.ID);
+                if (service.Publisher != owner || reserved.AuthorId != owner || !reserved.PendingUpload ||
+                    reserved.ReleaseStatus != "private")
+                    throw new InvalidOperationException("Could not confirm the reserved private avatar.");
+                var manager = root.GetComponent<PipelineManager>();
+                Undo.RecordObject(manager, "Assign reserved VRChat avatar ID");
+                manager.blueprintId = blueprint = reserved.ID;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(manager);
+            }
+            ValidateId(blueprint);
+            var record = await service.Get(blueprint, cancel);
+            var publication = new AvatarPublication(root, service, owner, record);
+            if (blueprint != record.ID) throw new InvalidOperationException("Wrong avatar returned by SDK.");
+            publication.Check(record, cancel);
+            return publication;
+        }
+
+        void Check(VRCAvatar remote, CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            AvatarBuilder.CheckTarget(root, Blueprint);
+            if (owner != service.Publisher || remote.AuthorId != owner || remote.ID != Blueprint ||
+                remote.PendingUpload != NeedsThumbnail || remote.Version != original.Version ||
+                remote.ReleaseStatus != original.ReleaseStatus || (NeedsThumbnail && remote.ReleaseStatus != "private"))
+                throw new InvalidOperationException("The SDK account, avatar owner, version or visibility changed. Build again.");
+        }
+
+        public async Task Send(string bundle, string thumbnail, Func<VRCAvatar, long, bool> confirm,
+            Action<string, float> progress, CancellationToken cancel)
+        {
+            Check(original, cancel);
+            if (NeedsThumbnail && !File.Exists(thumbnail))
+                throw new InvalidDataException("A new avatar requires a thumbnail.");
+            var file = new FileInfo(bundle);
+            var length = file.Length;
+            var timestamp = file.LastWriteTimeUtc;
+            if (!confirm(original, length)) throw new OperationCanceledException();
+            Check(original, cancel);
+            await service.CheckConsent(root.GetComponent<PipelineManager>(), original);
+            Check(original, cancel);
+            var remote = await service.Get(Blueprint, cancel);
+            Check(remote, cancel);
+            file.Refresh();
+            if (!file.Exists || file.Length != length || file.LastWriteTimeUtc != timestamp)
+                throw new IOException("The verified avatar changed before upload.");
+            var result = await service.Send(remote, bundle, NeedsThumbnail ? thumbnail : null, progress, cancel);
+            if (result.ID != Blueprint || result.PendingUpload ||
+                string.IsNullOrEmpty(result.GetLatestAssetUrlForCurrentPlatform()) ||
+                result.GetLatestAssetUrlForCurrentPlatform() == remote.GetLatestAssetUrlForCurrentPlatform())
+                throw new InvalidOperationException("The SDK did not confirm a new avatar bundle. Check the SDK before retrying.");
+        }
+    }
+}
+#endif
