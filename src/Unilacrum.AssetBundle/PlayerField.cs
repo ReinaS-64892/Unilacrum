@@ -78,17 +78,29 @@ namespace Unilacrum.AssetBundle
                     foreach (var child in value.Children) Element.Encode(writer, child, resolve);
                     if ((Flags & Variable) != 0 && Type == "vector") PrefabBundleWriter.Align(writer, 4);
                 }
-                else if (Type == "BitField")
-                    writer.Write(checked((int)value.GetValue<long>()));
-                else if (Members.Length > 0)
+                else if (Members.Length > 0 && Type != "BitField")
                 {
                     if (value.Children.Count != Members.Length)
                         throw new InvalidDataException($"Unexpected {Name} member count.");
                     for (int i = 0; i < Members.Length; i++) Members[i].Encode(writer, value.Children[i], resolve);
                 }
-                else switch (Type)
+                else
+                {
+                    try { WriteScalar(writer, value); }
+                    catch (OverflowException e)
+                    {
+                        throw new InvalidDataException($"Value of {Name} is outside the range of {Type}.", e);
+                    }
+                }
+                if ((Flags & Align) != 0) PrefabBundleWriter.Align(writer, 4);
+            }
+
+            void WriteScalar(BinaryWriter writer, SnapshotField value)
+            {
+                switch (Type)
                 {
                     case "bool": writer.Write(value.GetValue<bool>()); break;
+                    case "BitField":
                     case "int": writer.Write(checked((int)value.GetValue<long>())); break;
                     case "unsigned int": writer.Write(checked((uint)value.GetValue<ulong>())); break;
                     case "UInt8" when Source == "bool": writer.Write(value.GetValue<bool>()); break;
@@ -107,7 +119,6 @@ namespace Unilacrum.AssetBundle
                     case "string": PrefabBundleWriter.Text(writer, value.GetValue<string>()); break;
                     default: throw new InvalidDataException($"Unsupported player field {Type}.");
                 }
-                if ((Flags & Align) != 0) PrefabBundleWriter.Align(writer, 4);
             }
         }
     }

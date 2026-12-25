@@ -80,20 +80,22 @@ public class AvatarComponentTests
         Assert.Throws<InvalidDataException>(() => Resolve(root.Id));
     }
 
-    [Fact]
-    public void RequiresLocalNetworkIdOwners()
+    [Theory]
+    [InlineData(false, 4L, "gameObject")]
+    [InlineData(true, 2147483648L, "ID")]
+    public void RequiresLocalOwnersAndRepresentableNetworkIds(bool local, long id, string invalid)
     {
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Sample");
         root.AddSnapshot(new ObjectSnapshot("AvatarDescriptor", "Descriptor", [
             F.Group("networkIDs", "NetworkIDPair", [
                 F.Group("data", "NetworkIDPair", [
-                    F.Reference("gameObject", "PPtr<$GameObject>", "other"),
-                    F.Scalar("ID", "int", 4),
+                    F.Reference("gameObject", "PPtr<$GameObject>", local ? root.Id : "other"),
+                    F.Scalar("ID", "int", id),
                     F.Group("SerializedTypeNames", "vector", [], "string")])
             ], "NetworkIDPair")]));
         using var output = new MemoryStream();
-        Assert.Contains("gameObject", Assert.Throws<InvalidDataException>(() => Write(output, scene)).Message);
+        Assert.Contains(invalid, Assert.Throws<InvalidDataException>(() => Write(output, scene)).Message);
         Assert.Equal(0, output.Length);
     }
 }
