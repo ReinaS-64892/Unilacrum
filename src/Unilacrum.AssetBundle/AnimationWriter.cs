@@ -61,6 +61,13 @@ namespace Unilacrum.AssetBundle
         internal readonly struct Key
         {
             internal readonly float Time, Value, In, Out;
+            internal Key(float time, int pointer)
+            {
+                Time = time;
+                Value = pointer;
+                In = Out = float.PositiveInfinity;
+            }
+
             internal Key(ReadOnlySpan<byte> key)
             {
                 float Number(ReadOnlySpan<byte> data) =>
@@ -106,12 +113,12 @@ namespace Unilacrum.AssetBundle
             internal readonly string Script;
             internal readonly int Class, Attribute, Custom;
             internal readonly Key[][] Curves;
-            internal bool Constant => Curves.All(c => c.All(k => k.Value == c[0].Value &&
+            internal readonly bool Discrete;
+            internal bool Constant => !Discrete && Curves.All(c => c.All(k => k.Value == c[0].Value &&
                 (k.In == 0 || float.IsInfinity(k.In)) && (k.Out == 0 || float.IsInfinity(k.Out))));
 
-            internal Binding(IEnumerable<Field> tracks)
+            Binding(Field track)
             {
-                var track = tracks.First();
                 var target = track["target"];
                 Path = Id(S(track["path"]));
                 Script = S(target["script"]);
@@ -124,11 +131,39 @@ namespace Unilacrum.AssetBundle
                     1 or 3 or 4 => 3, 2 => 4, _ => throw new InvalidDataException("Unknown transform binding.")
                 };
                 Curves = new Key[size][];
+            }
+
+            internal Binding(Field curve, IReadOnlyDictionary<string, long> materials, List<long> pointers)
+                : this(curve)
+            {
+                Discrete = true;
+                var frames = curve["frames"];
+                if (Class is not (23 or 25 or 137 or 199) || Custom != 21 || Attribute < 0 ||
+                    S(curve["property"]) != $"m_Materials.Array.data[{Attribute}]" ||
+                    frames.ElementType != "MaterialKey" || frames.Children.Count == 0)
+                    throw new InvalidDataException("Invalid material slot curve.");
+                var keys = new Key[frames.Children.Count];
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    var frame = frames.Children[i];
+                    float time = F(frame["time"]);
+                    if (time == float.MinValue || i > 0 && time <= keys[i - 1].Time || pointers.Count > 1 << 24)
+                        throw new InvalidDataException("Invalid material key sequence.");
+                    string id = S(frame["material"]);
+                    keys[i] = new Key(time, pointers.Count);
+                    pointers.Add(id.Length == 0 ? 0 : materials[id]);
+                }
+                Curves[0] = keys;
+            }
+
+            internal Binding(IEnumerable<Field> tracks) : this(tracks.First())
+            {
+                if (Custom == 21) throw new InvalidDataException("Expected a discrete material curve.");
                 foreach (var item in tracks)
                 {
                     string name = S(item["property"]);
-                    int axis = size == 1 ? 0 : name.Length > 2 && name[^2] == '.' ? "xyzw".IndexOf(name[^1]) : -1;
-                    if ((uint)axis >= size || Curves[axis] != null)
+                    int axis = Curves.Length == 1 ? 0 : name.Length > 2 && name[^2] == '.' ? "xyzw".IndexOf(name[^1]) : -1;
+                    if ((uint)axis >= Curves.Length || Curves[axis] != null)
                         throw new InvalidDataException("Invalid or repeated animation channel.");
                     Curves[axis] = Keys(item["keys"]);
                 }
@@ -150,7 +185,8 @@ namespace Unilacrum.AssetBundle
             Zero(w, 3);
         }
 
-        internal static void Clip(BinaryWriter w, ObjectSnapshot clip, Func<string, long> script)
+        internal static void Clip(BinaryWriter w, ObjectSnapshot clip, Func<string, long> script,
+            IReadOnlyDictionary<string, long> materials)
         {
             float rate = F(clip["rate"]), start = F(clip["start"]), stop = F(clip["stop"]);
             var bounds = clip["bounds"].Children;
@@ -159,17 +195,25 @@ namespace Unilacrum.AssetBundle
 
             // A transform's scalar channels must stay contiguous, including
             // constant axes of a moving transform. There is one binding per group.
-            var bindings = clip["curves"].Children.GroupBy(c => (S(c["path"]), S(c["target"]["script"]),
+            var numeric = clip["curves"].Children.GroupBy(c => (S(c["path"]), S(c["target"]["script"]),
                 I(c["target"]["class"]), I(c["target"]["attribute"]), I(c["target"]["custom"])))
-                .Select(group => new Binding(group)).OrderBy(b => b.Constant).ToArray();
+                .Select(group => new Binding(group)).ToArray();
+            var pointers = new List<long>();
+            var slots = PlaybackPlan.MaterialCurves(clip).Select(t => new Binding(t, materials, pointers)).ToArray();
+            if (slots.GroupBy(b => (b.Path, b.Class, b.Attribute)).Any(g => g.Count() != 1))
+                throw new InvalidDataException("Duplicate material slot binding.");
+            // Discrete keys index the PPtr table and are never interpolated.
+            // They follow the ordinary streamed channels and precede constants.
+            var bindings = numeric.Where(b => !b.Constant).Concat(slots).Concat(numeric.Where(b => b.Constant)).ToArray();
             var channels = bindings.SelectMany(b => b.Curves).ToArray();
-            int streamed = bindings.TakeWhile(b => !b.Constant).Sum(b => b.Curves.Length);
+            int streamed = numeric.Where(b => !b.Constant).Sum(b => b.Curves.Length) + slots.Length;
             if (streamed > ushort.MaxValue) throw new InvalidDataException("Too many streamed curves.");
             var frames = new SortedDictionary<float, List<(int curve, int key)>>();
             for (int i = 0; i < streamed; i++)
             {
                 for (int j = -1; j < channels[i].Length; j++)
                 {
+                    if (j == 0 && i >= streamed - slots.Length) continue; // first reference is in the initial frame
                     float time = j < 0 ? float.MinValue : channels[i][j].Time;
                     if (!frames.TryGetValue(time, out var at)) frames.Add(time, at = new());
                     at.Add((i, j));
@@ -200,7 +244,7 @@ namespace Unilacrum.AssetBundle
                 }
             }
             w.Write(float.PositiveInfinity); w.Write(0);
-            w.Write((ushort)streamed); w.Write((ushort)0);
+            w.Write((ushort)(streamed - slots.Length)); w.Write((ushort)slots.Length);
             w.Write((int)Math.Round((stop - start) * rate) + 2);
             w.Write(0); w.Write(rate); Zero(w, 2); // no dense samples
             w.Write(constants);
@@ -235,9 +279,10 @@ namespace Unilacrum.AssetBundle
             {
                 w.Write(b.Path); w.Write(b.Attribute);
                 Reference(w, b.Script.Length == 0 ? 0 : script(b.Script));
-                w.Write(b.Class); w.Write(b.Custom); // byte custom type, three zero flags
+                w.Write(b.Class); w.Write((byte)b.Custom); w.Write(b.Discrete); w.Write((ushort)0);
             }
-            w.Write(0);
+            w.Write(pointers.Count);
+            foreach (long path in pointers) Reference(w, path);
             w.Write(B(clip["generic"])); w.Write(B(clip["motion"])); Align(w, 4);
             w.Write(0);
         }

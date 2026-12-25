@@ -184,7 +184,7 @@ namespace Unilacrum.AssetBundle
                 {
                     switch (asset.ClassId)
                     {
-                        case 74: AnimationWriter.Clip(body, asset.Data, Script); break;
+                        case 74: AnimationWriter.Clip(body, asset.Data, Script, plan.Materials); break;
                         case 91: AnimationWriter.Controller(body, asset.Data, playback); break;
                         case 319: AnimationWriter.Mask(body, asset.Data); break;
                         case 114:

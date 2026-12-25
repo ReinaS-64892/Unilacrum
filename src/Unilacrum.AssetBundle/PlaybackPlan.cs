@@ -66,6 +66,20 @@ namespace Unilacrum.AssetBundle
 
         internal long Link(SnapshotField field, string type) => Find(field, type)?.Path ?? 0;
 
+        // Older snapshots only contain numeric tracks.
+        internal static IReadOnlyList<SnapshotField> MaterialCurves(ObjectSnapshot clip)
+        {
+            var field = clip.Fields.SingleOrDefault(f => f.Name == "materialCurves");
+            if (field == null) return Array.Empty<SnapshotField>();
+            if (field.ElementType != "MaterialCurve")
+                throw new InvalidDataException("Expected a material curve array.");
+            return field.Children;
+        }
+
+        internal IEnumerable<SnapshotField> AnimatedMaterials() =>
+            All.Where(item => item.ClassId == 74).SelectMany(item => MaterialCurves(item.Data))
+                .SelectMany(curve => curve["frames"].Children).Select(frame => frame["material"]);
+
         internal void WriteLayers(BinaryWriter writer, string name, params int[] expected)
         {
             var records = Settings![name];

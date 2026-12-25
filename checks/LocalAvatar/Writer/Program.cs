@@ -76,9 +76,12 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     var clips = assets.Where(a => a.TypeName == "AnimationClip").ToArray();
     if (root.Snapshots.ContainsKey("AvatarPlayback"))
     {
+        var swaps = clips.SelectMany(c => c.Fields.Where(f => f.Name == "materialCurves"))
+            .SelectMany(f => f.Children).ToArray();
         Console.WriteLine($"Controllers={assets.Count(a => a.TypeName == "AnimatorController")} " +
             $"Layers={layers.Length} States={layers.Sum(l => l["states"].Children.Count)} " +
             $"Clips={clips.Length} Curves={clips.Sum(c => c["curves"].Children.Count)} " +
+            $"MaterialCurves={swaps.Length} MaterialKeys={swaps.Sum(c => c["frames"].Children.Count)} " +
             $"Masks={assets.Count(a => a.TypeName == "AvatarMask")} " +
             $"Behaviours={assets.Count(a => a.Key.StartsWith("AvatarBehaviour.", StringComparison.Ordinal))} " +
             $"Menus={assets.Count(a => a.TypeName == "VRCExpressionsMenu")}");

@@ -16,12 +16,14 @@ public sealed partial class AvatarPlaybackCapture
 {
     readonly SceneNode root;
     readonly Func<Texture2D, string> texture;
+    readonly Func<Material, string> material;
     readonly Dictionary<Object, string> assets = new Dictionary<Object, string>();
 
-    AvatarPlaybackCapture(SceneNode root, Func<Texture2D, string> texture)
+    AvatarPlaybackCapture(SceneNode root, Func<Texture2D, string> texture, Func<Material, string> material)
     {
         this.root = root;
         this.texture = texture;
+        this.material = material;
     }
 
     static F Number(string name, int value) => F.Scalar(name, "int", value);
@@ -33,9 +35,9 @@ public sealed partial class AvatarPlaybackCapture
     F Ref(string name, string type, Object obj) => F.Reference(name, "PPtr<" + type + ">", Key(obj));
 
     public static void Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
-        Func<Texture2D, string> texture)
+        Func<Texture2D, string> texture, Func<Material, string> material)
     {
-        var capture = new AvatarPlaybackCapture(root, texture);
+        var capture = new AvatarPlaybackCapture(root, texture, material);
         if (!descriptor.customizeAnimationLayers && !descriptor.customExpressions && !animator.runtimeAnimatorController)
             return;
         var settings = SerializedObjectCapture.Capture(descriptor, "AvatarPlayback",
@@ -54,6 +56,7 @@ public sealed partial class AvatarPlaybackCapture
     {
         if (!asset) return "";
         if (asset is Texture2D image) return texture(image);
+        if (asset is Material value) return material(value);
         if (assets.TryGetValue(asset, out string key)) return key;
         string prefix = asset switch {
             AnimationClip => "AvatarClip", AnimatorController => "AvatarController", AvatarMask => "AvatarMask",

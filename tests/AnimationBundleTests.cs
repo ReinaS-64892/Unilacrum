@@ -1,3 +1,4 @@
+using System.Numerics;
 using Unilacrum;
 using Unilacrum.AssetBundle;
 using Xunit;
@@ -111,5 +112,67 @@ public class AnimationBundleTests
         Assert.Throws<InvalidDataException>(() => plan.Find(Text("data", ""), "AnimatorController"));
         scene.Roots.Single().AddSnapshot(new ObjectSnapshot("AvatarBehaviour.3", "Unknown", [], "Example", "Other.dll"));
         Assert.Throws<InvalidDataException>(() => new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true));
+    }
+
+    static SceneDocument WithMaterialCurve(string id, float second = .25f, int slot = 1)
+    {
+        var scene = Scene();
+        scene.AddTexture("extra", "Extra", 1, 1, [100, 200, 50, 255]);
+        scene.AddMaterial("alternate", Vector3.One, [
+            new SceneTextureBinding("extra", "DiffuseColor", "", "UV0", Matrix3x2.Identity, embedded: true)
+        ]);
+        F Frame(float time, string key) => F.Group("data", "MaterialKey", [
+            F.Scalar("time", "float", time), F.Reference("material", "PPtr<Material>", key)
+        ]);
+        F track = F.Group("data", "MaterialCurve", [
+            Text("path", "Body"), Text("property", "m_Materials.Array.data[1]"),
+            F.Group("target", "Property", [
+                Number("class", 25), Number("custom", 21), Number("attribute", slot), Text("script", "")
+            ]),
+            F.Group("frames", "vector", [Frame(0, id), Frame(second, ""), Frame(.75f, id)], "MaterialKey")
+        ]);
+        var fields = new List<F> {
+            Text("name", "Options"), F.Scalar("rate", "float", 30f), Number("wrap", 0),
+            F.Group("bounds", "vector", Enumerable.Repeat(F.Scalar("data", "float", 0f), 6), "float"),
+            F.Group("curves", "vector", [], "Curve"), F.Group("materialCurves", "vector", [track], "MaterialCurve")
+        };
+        foreach (string name in new[] { "start", "stop", "orientation", "level", "cycle" })
+            fields.Add(F.Scalar(name, "float", name == "stop" ? 1f : 0f));
+        foreach (string name in new[] { "mirror", "loop", "blend", "blendOrientation", "blendY", "blendXZ",
+            "keepOrientation", "keepY", "keepXZ", "feet", "generic", "motion" })
+            fields.Add(F.Scalar(name, "bool", false));
+        scene.Roots.Single().AddSnapshot(new ObjectSnapshot("AvatarClip.3", "AnimationClip", fields));
+        return scene;
+    }
+
+    [Fact]
+    public void PlansMaterialsAndImagesUsedOnlyInAnimationAndSupportsNullAndRepeatedKeys()
+    {
+        var scene = WithMaterialCurve("alternate");
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
+        Assert.Equal("alternate", Assert.Single(plan.Materials).Key);
+        Assert.Equal("extra", Assert.Single(plan.Textures).Key);
+        Assert.Equal(3, plan.Playback.AnimatedMaterials().Count());
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64, BundleCompression.Lz4,
+            new AvatarProfile(new("Example.dll", "Example", "Descriptor"),
+                new("Example.dll", "Example", "Manager"), Vector3.Zero));
+        Assert.True(output.Length > 0);
+    }
+
+    [Theory]
+    [InlineData("missing", .25f, 1)]
+    [InlineData("extra", .25f, 1)]
+    [InlineData("alternate", 0f, 1)]
+    [InlineData("alternate", .25f, 2)]
+    public void InvalidMaterialCurvesDoNotProducePartialBundles(string id, float time, int slot)
+    {
+        using var output = new MemoryStream();
+        var scene = WithMaterialCurve(id, time, slot);
+        Assert.Throws<InvalidDataException>(() => PrefabBundleWriter.Write(output, scene, "avatar",
+            BundleTarget.StandaloneWindows64, BundleCompression.None,
+            new AvatarProfile(new("Example.dll", "Example", "Descriptor"),
+                new("Example.dll", "Example", "Manager"), Vector3.Zero)));
+        Assert.Equal(0, output.Length);
     }
 }

@@ -21,7 +21,9 @@ public sealed partial class AvatarPlaybackCapture
         var probe = new AnimationClip();
         try
         {
-            AnimationUtility.SetEditorCurve(probe, binding, AnimationCurve.Linear(0, 0, 1, 1));
+            if (binding.isPPtrCurve)
+                AnimationUtility.SetObjectReferenceCurve(probe, binding, new[] { new ObjectReferenceKeyframe { time = 0 } });
+            else AnimationUtility.SetEditorCurve(probe, binding, AnimationCurve.Linear(0, 0, 1, 1));
             using var source = new SerializedObject(probe);
             using var bindings = source.FindProperty("m_ClipBindingConstant.genericBindings");
             if (bindings == null || bindings.arraySize != 1)
@@ -32,8 +34,9 @@ public sealed partial class AvatarPlaybackCapture
                 using var v = entry.FindPropertyRelative(name);
                 return v.intValue;
             }
-            if (Value("isSerializeReferenceCurve") != 0 || Value("isPPtrCurve") != 0 || Value("isIntCurve") != 0)
-                throw new NotSupportedException("Expected an ordinary float or transform curve.");
+            if (Value("isSerializeReferenceCurve") != 0 || (Value("isPPtrCurve") != 0) != binding.isPPtrCurve ||
+                Value("isIntCurve") != 0)
+                throw new NotSupportedException("Expected a float, transform or material slot curve.");
             int type = Value("typeID");
             result = F.Group("target", "Property", new[] {
                 Number("class", type), Number("attribute", Value("attribute")), Number("custom", Value("customType")),
@@ -79,8 +82,8 @@ public sealed partial class AvatarPlaybackCapture
 
     ObjectSnapshot Clip(AnimationClip clip, string key)
     {
-        if (clip.legacy || clip.events.Length != 0 || AnimationUtility.GetObjectReferenceCurveBindings(clip).Length != 0)
-            throw new NotSupportedException("Expected a non-legacy clip without events or object swaps.");
+        if (clip.legacy || clip.events.Length != 0)
+            throw new NotSupportedException("Expected a non-legacy clip without events.");
         var settings = AnimationUtility.GetAnimationClipSettings(clip);
         if (settings.hasAdditiveReferencePose)
             throw new NotSupportedException("Clips with a separate additive reference pose are unsupported.");
@@ -92,6 +95,18 @@ public sealed partial class AvatarPlaybackCapture
             var curve = AnimationUtility.GetEditorCurve(clip, binding);
             return Row("Curve", Text("path", binding.path), Text("property", binding.propertyName),
                 Target(binding), F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)));
+        }
+        F MaterialTrack(EditorCurveBinding binding)
+        {
+            if (!typeof(Renderer).IsAssignableFrom(binding.type) ||
+                !binding.propertyName.StartsWith("m_Materials.Array.data[", StringComparison.Ordinal))
+                throw new NotSupportedException("Only Renderer material slots are supported for object curves.");
+            var frames = AnimationUtility.GetObjectReferenceCurve(clip, binding);
+            if (frames.Length == 0 || frames.Any(k => k.value && !(k.value is Material)))
+                throw new InvalidDataException("Expected material keys.");
+            return Row("MaterialCurve", Text("path", binding.path), Text("property", binding.propertyName),
+                Target(binding), Items("frames", "MaterialKey", frames.Select(k =>
+                    Row("MaterialKey", Float("time", k.time), Ref("material", "Material", k.value)))));
         }
         var bounds = clip.localBounds;
         return new ObjectSnapshot(key, "AnimationClip", new[] {
@@ -106,7 +121,8 @@ public sealed partial class AvatarPlaybackCapture
             Flag("generic", generic.boolValue), Flag("motion", motion.boolValue),
             Items("bounds", "float", new[] { bounds.center.x, bounds.center.y, bounds.center.z,
                 bounds.extents.x, bounds.extents.y, bounds.extents.z }.Select(v => Float("data", v))),
-            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).Select(Track))
+            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).Select(Track)),
+            Items("materialCurves", "MaterialCurve", AnimationUtility.GetObjectReferenceCurveBindings(clip).Select(MaterialTrack))
         });
     }
 }

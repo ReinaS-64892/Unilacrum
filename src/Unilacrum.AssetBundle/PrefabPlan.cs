@@ -174,6 +174,15 @@ namespace Unilacrum.AssetBundle
                 };
                 Resource(table, id);
             }
+            Playback = new PlaybackPlan(avatar, ref next);
+            foreach (var material in Playback.AnimatedMaterials())
+            {
+                string id = material.GetValue<string>();
+                if (!material.IsReference || material.TypeName != "PPtr<Material>" ||
+                    id.Length > 0 && !resources.ContainsKey(id))
+                    throw new InvalidDataException("Unresolved material in an animation clip.");
+                Resource(materials, id);
+            }
             foreach (string id in materials.Keys)
                 foreach (var binding in resources[id].Textures) Resource(textures, binding.Id);
             var audio = new Dictionary<string, AudioAsset>();
@@ -182,7 +191,6 @@ namespace Unilacrum.AssetBundle
                     if (snapshot.Key.StartsWith("AvatarAudio.", StringComparison.Ordinal))
                         audio.Add(snapshot.Key, new AudioAsset(snapshot, next++));
             Audio = audio;
-            Playback = new PlaybackPlan(avatar, ref next);
             foreach (var menu in Playback.All.Where(item => item.Data.TypeName == "VRCExpressionsMenu"))
             {
                 void Icon(SnapshotField field)
