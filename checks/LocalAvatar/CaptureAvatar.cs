@@ -100,7 +100,19 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 File.Exists("pending.ulac") || File.Exists("built.ulac"))
                 throw new InvalidOperationException("Expected a fresh Win64 build directory.");
             Debug.Log("ULAC_BUILD_START");
-            var scene = EditorSceneManager.OpenScene(Environment.GetEnvironmentVariable("ULAC_SCENE"));
+            string prefab = Environment.GetEnvironmentVariable("ULAC_PREFAB");
+            string source = Environment.GetEnvironmentVariable("ULAC_SCENE");
+            if (string.IsNullOrEmpty(prefab) == string.IsNullOrEmpty(source))
+                throw new InvalidOperationException("Specify exactly one of ULAC_SCENE and ULAC_PREFAB.");
+            var scene = string.IsNullOrEmpty(prefab) ? EditorSceneManager.OpenScene(source) :
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            if (!string.IsNullOrEmpty(prefab))
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(prefab);
+                if (!asset || !prefab.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Expected a prefab asset.");
+                PrefabUtility.InstantiatePrefab(asset, scene);
+            }
             var root = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VRCAvatarDescriptor>())
                 .Single().gameObject;
             // An absent build-time component can disappear during preprocessing

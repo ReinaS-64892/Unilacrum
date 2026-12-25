@@ -142,6 +142,8 @@ public static class HumanoidSample
         ControllerSample.Create(descriptor);
         ParticleSample.Create(root.transform, skin, texture);
         AssetDatabase.SaveAssets();
+        if (UseLayers && !PrefabUtility.SaveAsPrefabAsset(root, "Assets/Humanoid.prefab"))
+            throw new IOException("Cannot save the Humanoid sample prefab.");
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
             throw new IOException("Cannot save the Humanoid sample scene.");
     }

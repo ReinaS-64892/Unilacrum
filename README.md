@@ -1677,7 +1677,11 @@ bash checks/LocalAvatar/prepare-avatar-shader.sh /path/to/working-copy/AvatarSha
 ```
 
 この場合も上と同じ `CaptureAvatar.Run` でビルドする。
-`ULAC_SCENE` には有効な VRCAvatarDescriptor が 1 個あるシーンのパスを指定する。
+入力には `ULAC_SCENE` と `ULAC_PREFAB` のどちらか一方を指定する。
+シーンを使う場合は有効な VRCAvatarDescriptor が 1 個あるシーンのパスを指定する。
+Prefab を使う場合は上の例の `export ULAC_SCENE=...` を
+`export ULAC_PREFAB="Assets/Example/Avatar Full.prefab"` に変更する。
+空のシーンに Prefab を 1 個配置して同じ SDK ビルドを実行し、そのシーンは保存しない。
 非同期処理の終了時に自動で閉じるため `-quit` は付けない。出力先はプロジェクト直下。
 既存の同名 .ulac があると開始しない。SDK のテスト出力先を分離するには、
 Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
@@ -1773,7 +1777,8 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 VRC の全 6 制約と 17 番目のソースまでを確認した結果。
 `HUMANOID_PARTICLES_OK` はスキンを放出元にした粒子を 0.5 秒シミュレートし、
 放出数、サイズと透明度の変化、サブエミッター、共有リソースを検査した結果。
-`--shaders` は自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
+`--shaders` は自作の Humanoid を Prefab として保存してから取り込む。
+自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
 lilToon をインストールせずに同じパス取得処理を通す。粒子を含む 3 個の Shader で画像を共有し、
 マスクの UV、描画順、ブレンド、ステンシルと `UsePass` の参照先が正しければ
 `HUMANOID_SHADERS_OK` も出す。どちらの検査も実機の Local Test は更新しない。

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset ULAC_SHADER_PROFILE
+unset ULAC_SHADER_PROFILE ULAC_SCENE ULAC_PREFAB
 if [[ $# == 1 && $1 == --shaders ]]; then
     export ULAC_SHADER_PROFILE=sample
 elif [[ $# != 0 ]]; then
@@ -24,7 +24,12 @@ fi
 run_local_avatar_editor -logFile "$project/import.log" -quit
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
 test -s "$project/Assets/Humanoid.unity"
-ULAC_SCENE=Assets/Humanoid.unity run_local_avatar_editor -logFile "$project/capture.log" -executeMethod CaptureAvatar.Run
+if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
+    export ULAC_PREFAB=Assets/Humanoid.prefab
+else
+    export ULAC_SCENE=Assets/Humanoid.unity
+fi
+run_local_avatar_editor -logFile "$project/capture.log" -executeMethod CaptureAvatar.Run
 test -s "$project/built.ulac"
 grep -F 'ULAC_CAPTURE_OK' "$project/capture.log"
 
