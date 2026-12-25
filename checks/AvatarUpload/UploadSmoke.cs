@@ -25,7 +25,7 @@ public static class UploadSmoke
         public string Publisher { get; set; } = "author";
         public VRCAvatar Record;
         public int Reservations, Consents, Sends;
-        public bool Decline, NoUpdate, WrongReservationOwner, PartialUpdate;
+        public bool Decline, NoUpdate, WrongReservationOwner, PartialUpdate, OtherPlatform;
 
         public Task<VRCAvatar> Reserve(VRCAvatar data, CancellationToken cancel)
         {
@@ -67,10 +67,11 @@ public static class UploadSmoke
             data.Version++;
             data.UnityPackages = new List<VRCUnityPackage> {
                 new VRCUnityPackage {
-                    Platform = "standalonewindows", UnityVersion = Application.unityVersion,
-                    AssetUrl = "fixture-" + data.Version
+                    Platform = OtherPlatform ? "android" : "standalonewindows", UnityVersion = Application.unityVersion,
+                    AssetUrl = "fixture-" + data.Version, AssetVersion = data.Version
                 }
             };
+            if (OtherPlatform) return Task.FromResult(data);
             Record = data;
             return Task.FromResult(PartialUpdate ? new VRCAvatar { ID = Id } : data);
         }
@@ -202,15 +203,25 @@ public static class UploadSmoke
                 var existing = await Open();
                 Check(!existing.NeedsThumbnail, "Expected an update");
                 Task Update() => existing.Send(file, image, (_, _) => true, null, default);
+                var originalPackages = service.Record.UnityPackages;
+                service.Record.UnityPackages = new List<VRCUnityPackage> {
+                    new VRCUnityPackage { Platform = "standalonewindows", AssetUrl = "changed" }
+                };
+                await Fails<InvalidOperationException>(Update);
+                Check(service.Sends == 1, "Overwrote a concurrent Windows update");
+                service.Record.UnityPackages = originalPackages;
                 service.NoUpdate = true;
                 await Fails<InvalidOperationException>(Update);
                 service.NoUpdate = false;
+                service.OtherPlatform = true;
+                await Fails<InvalidOperationException>(Update);
+                service.OtherPlatform = false;
                 service.PartialUpdate = true;
                 await Update();
                 Check(service.Record.ReleaseStatus == "public", "Changed visibility on update");
                 File.SetLastWriteTimeUtc(file.BundlePath, DateTime.UtcNow.AddHours(-1));
                 await Fails<IOException>(Update);
-                Check(service.Sends == 3, "Missing or extra publication");
+                Check(service.Sends == 4, "Missing or extra publication");
             }
 
             Task Build() => AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default);

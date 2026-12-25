@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -129,6 +130,16 @@ namespace Unilacrum.VRChat
                 throw new InvalidOperationException("The SDK account, avatar owner, version or visibility changed. Build again.");
         }
 
+        // Read the public response fields. Avatar metadata or an Android
+        // package can change without the Windows upload having succeeded.
+        static IEnumerable<(string Url, int Version)> WindowsPackages(VRCAvatar avatar)
+        {
+            if (avatar.UnityPackages == null) yield break;
+            foreach (var package in avatar.UnityPackages)
+                if (package.Platform == "standalonewindows" && !string.IsNullOrEmpty(package.AssetUrl))
+                    yield return (package.AssetUrl, package.AssetVersion);
+        }
+
         public async Task Send(BuildWorkspace.VerifiedAvatar bundle, string thumbnail, Func<VRCAvatar, long, bool> confirm,
             Action<string, float> progress, CancellationToken cancel)
         {
@@ -143,11 +154,12 @@ namespace Unilacrum.VRChat
             var remote = await service.Get(Blueprint, cancel);
             Check(remote, cancel);
             bundle.Check(Blueprint);
-            string before = remote.GetLatestAssetUrlForCurrentPlatform();
+            var before = new HashSet<(string, int)>(WindowsPackages(remote));
+            if (!before.SetEquals(WindowsPackages(original)))
+                throw new InvalidOperationException("The Windows bundle changed during this build. Build again.");
             var result = await service.Send(remote, bundle.BundlePath, NeedsThumbnail ? thumbnail : null, progress, cancel);
             bool Updated(VRCAvatar data) => data.ID == Blueprint && data.AuthorId == owner && !data.PendingUpload &&
-                data.ReleaseStatus == original.ReleaseStatus &&
-                data.GetLatestAssetUrlForCurrentPlatform() is string url && url.Length > 0 && url != before;
+                data.ReleaseStatus == original.ReleaseStatus && WindowsPackages(data).Any(item => !before.Contains(item));
             if (result.ID != Blueprint || !Updated(result) && !Updated(await service.Get(Blueprint, cancel)))
                 throw new InvalidOperationException("The SDK did not confirm a new avatar bundle. Check the SDK before retrying.");
         }
