@@ -16,12 +16,14 @@ public sealed class LocalShaderCapture
 {
     readonly SceneNode owner;
     readonly bool sample;
+    readonly bool project;
     readonly Dictionary<Shader, string> shaders = new Dictionary<Shader, string>();
 
-    LocalShaderCapture(SceneNode owner, bool sample)
+    LocalShaderCapture(SceneNode owner, bool sample, bool project = false)
     {
         this.owner = owner;
         this.sample = sample;
+        this.project = project;
     }
 
     public static LocalShaderCapture Create(SceneNode owner)
@@ -30,6 +32,7 @@ public sealed class LocalShaderCapture
         {
             case null: case "": return null;
             case "lilToon": return new LocalShaderCapture(owner, false);
+            case "project": return new LocalShaderCapture(owner, false, true);
             case "sample": return new LocalShaderCapture(owner, true);
             default: throw new InvalidDataException("Unknown ULAC_SHADER_PROFILE.");
         }
@@ -41,7 +44,7 @@ public sealed class LocalShaderCapture
         bool allowed = path == "Assets/AvatarParticles.shader" || (sample
             ? path is "Assets/AvatarDiffuse.shader" or "Assets/AvatarLayers.shader"
             : path.StartsWith("Packages/jp.lilxyzw.liltoon/", StringComparison.Ordinal) ||
-              path.StartsWith("Assets/lilToon/", StringComparison.Ordinal));
+              path.StartsWith(project ? "Assets/" : "Assets/lilToon/", StringComparison.Ordinal));
         if (!allowed || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("Shader outside the selected local shader profile.");
     }
@@ -51,11 +54,14 @@ public sealed class LocalShaderCapture
     static Field List(string name, string element, IEnumerable<Field> fields) =>
         Field.Group(name, "vector", fields, element);
 
-    static Field Compile(ShaderData.Pass pass, ShaderType type, string[] keywords)
+    static Field Compile(ShaderData.Pass pass, ShaderType type, string[] keywords, bool optional = false)
     {
         var result = pass.CompileVariant(type, keywords, ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
         if (!result.Success || result.ShaderData.Length == 0)
+        {
+            if (optional) return null;
             throw new InvalidDataException($"Cannot compile {pass.Name} {type} for D3D11.");
+        }
 
         Field Constant(ShaderData.ConstantInfo field)
         {
@@ -130,23 +136,37 @@ public sealed class LocalShaderCapture
         {
             var pass = data.GetPass(i);
             string mode = (pass.FindTagValue(new ShaderTagId("LightMode")).name ?? "").ToUpperInvariant();
-            if (mode is "META" or "NEVER") continue;
-            if (mode is not ("" or "FORWARDBASE" or "FORWARDADD" or "SHADOWCASTER") || pass.IsGrabPass ||
+            if (mode is "META" or "NEVER" or "DEFERRED") continue;
+            using var rawPass = passes.GetArrayElementAtIndex(i);
+            if (pass.IsGrabPass)
+            {
+                captured.Add(Field.Group("data", "Pass", new[] {
+                    Read(rawPass, "m_Type"), Read(rawPass, "m_TextureName"),
+                    Read(rawPass, "m_State"), Read(rawPass, "m_Tags")
+                }));
+                continue;
+            }
+            if (mode is not ("" or "FORWARDBASE" or "FORWARDADD" or "SHADOWCASTER") ||
                 !pass.HasShaderStage(ShaderType.Vertex) || !pass.HasShaderStage(ShaderType.Fragment) ||
                 pass.HasShaderStage(ShaderType.Hull) ||
                 pass.HasShaderStage(ShaderType.Domain))
                 throw new NotSupportedException($"Unsupported pass {pass.Name}.");
             string[] keywords = mode == "" ? Array.Empty<string>() :
                 new[] { mode == "SHADOWCASTER" ? "SHADOWS_DEPTH" : "DIRECTIONAL" };
-            using var rawPass = passes.GetArrayElementAtIndex(i);
+            var vertex = Compile(pass, ShaderType.Vertex, keywords, project && mode == "SHADOWCASTER");
+            if (vertex == null)
+            {
+                Debug.LogWarning("ULAC_SHADER_SKIP unsupported shadow caster");
+                continue;
+            }
             var stages = new List<Field> {
                 RenderState(rawPass), Read(rawPass, "m_Tags"),
-                Compile(pass, ShaderType.Vertex, keywords), Compile(pass, ShaderType.Fragment, keywords)
+                vertex, Compile(pass, ShaderType.Fragment, keywords)
             };
             if (pass.HasShaderStage(ShaderType.Geometry)) stages.Add(Compile(pass, ShaderType.Geometry, keywords));
             captured.Add(Field.Group("data", "Pass", stages));
         }
-        if (captured.Count == 0) throw new InvalidDataException("No supported shader passes.");
+        if (!captured.Any(p => p.Children.Any(f => f.Name == "Vertex"))) throw new InvalidDataException("No supported shader passes.");
         string key = "AvatarShader." + shaders.Count;
         owner.AddSnapshot(new ObjectSnapshot(key, "Shader", new[] {
             Text("name", shader.name), Read(parsed, "m_PropInfo"), Read(sub, "m_Tags"), Read(sub, "m_LOD"),
@@ -161,7 +181,7 @@ public sealed class LocalShaderCapture
     {
         if (!material || !material.shader) throw new InvalidDataException("Missing material shader.");
         var selected = material.shader;
-        if (particle && material.HasProperty("_ColorMode") && material.HasProperty("_FlipbookMode") &&
+        if ((particle || selected.name == "Particles/Standard Unlit") && material.HasProperty("_ColorMode") && material.HasProperty("_FlipbookMode") &&
             material.HasProperty("_SrcBlend") && material.HasProperty("_DstBlend"))
         {
             // Compile our own billboard pass. Read only the material settings of
@@ -170,7 +190,7 @@ public sealed class LocalShaderCapture
             if (!selected || selected.name != "Unilacrum/AvatarParticles")
                 throw new InvalidDataException("Install AvatarParticles.shader in Assets/.");
             if (material.GetFloat("_FlipbookMode") != 0 || material.shaderKeywords.Any(k =>
-                k is not ("_ALPHABLEND_ON" or "_COLORCOLOR_ON" or "_EMISSION" or "_FADING_ON")))
+                k is not ("_ALPHATEST_ON" or "_ALPHABLEND_ON" or "_COLORCOLOR_ON" or "_EMISSION" or "_FADING_ON")))
                 throw new NotSupportedException("Unsupported particle shader variant.");
         }
         else if (material.shaderKeywords.Length != 0)
@@ -182,6 +202,11 @@ public sealed class LocalShaderCapture
             if (billboard && selected.FindPropertyIndex(name) < 0) continue;
             var texture = material.GetTexture(name);
             if (!texture) continue;
+            if (project && texture is RenderTexture)
+            {
+                Debug.LogWarning("ULAC_SHADER_SKIP live render texture");
+                continue;
+            }
             if (!(texture is Texture2D image))
                 throw new NotSupportedException($"Unsupported texture dimension for {name}.");
             string path = AssetDatabase.GetAssetPath(image);

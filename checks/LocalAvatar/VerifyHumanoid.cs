@@ -73,9 +73,13 @@ public static class VerifyHumanoid
             throw new InvalidDataException("Wrong shader property values.");
         using var shader = new SerializedObject(material.shader);
         using var passes = shader.FindProperty("m_ParsedForm.m_SubShaders.Array.data[0].m_Passes");
-        if (passes == null || passes.arraySize != 2) throw new InvalidDataException("Expected two shader passes.");
-        using var layer = passes.GetArrayElementAtIndex(0);
-        using var shared = passes.GetArrayElementAtIndex(1);
+        if (passes == null || passes.arraySize != 3) throw new InvalidDataException("Expected three shader passes.");
+        using var grab = passes.GetArrayElementAtIndex(0);
+        if (grab.FindPropertyRelative("m_Type").intValue != 2 ||
+            grab.FindPropertyRelative("m_TextureName").stringValue != "_LayerBackdrop")
+            throw new InvalidDataException("Missing named GrabPass.");
+        using var layer = passes.GetArrayElementAtIndex(1);
+        using var shared = passes.GetArrayElementAtIndex(2);
         using var mask = layer.FindPropertyRelative("m_ProgramMask");
         if (mask.intValue != 14) throw new InvalidDataException("Missing geometry stage.");
         using var layerName = layer.FindPropertyRelative("m_State.m_Name");

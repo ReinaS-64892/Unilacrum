@@ -11,6 +11,7 @@ Shader "Unilacrum/AvatarLayers" {
     }
     SubShader {
         Tags { "Queue" = "Transparent" }
+        GrabPass { "_LayerBackdrop" }
         Pass {
             Name "LAYER"
             Tags { "LightMode" = "ForwardBase" }

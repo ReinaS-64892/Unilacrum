@@ -36,6 +36,21 @@ namespace Unilacrum.AssetBundle
             foreach (var pass in passes)
             {
                 var names = new Dictionary<string, int>(StringComparer.Ordinal);
+                var grab = pass.Children.SingleOrDefault(f => f.Name == "m_TextureName");
+                if (grab != null)
+                {
+                    int type = ShaderInt(pass["m_Type"]);
+                    if (type != 2) throw new InvalidDataException($"Unexpected GrabPass type {type}.");
+                    w.Write(0); // no name indices or GPU programs
+                    w.Write(type);
+                    CapturedPassState(w, pass["m_State"]);
+                    w.Write(0);
+                    w.Write(new byte[6 * 12 * 4]);
+                    w.Write(0);
+                    Text(w, ""); Text(w, ""); Text(w, grab.GetValue<string>());
+                    ShaderTags(w, pass["m_Tags"]["tags"]);
+                    continue;
+                }
                 var vertex = new D3D11Stage(pass["Vertex"], names);
                 var fragment = new D3D11Stage(pass["Fragment"], names);
                 var geometry = pass.Children.SingleOrDefault(s => s.Name == "Geometry");

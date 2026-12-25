@@ -3,6 +3,8 @@ Shader "Unilacrum/AvatarParticles" {
         _MainTex ("Sheet", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _ColorMode ("Color mode", Float) = 0
+        _Mode ("Render mode", Float) = 2
+        _Cutoff ("Alpha threshold", Float) = 0.5
         _FlipbookMode ("Flipbook mode", Float) = 0
         _EmissionEnabled ("Emission", Float) = 0
         _EmissionColor ("Glow", Color) = (0,0,0,0)
@@ -32,6 +34,7 @@ Shader "Unilacrum/AvatarParticles" {
             float4x4 unity_ObjectToWorld;
             float4x4 unity_MatrixVP;
             float4 _MainTex_ST, _Color, _EmissionColor;
+            float _Mode, _Cutoff;
             float _EmissionEnabled, _ColorMode;
             float _CameraFadingEnabled, _CameraNearFadeDistance, _CameraFarFadeDistance;
             Texture2D _MainTex, _EmissionMap;
@@ -56,6 +59,7 @@ Shader "Unilacrum/AvatarParticles" {
             float Peak(float3 rgb) { return max(rgb.r, max(rgb.g, rgb.b)); }
             float4 Pixel(Vertex input) : SV_Target {
                 float4 texel = _MainTex.Sample(sampler_MainTex, input.uv) * _Color;
+                if (_Mode == 1) clip(texel.a * input.tint.a - _Cutoff);
                 float3 rgb = texel.rgb * input.tint.rgb;
                 // Keep the sheet's brightness with the particle's hue and saturation.
                 if (_ColorMode == 4)
