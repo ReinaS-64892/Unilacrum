@@ -63,8 +63,11 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 Humanoid のボーン対応・初期姿勢を同じノードに記録する。Writer は対応表と骨の順序を照合する。
 リグを変更した場合は Unity で Avatar を作成し直して再取得する。
 出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
-Local Test 用には視点とコンポーネント参照に加え、口形の名前・対象スキン、顎の参照と回転、
-自動歩行の設定を記録する。Humanoid の
+VRCAvatarDescriptor と PipelineManager は [プレイヤーのフィールド定義](AvatarScriptLayout.cs) と
+[キャプチャした値](AvatarDescriptorWriter.cs) を組み合わせて本体と型ツリーを生成する。
+空の配列でも要素の型とメンバーを保持する。以前の部分的なキャプチャでは従来の既定値を補い、
+`AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。
+Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
 カスタム指定のない層は SDK の既定値を使う。
 スクリプト本体は含めない。任意のスクリプトの復元は対象外。
@@ -79,11 +82,13 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 
 | ルートのキー | 出力 |
 | --- | --- |
-| `AvatarPlayback` | Animator のコントローラー、Playable Layers、表情メニューとパラメーターへの参照 |
+| `AvatarDescriptor` | 口形、目線、顔トラッキング、Playable Layers、表情メニューとパラメーターへの参照、アニメーション一覧など |
+| `PipelineManager` | SDK のビルド時の設定。送信先 ID は別途指定 |
+| `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
 | `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定、各レイヤーのマスク |
 | `AvatarClip.*` | [数値カーブとマテリアルスロットの切り替え](AnimationWriter.cs) |
-| `AvatarBehaviour.*`、`AvatarExpressions.*` | [対応する SDK の状態制御と表情設定](PlaybackScripts.cs) |
+| `AvatarBehaviour.*`、`AvatarExpressions.*` | [対応する SDK の状態制御と表情設定](PlaybackScripts.cs)、アセット名 |
 | `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
 
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
@@ -105,13 +110,14 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
 
 - [SDK の設定](AvatarDynamicsLayout.cs) は PhysBone、Collider、Contact、HeadChop と
   [VRChat の 6 種類の制約](https://creators.vrchat.com/common-components/constraints/) を扱う。
-  VRCAvatarDescriptor の身体のコライダー設定とネットワーク ID も保持する。
+  PhysBone の表示設定、VRCAvatarDescriptor の身体のコライダー設定とネットワーク ID も保持する。
 - [VRCStation](ComponentLayout.cs) は乗降位置をノード ID で、AnimatorController を
   [アニメーションの共有表](PlaybackPlan.cs) で参照する。Station 専用のコントローラーも収録する。
 - Rigidbody、SpringJoint、BoxCollider は個別に採番する。Joint から接続先の Rigidbody を参照し、
   破断しない設定の正の無限大を保持する。
 - Unity の制約が参照する外部アセットの Transform は `AvatarConstraintSource.*` に保存する。
-  [ConstraintAnchor](ConstraintAnchor.cs) は参照先とその祖先をプリロード対象に含め、
+  [ConstraintAnchor](ConstraintAnchor.cs) は参照先とその祖先をプリロード対象に含める。
+  通常の Prefab が Transform のみで構成されるときは子を含む階層を記録し、
   アバターの複製時にも元の座標系を共有する。親が欠けた場合や循環する場合は出力を拒否する。
 - [Camera と Light](CameraLightTree.cs) はプレイヤー用の設定を保持する。
   [2D RenderTexture](RenderTargetAsset.cs) は `AvatarRenderTexture.*` で管理し、
@@ -119,7 +125,8 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   マテリアルにはシェーダープロパティ名と UV の拡縮・オフセットを記録する。
 - [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
   粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
-  SkinnedMeshRenderer を直接参照する。サブエミッターは別の ParticleSystem を参照する。
+  SkinnedMeshRenderer を直接参照する。粒子とスキンが同じメッシュを参照していて、
+  変形の割り当てが一意なら Mesh も共有する。サブエミッターは別の ParticleSystem を参照する。
 - [音声](AudioWriter.cs) は AudioSource と VRCSpatialAudioSource の設定を保持する。
   同じクリップを参照する音源は AudioClip を共有する。モノラルとステレオのインターリーブ PCM16 を
   クリップごとに 32 バイト境界に配置し、アーカイブ内の開始位置と長さを記録する。

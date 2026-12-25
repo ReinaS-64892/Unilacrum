@@ -2,7 +2,8 @@
 
 Unity 6000.0.67f1、Windows x64、VRChat SDK Avatars 3.11.0-beta.3 で確認した。
 **どちらの構成も、両方の Prefab をロードできた。** アバター内のコンポーネントの型、個数、取り付け先、同じ GameObject 上の並び順が一致した。
-最小構成にも SDK 固有の型情報とシリアライズされた値が入っていた。ロード後は Descriptor のバージョン情報と PipelineManager の値に差があった。
+[SerializedObject](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SerializedObject.html) で比較したスクリプトのプロパティは、
+最小構成で 524 項目、フル構成で 2,222 項目が一致した。Unity がシリアライズできる型全般や、ファイルのバイト単位の一致を保証する検査ではない。
 
 ## 再現手順
 
@@ -19,14 +20,31 @@ VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh --compare
 ビルド先には固定のテスト用 ID を使う。ID の予約、アップロード、VRChat の起動は行わない。
 
 各シーンにつき [SDK の公開 API](https://creators.vrchat.com/sdk/public-sdk-api/) で `Build` を 1 回実行する。
-[比較用コールバック](CompareBuild.cs) は、同じビルドの前処理でキャプチャした抽象表現から Writer が出力したファイルと、
+[比較用コールバック](CompareBuild.cs) は、同じビルド中にキャプチャした抽象表現から Writer が出力したファイルと、
 `OnSdkBuildSuccess` で通知された SDK の出力を比較する。通常のメニューからのビルドには、この比較用コードは入らない。
 
 一時プロジェクトに `basic.json` と `full.json`、それぞれのキャプチャ `.ulac` を保存する。パスと差のある値は端末に表示される。
-JSON には入力時、キャプチャ直前の SDK コールバック、SDK 版のロード後、Writer 版のロード後の 4 段階を記録する。
+JSON には入力時、SDK の前処理コールバック、SDK 版のロード後、Writer 版のロード後の 4 段階を記録する。
 両方とも [AssetBundle.LoadFromFile](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.LoadFromFile.html) を使い、
 Prefab を読み込んで [UnloadAsync](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.UnloadAsync.html) の完了を待つ。
 この環境では両方の `.vrca` で `GetCRCForAssetBundle` から検査用の値を得られず、`crcChecked` は false だった。
+
+### 比較の範囲
+
+[ScriptFields](ScriptFields.cs) はアバター階層内の MonoBehaviour と、参照する表情メニュー、サブメニュー、
+パラメーターを列挙する。Inspector に非表示の項目、配列の長さ、要素、入れ子の構造も数える。
+オブジェクト参照は階層パス、型、同じ GameObject 上の順番、またはアセットの型と共有関係で比較する。
+アセットの中身をすべて再帰的に比較するものではない。Unity が管理する所有者やスクリプトへのリンクなどは除外し、
+Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出す差分はプロパティのパスだけに限定する。
+
+- `sdkChangesAfterPreprocess` と `writerChangesAfterPreprocess` は前処理の時点から各出力までに変化した項目。
+- `differentScriptProperties` は SDK 版と Writer 版をロードした結果の差。1 件以上ある場合はテストが失敗する。
+
+ロード後の `SerializedObject` には、ファイル上で省略された値がスクリプトの既定値で現れる場合もある。
+別の [Local Test 用の検査](../LocalAvatar/verify-humanoid.sh) は、生成した `.ulac` を読み戻し、
+[元のスクリプトとの比較](../LocalAvatar/SerializedFieldSample.cs) で、17 個のコンポーネントについて
+トップレベルの 318 フィールドの名前、型、並びを照合する。この数は `m_Enabled` を含み、
+送信先の `blueprintId` を除く。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
 
 ## Editor でロードした結果
 
@@ -38,33 +56,56 @@ Prefab を読み込んで [UnloadAsync](https://docs.unity3d.com/6000.0/Document
 | 有効な Humanoid、リップシンク用メッシュ参照 | 両方正常 | 両方正常 |
 | 基本レイヤーと特殊レイヤーの数 | 5、3 | 5、3 |
 | ネットワーク ID 数 | 0 | 1 |
+| 制約が参照する外部の Transform | 0 | ルートと子の 2 個 |
+| スクリプトと表情アセットのプロパティの差 | 0 / 524 | 0 / 2,222 |
 | Local Test 用マーカー | なし | なし |
 
 フル構成では PhysBone、Contact、VRC の制約 6 種、Unity の ParentConstraint、パーティクル、Station、
 Rigidbody、SpringJoint、BoxCollider、Camera、Light、AudioSource がロードされた。
 前処理で PhysBone のある `Dynamics` に割り当てられたネットワーク ID は、割り当て先も値も両方の出力で一致した。
 カメラから RenderTexture への参照、音声 2 クリップのフレーム数、カスタムレイヤーのコントローラーとマスクの有無も一致した。
+フル構成では、スキンとパーティクルが同じ Mesh を参照し、外部の制約も同じ `FixedFrame` と子の `Pivot` を共有する。
 描画や再生結果はこのテストの判定に含めない。
 
-| 項目 | SDK 版 | Writer 版 |
+| 設定 | 前処理の時点 | SDK 版と Writer 版のロード後 |
 |---|---|---|
-| Descriptor の `unityVersion` | `6000.0.67f1` | 空 |
-| Descriptor の `sdkVersion` | `3.11.0-beta.3` | 空 |
-| PipelineManager の `assetBundleUnityVersion` | 空 | `6000.0.67f1` |
-| PipelineManager の `fallbackStatus` | 最小 3、フル 1 | 両方 0 |
-| 外部制約の参照先ツリー（フル） | ルートと子の 2 個 | ルート 1 個 |
-| 体とパーティクルのメッシュ（フル） | 同じ Mesh を参照 | 別々の Mesh を参照 |
+| Descriptor の `unityVersion` | `6000.0.67f1` | 同じ |
+| Descriptor の `sdkVersion` | `3.11.0-beta.3` | 同じ |
+| PipelineManager の `assetBundleUnityVersion` | 空文字列 | 空文字列 |
+| PipelineManager の `fallbackStatus` | 両方 0 | 最小 3、フル 1 |
+| Descriptor の `animationHashSet` | 両方 0 件 | 最小 0 件、フル 5 件 |
+| VRC 制約の `cachedExecutionGroupIndex` | フルの 6 件で 0 | 6 件とも −1 |
 
-- Descriptor のバージョンは SDK の前処理時点で既に入っていた。[キャプチャ](../LocalAvatar/AvatarCapture.cs) の対象から外れており、[Writer](../../src/Unilacrum.AssetBundle/AvatarDescriptorWriter.cs) が空文字を書く。
-- `fallbackStatus` はキャプチャ時点では両構成とも 0 だった。SDK 完成版の値は構成によって異なる。現行の抽象表現は PipelineManager の型だけを記録する。[Writer](../../src/Unilacrum.AssetBundle/PrefabBundleWriter.cs) は送信先 ID と Unity バージョンを書く。
-- [外部参照のキャプチャ](../LocalAvatar/AvatarDynamicsCapture.cs) は姿勢に必要な参照先と祖先を残す。このサンプルでは未参照の子が省かれる。[メッシュの割り当て](../../src/Unilacrum.AssetBundle/PrefabPlan.cs) は、スキニング用の変形情報を持つメッシュとパーティクルから参照されるメッシュを分ける。
+[キャプチャ](../LocalAvatar/AvatarCapture.cs) は、SDK の前処理時点で複製上のコンポーネントと参照先を記録する。
+Unity の [OnPostprocessAllAssets](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetPostprocessor.OnPostprocessAllAssets.html)
+で Prefab のインポートが通知されたときに同じ複製のスクリプトをもう一度取得する。
+SDK が前処理後に設定した値もこれで反映される。元シーンの `fallbackStatus` は両構成ともビルド後も 0 のままだった。
+前処理時点からの変化は最小 1 項目、フル 23 項目で、両出力で一致した。
 
-## 出力形式の差
+### Writer が出力するフィールド
 
-以下は、この比較用に生成した自作データに限った個別の計測値。SDK 版は Unity Editor が出力したファイルの構造を確認し、
+| 型 | 今回の固有フィールド数 | Writer の型ツリーの行数 |
+|---|---:|---:|
+| VRCAvatarDescriptor | 49 | 642 |
+| PipelineManager | 6 | 24 |
+| VRCPhysBone | 60 | 312 |
+
+固有フィールド数に Unity の共通ヘッダーは含めない。PipelineManager は 5 項目を `.ulac` に記録し、
+送信先 ID はビルド側で明示する。[出力レイアウト](../../src/Unilacrum.AssetBundle/AvatarScriptLayout.cs) と
+[テスト](../../tests/AvatarSerializationTests.cs) では、空配列でも要素の定義を保持する。
+`MonoScript` には拡張子 `.dll` 付きのアセンブリ名を記録する。
+値や行数が一致しても、型テーブルの識別子や全メタデータの一致は保証しない。
+
+比較した項目では、ビルドごとに変わる名前やパスを除くとファイルサイズに差が残った。
+今回の出力は最小構成で SDK 版 16,962 バイトと Writer 版 37,188 バイト、
+フル構成で 46,192 バイトと 100,769 バイトだった。圧縮方式も異なるため、ファイルサイズはフィールド数の指標にはならない。
+
+## 参考資料　修正前の出力形式
+
+以下は **変更前の `878cc67` 時点** で生成した自作データに限った個別の計測値。
+当時のフル構成には今回追加した非既定値の目線や顔トラッキングの設定がない。SDK 版は Unity Editor が出力したファイルの構造を確認し、
 Writer 版は同じ `.ulac` から再出力する際のレコードと圧縮前のサイズを計測した。
 `--compare` は公開 API で検証できる範囲を繰り返す。ファイル形式を解析するコードは含めていない。
-ロード後の `SerializedObject` には、ファイル上で省略されたフィールドも SDK 側の初期値で現れ得る。
 
 | 項目 | 最小 SDK | 最小 Writer | フル SDK | フル Writer |
 |---|---:|---:|---:|---:|
@@ -83,7 +124,7 @@ Writer 版は同じ `.ulac` から再出力する際のレコードと圧縮前�
 フル構成の圧縮前の合計は 563,056 バイトと 573,344 バイトで、差は約 1.8%。
 [Unity の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)も参照。
 
-### 型とフィールド
+### 修正前に見つかった差
 
 - **Unity 標準型**のレイアウト識別子は最小構成で 11/11、フル構成で 22/25 が一致した。
   フル構成では `ParticleSystem` の `CustomDataModule` 配下に 40 行の差があり、`ParticleSystemRenderer` と `ParentConstraint` にはフィールドのアライメント指定の差があった。
@@ -92,13 +133,13 @@ Writer 版は同じ `.ulac` から再出力する際のレコードと圧縮前�
   型テーブル上のスクリプト識別子とレイアウト識別子は、最小 2 型、フル 20 型の全件で異なった。
   同じフル構成を SDK で再ビルドした場合には 45 型の識別子は変化しなかった。
 - **VRCAvatarDescriptor** の TypeTree は SDK 版が両構成とも 642 行、Writer 版が最小 337 行、フル 345 行。
-  カメラ位置、視線、表情トラッキング、アニメーション設定などに省略がある。
+  カメラ位置、視線、表情トラッキング、アニメーション設定などを省略していた。
 - **PipelineManager** の固有フィールドは SDK 版で 6 個、Writer 版で 2 個。
-  `launchedFromSDKPipeline`、`completedSDKPipeline`、`contentType`、`fallbackStatus` が Writer 版にない。
+  `launchedFromSDKPipeline`、`completedSDKPipeline`、`contentType`、`fallbackStatus` を Writer 版で省略していた。
   ロード後の最初の 2 項目はいずれも false、`contentType` は 0 で一致した。
 - **VRCPhysBone** は SDK 版に Inspector の折りたたみ状態やギズモ表示など 11 項目が多かった。
 
-最小構成ではパーティクルと制約を外しても SDK 固有の 2 型の差が残る。両型の互換性を検証する際は、
-前処理で取得できるバージョン情報と、その後に変わる値を区別する必要がある。
-今回の差だけから VRChat がどの項目を検査したかは判断できない。
+## 検証の限界
+
+今回の検査から VRChat がどの項目を検査したかは判断できない。
 [VRChat のサーバー側のセキュリティチェック](https://help.vrchat.com/hc/en-us/articles/31264259544211-My-avatar-is-showing-Security-Checks-Failed)の合否はこのテストの対象外。
