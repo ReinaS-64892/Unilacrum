@@ -56,7 +56,8 @@ namespace Unilacrum.AssetBundle
             long first = plan.NextPath;
             var rootScripts = avatar?.Scripts ?? Array.Empty<AvatarProfile.Script>();
             int scriptCount = rootScripts.Length;
-            var layouts = plan.Components.Scripts;
+            var playback = plan.Playback;
+            var layouts = plan.Components.Scripts.Concat(playback.Scripts).Distinct().ToArray();
             var scripts = rootScripts.Concat(layouts.Select(l => l.Identity)).ToArray();
             long behaviours = first + scripts.Length;
             long animator = behaviours + scriptCount;
@@ -87,7 +88,8 @@ namespace Unilacrum.AssetBundle
                 if (!trees.TryGetValue((id, script), out var tree))
                 {
                     var layout = id == 114 && script >= scriptCount ? layouts[script - scriptCount] : null;
-                    trees.Add((id, script), tree = TypeTree.Create(id, script, layout, descriptorColliders));
+                    trees.Add((id, script), tree = TypeTree.Create(id, script, layout, descriptorColliders,
+                        playback.Settings != null));
                 }
                 return tree;
             }
@@ -157,7 +159,8 @@ namespace Unilacrum.AssetBundle
                     Reference(body, ids.GameObject);
                     body.Write(1);
                     Reference(body, rigId);
-                    Reference(body, 0);
+                    Reference(body, playback.Settings is { } settings ?
+                        playback.Link(settings["controller"], "RuntimeAnimatorController") : 0);
                     body.Write((humanoid?.CullUpdateTransforms ?? generic?.CullUpdateTransforms ?? false) ? 1 : 0);
                     body.Write(0); // Normal update
                     body.Write(0); // Root motion, blending, stabilization and physics
@@ -166,6 +169,39 @@ namespace Unilacrum.AssetBundle
                     body.Write(false); // Keep state on disable
                     body.Write(false); // Write defaults on disable
                 });
+            }
+            long Script(string name)
+            {
+                int index = Array.FindIndex(scripts, script => script.Namespace + "." + script.Name == name);
+                if (index < 0) throw new InvalidDataException($"Missing animation target script {name}.");
+                return first + index;
+            }
+            foreach (var asset in playback.All)
+            {
+                short index = asset.Script == null ? (short)-1 :
+                    checked((short)(scriptCount + Array.IndexOf(layouts, asset.Script)));
+                Record(asset.Path, asset.ClassId, () =>
+                {
+                    switch (asset.ClassId)
+                    {
+                        case 74: AnimationWriter.Clip(body, asset.Data, Script); break;
+                        case 91: AnimationWriter.Controller(body, asset.Data, playback); break;
+                        case 319: AnimationWriter.Mask(body, asset.Data); break;
+                        case 114:
+                            Reference(body, 0);
+                            body.Write(asset.Data["m_Enabled"].GetValue<bool>() ? 1 : 0);
+                            Reference(body, first + index);
+                            Text(body, asset.Data.TypeName);
+                            asset.Script!.Encode(body, asset.Data, field => field.TypeName switch
+                            {
+                                "PPtr<$Texture2D>" => field.GetValue<string>() is { Length: > 0 } icon ? plan.Textures[icon] : 0,
+                                "PPtr<$VRCExpressionsMenu>" => playback.Link(field, "$VRCExpressionsMenu"),
+                                "PPtr<$VRCExpressionParameters>" => playback.Link(field, "$VRCExpressionParameters"),
+                                _ => throw new InvalidDataException($"Invalid asset reference at {field.Name}.")
+                            });
+                            break;
+                    }
+                }, index);
             }
             foreach (var component in plan.Components.All)
             {

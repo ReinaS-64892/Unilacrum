@@ -70,6 +70,20 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
         .Where(s => s.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)).GroupBy(s => s.TypeName);
     foreach (var group in components.OrderBy(g => g.Key, StringComparer.Ordinal))
         Console.WriteLine($"{group.Key}={group.Count()}");
+    var assets = root.Snapshots.Values;
+    var layers = assets.Where(a => a.TypeName == "AnimatorController")
+        .SelectMany(a => a["layers"].Children).ToArray();
+    var clips = assets.Where(a => a.TypeName == "AnimationClip").ToArray();
+    if (root.Snapshots.ContainsKey("AvatarPlayback"))
+    {
+        Console.WriteLine($"Controllers={assets.Count(a => a.TypeName == "AnimatorController")} " +
+            $"Layers={layers.Length} States={layers.Sum(l => l["states"].Children.Count)} " +
+            $"Clips={clips.Length} Curves={clips.Sum(c => c["curves"].Children.Count)} " +
+            $"Masks={assets.Count(a => a.TypeName == "AvatarMask")} " +
+            $"Behaviours={assets.Count(a => a.Key.StartsWith("AvatarBehaviour.", StringComparison.Ordinal))} " +
+            $"Menus={assets.Count(a => a.TypeName == "VRCExpressionsMenu")}");
+    }
+    Console.WriteLine($"AudioClips={assets.Count(a => a.TypeName == "AudioClip")}");
     Console.WriteLine($"Humanoid={root.HumanoidAvatar != null} Nodes={scene.Nodes.Count} Meshes={scene.Meshes.Count} " +
         $"Materials={scene.Materials.Count} Textures={scene.Textures.Count} Bytes={result.Length}");
 }

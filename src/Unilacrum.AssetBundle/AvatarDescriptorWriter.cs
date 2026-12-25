@@ -100,8 +100,17 @@ namespace Unilacrum.AssetBundle
             var network = Find("networkIDs", "NetworkIDPair");
             if (network == null) body.Write(0);
             else ComponentLayout.NetworkIds.Encode(body, network, Link);
-            // A Humanoid needs the SDK's default locomotion and tracking layers
-            // even when no custom controller or mask is supplied.
+            var playback = plan.Playback;
+            bool custom = false;
+            if (playback.Settings is { } settings)
+            {
+                bool expressions = settings["customExpressions"].GetValue<bool>();
+                body.Write(expressions ? 1 : 0);
+                Reference(body, expressions ? playback.Link(settings["expressionsMenu"], "$VRCExpressionsMenu") : 0);
+                Reference(body, expressions ? playback.Link(settings["expressionParameters"], "$VRCExpressionParameters") : 0);
+                custom = settings["customizeAnimationLayers"].GetValue<bool>();
+                body.Write(custom ? 1 : 0);
+            }
             void Defaults(params int[] types)
             {
                 body.Write(types.Length);
@@ -114,7 +123,13 @@ namespace Unilacrum.AssetBundle
                     body.Write(1); // isDefault, padded
                 }
             }
-            if (root.HumanoidAvatar != null)
+            if (custom)
+            {
+                playback.WriteLayers(body, "baseAnimationLayers", root.HumanoidAvatar == null ?
+                    new[] { 0, 4, 5 } : new[] { 0, 2, 3, 4, 5 });
+                playback.WriteLayers(body, "specialAnimationLayers", 6, 7, 8);
+            }
+            else if (root.HumanoidAvatar != null)
             {
                 Defaults(0, 2, 3, 4, 5); // Base, Additive, Gesture, Action, FX
                 Defaults(6, 7, 8);       // Sitting, T-pose, IK pose

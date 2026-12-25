@@ -1,0 +1,60 @@
+using System;
+using System.IO;
+using System.Linq;
+using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
+
+namespace Unilacrum.AssetBundle
+{
+    internal sealed partial class ComponentLayout
+    {
+        // Scriptable assets live outside the GameObject component lists.
+        static readonly ComponentLayout[] PlaybackScripts = ScriptableAssets();
+
+        static ComponentLayout[] ScriptableAssets()
+        {
+            ComponentLayout Behaviour(string name, params Field[] fields) =>
+                new("VRCSDK3A", "VRC.SDK3.Avatars.Components", name, fields);
+            ComponentLayout Expression(string name, params Field[] fields) =>
+                new("VRCSDK3A", "VRC.SDK3.Avatars.ScriptableObjects", name, fields);
+            Field Parameter(string name) => Group(name, "Parameter", String("name"));
+            return new[] {
+                Behaviour("VRCAnimatorTrackingControl",
+                    EnumValue("trackingHead"), EnumValue("trackingLeftHand"), EnumValue("trackingRightHand"),
+                    EnumValue("trackingHip"), EnumValue("trackingLeftFoot"), EnumValue("trackingRightFoot"),
+                    EnumValue("trackingLeftFingers"), EnumValue("trackingRightFingers"), EnumValue("trackingEyes"),
+                    EnumValue("trackingMouth"), String("debugString")),
+                Behaviour("VRCAnimatorLayerControl", EnumValue("playable"), Int("layer"),
+                    Float("goalWeight"), Float("blendDuration"), String("debugString")),
+                Behaviour("VRCPlayableLayerControl", EnumValue("layer"), Float("goalWeight"), Float("blendDuration"),
+                    String("debugString"), Int("outputParamHash")),
+                Behaviour("VRCAnimatorTemporaryPoseSpace", Bool("enterPoseSpace"), Bool("fixedDelay"),
+                    Float("delayTime"), String("debugString")),
+                Behaviour("VRCAvatarParameterDriver", List("parameters", Group("data", "Parameter",
+                    EnumValue("type"), String("name"), String("source"), Float("value"), Float("valueMin"),
+                    Float("valueMax"), Float("chance"), Bool("preventRepeats"), Bool("convertRange"),
+                    Float("sourceMin"), Float("sourceMax"), Float("destMin"), Float("destMax")), "Parameter"),
+                    Bool("localOnly"), String("debugString")),
+                Expression("VRCExpressionParameters", Bool("isEmpty"), List("parameters", Group("data", "Parameter",
+                    String("name"), EnumValue("valueType"), Bool("saved"), Float("defaultValue"), Bool("networkSynced"),
+                    Byte("bitWidth", TypeTree.Align), Bool("useCustomLerpDuration"), Float("customLerpDuration"),
+                    Bool("flippedRepresentation")), "Parameter")),
+                Expression("VRCExpressionsMenu", Link("Parameters", "$VRCExpressionParameters"),
+                    List("controls", Group("data", "Control", String("name"), Link("icon", "$Texture2D"),
+                        EnumValue("type"), Parameter("parameter"), Float("value"), EnumValue("style"),
+                        Link("subMenu", "$VRCExpressionsMenu"), List("subParameters", Parameter("data"), "Parameter"),
+                        List("labels", Group("data", "Label", String("name"), Link("icon", "$Texture2D")), "Label")), "Control"))
+            };
+        }
+
+        internal static ComponentLayout PlaybackScript(ObjectSnapshot data)
+        {
+            var script = PlaybackScripts.SingleOrDefault(l => l.Identity.Name == data.TypeName);
+            bool behaviour = data.Key.StartsWith("AvatarBehaviour.", StringComparison.Ordinal);
+            if (script == null || script.Identity.Assembly != data.AssemblyName ||
+                script.Identity.Namespace != data.TypeNamespace ||
+                behaviour != (data.TypeNamespace == "VRC.SDK3.Avatars.Components"))
+                throw new InvalidDataException($"Unsupported playback script on {data.Key}.");
+            return script;
+        }
+    }
+}

@@ -142,7 +142,8 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static TypeTree Create(int classId, short script = -1, ComponentLayout? layout = null, bool descriptorColliders = false)
+        public static TypeTree Create(int classId, short script = -1, ComponentLayout? layout = null,
+            bool descriptorColliders = false, bool playback = false)
         {
             var tree = new TypeTree();
             tree.structure.Initialize();
@@ -218,7 +219,7 @@ namespace Unilacrum.AssetBundle
                         {
                             foreach (var field in layout.Fields) field.Describe(tree);
                         }
-                        else if (script == 0) tree.Descriptor(descriptorColliders);
+                        else if (script == 0) tree.Descriptor(descriptorColliders, playback);
                         else if (script == 1)
                         {
                             tree.Text("blueprintId");
@@ -233,7 +234,7 @@ namespace Unilacrum.AssetBundle
             return tree;
         }
 
-        void Descriptor(bool colliders)
+        void Descriptor(bool colliders, bool playback)
         {
             Text("Name");
             Floats("ViewPosition", "xyz");
@@ -253,6 +254,13 @@ namespace Unilacrum.AssetBundle
             Text("unityVersion");
             Text("sdkVersion");
             ComponentLayout.NetworkIds.Describe(this);
+            if (playback)
+            {
+                Field("bool", "customExpressions", 1, Align);
+                Pointer("$VRCExpressionsMenu", "expressionsMenu");
+                Pointer("$VRCExpressionParameters", "expressionParameters");
+                Field("bool", "customizeAnimationLayers", 1, Align);
+            }
             void Layers(string name) => ListField(name, () =>
                 Field("CustomAnimLayer", "data", 30, Variable, () =>
                 {

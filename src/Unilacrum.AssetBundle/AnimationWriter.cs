@@ -1,0 +1,245 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using static Unilacrum.AssetBundle.PrefabBundleWriter;
+using Field = Unilacrum.SnapshotField;
+
+namespace Unilacrum.AssetBundle
+{
+    internal static partial class AnimationWriter
+    {
+        static string S(Field field) => field.GetValue<string>();
+        static bool B(Field field) => field.GetValue<bool>();
+        static int I(Field field)
+        {
+            long value = field.GetValue<long>();
+            return value >= int.MinValue && value <= int.MaxValue ? (int)value :
+                throw new InvalidDataException($"Out of range integer at {field.Name}.");
+        }
+
+        static float Finite(float value) => float.IsFinite(value) ? value :
+            throw new InvalidDataException("Nonfinite animation value.");
+        static float F(Field field) => Finite(field.GetValue<float>());
+
+        // Player binding paths and Animator.StringToHash use CRC32 of UTF-8.
+        internal static uint Id(string name)
+        {
+            uint id = uint.MaxValue;
+            foreach (byte c in Encoding.UTF8.GetBytes(name))
+            {
+                id ^= c;
+                for (int i = 0; i < 8; i++)
+                    id = (id >> 1) ^ ((id & 1) == 0 ? 0 : 0xedb88320U);
+            }
+            return ~id;
+        }
+
+        static void Zero(BinaryWriter w, int count)
+        {
+            for (int i = 0; i < count; i++) w.Write(0);
+        }
+
+        internal static void Mask(BinaryWriter w, ObjectSnapshot data)
+        {
+            Text(w, S(data["name"]));
+            var body = data["body"].Children;
+            if (body.Count != 13) throw new InvalidDataException("Expected 13 AvatarMask body parts.");
+            w.Write(body.Count);
+            foreach (var part in body) w.Write(B(part) ? 1 : 0);
+            var paths = data["transforms"].Children;
+            w.Write(paths.Count);
+            foreach (var path in paths)
+            {
+                Text(w, S(path["path"]));
+                w.Write(B(path["active"]) ? 1f : 0f);
+            }
+        }
+
+        internal readonly struct Key
+        {
+            internal readonly float Time, Value, In, Out;
+            internal Key(ReadOnlySpan<byte> key)
+            {
+                float Number(ReadOnlySpan<byte> data) =>
+                    BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data));
+                Time = Finite(Number(key));
+                Value = Finite(Number(key.Slice(4)));
+                In = Number(key.Slice(8));
+                Out = Number(key.Slice(12));
+                if (float.IsNaN(In) || float.IsNaN(Out))
+                    throw new InvalidDataException("Invalid animation tangent.");
+            }
+
+            // A segment is a cubic in seconds relative to this key. Infinite
+            // slopes in editor keys denote a step, i.e. a constant polynomial.
+            internal (float a, float b, float c) Coefficients(Key next)
+            {
+                double dt = (double)next.Time - Time;
+                if (dt <= 0 || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
+                double secant = ((double)next.Value - Value) / dt;
+                return (Finite((float)(((double)Out + next.In - 2 * secant) / (dt * dt))),
+                    Finite((float)((3 * secant - 2.0 * Out - next.In) / dt)), Out);
+            }
+        }
+
+        internal static Key[] Keys(Field field)
+        {
+            var source = field.GetValue<ReadOnlyMemory<byte>>().Span;
+            if (source.IsEmpty || source.Length % 16 != 0)
+                throw new InvalidDataException("Expected one or more animation key tuples.");
+            var keys = new Key[source.Length / 16];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                keys[i] = new Key(source.Slice(i * 16));
+                if (keys[i].Time == float.MinValue || i > 0 && keys[i].Time <= keys[i - 1].Time)
+                    throw new InvalidDataException("Expected strictly increasing animation key times.");
+            }
+            return keys;
+        }
+
+        sealed class Binding
+        {
+            internal readonly uint Path;
+            internal readonly string Script;
+            internal readonly int Class, Attribute, Custom;
+            internal readonly Key[][] Curves;
+            internal bool Constant => Curves.All(c => c.All(k => k.Value == c[0].Value &&
+                (k.In == 0 || float.IsInfinity(k.In)) && (k.Out == 0 || float.IsInfinity(k.Out))));
+
+            internal Binding(IEnumerable<Field> tracks)
+            {
+                var track = tracks.First();
+                var target = track["target"];
+                Path = Id(S(track["path"]));
+                Script = S(target["script"]);
+                Class = I(target["class"]);
+                Attribute = I(target["attribute"]);
+                Custom = I(target["custom"]);
+                if ((uint)Custom > byte.MaxValue || Class <= 0 || (Class == 114) != (Script.Length > 0))
+                    throw new InvalidDataException("Invalid animation property target.");
+                int size = Class != 4 ? 1 : Attribute switch {
+                    1 or 3 or 4 => 3, 2 => 4, _ => throw new InvalidDataException("Unknown transform binding.")
+                };
+                Curves = new Key[size][];
+                foreach (var item in tracks)
+                {
+                    string name = S(item["property"]);
+                    int axis = size == 1 ? 0 : name.Length > 2 && name[^2] == '.' ? "xyzw".IndexOf(name[^1]) : -1;
+                    if ((uint)axis >= size || Curves[axis] != null)
+                        throw new InvalidDataException("Invalid or repeated animation channel.");
+                    Curves[axis] = Keys(item["keys"]);
+                }
+                if (Curves.Any(c => c == null)) throw new InvalidDataException("Incomplete transform binding.");
+            }
+        }
+
+        static void Pose(BinaryWriter w)
+        {
+            void Identity() { Zero(w, 6); for (int i = 0; i < 4; i++) w.Write(1f); }
+            Identity();
+            Zero(w, 7);
+            w.Write(4);
+            for (int i = 0; i < 4; i++) { Identity(); Zero(w, 6); }
+            for (int i = 0; i < 2; i++) { Identity(); w.Write(20); Zero(w, 24); }
+            w.Write(55); Zero(w, 55);
+            w.Write(21); Zero(w, 63);
+            for (int i = 0; i < 4; i++) Identity();
+            Zero(w, 3);
+        }
+
+        internal static void Clip(BinaryWriter w, ObjectSnapshot clip, Func<string, long> script)
+        {
+            float rate = F(clip["rate"]), start = F(clip["start"]), stop = F(clip["stop"]);
+            var bounds = clip["bounds"].Children;
+            if (rate <= 0 || stop < start || (stop - start) * rate >= int.MaxValue || bounds.Count != 6)
+                throw new InvalidDataException("Invalid clip bounds or timing.");
+
+            // A transform's scalar channels must stay contiguous, including
+            // constant axes of a moving transform. There is one binding per group.
+            var bindings = clip["curves"].Children.GroupBy(c => (S(c["path"]), S(c["target"]["script"]),
+                I(c["target"]["class"]), I(c["target"]["attribute"]), I(c["target"]["custom"])))
+                .Select(group => new Binding(group)).OrderBy(b => b.Constant).ToArray();
+            var channels = bindings.SelectMany(b => b.Curves).ToArray();
+            int streamed = bindings.TakeWhile(b => !b.Constant).Sum(b => b.Curves.Length);
+            if (streamed > ushort.MaxValue) throw new InvalidDataException("Too many streamed curves.");
+            var frames = new SortedDictionary<float, List<(int curve, int key)>>();
+            for (int i = 0; i < streamed; i++)
+            {
+                for (int j = -1; j < channels[i].Length; j++)
+                {
+                    float time = j < 0 ? float.MinValue : channels[i][j].Time;
+                    if (!frames.TryGetValue(time, out var at)) frames.Add(time, at = new());
+                    at.Add((i, j));
+                }
+            }
+            int words = checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
+            int constants = channels.Length - streamed;
+            Text(w, S(clip["name"]));
+            w.Write(0x10000); // non-legacy, uncompressed, high-quality
+            Zero(w, 7);
+            w.Write(rate); w.Write(I(clip["wrap"]));
+            foreach (var item in bounds) w.Write(F(item));
+            // The player allocates the pose, scalar values and start/stop
+            // deltas separately from the serialized bindings.
+            w.Write(checked(2528 + 4 * (words + constants) + 8 * channels.Length));
+            Pose(w);
+            w.Write(words);
+            foreach (var frame in frames)
+            {
+                w.Write(frame.Key);
+                w.Write(frame.Value.Count);
+                foreach (var (index, j) in frame.Value)
+                {
+                    var keys = channels[index];
+                    var (a, b, c) = j < 0 || j + 1 == keys.Length ? default : keys[j].Coefficients(keys[j + 1]);
+                    w.Write(index);
+                    w.Write(a); w.Write(b); w.Write(c); w.Write(keys[Math.Max(j, 0)].Value);
+                }
+            }
+            w.Write(float.PositiveInfinity); w.Write(0);
+            w.Write((ushort)streamed); w.Write((ushort)0);
+            w.Write((int)Math.Round((stop - start) * rate) + 2);
+            w.Write(0); w.Write(rate); Zero(w, 2); // no dense samples
+            w.Write(constants);
+            for (int i = streamed; i < channels.Length; i++) w.Write(channels[i][0].Value);
+            w.Write(start); w.Write(stop); w.Write(F(clip["orientation"]));
+            w.Write(F(clip["level"])); w.Write(F(clip["cycle"])); w.Write(0f);
+            var muscles = Enumerable.Repeat(-1, 200).ToArray();
+            int offset = 0;
+            foreach (var binding in bindings)
+            {
+                if (binding.Class == 95 && binding.Custom == 8)
+                {
+                    if ((uint)binding.Attribute >= muscles.Length || muscles[binding.Attribute] != -1)
+                        throw new InvalidDataException("Invalid humanoid channel.");
+                    muscles[binding.Attribute] = offset;
+                }
+                offset += binding.Curves.Length;
+            }
+            w.Write(muscles.Length);
+            foreach (int index in muscles) w.Write(index);
+            w.Write(channels.Length);
+            foreach (var keys in channels) { w.Write(keys[0].Value); w.Write(keys[^1].Value); }
+            w.Write(0); // no additive reference pose
+            foreach (string name in new[] { "mirror", "loop", "blend", "blendOrientation", "blendY", "blendXZ" })
+                w.Write(B(clip[name]));
+            w.Write(false); // start at origin
+            foreach (string name in new[] { "keepOrientation", "keepY", "keepXZ", "feet" }) w.Write(B(clip[name]));
+            Align(w, 4);
+
+            w.Write(bindings.Length);
+            foreach (var b in bindings)
+            {
+                w.Write(b.Path); w.Write(b.Attribute);
+                Reference(w, b.Script.Length == 0 ? 0 : script(b.Script));
+                w.Write(b.Class); w.Write(b.Custom); // byte custom type, three zero flags
+            }
+            w.Write(0);
+            w.Write(B(clip["generic"])); w.Write(B(clip["motion"])); Align(w, 4);
+            w.Write(0);
+        }
+    }
+}

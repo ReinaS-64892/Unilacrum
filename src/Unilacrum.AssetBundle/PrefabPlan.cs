@@ -63,6 +63,7 @@ namespace Unilacrum.AssetBundle
         internal long NextPath { get; }
         internal ComponentPlan Components { get; }
         internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
+        internal PlaybackPlan Playback { get; }
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
         public IReadOnlyDictionary<string, long> Meshes { get; }
         public IReadOnlyDictionary<string, long> Textures { get; }
@@ -181,6 +182,21 @@ namespace Unilacrum.AssetBundle
                     if (snapshot.Key.StartsWith("AvatarAudio.", StringComparison.Ordinal))
                         audio.Add(snapshot.Key, new AudioAsset(snapshot, next++));
             Audio = audio;
+            Playback = new PlaybackPlan(avatar, ref next);
+            foreach (var menu in Playback.All.Where(item => item.Data.TypeName == "VRCExpressionsMenu"))
+            {
+                void Icon(SnapshotField field)
+                {
+                    string id = field.GetValue<string>();
+                    if (id.Length != 0 && !images.ContainsKey(id)) throw new InvalidDataException("Missing menu icon.");
+                    Resource(textures, id);
+                }
+                foreach (var control in menu.Data["controls"].Children)
+                {
+                    Icon(control["icon"]);
+                    foreach (var label in control["labels"].Children) Icon(label["icon"]);
+                }
+            }
             NextPath = next;
             Textures = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(textures);
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
