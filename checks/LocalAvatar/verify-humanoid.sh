@@ -13,7 +13,7 @@ create_local_avatar_project sdk
 add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
 cp checks/LocalAvatar/AvatarParticles.shader "$project/Assets/"
-cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarDynamicsCapture,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarDynamicsCapture,AvatarAudioCapture,AudioSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
     "$project/Assets/Editor/"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
     cp checks/LocalAvatar/AvatarLayers.shader "$project/Assets/"
@@ -31,10 +31,11 @@ grep -F 'ULAC_CAPTURE_OK' "$project/capture.log"
 # Only verify the self-authored sample produced by this invocation.
 bash checks/LocalAvatar/write-avatar.sh "$project/built.ulac" "$project"
 test -s "$project/UnilacrumAvatarDirect.vrca"
-run_local_avatar_editor -logFile "$project/verify.log" -quit -executeMethod VerifyHumanoid.Run
+run_local_avatar_editor -logFile "$project/verify.log" -executeMethod VerifyHumanoid.Run
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
     grep -F 'HUMANOID_SHADERS_OK' "$project/verify.log"
 fi
 grep -F 'HUMANOID_PARTICLES_OK' "$project/verify.log"
 grep -F 'HUMANOID_DYNAMICS_OK' "$project/verify.log"
+grep -F 'HUMANOID_AUDIO_OK' "$project/verify.log"
 grep -F 'HUMANOID_DIRECT_OK' "$project/verify.log"

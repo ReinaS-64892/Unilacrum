@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
@@ -121,7 +122,21 @@ public static class VerifyHumanoid
         if (HumanoidSample.UseLayers) VerifyLayers(materials[1], image);
     }
 
-    public static void Run()
+    public static async void Run()
+    {
+        try
+        {
+            await Verify();
+            EditorApplication.Exit(0);
+        }
+        catch (System.Exception error)
+        {
+            Debug.LogException(error);
+            EditorApplication.Exit(1);
+        }
+    }
+
+    static async Task Verify()
     {
         var bundle = AssetBundle.LoadFromFile("UnilacrumAvatarDirect.vrca");
         if (!bundle) throw new InvalidDataException("Cannot load the generated Humanoid sample.");
@@ -169,6 +184,7 @@ public static class VerifyHumanoid
                     !head.IsChildOf(hips) || !leftHand.IsChildOf(hips) || !rightHand.IsChildOf(hips))
                     throw new InvalidDataException("Incorrect instantiated Humanoid bone mapping.");
                 DynamicsSample.Verify(instance, hips, head);
+                await AudioSample.Verify(instance);
                 var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
                 ParticleSample.Verify(instance, liveSkin);
                 if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)

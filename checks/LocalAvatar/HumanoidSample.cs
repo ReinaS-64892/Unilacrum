@@ -137,6 +137,7 @@ public static class HumanoidSample
         descriptor.VisemeBlendShapes = Enumerable.Repeat(ShapeName, VisemeCount).ToArray();
 
         DynamicsSample.Create(root.transform, head, skin);
+        AudioSample.Create(root.transform);
         ParticleSample.Create(root.transform, skin, texture);
         AssetDatabase.SaveAssets();
         if (!EditorSceneManager.SaveScene(scene, ScenePath))

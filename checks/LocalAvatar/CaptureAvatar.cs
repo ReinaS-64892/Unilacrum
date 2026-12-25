@@ -18,6 +18,8 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
 {
     public int callbackOrder => int.MaxValue;
     static bool capturing;
+    static SceneDocument captured;
+    static AvatarAudioCapture audio;
 
     // Limit embedded RGBA32 storage while preserving the UV transform.
     static void ReadTexture(SceneDocument doc, string id, Texture2D source)
@@ -106,7 +108,10 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 throw new InvalidOperationException("No avatar builder.");
             capturing = true;
             await builder.BuildAndTest(root);
-            if (!File.Exists("pending.ulac")) throw new InvalidDataException("Build callback missing.");
+            if (captured == null) throw new InvalidDataException("Build callback missing.");
+            await audio.Save(captured.Roots.Single());
+            using (var file = File.Open("pending.ulac", FileMode.CreateNew))
+                ScenePackage.Write(file, captured, ScenePackage.LargeSceneLimit);
             File.Move("pending.ulac", "built.ulac");
             Debug.Log("ULAC_CAPTURE_OK");
             EditorApplication.Exit(0);
@@ -116,7 +121,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             Debug.LogException(e);
             EditorApplication.Exit(1);
         }
-        finally { capturing = false; }
+        finally { capturing = false; captured = null; audio = null; }
     }
 
     public bool OnPreprocessAvatar(GameObject root)
@@ -223,11 +228,11 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
                 count++;
             }
-            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId);
+            audio = new AvatarAudioCapture();
+            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key);
             Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
             if (count == 0) throw new InvalidDataException("No geometry.");
-            using var file = File.Open("pending.ulac", FileMode.CreateNew);
-            ScenePackage.Write(file, doc, ScenePackage.LargeSceneLimit);
+            captured = doc;
             return true;
         }
         catch (Exception e)
