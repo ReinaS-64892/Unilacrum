@@ -102,6 +102,17 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
 - [SDK の設定](AvatarDynamicsLayout.cs) は PhysBone、Collider、Contact、HeadChop と
   [VRChat の 6 種類の制約](https://creators.vrchat.com/common-components/constraints/) を扱う。
   VRCAvatarDescriptor の身体のコライダー設定とネットワーク ID も保持する。
+- [VRCStation](ComponentLayout.cs) は乗降位置をノード ID で、AnimatorController を
+  [アニメーションの共有表](PlaybackPlan.cs) で参照する。Station 専用のコントローラーも収録する。
+- Rigidbody、SpringJoint、BoxCollider は個別に採番する。Joint から接続先の Rigidbody を参照し、
+  破断しない設定の正の無限大を保持する。
+- Unity の制約が参照する外部アセットの Transform は `AvatarConstraintSource.*` に保存する。
+  [ConstraintAnchor](ConstraintAnchor.cs) は参照先とその祖先をプリロード対象に含め、
+  アバターの複製時にも元の座標系を共有する。親が欠けた場合や循環する場合は出力を拒否する。
+- [Camera と Light](CameraLightTree.cs) はプレイヤー用の設定を保持する。
+  [2D RenderTexture](RenderTargetAsset.cs) は `AvatarRenderTexture.*` で管理し、
+  カメラの描画先と `AvatarMaterial.*` の `renderTargets` が同じオブジェクトを参照できる。
+  マテリアルにはシェーダープロパティ名と UV の拡縮・オフセットを記録する。
 - [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
   粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
   SkinnedMeshRenderer を直接参照する。サブエミッターは別の ParticleSystem を参照する。

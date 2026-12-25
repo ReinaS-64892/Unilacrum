@@ -1672,8 +1672,9 @@ Humanoid で、VRChat の Local Test へのロード、歩行と外観を確認�
 手元で使用権のある `Assets/` 以下の独自 `.shader` も対象にする場合は
 `ULAC_SHADER_PROFILE=project` を指定する。名前付き GrabPass、Standard Unlit 系の
 カットアウトにも対応する。Forward 描画を対象とし、Deferred パスは収録しない。
-このモードでは頂点プログラムをコンパイルできない ShadowCaster と実行時の RenderTexture の
-割り当てを警告 `ULAC_SHADER_SKIP` とともに省く。影やカメラ映像に差が出る場合がある。
+ShadowCaster は `SHADOWS_DEPTH` と `UNITY_PASS_SHADOWCASTER` を明示してコンパイルする。
+必要なステージがコンパイルできない場合は取り込みを中止する。
+マテリアルに割り当てた 2D RenderTexture はカメラの描画先と共有できる。
 生成したアバター用の `scene.pb` は展開時 256 MiB まで。通常の ScenePackage の既定値は 16 MiB。
 
 **単純な色・拡散画像で試す場合**は `ULAC_SHADER_PROFILE` を設定せず、最初に別の
@@ -1736,6 +1737,10 @@ Unity の制約がすでに VRC 形式に変換されていれば、変換後の
 
 | 対象 | 保存する設定の例 |
 | --- | --- |
+| Camera | 有効状態、投影、画角、クリップ面、描画範囲、背景色、カリングマスク、出力先 |
+| Light | 種類、色、強度、照射角、影、カリングマスク、Cookie |
+| VRCStation | 着席と移動の設定、乗降位置、専用または共有の AnimatorController |
+| Rigidbody / SpringJoint / BoxCollider | 質量、重心、慣性、接続先、アンカー、ばね、減衰、破断条件、衝突設定と形状 |
 | ParticleSystem / ParticleSystemRenderer | 放出量、バースト、カーブ、グラデーション、テクスチャシート、放出元のスキン、サブエミッター、マテリアル、頂点ストリーム |
 | VRCPhysBone / VRCPhysBoneCollider | 対象ボーン、除外ボーン、力と制限のカーブ、衝突相手と判定形状、操作の許可設定 |
 | Unity / VRC の制約 | Position、Rotation、Scale、Parent、Aim、LookAt の参照先、重み、オフセット、対象軸 |
@@ -1747,10 +1752,14 @@ Unity の制約がすでに VRC 形式に変換されていれば、変換後の
 元のシェーダーとの画素単位の一致、ソフトパーティクル、歪み、フレーム補間には対応していない。
 単純な拡散画像の構成では粒子にも AvatarDiffuse を使う。
 
-参照先は同じアバター内の対応オブジェクトと収録したリソースに限る。
-Unity の制約が Prefab アセット上の Transform を参照する場合、対応するインスタンスが
-アバター内で一意なら参照し、それ以外は `ULAC_EXTERNAL_SOURCE` で警告して空の参照を出力する。
-Sprite、ライト、Force Field など未対応の参照を含む場合はエラーになる。
+Unity の制約が別の Prefab アセット上の Transform を参照する場合、参照先とその祖先を
+アバター階層の外に収録する。同じ参照先を使う制約はこの Transform を共有する。
+これにより、アバターを動かしてもワールド固定の基準が動かない。
+
+2D RenderTexture は寸法、カラー・深度形式、アンチエイリアス、サンプラーなどの設定を保持し、
+実行時に描画する。取り込み時の映像は保存しない。マテリアルとの接続には
+`ULAC_SHADER_PROFILE=project` または `lilToon` を使う。Sprite、Force Field、PhysicsMaterial、
+ArticulationBody など未対応の参照を含む場合はエラーになる。
 
 #### Unity Editor を起動せずに再ビルドする
 
@@ -1763,6 +1772,9 @@ bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/lo
 から `UnilacrumAvatarDirect` を選ぶ。非公開データを含む .ulac と .vrca は共有・コミットしない。
 Writer はコンポーネント数のほか、レイヤー、状態、クリップ、数値カーブ、
 マテリアル切り替えのカーブとキー、メニュー、音源などの件数を表示する。
+`ExternalTransforms` は祖先を含む外部 Transform 数、`ExternalParentSources` は
+ParentConstraint から外部への参照数を表す。`RenderTextures` は描画先の数、
+`ShadowCasters` は取得したシェーダーの ShadowCaster パス数を表す。
 Local Test ではログの `CacheComponents` の ParticleSystems と AudioSources を照合する。
 さらに、歩行、表情メニュー、ギミックの音、AFK への移行と解除での見た目を実機で確認する。
 
@@ -1785,10 +1797,16 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 `HUMANOID_DYNAMICS_OK` は同じ GameObject 上の 2 個の Collider、PhysBone とそのネットワーク ID、
 非アクティブな受信側を含む Contact、HeadChop と頭部のコライダー設定、
 VRC の全 6 制約と 17 番目のソースまでを確認した結果。
+`HUMANOID_ANCHORS_OK` はアバター外で共有する ParentConstraint の参照先と位置、
+`HUMANOID_PHYSICS_OK` は SpringJoint の接続先、ばね、破断条件と BoxCollider、
+`HUMANOID_STATIONS_OK` は 2 個の Station の乗降位置と共有コントローラーを確認した結果。
+`HUMANOID_MONITOR_OK` は Camera、Light、Cookie と RenderTexture の設定を検査する。
+`--shaders` ではカメラの出力先とマテリアルの入力が同じ RenderTexture を参照することも検査する。
 `HUMANOID_PARTICLES_OK` はスキンを放出元にした粒子を 0.5 秒シミュレートし、
 放出数、サイズと透明度の変化、サブエミッター、共有リソースを検査した結果。
 `--shaders` は自作の Humanoid を Prefab として保存してから取り込む。
 自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
 lilToon をインストールせずに同じパス取得処理を通す。粒子を含む 3 個の Shader で画像を共有し、
-マスクの UV、描画順、ブレンド、ジオメトリステージ、ステンシルと `UsePass` の参照先が正しければ
+マスクの UV、描画順、ブレンド、ジオメトリステージ、ステンシル、名前付き GrabPass、
+ShadowCaster と `UsePass` の参照先が正しければ
 `HUMANOID_SHADERS_OK` も出す。どちらの検査も実機の Local Test は更新しない。
