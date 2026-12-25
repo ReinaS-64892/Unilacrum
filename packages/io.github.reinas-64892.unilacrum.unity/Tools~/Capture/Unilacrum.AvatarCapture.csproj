@@ -13,6 +13,8 @@
     <Reference Include="$(UnityManaged)/UnityEditor.CoreModule.dll;$(UnityManaged)/UnityEngine.*Module.dll" Private="false" />
     <Reference Include="$(UlacBasePlugins)/VRCCore-Editor.dll;$(UlacBasePlugins)/VRCSDKBase.dll;$(UlacBasePlugins)/VRC.Dynamics.dll;$(UlacBasePlugins)/VRC.SDK3.Dynamics.*.dll" Private="false" />
     <Reference Include="$(UlacAvatarPlugins)/VRCSDK3A.dll" Private="false" />
-    <Reference Include="$(UlacEditorAssembly)" Private="false" />
+    <!-- The adapter uses IAvatarCapture. Unity resolves the Editor assembly's
+         own SDK dependencies, including its HTTP stack. -->
+    <Reference Include="$(UlacEditorAssembly)" Private="false" ExternallyResolved="true" />
   </ItemGroup>
 </Project>

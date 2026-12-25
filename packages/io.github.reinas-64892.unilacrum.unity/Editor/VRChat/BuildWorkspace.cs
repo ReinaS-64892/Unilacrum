@@ -138,13 +138,21 @@ namespace Unilacrum.VRChat
             public string BundlePath { get; }
             public long Length { get; }
 
-            internal VerifiedAvatar(string blueprint, string path)
+            VerifiedAvatar(string blueprint, string path)
             {
                 this.blueprint = blueprint;
                 BundlePath = path;
                 var file = new FileInfo(path);
                 written = file.LastWriteTimeUtc;
                 Length = file.Length;
+            }
+
+            internal static async Task<VerifiedAvatar> Load(BuildWorkspace job, string destination, CancellationToken cancel)
+            {
+                var avatar = new VerifiedAvatar(destination, job.Bundle);
+                await job.VerifyInEditor(destination, cancel);
+                avatar.Check(destination);
+                return avatar;
             }
 
             public void Check(string destination)
@@ -157,9 +165,11 @@ namespace Unilacrum.VRChat
             }
         }
 
-        public async Task<VerifiedAvatar> Verify(string blueprint, CancellationToken cancel)
+        public Task<VerifiedAvatar> Verify(string blueprint, CancellationToken cancel) =>
+            VerifiedAvatar.Load(this, blueprint, cancel);
+
+        async Task VerifyInEditor(string blueprint, CancellationToken cancel)
         {
-            var avatar = new VerifiedAvatar(blueprint, Bundle);
             CreateVerifier();
             string ticket = Guid.NewGuid().ToString("N");
             string proof = Path.Combine(directory, "verified");
@@ -173,8 +183,6 @@ namespace Unilacrum.VRChat
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)
                 throw new InvalidDataException("The isolated Editor did not confirm the avatar load.");
-            avatar.Check(blueprint);
-            return avatar;
         }
 
         public void Dispose()

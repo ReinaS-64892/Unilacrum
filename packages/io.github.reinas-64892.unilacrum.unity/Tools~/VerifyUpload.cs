@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using UnityEditor;
 using UnityEditor.XR.Management;
 using UnityEngine;
@@ -30,13 +31,14 @@ namespace Unilacrum.Verification
             if (string.IsNullOrEmpty(id) || !Guid.TryParseExact(ticket, "N", out _))
                 throw new InvalidOperationException("Missing verification request.");
 
-            bool error = false;
+            int error = 0;
             void OnLog(string message, string stack, LogType type)
             {
-                if (type is LogType.Error or LogType.Assert or LogType.Exception) error = true;
+                if (type is LogType.Error or LogType.Assert or LogType.Exception)
+                    Interlocked.Exchange(ref error, 1);
             }
 
-            Application.logMessageReceived += OnLog;
+            Application.logMessageReceivedThreaded += OnLog;
             try
             {
                 var bundle = AssetBundle.LoadFromFile(Path.GetFullPath("../upload.vrca"));
@@ -63,9 +65,10 @@ namespace Unilacrum.Verification
                 }
                 finally { bundle.Unload(true); }
             }
-            finally { Application.logMessageReceived -= OnLog; }
+            finally { Application.logMessageReceivedThreaded -= OnLog; }
 
-            if (error) throw new InvalidDataException("Unity reported an error while loading the generated avatar.");
+            if (Volatile.Read(ref error) != 0)
+                throw new InvalidDataException("Unity reported an error while loading the generated avatar.");
             using var proof = new StreamWriter(File.Open("../verified", FileMode.CreateNew, FileAccess.Write));
             proof.Write(ticket);
         }
