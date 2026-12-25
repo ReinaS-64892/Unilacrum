@@ -25,6 +25,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 1. PrefabPlan は SceneDocument.Validate の親優先順で GameObject と Transform を採番する。
    0 は参照なし、1 は Bundle 用に予約する。Mesh と Material は種類別に初出時に採番し、
    同じリソースへの参照を再利用する。ID はこの計画内だけで有効。
+   パーティクルだけが参照するリソースも事前読み込みに含め、全 ID と出力レコードの対応を検査する。
    複数ルート、汎用コンポーネント、外部描画参照、未展開 Prefab、シーン設定を拒否する。
 2. リポジトリ直下で `bash checks/test-bundle.sh Win64` または `bash checks/test-bundle.sh Linux64`
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
@@ -65,6 +66,24 @@ Local Test 用には視点とコンポーネント参照に加え、口形の名
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) を使う。
 通常 5 層と特殊 3 層を既定指定で記録し、カスタムコントローラーやマスクは含めない。
 スクリプト本体や公開用の Blueprint ID は含めない。任意のスクリプトの復元は対象外。
+
+通常の Prefab でも `SceneNode.Constraints` と `SceneNode.LookAt` は
+[Unity の標準制約](NativeConstraints.cs)に変換できる。位置、回転、スケール、親、エイム、注視の
+6 種類を Win64 と Linux64 で確認した。Prefab 段階で基準位置を確認し、複製後に参照先、
+重み、軸や各ソースのオフセットを検査する。Editor 上のロック状態は出力しない。
+
+Local Test 用の [AvatarDynamicsCapture](../../checks/LocalAvatar/AvatarDynamicsCapture.cs) は
+SDK のビルドコールバックで対象を先にすべて採番し、所有ノードに `AvatarComponent.*` として保存する。
+[ComponentPlan](ComponentPlan.cs) はスクリプトの型ごとに MonoScript を共有し、コンポーネントごとに
+独立したオブジェクト ID を割り当てる。同じ GameObject に複数の Collider が付いていても区別できる。
+[PlayerField](PlayerField.cs) は空配列の要素型や参照先の型も検査し、同じ定義から型ツリーと本体を書き出す。
+
+- [SDK の設定](AvatarDynamicsLayout.cs) は PhysBone、Collider、Contact、HeadChop と
+  [VRChat の 6 種類の制約](https://creators.vrchat.com/common-components/constraints/) を扱う。
+  VRCAvatarDescriptor の身体のコライダー設定とネットワーク ID も保持する。
+- [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
+  粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
+  SkinnedMeshRenderer を直接参照する。サブエミッターは別の ParticleSystem を参照する。
 
 Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
 [Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを

@@ -960,7 +960,7 @@ AimConstraint は照準方向、上方向、ワールド空間の上方向とそ
 ワールド空間の上方向は `PropertyTrack` でアニメーションを保持する。`ConstraintIndex` はノード内の制約、
 `SourceIndex` はその制約の参照先を指定する。該当しないインデックスは −1。
 親制約の回転オフセットはアニメーション時にラジアンから度に変換し、変換後の角度を補間する。
-制約付きモデルの YAML 出力と独自 Bundle 出力は未対応。
+独自 Bundle 出力はアニメーションを含まない制約設定とノード参照に対応する。制約付きモデルの YAML 出力は未対応。
 
 ufbx は静的なカメラを `SceneNode.Camera` に取り込み、`UnityScene.Export` で復元する。
 透視・平行投影、クリップ面、垂直画角、平行投影サイズ、物理カメラの有効状態、
@@ -977,7 +977,7 @@ ufbx は静的なカメラを `SceneNode.Camera` に取り込み、`UnityScene.E
 `UnityScene.Export` で単一ソース、重み 1 の `LookAtConstraint` に復元する。
 `UpVectorProperty` がある場合は上方向を決めるノード ID、ない場合は初期ロール角を保存する。
 ロール角のアニメーションは `AnimatedProperty.LookAtRoll` に取り込む。
-注視制約を含むシーンの独自 Bundle 出力と、カメラまたは注視制約を含むシーンの YAML 出力は未対応。
+独自 Bundle 出力は `SceneLookAt` から注視対象、上方向の参照、ロール角を復元する。カメラまたは注視制約を含むシーンの YAML 出力は未対応。
 
 ufbx は静的なライトを `SceneNode.Light` に取り込み、`UnityScene.Export` で復元する。
 Unity 6000.0 との比較に基づき、FBX の Point、Directional、Spot、Area、Volume を
@@ -1514,7 +1514,9 @@ CLI は出力ファイルの拡張子を除いた名前を小文字化して Bun
 画像は収録済みの RGBA32 を各材質の拡散・発光・法線マップに各 1 枚指定できる。UV0 の拡縮とオフセットに対応する。
 スキニングと BlendShape はノード別のメッシュに格納する。4本を超えるボーンのウェイトは
 可変長の16ビット正規化形式にも保存する。1頂点につき最大255本までで、量子化誤差が生じうる。
-外部マテリアル、UV の回転・せん断、アニメーション、Avatar、静的フラグは未対応。
+位置・回転・スケール・親・エイム・注視の各制約を同じ Prefab 内の Transform を参照する形で出力する。
+外部マテリアル、UV の回転・せん断、アニメーション、静的フラグは未対応。
+Avatar を含む場合は下記の Local Test 用 Writer を使う。
 
 ## 開発順と受け入れテスト（計画）
 
@@ -1624,11 +1626,17 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 #### SDK プロジェクトの準備
 
 権限のあるアセットの作業用コピーに SDK と Unilacrum の Unity ラッパーを導入する。
-`Assets/Editor` に次の 3 ファイルを配置する。
+`Assets/Editor` に次の 4 ファイルを配置する。
 
 - [SerializedObjectCapture.cs](editor/SerializedObjectCapture.cs)
 - [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs)
 - [LocalShaderCapture.cs](checks/LocalAvatar/LocalShaderCapture.cs)
+- [AvatarDynamicsCapture.cs](checks/LocalAvatar/AvatarDynamicsCapture.cs)
+
+パーティクルを含む場合は [AvatarParticles.shader](checks/LocalAvatar/AvatarParticles.shader) を
+`Assets/AvatarParticles.shader` に配置する。検証には Unity 6000.0.67f1 と VRChat SDK
+3.11.0-beta.3 を使用した。古い `.ulac` に存在しないコンポーネントを追加するには、
+上記ファイルの更新後に SDK のビルドからやり直す。
 
 **lilToon を使う場合**は、作業用コピーに手元の lilToon を導入し、Unity 起動時に
 `ULAC_SHADER_PROFILE=lilToon` を指定する。次は Linux での実行例。
@@ -1671,6 +1679,29 @@ Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
 取り込みに描画デバイスが必要。PipelineManager からは型情報だけを記録する。
 カスタムのアニメーションコントローラーや公開用の ID は含めず、Humanoid は SDK の標準レイヤーを使う。
 
+#### SDK ビルド中に取得するコンポーネントと参照
+
+SDK のコールバックで非アクティブな子も取得し、各ノードの `AvatarComponent.*` に保存する。
+Unity の制約がすでに VRC 形式に変換されていれば、変換後の型と設定を保存する。
+
+| 対象 | 保存する設定の例 |
+| --- | --- |
+| ParticleSystem / ParticleSystemRenderer | 放出量、バースト、カーブ、グラデーション、テクスチャシート、放出元のスキン、サブエミッター、マテリアル、頂点ストリーム |
+| VRCPhysBone / VRCPhysBoneCollider | 対象ボーン、除外ボーン、力と制限のカーブ、衝突相手と判定形状、操作の許可設定 |
+| Unity / VRC の制約 | Position、Rotation、Scale、Parent、Aim、LookAt の参照先、重み、オフセット、対象軸 |
+| VRCContactSender / VRCContactReceiver | 判定形状、対象、タグ、受信パラメーター |
+| VRCHeadChop / VRCAvatarDescriptor | 頭部の対象ボーン、身体のコライダー設定、アバター内のネットワーク ID と GameObject の対応 |
+
+`ULAC_SHADER_PROFILE=lilToon` では通常のマテリアルに加え、検証した Standard Unlit 系の粒子用設定を
+自作の D3D11 パスで描画する。頂点色、画像、通常のアルファブレンド、発光色とカメラ距離によるフェードを使う。
+元のシェーダーとの画素単位の一致、ソフトパーティクル、歪み、フレーム補間には対応していない。
+単純な拡散画像の構成では粒子にも AvatarDiffuse を使う。
+
+参照先は同じアバター内の対応オブジェクトと収録したリソースに限る。
+Sprite、ライト、Force Field など未対応の参照を含む場合はエラーになる。
+AudioSource、独自の FX コントローラーやメニューはこの経路では生成しない。
+起動後のアニメーションで有効化する仕掛けは保存時の状態で始まる。
+
 #### Unity Editor を起動せずに再ビルドする
 
 ```bash
@@ -1680,6 +1711,8 @@ bash checks/LocalAvatar/write-avatar.sh /path/to/working-copy/built.ulac dist/lo
 この工程は .NET だけで実行できる。Win64 向けに新しい識別子で圧縮し、成功時のみ
 `UnilacrumAvatarDirect.vrca` を置き換える。上記のリンクを設定した場合は SDK Test Avatars
 から `UnilacrumAvatarDirect` を選ぶ。非公開データを含む .ulac と .vrca は共有・コミットしない。
+Writer は出力したコンポーネント数を型ごとに表示する。Local Test ではクライアントログの
+`CacheComponents: ParticleSystems` の数を Writer の出力と照合し、動いたときの揺れと粒子表示を確認する。
 
 自作の Humanoid でこの経路を検査するには次を実行する。
 
@@ -1692,7 +1725,12 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 一時プロジェクトに骨格とスキン付き三角形を作成し、SDK ビルド、.ulac への保存、
 独自 Writer での出力まで実行する。その場で作った独自出力だけを Unity Editor の公開 API で開き、
 ボーン、視点、口形、既定レイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
+`HUMANOID_DYNAMICS_OK` は同じ GameObject 上の 2 個の Collider、PhysBone とそのネットワーク ID、
+非アクティブな受信側を含む Contact、HeadChop と頭部のコライダー設定、
+VRC の全 6 制約と 17 番目のソースまでを確認した結果。
+`HUMANOID_PARTICLES_OK` はスキンを放出元にした粒子を 0.5 秒シミュレートし、
+放出数、サイズと透明度の変化、サブエミッター、共有リソースを検査した結果。
 `--shaders` は自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
-lilToon をインストールせずに同じパス取得処理を通す。2 個の Shader で画像を共有し、
+lilToon をインストールせずに同じパス取得処理を通す。粒子を含む 3 個の Shader で画像を共有し、
 マスクの UV、描画順、ブレンド、ステンシルと `UsePass` の参照先が正しければ
 `HUMANOID_SHADERS_OK` も出す。どちらの検査も実機の Local Test は更新しない。
