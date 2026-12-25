@@ -1543,6 +1543,9 @@ SDK の公開 `Build` で処理したアバターを取り込み、独自 Writer
 独立したコピーが必要な場合は `python3 packaging/pack-editor.py` でソース入り ZIP を作成する。
 自作 Humanoid を使う `VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh` は
 アカウント操作をテスト用に置き換えるため、実際の予約やアップロードは行わない。
+`--compare` を付けると、自作の最小構成とフル構成について、同じ SDK ビルドから得た SDK 版と独自 Writer 版を
+Unity Editor でロードする。[コンポーネントとメタデータの比較結果](checks/AvatarUpload/README.md)も参照。
+ローカルのロード検査では VRChat サーバーでの合否は判定できない。
 `--failures` を付けると配布用 ZIP を一時プロジェクトに展開し、検査用 Editor が完了記録を残さない場合と、
 記録後に異常終了する場合の両方で送信処理に進まないことを確認する。
 `bash checks/AvatarUpload/verify.sh --no-sdk` は SDK のない空のプロジェクトで既存の型情報出力機能だけが有効になることを確認する。
