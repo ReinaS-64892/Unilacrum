@@ -50,12 +50,10 @@ namespace Unilacrum.AssetBundle
             var children = scene.Nodes.ToLookup(n => n.ParentId);
             if (nodes.Any(n => n.StaticFlags != 0))
                 throw new NotSupportedException("Static flags are unsupported.");
-            var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider,
-                n.Camera, n.Light, n.SkinnedMeshRenderer, n.Mesh, n.FilterMesh })
-                .Concat(plan.Components.All.Select(c => c.Path))
-                .Distinct().Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
-            long first = preload.Max() + 1;
+            // Continue the plan's contiguous range. Some resources, such as a mesh
+            // used only by an emitter, have no entry on a node's renderer.
+            long first = plan.NextPath;
             var rootScripts = avatar?.Scripts ?? Array.Empty<AvatarProfile.Script>();
             int scriptCount = rootScripts.Length;
             var layouts = plan.Components.Scripts;
@@ -63,22 +61,18 @@ namespace Unilacrum.AssetBundle
             long behaviours = first + scripts.Length;
             long animator = behaviours + scriptCount;
             long rigId = rig == null ? 0 : animator + 1;
-            if (avatar != null)
-                preload = preload.Concat(Enumerable.Range(0, scripts.Length + scriptCount + (rig == null ? 1 : 2))
-                    .Select(offset => first + offset)).ToArray();
-            long shaderId = shader == null ? 0 : preload.Max() + 1;
-            if (shader != null) preload = preload.Append(shaderId).ToArray();
+            long next = avatar == null ? first : animator + (rig == null ? 1 : 2);
+            long shaderId = shader == null ? 0 : next++;
             var shaderIds = new Dictionary<string, long>();
             if (compiled)
             {
-                long nextShader = preload.Max() + 1;
                 foreach (string material in plan.Materials.Keys)
                 {
                     string key = CapturedShaderKey(root, material);
-                    if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, nextShader++);
+                    if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
-                preload = preload.Concat(shaderIds.Values).ToArray();
             }
+            int preloadCount = checked((int)(next - plan.BundleId - 1));
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
@@ -110,12 +104,12 @@ namespace Unilacrum.AssetBundle
             Record(plan.BundleId, 142, () =>
             {
                 Text(body, bundleName);
-                body.Write(preload.Length);
-                foreach (var path in preload) Reference(body, path);
+                body.Write(preloadCount);
+                for (long path = plan.BundleId + 1; path < next; path++) Reference(body, path);
                 body.Write(1); // Container
                 Text(body, $"assets/{root.Name.ToLowerInvariant()}.prefab");
                 body.Write(0);
-                body.Write(preload.Length);
+                body.Write(preloadCount);
                 Reference(body, ids.GameObject);
                 body.Write(0L); // Empty main asset range
                 Reference(body, 0);
@@ -287,6 +281,8 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
+            if (records.Count != preloadCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
+                throw new InvalidDataException("Prefab records do not match the planned preload range.");
             Align(body, 16);
             var file = SerializedFile(plan, classes, records, data, first, scripts, Tree,
                 shader == null && !compiled && plan.Materials.Count != 0);

@@ -41,6 +41,21 @@ public class ParticleBundleTests
     }
 
     [Fact]
+    public void ReservesTheLastParticleOnlyMeshBeforeAvatarScripts()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sparks");
+        scene.AddMesh("spark", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        root.AddSnapshot(Component(0, false));
+        root.AddSnapshot(Component(1, true, F.Reference("m_Mesh", "PPtr<Mesh>", "spark")));
+        var plan = Plan(scene);
+        var mesh = Assert.Single(plan.Meshes).Value;
+        Assert.Equal(0, plan.Nodes[root.Id].Mesh);
+        Assert.Equal(plan.Components.All.Max(c => c.Path) + 1, mesh);
+        Assert.Equal(mesh + 1, plan.NextPath);
+    }
+
+    [Fact]
     public void RejectsOrphanRenderersDuplicateEmittersAndMissingResources()
     {
         var scene = new SceneDocument();
