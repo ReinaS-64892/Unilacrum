@@ -42,9 +42,9 @@ dotnet run -c Release --project checks/ProjectRoundTrip -- compare "/path/to/MyG
 
 ```sh
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$project" "$HOME/results-follow" --model \
-  --links follow --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.bindings"
+  --links follow --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.unity"
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$project" "$HOME/results-preserve" --model \
-  --links preserve --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.bindings"
+  --links preserve --link-root "$HOME/Unilacrum/packages/io.github.reinas-64892.unilacrum.unity"
 ```
 
 - プロジェクト外を指す場合は必要な実ディレクトリを `--link-root DIR` で個別に許可する。複数指定可能。許可範囲外は LinkOutside として未検証にする。実行中にリンクを変更しない。信頼できるプロジェクトとアーカイブで使用する。

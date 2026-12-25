@@ -82,12 +82,12 @@ C# で直接使う場合は `new AnalysisOptions { IncludeVrchatSdk = true }` �
 
 ### 対応表の出力ツールを導入する
 
-Unity を閉じ、信頼できるプロジェクトの作業コピーに [Unilacrum Script Bindings](../../packages/io.github.reinas-64892.unilacrum.bindings) をリンクする。以前コピーした `Assets/Editor/ScriptBindings.cs` があれば、メニューの重複を避けるため先に Unity 上で削除しておく。
+Unity を閉じ、信頼できるプロジェクトの作業コピーに [Unilacrum Unity](../../packages/io.github.reinas-64892.unilacrum.unity) をリンクする。以前コピーした `Assets/Editor/ScriptBindings.cs` があれば、メニューの重複を避けるため先に Unity 上で削除しておく。
 
 ```bash
 cd ~/Unilacrum
 project="/path/to/UnityProject"
-pkg=io.github.reinas-64892.unilacrum.bindings
+pkg=io.github.reinas-64892.unilacrum.unity
 ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 ```
 

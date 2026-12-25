@@ -30,12 +30,13 @@ JSON
 cp "$work/plugin/VRCSDK3A.dll" "$sdk/Runtime/VRCSDK/Plugins/"
 cp checks/TypeFixtures/SourceLamp.cs "$p/Assets/Lamps/"
 cp checks/TypeFixtures/TypeSmoke.cs "$p/Assets/Editor/"
-package=io.github.reinas-64892.unilacrum.bindings
+package=io.github.reinas-64892.unilacrum.unity
 ln -s "$PWD/packages/$package" "$p/Packages/$package"
 UPM_CACHE_ROOT="$work/upm" XDG_CACHE_HOME="$work/cache" \
     "$data/../Unity" -batchmode -nographics -quit -projectPath "$p" \
     -logFile "$work/editor.log" -executeMethod TypeSmoke.Create
 test -f "$p/Library/ScriptAssemblies/Unilacrum.ScriptBindings.Editor.dll"
+test ! -e "$p/Library/ScriptAssemblies/Unilacrum.VRChat.Editor.dll"
 # Include the external editor package in the restored project as ordinary files.
 dotnet run -c Release --project checks/ProjectRoundTrip -- run "$p" "$work/check" --scenes \
     --links follow --link-root "$PWD/packages/$package"

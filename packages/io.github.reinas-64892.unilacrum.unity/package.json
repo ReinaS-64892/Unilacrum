@@ -1,0 +1,11 @@
+{
+  "name": "io.github.reinas-64892.unilacrum.unity",
+  "displayName": "Unilacrum Unity",
+  "version": "0.2.0",
+  "description": "Unity Editor tools for Unilacrum script bindings and optional VRChat avatar builds.",
+  "author": {
+    "name": "ReinaS-64892",
+    "url": "https://github.com/ReinaS-64892/Unilacrum"
+  },
+  "vpmDependencies": {}
+}
