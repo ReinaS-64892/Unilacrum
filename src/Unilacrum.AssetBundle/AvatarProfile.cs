@@ -7,7 +7,7 @@ using HashLib4CSharp.Interfaces;
 
 namespace Unilacrum.AssetBundle
 {
-    /// <summary>Public component identities and view position for a local avatar prefab.</summary>
+    /// <summary>Component identities and view position for an avatar prefab.</summary>
     public sealed class AvatarProfile
     {
         public sealed class Script
@@ -36,6 +36,7 @@ namespace Unilacrum.AssetBundle
         public Script Pipeline { get; }
         public Script? TestMarker { get; }
         public Vector3 ViewPosition { get; }
+        public string BlueprintId { get; } = "";
         internal Script[] Scripts => TestMarker == null
             ? new[] { Descriptor, Pipeline }
             : new[] { Descriptor, Pipeline, TestMarker };
@@ -48,6 +49,35 @@ namespace Unilacrum.AssetBundle
             Pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
             ViewPosition = viewPosition;
             TestMarker = testMarker;
+        }
+
+        AvatarProfile(Script descriptor, Script pipeline, Vector3 viewPosition, string blueprintId)
+            : this(descriptor, pipeline, viewPosition)
+        {
+            BlueprintId = blueprintId;
+        }
+
+        /// <summary>Bind a captured avatar to a separately supplied upload destination.
+        /// The scene itself never supplies a destination or a Local Test marker.</summary>
+        public static AvatarProfile ForUpload(SceneNode root, string blueprintId)
+        {
+            if (root == null) throw new ArgumentNullException(nameof(root));
+            if (blueprintId == null || !blueprintId.StartsWith("avtr_", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(blueprintId.Substring(5), "D", out var id) || id == Guid.Empty ||
+                blueprintId != $"avtr_{id:D}")
+                throw new ArgumentException("Expected a canonical avatar blueprint ID.", nameof(blueprintId));
+            Script Identity(string key, string assembly, string ns, string type)
+            {
+                if (!root.Snapshots.TryGetValue(key, out var s) || s.TypeName != type ||
+                    s.TypeNamespace != ns || s.AssemblyName != assembly)
+                    throw new InvalidDataException($"Unexpected or missing {key} identity.");
+                return new Script(assembly, ns, type);
+            }
+            var descriptor = Identity("AvatarDescriptor", "VRCSDK3A.dll", "VRC.SDK3.Avatars.Components", "VRCAvatarDescriptor");
+            var pipeline = Identity("PipelineManager", "VRCCore-Editor.dll", "VRC.Core", "PipelineManager");
+            var point = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
+            return new AvatarProfile(descriptor, pipeline, new Vector3(point["x"].GetValue<float>(),
+                point["y"].GetValue<float>(), point["z"].GetValue<float>()), blueprintId);
         }
     }
 }

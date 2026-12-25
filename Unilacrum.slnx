@@ -4,6 +4,9 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Folder Name="/packages/">
+    <Project Path="packages/io.github.reinas-64892.unilacrum.unity/Tools~/Writer/Unilacrum.AvatarWriter.csproj" />
+  </Folder>
   <Folder Name="/checks/">
     <Project Path="checks/BehaviourEdit/BehaviourEdit.csproj" />
     <Project Path="checks/BundleCompatibility/BundleCompatibility.csproj" />

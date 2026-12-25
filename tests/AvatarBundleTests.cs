@@ -10,6 +10,44 @@ public class AvatarBundleTests
     static AvatarProfile Profile(bool marker = false) => new(Script("Descriptor"), Script("Manager"),
         new Vector3(0, 1.4f, .2f), marker ? Script("LocalMarker") : null);
 
+    const string Destination = "avtr_12345678-abcd-4321-8765-abcdef123456";
+
+    static SceneNode UploadRoot(string pipelineAssembly = "VRCCore-Editor.dll")
+    {
+        var root = new SceneDocument().CreateGameObject("LocalAvatar");
+        root.AddSnapshot(new ObjectSnapshot("AvatarDescriptor", "VRCAvatarDescriptor", [
+            SnapshotField.Group("ViewPosition", "Vector3f", [
+                SnapshotField.Scalar("x", "float", .1f), SnapshotField.Scalar("y", "float", 1.6f),
+                SnapshotField.Scalar("z", "float", -.2f)])
+        ], "VRC.SDK3.Avatars.Components", "VRCSDK3A.dll"));
+        root.AddSnapshot(new ObjectSnapshot("PipelineManager", "PipelineManager",
+            [SnapshotField.Scalar("blueprintId", "string", "stale")], "VRC.Core", pipelineAssembly));
+        return root;
+    }
+
+    [Fact]
+    public void UploadUsesOnlyTheExplicitDestinationAndExcludesLocalTestMarkers()
+    {
+        var profile = AvatarProfile.ForUpload(UploadRoot(), Destination);
+        Assert.Equal(Destination, profile.BlueprintId);
+        Assert.Null(profile.TestMarker);
+        Assert.Equal(2, profile.Scripts.Length);
+        Assert.Equal(new Vector3(.1f, 1.6f, -.2f), profile.ViewPosition);
+        Assert.Empty(Profile(true).BlueprintId);
+        Assert.Throws<InvalidDataException>(() => AvatarProfile.ForUpload(UploadRoot("Other.dll"), Destination));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("avtr_00000000-0000-0000-0000-000000000000")]
+    [InlineData("wrld_12345678-abcd-4321-8765-abcdef123456")]
+    [InlineData(Destination + "/extra")]
+    [InlineData(Destination + " ")]
+    public void UploadRequiresAnAvatarId(string id)
+    {
+        Assert.Throws<ArgumentException>(() => AvatarProfile.ForUpload(UploadRoot(), id));
+    }
+
     [Theory]
     [InlineData(BundleCompression.None)]
     [InlineData(BundleCompression.Lz4)]
