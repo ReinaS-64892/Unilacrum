@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEditor;
 using UnityEngine.Animations;
 using Unilacrum;
 using Unilacrum.Editor;
@@ -54,7 +55,21 @@ public static class AvatarDynamicsCapture
         }
 
         foreach (var c in components)
-            owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Resolve));
+        {
+            string Reference(Object target)
+            {
+                if (c is IConstraint && target is Transform source && EditorUtility.IsPersistent(source))
+                {
+                    var matches = nodes.Where(n => PrefabUtility.GetCorrespondingObjectFromSource(n.Key) == source)
+                        .Take(2).ToArray();
+                    if (matches.Length == 1) return matches[0].Value;
+                    Debug.LogWarning($"ULAC_EXTERNAL_SOURCE {c.GetType().Name} matches={matches.Length}, writing null");
+                    return "";
+                }
+                return Resolve(target);
+            }
+            owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Reference));
+        }
         foreach (var group in components.GroupBy(c => c.GetType().Name))
             Debug.Log($"ULAC_COMPONENT {group.Key} count={group.Count()}");
     }

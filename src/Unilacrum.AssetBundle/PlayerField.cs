@@ -117,7 +117,9 @@ namespace Unilacrum.AssetBundle
                     case "float":
                         float f = value.GetValue<float>();
                         // Unity uses infinite slopes for stepped animation keys.
-                        if (!float.IsFinite(f) && (float.IsNaN(f) || Name is not ("inSlope" or "outSlope")))
+                        // A PhysBone can also specify an unbounded stretch limit.
+                        if (!float.IsFinite(f) && !(Name == "maxStretch" && float.IsPositiveInfinity(f)) &&
+                            (float.IsNaN(f) || Name is not ("inSlope" or "outSlope")))
                             throw new InvalidDataException($"Non-finite {Name}.");
                         writer.Write(f);
                         break;

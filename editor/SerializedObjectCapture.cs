@@ -107,7 +107,8 @@ namespace Unilacrum.Editor
                     if (!target && property.objectReferenceInstanceIDValue == 0)
                         return SnapshotField.Reference(name, type, "");
                     var id = target && referenceKey != null ? referenceKey(target) : null;
-                    if (string.IsNullOrEmpty(id))
+                    // A resolver can explicitly map an external asset to a null player pointer.
+                    if (id == null)
                         throw new InvalidDataException($"Unresolved reference at {property.propertyPath}.");
                     return SnapshotField.Reference(name, type, id);
                 case SerializedPropertyType.ManagedReference:
