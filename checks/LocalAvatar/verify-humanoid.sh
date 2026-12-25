@@ -13,7 +13,7 @@ create_local_avatar_project sdk
 add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
 cp packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader "$project/Assets/"
-cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarCapture,AvatarDynamicsCapture,AvatarAudioCapture,AvatarPlaybackCapture,AvatarControllerCapture,AvatarAnimationCapture,AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarCapture,AvatarDynamicsCapture,AvatarAudioCapture,AvatarPlaybackCapture,AvatarControllerCapture,AvatarAnimationCapture,AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid,SerializedFieldSample}.cs \
     "$project/Assets/Editor/"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
     cp checks/LocalAvatar/AvatarLayers.shader "$project/Assets/"
@@ -22,6 +22,8 @@ else
 fi
 
 import_local_avatar_sdk
+run_local_avatar_editor -logFile "$project/fields.log" -quit -executeMethod SerializedFieldSample.Verify
+grep -F 'ULAC_PRIVATE_FIELDS_OK' "$project/fields.log"
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
 test -s "$project/Assets/Humanoid.unity"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
