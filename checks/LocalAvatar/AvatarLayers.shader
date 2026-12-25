@@ -55,5 +55,25 @@ Shader "Unilacrum/AvatarLayers" {
             ENDHLSL
         }
         UsePass "Unilacrum/AvatarDiffuse/BASE"
+        Pass {
+            Name "CAST"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ColorMask 0
+            HLSLPROGRAM
+            #pragma target 4.0
+            #pragma only_renderers d3d11
+            #pragma vertex Cast
+            #pragma fragment Depth
+            #pragma multi_compile_shadowcaster
+            #pragma multi_compile UNITY_PASS_SHADOWCASTER
+            cbuffer Frame { float4x4 unity_MatrixVP; }
+            cbuffer Draw { float4x4 unity_ObjectToWorld; }
+            float4 Cast(float4 position : POSITION) : SV_POSITION {
+                return mul(unity_MatrixVP, mul(unity_ObjectToWorld, position));
+            }
+            float4 Depth() : SV_Target { return 0; }
+            ENDHLSL
+        }
     }
 }

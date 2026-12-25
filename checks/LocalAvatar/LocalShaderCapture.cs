@@ -54,14 +54,11 @@ public sealed class LocalShaderCapture
     static Field List(string name, string element, IEnumerable<Field> fields) =>
         Field.Group(name, "vector", fields, element);
 
-    static Field Compile(ShaderData.Pass pass, ShaderType type, string[] keywords, bool optional = false)
+    static Field Compile(ShaderData.Pass pass, ShaderType type, string[] keywords)
     {
         var result = pass.CompileVariant(type, keywords, ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
         if (!result.Success || result.ShaderData.Length == 0)
-        {
-            if (optional) return null;
             throw new InvalidDataException($"Cannot compile {pass.Name} {type} for D3D11.");
-        }
 
         Field Constant(ShaderData.ConstantInfo field)
         {
@@ -151,17 +148,16 @@ public sealed class LocalShaderCapture
                 pass.HasShaderStage(ShaderType.Hull) ||
                 pass.HasShaderStage(ShaderType.Domain))
                 throw new NotSupportedException($"Unsupported pass {pass.Name}.");
-            string[] keywords = mode == "" ? Array.Empty<string>() :
-                new[] { mode == "SHADOWCASTER" ? "SHADOWS_DEPTH" : "DIRECTIONAL" };
-            var vertex = Compile(pass, ShaderType.Vertex, keywords, project && mode == "SHADOWCASTER");
-            if (vertex == null)
-            {
-                Debug.LogWarning("ULAC_SHADER_SKIP unsupported shadow caster");
-                continue;
-            }
+            // Explicit shadow passes may declare the pass macro itself as a
+            // required multi_compile option. Select it for every shader stage.
+            string[] keywords = mode switch {
+                "" => Array.Empty<string>(),
+                "SHADOWCASTER" => new[] { "SHADOWS_DEPTH", "UNITY_PASS_SHADOWCASTER" },
+                _ => new[] { "DIRECTIONAL" }
+            };
             var stages = new List<Field> {
                 RenderState(rawPass), Read(rawPass, "m_Tags"),
-                vertex, Compile(pass, ShaderType.Fragment, keywords)
+                Compile(pass, ShaderType.Vertex, keywords), Compile(pass, ShaderType.Fragment, keywords)
             };
             if (pass.HasShaderStage(ShaderType.Geometry)) stages.Add(Compile(pass, ShaderType.Geometry, keywords));
             captured.Add(Field.Group("data", "Pass", stages));
