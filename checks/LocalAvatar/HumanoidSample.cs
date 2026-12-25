@@ -22,7 +22,10 @@ public static class HumanoidSample
         new Color32(64, 96, 255, 128), new Color32(255, 224, 128, 64)
     };
 
-    public static void Create()
+    public static void Create() => BuildSample(false);
+    public static void CreateComparison() => BuildSample(true);
+
+    static void BuildSample(bool saveBasic)
     {
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         var root = new GameObject("Sample");
@@ -104,6 +107,25 @@ public static class HumanoidSample
         first.SetTextureScale("_MainTex", TextureScale);
         first.SetTextureOffset("_MainTex", TextureOffset);
         AssetDatabase.CreateAsset(first, "Assets/HumanoidTextured.mat");
+
+        var skin = body.gameObject.AddComponent<SkinnedMeshRenderer>();
+        skin.sharedMesh = mesh;
+        skin.rootBone = hips;
+        skin.bones = new[] { hips };
+        skin.SetBlendShapeWeight(0, 25);
+        root.AddComponent<VRC.Core.PipelineManager>();
+        var descriptor = root.AddComponent<VRCAvatarDescriptor>();
+        descriptor.ViewPosition = ViewPosition;
+        descriptor.lipSync = VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape;
+        descriptor.VisemeSkinnedMesh = skin;
+        descriptor.VisemeBlendShapes = Enumerable.Repeat(ShapeName, VisemeCount).ToArray();
+        if (saveBasic)
+        {
+            skin.sharedMaterial = first;
+            if (!EditorSceneManager.SaveScene(scene, "Assets/HumanoidBasic.unity", true))
+                throw new IOException("Cannot save the basic Humanoid comparison scene.");
+        }
+
         if (UseLayers) shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarLayers.shader");
         if (!shader) throw new InvalidDataException("Missing the sample's AvatarLayers shader.");
         var second = new Material(shader) { name = "HumanoidOverlay" };
@@ -155,19 +177,8 @@ public static class HumanoidSample
         }
         AssetDatabase.CreateAsset(second, "Assets/HumanoidSolid.mat");
 
-        var skin = body.gameObject.AddComponent<SkinnedMeshRenderer>();
-        skin.sharedMesh = mesh;
-        skin.rootBone = hips;
-        skin.bones = new[] { hips };
         // The second material deliberately shares the only submesh.
         skin.sharedMaterials = new[] { first, second };
-        skin.SetBlendShapeWeight(0, 25);
-        root.AddComponent<VRC.Core.PipelineManager>();
-        var descriptor = root.AddComponent<VRCAvatarDescriptor>();
-        descriptor.ViewPosition = ViewPosition;
-        descriptor.lipSync = VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape;
-        descriptor.VisemeSkinnedMesh = skin;
-        descriptor.VisemeBlendShapes = Enumerable.Repeat(ShapeName, VisemeCount).ToArray();
 
         DynamicsSample.Create(root.transform, head, skin);
         AudioSample.Create(root.transform);

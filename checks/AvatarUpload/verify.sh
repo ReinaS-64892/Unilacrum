@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-unset ULAC_CHECK_ONLY ULAC_WORKER_TEST
-if [[ $# -gt 1 || ( $# == 1 && $1 != --failures && $1 != --no-sdk ) ]]; then
-    echo "Usage: $0 [--failures|--no-sdk]" >&2
+unset ULAC_CHECK_ONLY ULAC_WORKER_TEST ULAC_COMPARE_AVATAR
+if [[ $# -gt 1 || ( $# == 1 && $1 != --failures && $1 != --no-sdk && $1 != --compare ) ]]; then
+    echo "Usage: $0 [--failures|--no-sdk|--compare]" >&2
     exit 2
 fi
 export ULAC_SHADER_PROFILE=sample
@@ -32,11 +32,44 @@ else
     ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 fi
 mkdir -p "$project/Assets/Editor/Upload"
-cp checks/AvatarUpload/{UploadSmoke.cs,Test.asmref} "$project/Assets/Editor/Upload/"
+cp checks/AvatarUpload/{UploadSmoke.cs,CompareBuild.cs,Test.asmref} "$project/Assets/Editor/Upload/"
 cp checks/LocalAvatar/{AvatarDiffuse,AvatarLayers}.shader "$project/Assets/"
 cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/"
 import_local_avatar_sdk
 test -s "$project/Library/ScriptAssemblies/Unilacrum.VRChat.Editor.dll"
+if [[ ${1:-} == --compare ]]; then
+    run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.CreateComparison
+    for sample in basic full; do
+        export ULAC_COMPARE_AVATAR="$sample"
+        run_local_avatar_editor -logFile "$project/$sample.log" -executeMethod UploadSmoke.Run
+        grep "^ULAC_AVATAR_COMPARE_OK $sample" "$project/$sample.log"
+        echo "Comparison: $project/$sample.json"
+        python3 - "$project/$sample.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as file:
+    report = json.load(file)
+
+def values(stage):
+    fields = report[stage].copy()
+    # The Editor already checked both names, including the per-build suffix.
+    for key in ("stage", "bundleName", "container", "rootName"):
+        del fields[key]
+    for group in ("pipeline", "descriptor"):
+        for item in fields.pop(group):
+            key, value = item.split("=", 1)
+            fields[group + "." + key] = value
+    return fields
+
+sdk, writer = values("sdkBundle"), values("writerBundle")
+for key, value in sdk.items():
+    if value != writer[key]:
+        print(f"  {key}  SDK={value!r}  Writer={writer[key]!r}")
+PY
+    done
+    exit 0
+fi
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
 if [[ ${1:-} == --failures ]]; then
     for fault in missing exit; do

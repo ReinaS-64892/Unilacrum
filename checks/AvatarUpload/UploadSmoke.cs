@@ -125,6 +125,13 @@ public static class UploadSmoke
     {
         try
         {
+            string comparison = Environment.GetEnvironmentVariable("ULAC_COMPARE_AVATAR");
+            if (!string.IsNullOrEmpty(comparison))
+            {
+                await CompareBuild.Run(comparison, Id);
+                EditorApplication.Exit(0);
+                return;
+            }
             var scene = EditorSceneManager.OpenScene("Assets/Humanoid.unity");
             var root = scene.GetRootGameObjects().Single(o => o.GetComponent<VRCAvatarDescriptor>());
             Selection.objects = new UnityEngine.Object[] { root, root.transform.GetChild(0).gameObject };
