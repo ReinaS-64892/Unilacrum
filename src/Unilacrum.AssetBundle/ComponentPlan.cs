@@ -55,6 +55,9 @@ namespace Unilacrum.AssetBundle
             ByOwner = All.ToLookup(i => i.Owner);
             foreach (var group in ByOwner)
             {
+                int bodies = group.Count(i => i.Layout.ClassId == 54);
+                if (bodies > 1 || bodies == 0 && group.Any(i => i.Layout.ClassId == 145))
+                    throw new InvalidDataException("Expected one Rigidbody on a joint owner.");
                 int particles = group.Count(i => i.Layout.ClassId == 198);
                 int renderers = group.Count(i => i.Layout.ClassId == 199);
                 if (particles > 1 || renderers > particles)
@@ -103,6 +106,7 @@ namespace Unilacrum.AssetBundle
             {
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
+                    ("PPtr<Rigidbody>", "Rigidbody") => true,
                     ("PPtr<ParticleSystem>", "ParticleSystem") => true,
                     ("PPtr<$Renderer>", "ParticleSystemRenderer") => true,
                     ("PPtr<$VRCPhysBoneBase>", "VRCPhysBone") => true,

@@ -150,7 +150,7 @@ namespace Unilacrum.AssetBundle
             layout ??= ComponentLayout.Native(classId);
             if (layout != null && !layout.Managed)
             {
-                tree.Field(layout.Identity.Name, "Base", -1, Variable, () =>
+                tree.Field(layout.Identity.Name, "Base", layout.NativeSize, Variable, () =>
                 {
                     tree.Pointer("GameObject", "m_GameObject", 0x41);
                     foreach (var field in layout.Fields) field.Describe(tree);

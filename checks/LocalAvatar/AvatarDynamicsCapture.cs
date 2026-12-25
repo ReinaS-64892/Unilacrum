@@ -16,7 +16,7 @@ using Object = UnityEngine.Object;
 public static class AvatarDynamicsCapture
 {
     static bool Supported(Component c) => c is
-        AudioSource or VRCSpatialAudioSource or
+        AudioSource or VRCSpatialAudioSource or Rigidbody or SpringJoint or BoxCollider or
         VRCPhysBone or VRCPhysBoneCollider or VRCContactSender or VRCContactReceiver or VRCHeadChop or
         VRCPositionConstraint or VRCRotationConstraint or VRCScaleConstraint or VRCParentConstraint or
         VRCAimConstraint or VRCLookAtConstraint or ParticleSystem or ParticleSystemRenderer or

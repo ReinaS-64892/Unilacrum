@@ -19,6 +19,29 @@ public static class DynamicsSample
             return child;
         }
         var chain = Child(head, "Chain");
+        var baseBody = Child(root, "BaseBody").AddComponent<Rigidbody>();
+        baseBody.isKinematic = true;
+        baseBody.gameObject.SetActive(false);
+        var bob = Child(baseBody.transform, "Bob");
+        var mass = bob.AddComponent<Rigidbody>();
+        mass.mass = 1.25f;
+        mass.useGravity = false;
+        mass.interpolation = RigidbodyInterpolation.Interpolate;
+        mass.constraints = RigidbodyConstraints.FreezeRotationX;
+        mass.excludeLayers = 1 << 31;
+        var joint = bob.AddComponent<SpringJoint>();
+        joint.connectedBody = baseBody;
+        joint.autoConfigureConnectedAnchor = false;
+        joint.connectedAnchor = Vector3.up * .125f;
+        joint.spring = 42f;
+        joint.damper = 3.5f;
+        joint.breakTorque = 10;
+        joint.enableCollision = true;
+        var box = bob.AddComponent<BoxCollider>();
+        box.center = Vector3.right * .25f;
+        box.size = new Vector3(.25f, .5f, .125f);
+        box.isTrigger = true;
+        box.enabled = false;
         Child(chain.transform, "Tip").transform.localPosition = new Vector3(0, .1f, 0);
         var ignored = Child(chain.transform, "Ignored");
         var attachments = Child(root, "Colliders");
@@ -92,6 +115,18 @@ public static class DynamicsSample
     public static void Verify(GameObject instance, Transform hips, Transform head)
     {
         T Single<T>() where T : Component => instance.GetComponentsInChildren<T>(true).Single();
+        var joint = Single<SpringJoint>();
+        var mass = joint.GetComponent<Rigidbody>();
+        var box = joint.GetComponent<BoxCollider>();
+        if (!mass || mass.mass != 1.25f || mass.useGravity || mass.interpolation != RigidbodyInterpolation.Interpolate ||
+            mass.constraints != RigidbodyConstraints.FreezeRotationX || mass.excludeLayers.value != 1 << 31 ||
+            !joint.connectedBody || joint.connectedBody != instance.transform.Find("BaseBody").GetComponent<Rigidbody>() ||
+            !joint.connectedBody.isKinematic || joint.autoConfigureConnectedAnchor || joint.connectedAnchor != Vector3.up * .125f ||
+            joint.spring != 42f || joint.damper != 3.5f || joint.breakTorque != 10 || !joint.enableCollision ||
+            !float.IsPositiveInfinity(joint.breakForce) || !box || !box.isTrigger || box.enabled ||
+            box.size != new Vector3(.25f, .5f, .125f) || box.center != Vector3.right * .25f)
+            throw new InvalidDataException("Incorrect Rigidbody, SpringJoint or BoxCollider.");
+        Debug.Log("HUMANOID_PHYSICS_OK");
         var bone = Single<VRCPhysBone>();
         var colliders = instance.GetComponentsInChildren<VRCPhysBoneCollider>(true);
         if (colliders.Length != 2 || !bone.enabled || bone.rootTransform != head.Find("Chain") ||

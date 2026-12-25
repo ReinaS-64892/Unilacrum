@@ -13,16 +13,20 @@ namespace Unilacrum.AssetBundle
     {
         internal readonly int ClassId;
         internal readonly ushort Version;
+        internal readonly int NativeSize;
         internal readonly AvatarProfile.Script Identity;
         internal readonly Field[] Fields;
         internal bool Managed => ClassId == 114;
 
-        ComponentLayout(string assembly, string ns, string name, Field[] fields, int classId = 114, ushort version = 1)
+        ComponentLayout(string assembly, string ns, string name, Field[] fields, int classId = 114, ushort version = 1,
+            bool fixedSize = false)
         {
             ClassId = classId;
             Version = version;
             Identity = new AvatarProfile.Script(assembly + ".dll", ns, name);
             Fields = fields;
+            // The type tree counts field widths before byte alignment, including m_GameObject.
+            NativeSize = fixedSize ? 12 + fields.Sum(f => f.Size) : -1;
         }
 
         static Field Float(string name) => new("float", name, 4);
@@ -55,6 +59,27 @@ namespace Unilacrum.AssetBundle
 
         static IEnumerable<ComponentLayout> Supported()
         {
+            const string physics = "UnityEngine.PhysicsModule";
+            yield return new ComponentLayout(physics, "UnityEngine", "Rigidbody", new[] {
+                Float("m_Mass"), Float("m_Drag"), Float("m_AngularDrag"), V3("m_CenterOfMass"),
+                V3("m_InertiaTensor"), Rotation("m_InertiaRotation"), LayerMask("m_IncludeLayers"),
+                LayerMask("m_ExcludeLayers"), Bool("m_ImplicitCom", 0), Bool("m_ImplicitTensor", 0),
+                Bool("m_UseGravity", 0), Bool("m_IsKinematic", 0),
+                new Field("UInt8", "m_Interpolate", 1, Align, source: "Enum"),
+                Int("m_Constraints"), EnumValue("m_CollisionDetection")
+            }, 54, 4, fixedSize: true);
+            yield return new ComponentLayout(physics, "UnityEngine", "SpringJoint", new[] {
+                Link("m_ConnectedBody", "Rigidbody"), Link("m_ConnectedArticulationBody", "ArticulationBody"),
+                V3("m_Anchor"), Bool("m_AutoConfigureConnectedAnchor"), V3("m_ConnectedAnchor"),
+                Float("m_Spring"), Float("m_Damper"), Float("m_MinDistance"), Float("m_MaxDistance"),
+                Float("m_Tolerance"), Float("m_BreakForce"), Float("m_BreakTorque"), Bool("m_EnableCollision", 0),
+                Bool("m_EnablePreprocessing"), Float("m_MassScale"), Float("m_ConnectedMassScale")
+            }, 145, 4, fixedSize: true);
+            yield return new ComponentLayout(physics, "UnityEngine", "BoxCollider", new[] {
+                Link("m_Material", "PhysicsMaterial"), LayerMask("m_IncludeLayers"), LayerMask("m_ExcludeLayers"),
+                Int("m_LayerOverridePriority"), Bool("m_IsTrigger", 0), Bool("m_ProvidesContacts"),
+                Bool("m_Enabled", Align | 0x101), V3("m_Size"), V3("m_Center")
+            }, 65, 3, fixedSize: true);
             yield return NativeConstraint("Position", 1818360608);
             yield return NativeConstraint("Rotation", 1818360609);
             yield return NativeConstraint("Scale", 1818360610);

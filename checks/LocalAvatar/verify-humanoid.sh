@@ -42,6 +42,7 @@ if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
 fi
 grep -F 'HUMANOID_PARTICLES_OK' "$project/verify.log"
 grep -F 'HUMANOID_DYNAMICS_OK' "$project/verify.log"
+grep -F 'HUMANOID_PHYSICS_OK' "$project/verify.log"
 grep -F 'HUMANOID_AUDIO_OK' "$project/verify.log"
 grep -F 'HUMANOID_PLAYBACK_OK' "$project/verify.log"
 grep -F 'HUMANOID_MATERIAL_SWAP_OK' "$project/verify.log"
