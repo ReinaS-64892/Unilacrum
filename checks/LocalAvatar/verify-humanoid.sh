@@ -43,6 +43,7 @@ fi
 grep -F 'HUMANOID_PARTICLES_OK' "$project/verify.log"
 grep -F 'HUMANOID_DYNAMICS_OK' "$project/verify.log"
 grep -F 'HUMANOID_PHYSICS_OK' "$project/verify.log"
+grep -F 'HUMANOID_STATIONS_OK' "$project/verify.log"
 grep -F 'HUMANOID_AUDIO_OK' "$project/verify.log"
 grep -F 'HUMANOID_PLAYBACK_OK' "$project/verify.log"
 grep -F 'HUMANOID_MATERIAL_SWAP_OK' "$project/verify.log"

@@ -96,6 +96,8 @@ namespace Unilacrum.AssetBundle
             if (id.Length == 0) return 0;
             long path = 0;
             if (field.TypeName == "PPtr<Material>") plan.Materials.TryGetValue(id, out path);
+            else if (field.TypeName == "PPtr<$RuntimeAnimatorController>")
+                return plan.Playback.Link(field, "$RuntimeAnimatorController");
             else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);
             else if (field.TypeName == "PPtr<Texture2D>") plan.Textures.TryGetValue(id, out path);
             else if (field.TypeName is "PPtr<AudioClip>" or "PPtr<AudioResource>")

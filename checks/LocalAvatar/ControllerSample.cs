@@ -60,6 +60,21 @@ public static class ControllerSample
         var points = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.left, Vector2.down,
             Vector2.one, new Vector2(2, 0), Vector2.zero };
         var clips = points.Select((p, i) => Sample(i, p)).ToArray();
+        var seat = AnimatorController.CreateAnimatorControllerAtPath("Assets/Seat.controller");
+        seat.AddMotion(clips[0]);
+        for (int i = 0; i < 2; i++)
+        {
+            var station = new GameObject("Seat" + i).AddComponent<VRCStation>();
+            station.transform.SetParent(marker.transform, false);
+            station.stationEnterPlayerLocation = new GameObject("Enter").transform;
+            station.stationExitPlayerLocation = new GameObject("Exit").transform;
+            station.stationEnterPlayerLocation.SetParent(station.transform, false);
+            station.stationExitPlayerLocation.SetParent(station.transform, false);
+            station.seated = true;
+            station.canUseStationFromStation = i == 1;
+            station.animatorController = seat;
+            station.gameObject.SetActive(false);
+        }
         var settings = AnimationUtility.GetAnimationClipSettings(clips[1]);
         settings.hasAdditiveReferencePose = true;
         settings.additiveReferencePoseClip = clips[2];
@@ -116,6 +131,15 @@ public static class ControllerSample
 
     public static void Verify(GameObject root)
     {
+        var stations = root.GetComponentsInChildren<VRCStation>(true);
+        if (stations.Length != 2 || !stations[0].animatorController ||
+            stations[0].animatorController != stations[1].animatorController ||
+            stations[0].animatorController.animationClips.Single().name != "Stride0" ||
+            stations[0].canUseStationFromStation || !stations[1].canUseStationFromStation ||
+            stations.Any(s => !s.seated || s.stationEnterPlayerLocation != s.transform.Find("Enter") ||
+                s.stationExitPlayerLocation != s.transform.Find("Exit")))
+            throw new InvalidDataException("Incorrect station locations, options or shared controller.");
+        Debug.Log("HUMANOID_STATIONS_OK");
         var descriptor = root.GetComponent<VRCAvatarDescriptor>();
         var layer = descriptor.baseAnimationLayers[0];
         var mask = layer.mask;

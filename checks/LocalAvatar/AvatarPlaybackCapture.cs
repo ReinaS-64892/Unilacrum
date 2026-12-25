@@ -34,12 +34,15 @@ public sealed partial class AvatarPlaybackCapture
     static F Row(string type, params F[] fields) => F.Group("data", type, fields);
     F Ref(string name, string type, Object obj) => F.Reference(name, "PPtr<" + type + ">", Key(obj));
 
-    public static void Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
+    public static Func<RuntimeAnimatorController, string> Capture(SceneNode root, Animator animator, VRCAvatarDescriptor descriptor,
         Func<Texture2D, string> texture, Func<Material, string> material)
     {
         var capture = new AvatarPlaybackCapture(root, texture, material);
-        if (!descriptor.customizeAnimationLayers && !descriptor.customExpressions && !animator.runtimeAnimatorController)
-            return;
+        // A station can be the only user of a controller, or share one with the avatar.
+        foreach (var station in descriptor.GetComponentsInChildren<VRCStation>(true))
+            capture.Key(station.animatorController);
+        if (!descriptor.customizeAnimationLayers && !descriptor.customExpressions && !animator.runtimeAnimatorController &&
+            capture.assets.Count == 0) return capture.Key;
         var settings = SerializedObjectCapture.Capture(descriptor, "AvatarPlayback",
             name => name is "customExpressions" or "customizeAnimationLayers" ||
                 descriptor.customExpressions && (name is "expressionsMenu" or "expressionParameters") ||
@@ -50,6 +53,7 @@ public sealed partial class AvatarPlaybackCapture
         })));
         foreach (var group in capture.assets.Keys.GroupBy(k => k.GetType().Name))
             Debug.Log($"ULAC_ANIM {group.Key} count={group.Count()}");
+        return capture.Key;
     }
 
     string Key(Object asset)

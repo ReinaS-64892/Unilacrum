@@ -246,9 +246,9 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
                 count++;
             }
-            AvatarPlaybackCapture.Capture(owner, animator, avatar, ImageId, m => MaterialId(m));
+            var controllerId = AvatarPlaybackCapture.Capture(owner, animator, avatar, ImageId, m => MaterialId(m));
             audio = new AvatarAudioCapture();
-            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key);
+            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key, controllerId);
             Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
             if (count == 0) throw new InvalidDataException("No geometry.");
             captured = doc;

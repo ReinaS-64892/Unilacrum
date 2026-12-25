@@ -16,7 +16,7 @@ using Object = UnityEngine.Object;
 public static class AvatarDynamicsCapture
 {
     static bool Supported(Component c) => c is
-        AudioSource or VRCSpatialAudioSource or Rigidbody or SpringJoint or BoxCollider or
+        AudioSource or VRCSpatialAudioSource or VRCStation or Rigidbody or SpringJoint or BoxCollider or
         VRCPhysBone or VRCPhysBoneCollider or VRCContactSender or VRCContactReceiver or VRCHeadChop or
         VRCPositionConstraint or VRCRotationConstraint or VRCScaleConstraint or VRCParentConstraint or
         VRCAimConstraint or VRCLookAtConstraint or ParticleSystem or ParticleSystemRenderer or
@@ -33,7 +33,7 @@ public static class AvatarDynamicsCapture
 
     public static void Capture(SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes,
         Func<Material, string> materialId, Func<Mesh, string> meshId, Func<Texture2D, string> textureId,
-        Func<AudioClip, string> audioId)
+        Func<AudioClip, string> audioId, Func<RuntimeAnimatorController, string> controllerId)
     {
         // Register all components before capturing any references. Bones and
         // colliders may refer to each other or share the same GameObject.
@@ -47,6 +47,7 @@ public static class AvatarDynamicsCapture
             if (target is Mesh mesh) return meshId(mesh);
             if (target is Texture2D image) return textureId(image);
             if (target is AudioClip audio) return audioId(audio);
+            if (target is RuntimeAnimatorController controller) return controllerId(controller);
             if (target is Component c && ids.TryGetValue(c, out string key)) return key;
             var transform = target switch {
                 GameObject obj => obj.transform, Transform t => t, Renderer r => r.transform, _ => null

@@ -89,6 +89,12 @@ namespace Unilacrum.AssetBundle
 
             yield return new ComponentLayout("UnityEngine.AudioModule", "UnityEngine", "AudioSource", AudioSource(), 82, 4);
             yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCSpatialAudioSource", SpatialAudio());
+            yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCStation", new[] {
+                EnumValue("PlayerMobility"), Bool("canUseStationFromStation"),
+                Link("animatorController", "$RuntimeAnimatorController"), Bool("disableStationExit"), Bool("seated"),
+                Link("stationEnterPlayerLocation", "$Transform"), Link("stationExitPlayerLocation", "$Transform"),
+                Link("controlsObject", "$VRC_ObjectApi")
+            });
 
             const string particles = "UnityEngine.ParticleSystemModule";
             yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystem", Particles(), 198, 8);
