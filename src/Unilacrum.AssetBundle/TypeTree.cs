@@ -12,7 +12,7 @@ namespace Unilacrum.AssetBundle
     // the tree so no Editor string table is needed to produce the file.
     internal sealed partial class TypeTree
     {
-        const int Align = 0x4000, Variable = 0x8000;
+        internal const int Align = 0x4000, Variable = 0x8000;
         readonly List<Action<BinaryWriter>> rows = new();
         readonly Dictionary<string, int> offsets = new();
         readonly List<byte> strings = new();
@@ -142,11 +142,20 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static TypeTree Create(int classId, short script = -1)
+        public static TypeTree Create(int classId, short script = -1, ComponentLayout? layout = null, bool descriptorColliders = false)
         {
             var tree = new TypeTree();
             tree.structure.Initialize();
-            switch (classId)
+            layout ??= ComponentLayout.Native(classId);
+            if (layout != null && !layout.Managed)
+            {
+                tree.Field(layout.Identity.Name, "Base", -1, Variable, () =>
+                {
+                    tree.Pointer("GameObject", "m_GameObject", 0x41);
+                    foreach (var field in layout.Fields) field.Describe(tree);
+                }, layout.Version);
+            }
+            else switch (classId)
             {
                 case 1: tree.Field("GameObject", "Base", -1, Variable, tree.GameObject, 6); break;
                 case 4: tree.Field("Transform", "Base", -1, Variable, tree.Transform, 2); break;
@@ -201,7 +210,11 @@ namespace Unilacrum.AssetBundle
                         tree.Field("UInt8", "m_Enabled", 1, Align | 0x101);
                         tree.Pointer("MonoScript", "m_Script");
                         tree.Text("m_Name", 0x80001);
-                        if (script == 0) tree.Descriptor();
+                        if (layout != null)
+                        {
+                            foreach (var field in layout.Fields) field.Describe(tree);
+                        }
+                        else if (script == 0) tree.Descriptor(descriptorColliders);
                         else if (script == 1)
                         {
                             tree.Text("blueprintId");
@@ -216,7 +229,7 @@ namespace Unilacrum.AssetBundle
             return tree;
         }
 
-        void Descriptor()
+        void Descriptor(bool colliders)
         {
             Text("Name");
             Floats("ViewPosition", "xyz");
@@ -235,12 +248,7 @@ namespace Unilacrum.AssetBundle
             Field("bool", "autoLocomotion", 1, Align);
             Text("unityVersion");
             Text("sdkVersion");
-            ListField("networkIDs", () => Field("NetworkIDPair", "data", -1, Variable, () =>
-            {
-                Pointer("$GameObject", "gameObject");
-                Field("int", "ID", 4);
-                ListField("SerializedTypeNames", () => Text("data"), 0);
-            }), 0);
+            ComponentLayout.NetworkIds.Describe(this);
             void Layers(string name) => ListField(name, () =>
                 Field("CustomAnimLayer", "data", 30, Variable, () =>
                 {
@@ -252,6 +260,8 @@ namespace Unilacrum.AssetBundle
                 }), 0);
             Layers("baseAnimationLayers");
             Layers("specialAnimationLayers");
+            if (colliders)
+                foreach (var field in ComponentLayout.DescriptorColliders()) field.Describe(this);
         }
 
         public void Write(BinaryWriter writer)

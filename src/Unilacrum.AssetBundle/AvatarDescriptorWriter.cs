@@ -96,7 +96,10 @@ namespace Unilacrum.AssetBundle
             Align(body, 4);
             Text(body, ""); // unityVersion
             Text(body, ""); // sdkVersion
-            body.Write(0); // networkIDs
+            long Link(SnapshotField field) => plan.Components.Resolve(plan, field);
+            var network = Find("networkIDs", "NetworkIDPair");
+            if (network == null) body.Write(0);
+            else ComponentLayout.NetworkIds.Encode(body, network, Link);
             // A Humanoid needs the SDK's default locomotion and tracking layers
             // even when no custom controller or mask is supplied.
             void Defaults(params int[] types)
@@ -121,6 +124,10 @@ namespace Unilacrum.AssetBundle
                 body.Write(0);
                 body.Write(0);
             }
+            if (Find("collider_head", "ColliderConfig") != null)
+                foreach (var field in ComponentLayout.DescriptorColliders())
+                    field.Encode(body, Find(field.Name, field.Type) ??
+                        throw new InvalidDataException($"Missing {field.Name}."), Link);
         }
     }
 }

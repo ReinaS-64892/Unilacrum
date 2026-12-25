@@ -60,6 +60,7 @@ namespace Unilacrum.AssetBundle
         public string UnityVersion => Version;
         public BundleTarget Target { get; }
         public long BundleId => 1;
+        internal ComponentPlan Components { get; }
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
         public IReadOnlyDictionary<string, long> Meshes { get; }
         public IReadOnlyDictionary<string, long> Textures { get; }
@@ -162,6 +163,7 @@ namespace Unilacrum.AssetBundle
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);
             Materials = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(materials);
+            Components = new ComponentPlan(ordered, this, allowAvatarRoot, ref next);
         }
     }
 }

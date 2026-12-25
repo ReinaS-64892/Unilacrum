@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
+using static Unilacrum.AssetBundle.TypeTree;
+
+namespace Unilacrum.AssetBundle
+{
+    // Closed set of native classes and SDK behaviours. Snapshot keys identify
+    // instances, not scripts. All instances of one class share a type tree.
+    internal sealed partial class ComponentLayout
+    {
+        internal readonly int ClassId;
+        internal readonly ushort Version;
+        internal readonly AvatarProfile.Script Identity;
+        internal readonly Field[] Fields;
+        internal bool Managed => ClassId == 114;
+
+        ComponentLayout(string assembly, string ns, string name, Field[] fields, int classId = 114, ushort version = 1)
+        {
+            ClassId = classId;
+            Version = version;
+            Identity = new AvatarProfile.Script(assembly + ".dll", ns, name);
+            Fields = fields;
+        }
+
+        static Field Float(string name) => new("float", name, 4);
+        static Field Int(string name) => new("int", name, 4);
+        static Field EnumValue(string name) => new("int", name, 4, source: "Enum");
+        static Field Bool(string name, int flags = Align) => new("bool", name, 1, flags);
+        static Field String(string name) => new("string", name, -1);
+        static Field Link(string name, string target) => new($"PPtr<{target}>", name, 12);
+        static Field List(string name, Field item, string source = "vector") =>
+            new("vector", name, -1, Variable, element: item, source: source);
+        static Field Coordinates(string name, string type, string axes) => new(type, name, axes.Length * 4, 0x200000,
+            members: axes.Select(a => new Field("float", a.ToString(), 4, 0x200000)).ToArray());
+        static Field V3(string name) => Coordinates(name, "Vector3f", "xyz");
+        static Field Rotation(string name) => Coordinates(name, "Quaternionf", "xyzw");
+        static Field Group(string name, string type, params Field[] fields) => Group(name, type, 1, fields);
+        static Field Group(string name, string type, ushort version, params Field[] fields)
+        {
+            int size = fields.Any(f => f.Size < 0) ? -1 : fields.Sum(f => f.Size);
+            int flags = size < 0 || fields.Any(f => (f.Flags & (Align | Variable)) != 0) ? Variable : 0;
+            return new Field(type, name, size, flags, version, fields);
+        }
+
+        static Field Curve(string name) => Group(name, "AnimationCurve", 2,
+            List("m_Curve", Group("data", "Keyframe", 3,
+                Float("time"), Float("value"), Float("inSlope"), Float("outSlope"), Int("tangentMode"),
+                Int("weightedMode"), Float("inWeight"), Float("outWeight"))),
+            Int("m_PreInfinity"), Int("m_PostInfinity"), Int("m_RotationOrder"));
+
+        static readonly Dictionary<string, ComponentLayout> Layouts = Supported().ToDictionary(c => c.Identity.Name);
+
+        static IEnumerable<ComponentLayout> Supported()
+        {
+            ComponentLayout Dynamics(string family, string name, Field[] fields)
+            {
+                string assembly = "VRC.SDK3.Dynamics." + family;
+                return new ComponentLayout(assembly, assembly + ".Components", name, fields);
+            }
+            yield return Dynamics("PhysBone", "VRCPhysBone", PhysBone());
+            yield return Dynamics("PhysBone", "VRCPhysBoneCollider", PhysBoneCollider());
+            yield return Dynamics("Contact", "VRCContactSender", Contact(false));
+            yield return Dynamics("Contact", "VRCContactReceiver", Contact(true));
+            foreach (var kind in new[] { "Position", "Rotation", "Scale", "Aim", "LookAt", "Parent" })
+                yield return Dynamics("Constraint", "VRC" + kind + "Constraint", VrcConstraint(kind));
+            yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCHeadChop", new[] {
+                List("targetBones", Group("data", "HeadChopBone", Link("transform", "$Transform"),
+                    Float("scaleFactor"), EnumValue("applyCondition")), "HeadChopBone"),
+                Float("globalScaleFactor")
+            });
+        }
+
+        internal static ComponentLayout? Native(int classId) =>
+            Layouts.Values.FirstOrDefault(layout => !layout.Managed && layout.ClassId == classId);
+
+        internal static ComponentLayout For(ObjectSnapshot snapshot)
+        {
+            if (!Layouts.TryGetValue(snapshot.TypeName, out var layout) ||
+                snapshot.AssemblyName != layout.Identity.Assembly || snapshot.TypeNamespace != layout.Identity.Namespace)
+                throw new InvalidDataException($"Unsupported component identity for {snapshot.Key}.");
+            return layout;
+        }
+
+        internal void Encode(BinaryWriter body, ObjectSnapshot snapshot, Func<SnapshotField, long> resolve)
+        {
+            try
+            {
+                if (snapshot.Fields.Count != Fields.Length + (Managed ? 1 : 0))
+                    throw new InvalidDataException($"Unexpected field count in {snapshot.Key} ({Identity.Name}).");
+                foreach (var field in Fields) field.Encode(body, snapshot[field.Name], resolve);
+            }
+            catch (Exception e) when (e is InvalidOperationException or OverflowException)
+            {
+                throw new InvalidDataException($"Invalid or missing field in {snapshot.Key} ({Identity.Name}).", e);
+            }
+        }
+    }
+}

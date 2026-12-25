@@ -52,16 +52,19 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("Static flags are unsupported.");
             var preload = plan.Nodes.Values.SelectMany(n => new[] { n.GameObject, n.Transform, n.MeshFilter, n.MeshRenderer, n.MeshCollider,
                 n.Camera, n.Light, n.SkinnedMeshRenderer, n.Mesh, n.FilterMesh })
+                .Concat(plan.Components.All.Select(c => c.Path))
                 .Distinct().Concat(plan.Materials.Values).Concat(plan.Textures.Values).Where(id => id != 0).OrderBy(id => id).ToArray();
             var ids = plan.Nodes[root.Id];
             long first = preload.Max() + 1;
-            var scripts = avatar?.Scripts ?? Array.Empty<AvatarProfile.Script>();
-            int scriptCount = scripts.Length;
-            long behaviours = first + scriptCount;
+            var rootScripts = avatar?.Scripts ?? Array.Empty<AvatarProfile.Script>();
+            int scriptCount = rootScripts.Length;
+            var layouts = plan.Components.Scripts;
+            var scripts = rootScripts.Concat(layouts.Select(l => l.Identity)).ToArray();
+            long behaviours = first + scripts.Length;
             long animator = behaviours + scriptCount;
             long rigId = rig == null ? 0 : animator + 1;
             if (avatar != null)
-                preload = preload.Concat(Enumerable.Range(0, 2 * scriptCount + (rig == null ? 1 : 2))
+                preload = preload.Concat(Enumerable.Range(0, scripts.Length + scriptCount + (rig == null ? 1 : 2))
                     .Select(offset => first + offset)).ToArray();
             long shaderId = shader == null ? 0 : preload.Max() + 1;
             if (shader != null) preload = preload.Append(shaderId).ToArray();
@@ -82,6 +85,18 @@ namespace Unilacrum.AssetBundle
 
             // The class table stores only classes used by this prefab, in first-use order.
             var classes = new List<(int Id, short Script)>();
+            bool descriptorColliders = root.Snapshots.TryGetValue("AvatarDescriptor", out var descriptor) &&
+                descriptor.Fields.Any(f => f.Name == "collider_head");
+            var trees = new Dictionary<(int, short), TypeTree>();
+            TypeTree Tree(int id, short script)
+            {
+                if (!trees.TryGetValue((id, script), out var tree))
+                {
+                    var layout = id == 114 && script >= scriptCount ? layouts[script - scriptCount] : null;
+                    trees.Add((id, script), tree = TypeTree.Create(id, script, layout, descriptorColliders));
+                }
+                return tree;
+            }
             void Record(long path, int classId, Action encode, short script = -1)
             {
                 Align(body, 16);
@@ -120,11 +135,12 @@ namespace Unilacrum.AssetBundle
                     {
                         Text(body, script.Name);
                         body.Write(0);
-                        body.Write(TypeTree.Create(114, index).StructureHash);
+                        body.Write(Tree(114, index).StructureHash);
                         Text(body, script.Name);
                         Text(body, script.Namespace);
                         Text(body, script.AssemblyName);
                     });
+                    if (index >= scriptCount) return;
                     Record(behaviours + index, 114, () =>
                     {
                         Reference(body, ids.GameObject);
@@ -157,13 +173,30 @@ namespace Unilacrum.AssetBundle
                     body.Write(false); // Write defaults on disable
                 });
             }
+            foreach (var component in plan.Components.All)
+            {
+                var layout = component.Layout;
+                short index = layout.Managed ? checked((short)(scriptCount + Array.IndexOf(layouts, layout))) : (short)-1;
+                Record(component.Path, layout.ClassId, () =>
+                {
+                    Reference(body, component.Owner);
+                    if (layout.Managed)
+                    {
+                        body.Write(component.Enabled ? 1 : 0);
+                        Reference(body, first + index);
+                        Text(body, "");
+                    }
+                    layout.Encode(body, component.Snapshot, field => plan.Components.Resolve(plan, field));
+                }, index);
+            }
             var meshes = scene.Meshes;
             foreach (var node in nodes)
             {
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    int count = item.Mesh == 0 ? 1 : 2;
+                    var attached = plan.Components.ByOwner[item.GameObject];
+                    int count = (item.Mesh == 0 ? 1 : 2) + attached.Count();
                     if (item.MeshFilter != 0) count++;
                     if (item.MeshCollider != 0) count++;
                     bool attach = avatar != null && item == ids;
@@ -183,6 +216,7 @@ namespace Unilacrum.AssetBundle
                         Reference(body, behaviours);
                         if (scriptCount == 3) Reference(body, behaviours + 2);
                     }
+                    foreach (var component in attached) Reference(body, component.Path);
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
@@ -254,7 +288,7 @@ namespace Unilacrum.AssetBundle
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data, first, scripts,
+            var file = SerializedFile(plan, classes, records, data, first, scripts, Tree,
                 shader == null && !compiled && plan.Materials.Count != 0);
             UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
         }
@@ -269,7 +303,8 @@ namespace Unilacrum.AssetBundle
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
-            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts, bool builtins)
+            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts,
+            Func<int, short, TypeTree> treeFor, bool builtins)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -285,7 +320,7 @@ namespace Unilacrum.AssetBundle
                 writer.Write(false);
                 writer.Write(script);
                 if (classId == 114) writer.Write(scripts[script].Identifier);
-                var tree = TypeTree.Create(classId, script);
+                var tree = treeFor(classId, script);
                 writer.Write(tree.StructureHash);
                 tree.Write(writer);
             }
