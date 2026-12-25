@@ -90,7 +90,7 @@ public static class AvatarDynamicsCapture
             owners[nodes[c.transform]].AddSnapshot(SerializedObjectCapture.Capture(c, ids[c], Include, Reference));
         }
         foreach (var group in components.GroupBy(c => c.GetType().Name))
-            Debug.Log($"ULAC_COMPONENT {group.Key} count={group.Count()}");
-        if (external.Count > 0) Debug.Log($"ULAC_CONSTRAINT_TRANSFORMS count={external.Count}");
+            AvatarCapture.Detail($"ULAC_COMPONENT {group.Key} count={group.Count()}");
+        if (external.Count > 0) AvatarCapture.Detail($"ULAC_CONSTRAINT_TRANSFORMS count={external.Count}");
     }
 }

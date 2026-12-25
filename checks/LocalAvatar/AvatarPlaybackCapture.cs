@@ -52,7 +52,7 @@ public sealed partial class AvatarPlaybackCapture
             capture.Ref("controller", "RuntimeAnimatorController", animator.runtimeAnimatorController)
         })));
         foreach (var group in capture.assets.Keys.GroupBy(k => k.GetType().Name))
-            Debug.Log($"ULAC_ANIM {group.Key} count={group.Count()}");
+            AvatarCapture.Detail($"ULAC_ANIM {group.Key} count={group.Count()}");
         return capture.Key;
     }
 

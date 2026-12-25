@@ -171,7 +171,7 @@ public sealed class LocalShaderCapture
             List("passes", "Pass", captured)
         }));
         shaders.Add(shader, key);
-        Debug.Log($"ULAC_SHADER key={key} passes={captured.Count} properties={shader.GetPropertyCount()}");
+        AvatarCapture.Detail($"ULAC_SHADER key={key} passes={captured.Count} properties={shader.GetPropertyCount()}");
         return key;
     }
 

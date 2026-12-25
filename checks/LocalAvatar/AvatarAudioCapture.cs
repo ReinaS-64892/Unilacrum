@@ -55,7 +55,7 @@ public sealed class AvatarAudioCapture
                 F.Scalar("name", "string", clip.name), F.Scalar("channels", "int", clip.channels),
                 F.Scalar("frequency", "int", clip.frequency), F.Scalar("pcm16", "bytes", pcm)
             }));
-            Debug.Log($"ULAC_AUDIO frames={clip.samples} rate={clip.frequency} channels={clip.channels}");
+            AvatarCapture.Detail($"ULAC_AUDIO frames={clip.samples} rate={clip.frequency} channels={clip.channels}");
         }
     }
 }

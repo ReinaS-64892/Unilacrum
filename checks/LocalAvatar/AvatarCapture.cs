@@ -16,6 +16,13 @@ public sealed class AvatarCapture
     SceneDocument captured;
     AvatarAudioCapture audio;
 
+    // The batch fixtures use detailed counts. In an interactive Editor a
+    // single build can otherwise add hundreds of Console entries.
+    internal static void Detail(string text)
+    {
+        if (Application.isBatchMode) Debug.Log(text);
+    }
+
     // Limit embedded RGBA32 storage while preserving the UV transform.
     static void ReadTexture(SceneDocument doc, string id, Texture2D source)
     {
@@ -71,7 +78,7 @@ public sealed class AvatarCapture
         if (!avatar || !manager) throw new InvalidDataException("Missing SDK components on the avatar root.");
         if (!animator || !animator.avatar || !animator.avatar.isValid)
             throw new InvalidDataException("Missing or invalid built Avatar.");
-        Debug.Log($"ULAC_RIG valid={animator.avatar.isValid} human={animator.avatar.isHuman}");
+        Detail($"ULAC_RIG valid={animator.avatar.isValid} human={animator.avatar.isHuman}");
         var map = transforms.Select((t, i) => (t, id: "n" + i)).ToDictionary(x => x.t, x => x.id);
         var objects = map.ToDictionary(k => k.Value, k => k.Key.gameObject);
         var doc = UnityScene.Import(new[] { root }, LossPolicy.AllowLoss, objects).Document;
@@ -123,7 +130,7 @@ public sealed class AvatarCapture
                 name is not ("m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
                     "m_PrefabAsset" or "m_ImageContentsHash")));
             images.Add(target, key);
-            Debug.Log($"ULAC_RENDER_TARGET {target.width}x{target.height} samples={target.antiAliasing}");
+            Detail($"ULAC_RENDER_TARGET {target.width}x{target.height} samples={target.antiAliasing}");
             return key;
         }
         string MaterialId(Material m, bool particle = false)
@@ -157,7 +164,7 @@ public sealed class AvatarCapture
             var mesh = skin ? skin.sharedMesh :
                 t.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
             if (!mesh || mesh.vertexCount == 0) continue;
-            Debug.Log($"ULAC_MESH id={n.Id} vertices={mesh.vertexCount} shapes={mesh.blendShapeCount} slots={mesh.subMeshCount}");
+            Detail($"ULAC_MESH id={n.Id} vertices={mesh.vertexCount} shapes={mesh.blendShapeCount} slots={mesh.subMeshCount}");
             n.MeshId = MeshId(mesh);
             n.RendererEnabled = r.enabled;
             var materialsForRenderer = r.sharedMaterials.Select(m => MaterialId(m)).ToArray();
@@ -166,7 +173,7 @@ public sealed class AvatarCapture
                 n.SetMaterials(materialsForRenderer);
             else
             {
-                Debug.Log($"ULAC_SLOTS id={n.Id} submeshes={slots} materials={materialsForRenderer.Length}");
+                Detail($"ULAC_SLOTS id={n.Id} submeshes={slots} materials={materialsForRenderer.Length}");
                 n.AddSnapshot(SerializedObjectCapture.Capture(r, "Renderer.materials",
                     name => name == "m_Materials", obj => materials[(Material)obj]));
                 string fallback = materialsForRenderer.LastOrDefault() ?? MaterialId(null);
