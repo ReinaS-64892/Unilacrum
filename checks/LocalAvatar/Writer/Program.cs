@@ -71,6 +71,21 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     foreach (var group in components.OrderBy(g => g.Key, StringComparer.Ordinal))
         Console.WriteLine($"{group.Key}={group.Count()}");
     var assets = root.Snapshots.Values;
+    if (captured)
+    {
+        var anchors = assets.Where(a => a.Key.StartsWith("AvatarConstraintSource.", StringComparison.Ordinal))
+            .Select(a => a.Key).ToHashSet(StringComparer.Ordinal);
+        int fixedSources = components.Where(g => g.Key == "ParentConstraint").SelectMany(g => g)
+            .SelectMany(c => c["m_Sources"].Children)
+            .Count(s => anchors.Contains(s["sourceTransform"].GetValue<string>()));
+        int shadows = assets.Where(a => a.Key.StartsWith("AvatarShader.", StringComparison.Ordinal))
+            .SelectMany(a => a["passes"].Children)
+            .Count(pass => pass["m_State"]["m_Tags"]["tags"].Children.Any(t =>
+                t["first"].GetValue<string>().Equals("LightMode", StringComparison.OrdinalIgnoreCase) &&
+                t["second"].GetValue<string>().Equals("ShadowCaster", StringComparison.OrdinalIgnoreCase)));
+        Console.WriteLine($"ExternalTransforms={anchors.Count} ExternalParentSources={fixedSources} " +
+            $"RenderTextures={assets.Count(a => a.TypeName == "RenderTexture")} ShadowCasters={shadows}");
+    }
     var layers = assets.Where(a => a.TypeName == "AnimatorController")
         .SelectMany(a => a["layers"].Children).ToArray();
     var clips = assets.Where(a => a.TypeName == "AnimationClip").ToArray();
