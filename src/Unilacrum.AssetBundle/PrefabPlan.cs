@@ -92,8 +92,6 @@ namespace Unilacrum.AssetBundle
                         throw new NotSupportedException($"Supply pixels for '{binding.Id}' using SceneDocument.AddTexture.");
                 }
             }
-            if (ordered.Any(n => n.LookAt != null || n.Constraints.Count != 0))
-                throw new NotSupportedException("Constraint export requires UnityScene.Export.");
             if (ordered.Any(n => n.LegacyPlayer != null))
                 throw new NotSupportedException("Legacy animation export requires UnityScene.Export.");
             if (ordered.Any(n => n.Lods.Count != 0))

@@ -55,6 +55,13 @@ namespace Unilacrum.AssetBundle
 
         static IEnumerable<ComponentLayout> Supported()
         {
+            yield return NativeConstraint("Position", 1818360608);
+            yield return NativeConstraint("Rotation", 1818360609);
+            yield return NativeConstraint("Scale", 1818360610);
+            yield return NativeConstraint("Parent", 1773428102);
+            yield return NativeConstraint("Aim", 895512359);
+            yield return NativeConstraint("LookAt", 1183024399);
+
             const string particles = "UnityEngine.ParticleSystemModule";
             yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystem", Particles(), 198, 8);
             yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystemRenderer", ParticleRenderer(), 199, 6);

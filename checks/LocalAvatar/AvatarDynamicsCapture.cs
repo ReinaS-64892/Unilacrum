@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Animations;
 using Unilacrum;
 using Unilacrum.Editor;
 using VRC.SDK3.Avatars.Components;
@@ -16,7 +17,8 @@ public static class AvatarDynamicsCapture
     static bool Supported(Component c) => c is
         VRCPhysBone or VRCPhysBoneCollider or VRCContactSender or VRCContactReceiver or VRCHeadChop or
         VRCPositionConstraint or VRCRotationConstraint or VRCScaleConstraint or VRCParentConstraint or
-        VRCAimConstraint or VRCLookAtConstraint or ParticleSystem or ParticleSystemRenderer;
+        VRCAimConstraint or VRCLookAtConstraint or ParticleSystem or ParticleSystemRenderer or
+        PositionConstraint or RotationConstraint or ScaleConstraint or ParentConstraint or AimConstraint or LookAtConstraint;
 
     static bool Include(string name) =>
         name is not ("m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
@@ -24,7 +26,7 @@ public static class AvatarDynamicsCapture
             "m_EditorClassIdentifier" or "showGizmos" or "boneOpacity" or "limitOpacity" or
             "m_ScaleInLightmap" or "m_ReceiveGI" or "m_PreserveUVs" or "m_IgnoreNormalsForChartDetection" or
             "m_ImportantGI" or "m_StitchLightmapSeams" or "m_SelectedEditorRenderState" or "m_MinimumChartSize" or
-            "m_AutoUVMaxDistance" or "m_AutoUVMaxAngle" or "m_LightmapParameters") &&
+            "m_AutoUVMaxDistance" or "m_AutoUVMaxAngle" or "m_LightmapParameters" or "m_IsLocked") &&
         !name.StartsWith("foldout_", StringComparison.Ordinal);
 
     public static void Capture(SceneDocument doc, GameObject root, IReadOnlyDictionary<Transform, string> nodes,

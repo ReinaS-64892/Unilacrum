@@ -27,7 +27,8 @@ namespace Unilacrum.AssetBundle
         }
 
         readonly Dictionary<string, Instance> instances = new();
-        internal IEnumerable<Instance> All => instances.Values;
+        readonly List<Instance> all = new();
+        internal IReadOnlyList<Instance> All => all;
         internal readonly ILookup<long, Instance> ByOwner;
         internal readonly ComponentLayout[] Scripts;
 
@@ -35,14 +36,22 @@ namespace Unilacrum.AssetBundle
             bool avatar, ref long next)
         {
             foreach (var node in nodes)
+            {
+                long owner = paths[node.Id].GameObject;
+                foreach (var constraint in node.Constraints)
+                    all.Add(new Instance(ComponentLayout.ConstraintSnapshot(constraint, null, all.Count), owner, next++));
+                if (node.LookAt is { } lookAt)
+                    all.Add(new Instance(ComponentLayout.ConstraintSnapshot(null, lookAt, all.Count), owner, next++));
                 foreach (var snapshot in node.Snapshots.Values)
                 {
                     if (!snapshot.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)) continue;
                     if (!avatar) throw new NotSupportedException("Avatar components require an avatar profile.");
-                    var instance = new Instance(snapshot, paths[node.Id].GameObject, next++);
+                    var instance = new Instance(snapshot, owner, next++);
                     if (paths.ContainsKey(snapshot.Key) || !instances.TryAdd(snapshot.Key, instance))
                         throw new InvalidDataException($"Ambiguous component key {snapshot.Key}.");
+                    all.Add(instance);
                 }
+            }
             ByOwner = All.ToLookup(i => i.Owner);
             foreach (var group in ByOwner)
             {

@@ -4,6 +4,7 @@ using System.IO;
 using BundleCompatibility;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Animations;
 using Unilacrum.Editor;
 
 interface IFixtureBuilder
@@ -43,7 +44,10 @@ public static class BundleSmoke
         try
         {
             foreach (string mode in new[] { "none", "lz4" })
+            {
                 VerifyStaticShape(Path.Combine(work, "Bundles", "StaticShape", "unilacrum-" + mode, "staticshape"));
+                VerifyConstraints(Path.Combine(work, "Bundles", "Constraints", "unilacrum-" + mode, "constraints"));
+            }
             foreach (var fixture in new[] { "Root", "Pivot", "Hierarchy", "Room" })
                 Verify(work, fixture, report);
             if (File.Exists(Path.Combine(work, "input.ulac")))
@@ -72,6 +76,54 @@ public static class BundleSmoke
         }
         if (!report.passed) throw new InvalidDataException("See compatibility.json for differences.");
         Debug.Log("UNILACRUM_BUNDLE_OK " + Application.unityVersion);
+    }
+
+    static void VerifyConstraints(string path)
+    {
+        var bundle = AssetBundle.LoadFromFile(path);
+        if (!bundle) throw new InvalidDataException("Cannot load the constraint fixture.");
+        try
+        {
+            var prefab = bundle.LoadAsset<GameObject>("Assets/Constraints.prefab");
+            // The lock is editor-only. Instantiation updates the rest position
+            // even for a reference bundle built in the Editor.
+            if (prefab.GetComponentInChildren<PositionConstraint>().translationAtRest != Vector3.right)
+                throw new InvalidDataException("Incorrect rest position on the constraint prefab.");
+            var instance = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var first = instance.transform.Find("First");
+                var second = instance.transform.Find("Second");
+                T Check<T>() where T : Behaviour, IConstraint
+                {
+                    var c = instance.GetComponentInChildren<T>();
+                    if (!c || !c.enabled || !c.constraintActive || c.weight != .625f ||
+                        c.sourceCount != 2 || c.GetSource(0).sourceTransform != first || c.GetSource(0).weight != .25f ||
+                        c.GetSource(1).sourceTransform != second || c.GetSource(1).weight != .75f)
+                        throw new InvalidDataException($"Incorrect {typeof(T).Name} state or sources.");
+                    return c;
+                }
+                var position = Check<PositionConstraint>();
+                var rotation = Check<RotationConstraint>();
+                var scale = Check<ScaleConstraint>();
+                var parent = Check<ParentConstraint>();
+                var aim = Check<AimConstraint>();
+                var look = instance.GetComponentInChildren<LookAtConstraint>();
+                const Axis axes = Axis.X | Axis.Z;
+                if (position.translationAxis != axes || position.translationAtRest != Vector3.zero ||
+                    position.translationOffset != Vector3.up || rotation.rotationAxis != axes ||
+                    rotation.rotationOffset != Vector3.up || scale.scalingAxis != axes || scale.scaleOffset != Vector3.up ||
+                    parent.rotationAxis != Axis.Y || parent.GetTranslationOffset(0) != Vector3.right ||
+                    parent.GetRotationOffset(1) != Vector3.forward || aim.worldUpObject != second ||
+                    aim.worldUpType != AimConstraint.WorldUpType.ObjectRotationUp || aim.worldUpVector != Vector3.right ||
+                    !look || look.GetSource(0).sourceTransform != first || look.roll != 17 ||
+                    !look.useUpObject || look.worldUpObject != second)
+                    throw new InvalidDataException("Incorrect axes, offsets or world-up references.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(instance); }
+            Debug.Log("CONSTRAINTS_BUNDLE_OK");
+        }
+        finally { bundle.Unload(true); }
     }
 
     // This synthetic mesh keeps its morph data on a MeshFilter, as in Legacy mode 0.

@@ -47,7 +47,25 @@ morph.MeshId = face.MeshId;
 morph.MaterialId = face.MaterialId;
 morph.SetDeformation([], [], face.Deformation!.Frames);
 face.MeshCollider = dual.MeshCollider = morph.MeshCollider = true;
-var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream), staticShape };
+var constraints = new SceneDocument();
+var driven = constraints.CreateGameObject("Constraints");
+var sourceA = driven.CreateChild("First");
+var sourceB = driven.CreateChild("Second");
+sourceA.LocalPosition = Vector3.UnitX;
+sourceB.LocalPosition = Vector3.UnitY;
+var sources = new[] { (sourceA.Id, .25f), (sourceB.Id, .75f) };
+foreach (var kind in Enum.GetValues<ConstraintKind>())
+{
+    var node = driven.CreateChild(kind.ToString());
+    node.SetConstraints([new SceneConstraint(kind, ConstraintAxes.X | ConstraintAxes.Z, true, .625f,
+        Vector3.UnitX, kind == ConstraintKind.Parent ? Vector3.Zero : Vector3.UnitY, sources,
+        kind == ConstraintKind.Parent ? new ParentSettings(ConstraintAxes.Y, Vector3.UnitZ,
+            [(Vector3.UnitX, Vector3.Zero), (Vector3.UnitY, Vector3.UnitZ)]) : null,
+        kind == ConstraintKind.Aim ? new AimSettings(Vector3.UnitZ, Vector3.UnitY, Vector3.UnitX,
+            ConstraintWorldUp.ObjectRotationUp, sourceB.Id) : null)]);
+}
+driven.CreateChild("Look").LookAt = new SceneLookAt(sourceA.Id, sourceB.Id, 17);
+var scenes = new List<SceneDocument> { minimal, moved, hierarchy, ScenePackage.Read(stream), staticShape, constraints };
 if (File.Exists(Path.Combine(work, "input.ulac")))
 {
     using var model = File.OpenRead(Path.Combine(work, "input.ulac"));
@@ -133,6 +151,7 @@ foreach (var scene in scenes)
             PrefabBundleWriter.Write(bundle, source, key, target, mode);
         }
     }
+    if (scene == constraints) continue; // Checked on an instantiated prefab in BundleSmoke.
     // These fixtures use the FBX itself as the reference for pose and mesh observations.
     if (scene.Textures.Count != 0 || scene.Materials.Values.Any(m => m.IsTransparent || m.EmissionColor != null || m.Smoothness.HasValue) || scene.Nodes.Any(n => n.Deformation != null || n.Camera != null || n.Light != null)) continue;
     var snapshot = Expected(scene);
