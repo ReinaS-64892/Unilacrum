@@ -20,6 +20,9 @@ public class PackageTests
         Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Read(bytes, 0));
         var copy = ScenePackage.Read(bytes, ScenePackage.LargeSceneLimit);
         Assert.Equal(ScenePackage.DefaultSceneLimit, copy.Nodes.Single().Name.Length);
+        bytes.Position = 0;
+        Assert.Single(ScenePackage.Read(bytes, ScenePackage.AvatarSceneLimit).Nodes);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Read(bytes, ScenePackage.AvatarSceneLimit + 1));
     }
 
     [Theory]

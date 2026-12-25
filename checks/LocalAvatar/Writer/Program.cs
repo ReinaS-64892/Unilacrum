@@ -26,7 +26,7 @@ catch (Exception e) when (e is InvalidDataException or IOException or ArgumentEx
 static void WriteAvatar(string input, string metadata, string destination, bool captured)
 {
     using var file = File.OpenRead(input);
-    var scene = ScenePackage.Read(file, ScenePackage.LargeSceneLimit);
+    var scene = ScenePackage.Read(file, ScenePackage.AvatarSceneLimit);
     var root = scene.Roots.Single();
     bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
     if (!captured && (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||

@@ -129,7 +129,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             if (captured == null) throw new InvalidDataException("Build callback missing.");
             await audio.Save(captured.Roots.Single());
             using (var file = File.Open("pending.ulac", FileMode.CreateNew))
-                ScenePackage.Write(file, captured, ScenePackage.LargeSceneLimit);
+                ScenePackage.Write(file, captured, ScenePackage.AvatarSceneLimit);
             File.Move("pending.ulac", "built.ulac");
             Debug.Log("ULAC_CAPTURE_OK");
             EditorApplication.Exit(0);

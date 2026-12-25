@@ -10,10 +10,11 @@ namespace Unilacrum
         private const int ManifestLimit = 64 * 1024;
         public const int DefaultSceneLimit = 16 * 1024 * 1024;
         public const int LargeSceneLimit = 128 * 1024 * 1024;
+        public const int AvatarSceneLimit = 256 * 1024 * 1024;
 
         private static void ValidateLimit(int sceneLimit)
         {
-            if (sceneLimit <= 0 || sceneLimit > LargeSceneLimit)
+            if (sceneLimit <= 0 || sceneLimit > AvatarSceneLimit)
                 throw new ArgumentOutOfRangeException(nameof(sceneLimit));
         }
 
