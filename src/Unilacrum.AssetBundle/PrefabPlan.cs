@@ -62,6 +62,7 @@ namespace Unilacrum.AssetBundle
         public long BundleId => 1;
         internal long NextPath { get; }
         internal ComponentPlan Components { get; }
+        internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
         public IReadOnlyDictionary<string, NodeReferences> Nodes { get; }
         public IReadOnlyDictionary<string, long> Meshes { get; }
         public IReadOnlyDictionary<string, long> Textures { get; }
@@ -174,6 +175,12 @@ namespace Unilacrum.AssetBundle
             }
             foreach (string id in materials.Keys)
                 foreach (var binding in resources[id].Textures) Resource(textures, binding.Id);
+            var audio = new Dictionary<string, AudioAsset>();
+            if (avatar != null)
+                foreach (var snapshot in avatar.Snapshots.Values)
+                    if (snapshot.Key.StartsWith("AvatarAudio.", StringComparison.Ordinal))
+                        audio.Add(snapshot.Key, new AudioAsset(snapshot, next++));
+            Audio = audio;
             NextPath = next;
             Textures = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(textures);
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);

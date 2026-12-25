@@ -280,13 +280,19 @@ namespace Unilacrum.AssetBundle
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
+            var archiveId = Guid.NewGuid();
+            using var resources = new MemoryStream();
+            using var audio = new BinaryWriter(resources, Encoding.UTF8, true);
+            foreach (var clip in plan.Audio.Values)
+                Record(clip.Path, 83, () => clip.Write(body, audio, archiveId));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             if (records.Count != preloadCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
                 throw new InvalidDataException("Prefab records do not match the planned preload range.");
             Align(body, 16);
             var file = SerializedFile(plan, classes, records, data, first, scripts, Tree,
                 shader == null && !compiled && plan.Materials.Count != 0);
-            UnityFsWriter.Write(output, Guid.NewGuid(), file, compression);
+            UnityFsWriter.Write(output, archiveId, file, compression,
+                resources.GetBuffer().AsSpan(0, checked((int)resources.Length)));
         }
 
         private readonly struct RecordInfo

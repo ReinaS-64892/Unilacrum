@@ -62,6 +62,9 @@ namespace Unilacrum.AssetBundle
             yield return NativeConstraint("Aim", 895512359);
             yield return NativeConstraint("LookAt", 1183024399);
 
+            yield return new ComponentLayout("UnityEngine.AudioModule", "UnityEngine", "AudioSource", AudioSource(), 82, 4);
+            yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCSpatialAudioSource", SpatialAudio());
+
             const string particles = "UnityEngine.ParticleSystemModule";
             yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystem", Particles(), 198, 8);
             yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystemRenderer", ParticleRenderer(), 199, 6);

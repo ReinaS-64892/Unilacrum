@@ -95,6 +95,10 @@ namespace Unilacrum.AssetBundle
             if (field.TypeName == "PPtr<Material>") plan.Materials.TryGetValue(id, out path);
             else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);
             else if (field.TypeName == "PPtr<Texture2D>") plan.Textures.TryGetValue(id, out path);
+            else if (field.TypeName is "PPtr<AudioClip>" or "PPtr<AudioResource>")
+            {
+                if (plan.Audio.TryGetValue(id, out var audio)) path = audio.Path;
+            }
             else if (instances.TryGetValue(id, out var instance))
             {
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
