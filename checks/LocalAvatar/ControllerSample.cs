@@ -57,6 +57,11 @@ public static class ControllerSample
         var points = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.left, Vector2.down,
             Vector2.one, new Vector2(2, 0) };
         var clips = points.Select((p, i) => Sample(i, p)).ToArray();
+        var settings = AnimationUtility.GetAnimationClipSettings(clips[1]);
+        settings.hasAdditiveReferencePose = true;
+        settings.additiveReferencePoseClip = clips[2];
+        settings.additiveReferencePoseTime = .25f;
+        AnimationUtility.SetAnimationClipSettings(clips[1], settings);
         BlendTree Tree(BlendTreeType type, int count)
         {
             var tree = new BlendTree { name = type.ToString(), blendParameter = "X", blendParameterY = "Y",

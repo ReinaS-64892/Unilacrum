@@ -113,6 +113,7 @@ namespace Unilacrum.AssetBundle
             internal readonly string Script;
             internal readonly int Class, Attribute, Custom;
             internal readonly Key[][] Curves;
+            internal readonly float?[] ReferenceValues;
             internal readonly bool Discrete;
             internal bool Constant => !Discrete && Curves.All(c => c.All(k => k.Value == c[0].Value &&
                 (k.In == 0 || float.IsInfinity(k.In)) && (k.Out == 0 || float.IsInfinity(k.Out))));
@@ -131,6 +132,7 @@ namespace Unilacrum.AssetBundle
                     1 or 3 or 4 => 3, 2 => 4, _ => throw new InvalidDataException("Unknown transform binding.")
                 };
                 Curves = new Key[size][];
+                ReferenceValues = new float?[size];
             }
 
             internal Binding(Field curve, IReadOnlyDictionary<string, long> materials, List<long> pointers)
@@ -166,6 +168,8 @@ namespace Unilacrum.AssetBundle
                     if ((uint)axis >= Curves.Length || Curves[axis] != null)
                         throw new InvalidDataException("Invalid or repeated animation channel.");
                     Curves[axis] = Keys(item["keys"]);
+                    var reference = item.Children.SingleOrDefault(f => f.Name == "reference");
+                    if (reference != null) ReferenceValues[axis] = F(reference);
                 }
                 if (Curves.Any(c => c == null)) throw new InvalidDataException("Incomplete transform binding.");
             }
@@ -267,7 +271,13 @@ namespace Unilacrum.AssetBundle
             foreach (int index in muscles) w.Write(index);
             w.Write(channels.Length);
             foreach (var keys in channels) { w.Write(keys[0].Value); w.Write(keys[^1].Value); }
-            w.Write(0); // no additive reference pose
+            var pose = bindings.Where(b => !b.Discrete).SelectMany(b => b.ReferenceValues).ToArray();
+            if (pose.Any(v => v.HasValue))
+            {
+                w.Write(pose.Length);
+                foreach (var value in pose) w.Write(value ?? throw new InvalidDataException("Incomplete additive pose."));
+            }
+            else w.Write(0);
             foreach (string name in new[] { "mirror", "loop", "blend", "blendOrientation", "blendY", "blendXZ" })
                 w.Write(B(clip[name]));
             w.Write(false); // start at origin

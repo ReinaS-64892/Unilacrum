@@ -85,16 +85,24 @@ public sealed partial class AvatarPlaybackCapture
         if (clip.legacy || clip.events.Length != 0)
             throw new NotSupportedException("Expected a non-legacy clip without events.");
         var settings = AnimationUtility.GetAnimationClipSettings(clip);
-        if (settings.hasAdditiveReferencePose)
-            throw new NotSupportedException("Clips with a separate additive reference pose are unsupported.");
+        var reference = settings.hasAdditiveReferencePose ? settings.additiveReferencePoseClip : null;
+        if (settings.hasAdditiveReferencePose && !reference)
+            throw new InvalidDataException("Missing additive reference clip.");
         using var source = new SerializedObject(clip);
         using var generic = source.FindProperty("m_HasGenericRootTransform");
         using var motion = source.FindProperty("m_HasMotionFloatCurves");
         F Track(EditorCurveBinding binding)
         {
             var curve = AnimationUtility.GetEditorCurve(clip, binding);
-            return Row("Curve", Text("path", binding.path), Text("property", binding.propertyName),
-                Target(binding), F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)));
+            var fields = new List<F> { Text("path", binding.path), Text("property", binding.propertyName),
+                Target(binding), F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)) };
+            if (reference)
+            {
+                var pose = AnimationUtility.GetEditorCurve(reference, binding);
+                if (pose == null) throw new InvalidDataException("Missing channel in additive reference clip.");
+                fields.Add(Float("reference", pose.Evaluate(settings.additiveReferencePoseTime)));
+            }
+            return Row("Curve", fields.ToArray());
         }
         F MaterialTrack(EditorCurveBinding binding)
         {
