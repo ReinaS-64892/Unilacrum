@@ -174,8 +174,10 @@ public sealed class LocalShaderCapture
         else if (material.shaderKeywords.Length != 0)
             throw new NotSupportedException("Expected a material without local shader keywords.");
         string shader = ShaderKey(selected);
+        bool billboard = selected.name == "Unilacrum/AvatarParticles";
         foreach (string name in material.GetTexturePropertyNames())
         {
+            if (billboard && selected.FindPropertyIndex(name) < 0) continue;
             var texture = material.GetTexture(name);
             if (!texture) continue;
             if (!(texture is Texture2D image))
@@ -190,9 +192,18 @@ public sealed class LocalShaderCapture
         using var properties = source.FindProperty("m_SavedProperties");
         using var tags = source.FindProperty("stringTagMap");
         using var disabled = source.FindProperty("disabledShaderPasses");
+        Field Values(string name)
+        {
+            var saved = Read(properties, name);
+            if (!billboard) return saved;
+            // Only transfer properties declared by the replacement pass. Cached
+            // parameters of the source shader can contain 1/0 for disabled fades.
+            return Field.Group(saved.Name, saved.TypeName, saved.Children.Where(pair =>
+                selected.FindPropertyIndex(pair["first"].GetValue<string>()) >= 0), saved.ElementType);
+        }
         owner.AddSnapshot(new ObjectSnapshot("AvatarMaterial." + id, "Material", new[] {
             Field.Reference("shader", "Shader", shader), Number("queue", material.renderQueue),
-            Read(properties, "m_Ints"), Read(properties, "m_Floats"), Read(properties, "m_Colors"),
+            Values("m_Ints"), Values("m_Floats"), Values("m_Colors"),
             SerializedObjectCapture.CaptureProperty(tags), SerializedObjectCapture.CaptureProperty(disabled)
         }));
     }

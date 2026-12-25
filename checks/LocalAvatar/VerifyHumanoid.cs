@@ -26,7 +26,7 @@ public static class VerifyHumanoid
         throw new InvalidDataException("Missing saved material color.");
     }
 
-    static (Texture2D Image, Vector2 Scale, Vector2 Offset) ReadTexture(Material material, string property)
+    internal static (Texture2D Image, Vector2 Scale, Vector2 Offset) ReadTexture(Material material, string property)
     {
         if (material.HasProperty(property))
             return ((Texture2D)material.GetTexture(property), material.GetTextureScale(property),

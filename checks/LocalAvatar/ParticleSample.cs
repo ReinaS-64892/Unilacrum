@@ -13,6 +13,20 @@ public static class ParticleSample
         var material = new Material(shader) { name = "Sheet", renderQueue = 3001 };
         material.SetTexture("_MainTex", image);
         material.SetFloat("_ColorMode", 4);
+        if (HumanoidSample.UseLayers)
+        {
+            // A stale property from a previous shader must not reach the local
+            // pass. A disabled camera fade can leave a reciprocal of zero here.
+            using var saved = new SerializedObject(material);
+            using var colors = saved.FindProperty("m_SavedProperties.m_Colors");
+            int index = colors.arraySize++;
+            using var pair = colors.GetArrayElementAtIndex(index);
+            using var name = pair.FindPropertyRelative("first");
+            using var value = pair.FindPropertyRelative("second");
+            name.stringValue = "_CameraFadeParams";
+            value.colorValue = new Color(0, float.PositiveInfinity, 0, 0);
+            saved.ApplyModifiedPropertiesWithoutUndo();
+        }
         AssetDatabase.CreateAsset(material, "Assets/Sheet.mat");
         ParticleSystem Effect(Transform parent, string name)
         {
@@ -46,12 +60,12 @@ public static class ParticleSample
         uv.enabled = true;
         uv.numTilesX = 2;
         uv.numTilesY = 2;
-        var colors = ps.colorOverLifetime;
+        var overLifetime = ps.colorOverLifetime;
         var gradient = new Gradient();
         gradient.SetKeys(new[] { new GradientColorKey(Color.cyan, 0), new GradientColorKey(Color.red, 1) },
             new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
-        colors.enabled = true;
-        colors.color = gradient;
+        overLifetime.enabled = true;
+        overLifetime.color = gradient;
         var size = ps.sizeOverLifetime;
         size.enabled = true;
         size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 1, 1, .5f));
@@ -86,6 +100,31 @@ public static class ParticleSample
             second.renderMode != ParticleSystemRenderMode.Mesh || !second.mesh || second.mesh.vertexCount != 3 ||
             HumanoidSample.UseLayers && (shared.shader.name != "Unilacrum/AvatarParticles" || shared.renderQueue != 3001))
             throw new InvalidDataException("Incorrect particle renderer, mesh or material.");
+        var image = VerifyHumanoid.ReadTexture(shared, "_MainTex").Image;
+        if (!image || image != VerifyHumanoid.ReadTexture(skin.sharedMaterial, "_MainTex").Image)
+            throw new InvalidDataException("Missing shared particle texture.");
+        if (HumanoidSample.UseLayers)
+        {
+            using var saved = new SerializedObject(shared);
+            using var floats = saved.FindProperty("m_SavedProperties.m_Floats");
+            using var colors = saved.FindProperty("m_SavedProperties.m_Colors");
+            bool colorMode = false;
+            for (int i = 0; i < floats.arraySize; i++)
+            {
+                using var pair = floats.GetArrayElementAtIndex(i);
+                using var name = pair.FindPropertyRelative("first");
+                using var value = pair.FindPropertyRelative("second");
+                if (name.stringValue == "_ColorMode") colorMode = value.floatValue == 4;
+            }
+            for (int i = 0; i < colors.arraySize; i++)
+            {
+                using var pair = colors.GetArrayElementAtIndex(i);
+                using var name = pair.FindPropertyRelative("first");
+                if (name.stringValue == "_CameraFadeParams")
+                    throw new InvalidDataException("Unexpected stale particle property.");
+            }
+            if (!colorMode) throw new InvalidDataException("Missing particle color mode.");
+        }
         var streams = new List<ParticleSystemVertexStream>();
         renderer.GetActiveVertexStreams(streams);
         if (!streams.SequenceEqual(new[] {
