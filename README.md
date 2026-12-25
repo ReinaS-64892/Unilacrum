@@ -1669,6 +1669,13 @@ Humanoid で、VRChat の Local Test へのロード、歩行と外観を確認�
 全ライト種別・ステレオ描画の切り替え、独自キーワード、テッセレーションを使う
 シェーダー、任意のシェーダーの混在には対応していない。
 
+手元で使用権のある `Assets/` 以下の独自 `.shader` も対象にする場合は
+`ULAC_SHADER_PROFILE=project` を指定する。名前付き GrabPass、Standard Unlit 系の
+カットアウトにも対応する。Forward 描画を対象とし、Deferred パスは収録しない。
+このモードでは頂点プログラムをコンパイルできない ShadowCaster と実行時の RenderTexture の
+割り当てを警告 `ULAC_SHADER_SKIP` とともに省く。影やカメラ映像に差が出る場合がある。
+生成したアバター用の `scene.pb` は展開時 256 MiB まで。通常の ScenePackage の既定値は 16 MiB。
+
 **単純な色・拡散画像で試す場合**は `ULAC_SHADER_PROFILE` を設定せず、最初に別の
 一時プロジェクトで自作シェーダーをコンパイルし、SDK プロジェクト直下に配置する。
 
@@ -1704,12 +1711,13 @@ Humanoid の Base、Additive、Gesture、Action、FX と、Sitting、T-Pose、IK
 - AnimationClip は Humanoid の筋肉、Transform、表示切り替え、表情、マテリアルの数値、
   音量、PhysBone やパーティクルの設定などを数値カーブで保持する。
   重み付き接線のあるカーブは Unity でクリップのフレームレートに合わせて再サンプリングする。
+  加算参照クリップから指定時刻の値を取得し、参照側にない Animator や BlendShape のチャンネルは 0 とする。
 - Renderer のマテリアルスロットを切り替えるキーは時刻と参照先を保持する。
   初期状態では使わないマテリアルと画像も収録し、同じマテリアルを複数のキーで共有できる。
 - 表情メニュー、サブメニュー、アイコン、Expression Parameters と、
-  トラッキング・レイヤーの制御、Parameter Driver、Temporary Pose Space を保持する。
+  トラッキング・レイヤーの制御、Locomotion Control、Parameter Driver、Temporary Pose Space を保持する。
 
-同期レイヤー、AnimatorOverrideController、Legacy、アニメーションイベント、別クリップを使う加算参照姿勢、
+同期レイヤー、AnimatorOverrideController、Legacy、アニメーションイベント、
 マテリアル以外のオブジェクト切り替え、任意の StateMachineBehaviour には対応していない。
 
 #### 音声
@@ -1740,6 +1748,8 @@ Unity の制約がすでに VRC 形式に変換されていれば、変換後の
 単純な拡散画像の構成では粒子にも AvatarDiffuse を使う。
 
 参照先は同じアバター内の対応オブジェクトと収録したリソースに限る。
+Unity の制約が Prefab アセット上の Transform を参照する場合、対応するインスタンスが
+アバター内で一意なら参照し、それ以外は `ULAC_EXTERNAL_SOURCE` で警告して空の参照を出力する。
 Sprite、ライト、Force Field など未対応の参照を含む場合はエラーになる。
 
 #### Unity Editor を起動せずに再ビルドする
