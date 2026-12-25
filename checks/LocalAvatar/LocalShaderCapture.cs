@@ -38,10 +38,10 @@ public sealed class LocalShaderCapture
     void CheckSource(Shader shader)
     {
         string path = AssetDatabase.GetAssetPath(shader);
-        bool allowed = sample
+        bool allowed = path == "Assets/AvatarParticles.shader" || (sample
             ? path is "Assets/AvatarDiffuse.shader" or "Assets/AvatarLayers.shader"
             : path.StartsWith("Packages/jp.lilxyzw.liltoon/", StringComparison.Ordinal) ||
-              path.StartsWith("Assets/lilToon/", StringComparison.Ordinal);
+              path.StartsWith("Assets/lilToon/", StringComparison.Ordinal));
         if (!allowed || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("Shader outside the selected local shader profile.");
     }
@@ -116,13 +116,15 @@ public sealed class LocalShaderCapture
     {
         if (shaders.TryGetValue(shader, out string found)) return found;
         CheckSource(shader);
+        if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null && !shader.isSupported)
+            throw new NotSupportedException($"The host {SystemInfo.graphicsDeviceType} cannot resolve this shader.");
         using var source = new SerializedObject(shader);
         using var parsed = source.FindProperty("m_ParsedForm");
         using var sub = parsed.FindPropertyRelative("m_SubShaders.Array.data[0]");
         using var passes = sub.FindPropertyRelative("m_Passes");
         var data = ShaderUtil.GetShaderData(shader).GetSubshader(0);
         if (data.PassCount != passes.arraySize)
-            throw new NotSupportedException("Expected one resolved pass per serialized pass.");
+            throw new NotSupportedException($"Expected {passes.arraySize} shader passes, resolved {data.PassCount}.");
         var captured = new List<Field>();
         for (int i = 0; i < data.PassCount; i++)
         {
@@ -153,11 +155,25 @@ public sealed class LocalShaderCapture
         return key;
     }
 
-    public void Capture(Material material, string id, Action<string, Texture2D> bind)
+    public void Capture(Material material, string id, Action<string, Texture2D> bind, bool particle = false)
     {
-        if (!material || !material.shader || material.shaderKeywords.Length != 0)
+        if (!material || !material.shader) throw new InvalidDataException("Missing material shader.");
+        var selected = material.shader;
+        if (particle && material.HasProperty("_ColorMode") && material.HasProperty("_FlipbookMode") &&
+            material.HasProperty("_SrcBlend") && material.HasProperty("_DstBlend"))
+        {
+            // Compile our own billboard pass. Read only the material settings of
+            // Standard Unlit particles, never the built-in shader program.
+            selected = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarParticles.shader");
+            if (!selected || selected.name != "Unilacrum/AvatarParticles")
+                throw new InvalidDataException("Install AvatarParticles.shader in Assets/.");
+            if (material.GetFloat("_FlipbookMode") != 0 || material.shaderKeywords.Any(k =>
+                k is not ("_ALPHABLEND_ON" or "_COLORCOLOR_ON" or "_EMISSION" or "_FADING_ON")))
+                throw new NotSupportedException("Unsupported particle shader variant.");
+        }
+        else if (material.shaderKeywords.Length != 0)
             throw new NotSupportedException("Expected a material without local shader keywords.");
-        string shader = ShaderKey(material.shader);
+        string shader = ShaderKey(selected);
         foreach (string name in material.GetTexturePropertyNames())
         {
             var texture = material.GetTexture(name);

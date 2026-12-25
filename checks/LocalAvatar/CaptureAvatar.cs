@@ -157,7 +157,23 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             var meshes = new Dictionary<Mesh, string>();
             var materials = new Dictionary<Material, string>();
             var images = new Dictionary<Texture, string>();
-            string MaterialId(Material m)
+            string MeshId(Mesh mesh)
+            {
+                if (meshes.TryGetValue(mesh, out string id)) return id;
+                id = "mesh" + meshes.Count;
+                UnityScene.CaptureMesh(doc, id, mesh);
+                meshes.Add(mesh, id);
+                return id;
+            }
+            string ImageId(Texture2D image)
+            {
+                if (images.TryGetValue(image, out string key)) return key;
+                key = "image" + images.Count;
+                ReadTexture(doc, key, image);
+                images.Add(image, key);
+                return key;
+            }
+            string MaterialId(Material m, bool particle = false)
             {
                 if (m && materials.TryGetValue(m, out string existing)) return existing;
                 string id = "mat" + doc.Materials.Count;
@@ -165,18 +181,13 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 var bindings = new List<SceneTextureBinding>();
                 void Bind(string property, Texture2D image)
                 {
-                    if (!images.TryGetValue(image, out var key))
-                    {
-                        key = "image" + images.Count;
-                        ReadTexture(doc, key, image);
-                        images.Add(image, key);
-                    }
+                    string key = ImageId(image);
                     var s = m.GetTextureScale(property);
                     var o = m.GetTextureOffset(property);
                     bindings.Add(new SceneTextureBinding(key, shaders == null ? "DiffuseColor" : property, "", "UV0",
                         N.Matrix3x2.Identity, new N.Vector4(s.x, s.y, o.x, o.y), embedded: true));
                 }
-                if (shaders != null && m) shaders.Capture(m, id, Bind);
+                if (shaders != null && m) shaders.Capture(m, id, Bind, particle);
                 else if (m && m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
                     Bind("_MainTex", image);
                 doc.AddHdrMaterial(id, new N.Vector3(Mathf.Max(0, c.r), Mathf.Max(0, c.g), Mathf.Max(0, c.b)),
@@ -188,22 +199,16 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             foreach (var n in doc.Nodes)
             {
                 var t = objects[n.Id].transform;
-                if (!t.TryGetComponent<Renderer>(out var r)) continue;
+                if (!t.TryGetComponent<Renderer>(out var r) || r is ParticleSystemRenderer) continue;
                 var skin = r as SkinnedMeshRenderer;
                 var mesh = skin ? skin.sharedMesh :
                     t.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
                 if (!mesh || mesh.vertexCount == 0) continue;
                 Debug.Log($"ULAC_MESH id={n.Id} vertices={mesh.vertexCount} shapes={mesh.blendShapeCount} slots={mesh.subMeshCount}");
-                if (!meshes.TryGetValue(mesh, out var id))
-                {
-                    id = "mesh" + meshes.Count;
-                    UnityScene.CaptureMesh(doc, id, mesh);
-                    meshes.Add(mesh, id);
-                }
-                n.MeshId = id;
+                n.MeshId = MeshId(mesh);
                 n.RendererEnabled = r.enabled;
-                var materialsForRenderer = r.sharedMaterials.Select(MaterialId).ToArray();
-                int slots = doc.Meshes[id].SubMeshIndexCounts.Count;
+                var materialsForRenderer = r.sharedMaterials.Select(m => MaterialId(m)).ToArray();
+                int slots = doc.Meshes[n.MeshId].SubMeshIndexCounts.Count;
                 if (materialsForRenderer.Length == slots)
                     n.SetMaterials(materialsForRenderer);
                 else
@@ -218,7 +223,7 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
                 if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
                 count++;
             }
-            AvatarDynamicsCapture.Capture(doc, root, map);
+            AvatarDynamicsCapture.Capture(doc, root, map, m => MaterialId(m, true), MeshId, ImageId);
             Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
             if (count == 0) throw new InvalidDataException("No geometry.");
             using var file = File.Open("pending.ulac", FileMode.CreateNew);
