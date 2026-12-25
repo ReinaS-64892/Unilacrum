@@ -103,6 +103,12 @@ public sealed class CaptureAvatar : IVRCSDKPreprocessAvatarCallback
             var scene = EditorSceneManager.OpenScene(Environment.GetEnvironmentVariable("ULAC_SCENE"));
             var root = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VRCAvatarDescriptor>())
                 .Single().gameObject;
+            // An absent build-time component can disappear during preprocessing
+            // along with all the animation clips it would have generated.
+            int missing = root.GetComponentsInChildren<Transform>(true)
+                .Sum(t => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject));
+            if (missing != 0)
+                Debug.LogWarning($"ULAC_MISSING_SCRIPTS count={missing}. Check the avatar's packages before comparing generated layers.");
             EditorWindow.GetWindow<VRCSdkControlPanel>();
             if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
                 throw new InvalidOperationException("No avatar builder.");
