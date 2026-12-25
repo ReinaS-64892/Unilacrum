@@ -15,6 +15,7 @@ public class TypeTreeTests
     [InlineData(43, "c18fd529f71dbfc0f9b3cdbfb98ea7cd")]
     [InlineData(48, "2ec7223dce3af4232b14ae1441bd7999")]
     [InlineData(74, "b4377c9ecdec903d985ce3c669308faa")]
+    [InlineData(82, "434b81a7219ad86ebe5fb71d4d235614")]
     [InlineData(83, "57a6370a001d5449abd37c2184ec5138")]
     [InlineData(90, "06fc117ca6d965140ccc18ca840cc1a1")]
     [InlineData(91, "fc82e38aa4ec91a42bead3793b8ad3a8")]

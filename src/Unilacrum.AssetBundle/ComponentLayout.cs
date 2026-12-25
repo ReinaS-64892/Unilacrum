@@ -47,7 +47,7 @@ namespace Unilacrum.AssetBundle
 
         static Field Curve(string name) => Group(name, "AnimationCurve", 2,
             List("m_Curve", Group("data", "Keyframe", 3,
-                Float("time"), Float("value"), Float("inSlope"), Float("outSlope"), Int("tangentMode"),
+                Float("time"), Float("value"), Float("inSlope"), Float("outSlope"),
                 Int("weightedMode"), Float("inWeight"), Float("outWeight"))),
             Int("m_PreInfinity"), Int("m_PostInfinity"), Int("m_RotationOrder"));
 

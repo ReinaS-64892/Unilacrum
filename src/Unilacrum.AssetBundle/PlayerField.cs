@@ -80,9 +80,14 @@ namespace Unilacrum.AssetBundle
                 }
                 else if (Members.Length > 0 && Type != "BitField")
                 {
-                    if (value.Children.Count != Members.Length)
+                    // Editor snapshots include tangentMode between the slopes
+                    // and weights. The player uses the evaluated slopes directly.
+                    bool editorKey = Type == "Keyframe" && value.Children.Count == Members.Length + 1 &&
+                        value.Children[4] is { Name: "tangentMode", TypeName: "int", Value: long };
+                    if (value.Children.Count != Members.Length && !editorKey)
                         throw new InvalidDataException($"Unexpected {Name} member count.");
-                    for (int i = 0; i < Members.Length; i++) Members[i].Encode(writer, value.Children[i], resolve);
+                    for (int i = 0; i < Members.Length; i++)
+                        Members[i].Encode(writer, value.Children[editorKey && i >= 4 ? i + 1 : i], resolve);
                 }
                 else
                 {
