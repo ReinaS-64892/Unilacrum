@@ -18,7 +18,7 @@ else
 fi
 cp checks/LocalAvatar/LocalAvatar.cs "$project/Assets/Editor/"
 # Finish SDK configuration before starting an asynchronous build.
-run_local_avatar_editor -logFile "$project/import.log" -quit
+import_local_avatar_sdk
 run_local_avatar_editor -logFile "$project/editor.log" -executeMethod LocalAvatar.Run
 if [[ $input == --sample ]]; then grep -F 'UNILACRUM_BEACON_VERIFIED' "$project/editor.log"; fi
 grep -F 'UNILACRUM_LOCAL_OK' "$project/editor.log"

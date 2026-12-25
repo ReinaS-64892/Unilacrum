@@ -11,7 +11,7 @@ create_local_avatar_project sdk
 bash checks/LocalAvatar/prepare-beacon.sh "$project/BeaconRig.ulac"
 bash checks/LocalAvatar/write-beacon.sh "$project/BeaconRig.ulac" "$project"
 cp checks/LocalAvatar/VerifyBeacon.cs "$project/Assets/Editor/"
-run_local_avatar_editor -logFile "$project/import.log" -quit
+import_local_avatar_sdk
 run_local_avatar_editor -logFile "$project/verify.log" -quit -executeMethod VerifyBeacon.Run
 grep -F 'BEACON_SHADER' "$project/verify.log"
 grep -F 'BEACON_DIRECT_OK' "$project/verify.log"

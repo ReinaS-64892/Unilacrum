@@ -44,3 +44,8 @@ run_local_avatar_editor() {
     XDG_DATA_HOME="$project/data" XDG_CONFIG_HOME="$project/config" \
         UPM_CACHE_ROOT="$project/upm" XDG_CACHE_HOME="$project/cache" "${unity[@]}" "$@"
 }
+
+import_local_avatar_sdk() {
+    cp checks/LocalAvatar/LocalAvatarProject.cs "$project/Assets/Editor/"
+    run_local_avatar_editor -logFile "$project/import.log" -quit -executeMethod LocalAvatarProject.Configure
+}

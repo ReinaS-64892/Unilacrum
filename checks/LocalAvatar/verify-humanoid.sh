@@ -21,7 +21,7 @@ else
     bash checks/LocalAvatar/prepare-avatar-shader.sh "$project/AvatarShader.ulac"
 fi
 
-run_local_avatar_editor -logFile "$project/import.log" -quit
+import_local_avatar_sdk
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
 test -s "$project/Assets/Humanoid.unity"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
