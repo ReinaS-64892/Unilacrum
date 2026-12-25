@@ -138,6 +138,8 @@ public static class HumanoidSample
 
         DynamicsSample.Create(root.transform, head, skin);
         AudioSample.Create(root.transform);
+        PlaybackSample.Create(descriptor);
+        ControllerSample.Create(descriptor);
         ParticleSample.Create(root.transform, skin, texture);
         AssetDatabase.SaveAssets();
         if (!EditorSceneManager.SaveScene(scene, ScenePath))

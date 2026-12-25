@@ -167,7 +167,7 @@ public static class VerifyHumanoid
             if (layers == null || special == null ||
                 !layers.Select(l => (int)l.type).SequenceEqual(new[] { 0, 2, 3, 4, 5 }) ||
                 !special.Select(l => (int)l.type).SequenceEqual(new[] { 6, 7, 8 }) ||
-                layers.Concat(special).Any(l => !l.isDefault || l.animatorController != null || l.mask != null))
+                layers.Concat(special).Where(l => (int)l.type != 5 && (int)l.type != 0).Any(l => !l.isDefault || l.animatorController != null || l.mask != null))
                 throw new InvalidDataException("Incorrect Humanoid default playable layers.");
             VerifySkin(skin);
 
@@ -187,6 +187,8 @@ public static class VerifyHumanoid
                 await AudioSample.Verify(instance);
                 var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
                 ParticleSample.Verify(instance, liveSkin);
+                PlaybackSample.Verify(instance);
+                ControllerSample.Verify(instance);
                 if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)
                     throw new InvalidDataException("The instantiated Humanoid skin does not bind to Hips.");
             }

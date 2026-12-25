@@ -1,0 +1,174 @@
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using VRC.SDK3.Avatars.Components;
+using Menu = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu;
+using Parameters = VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters;
+
+// Compare a generated controller against the source asset with identical
+// public Animator inputs. No source controller is needed by the writer.
+public static class ControllerSample
+{
+    const string Path = "Assets/SampleBase.controller";
+    const string Axis = "Left Arm Down-Up";
+    public static void Create(VRCAvatarDescriptor descriptor)
+    {
+        var marker = new GameObject("Marker");
+        marker.transform.SetParent(descriptor.transform, false);
+        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(Path);
+        ctrl.AddParameter("X", AnimatorControllerParameterType.Float);
+        ctrl.AddParameter("Y", AnimatorControllerParameterType.Float);
+        ctrl.AddParameter("Mode", AnimatorControllerParameterType.Int);
+        ctrl.AddParameter("Done", AnimatorControllerParameterType.Trigger);
+        var machine = ctrl.layers[0].stateMachine;
+        var walk = machine.AddState("Walk");
+        machine.defaultState = walk;
+        var nested = machine.AddStateMachine("Inner");
+        var pose = nested.AddState("Pose");
+        nested.defaultState = pose;
+        var enter = walk.AddTransition(nested);
+        enter.AddCondition(AnimatorConditionMode.Equals, 1, "Mode");
+        enter.duration = 0;
+        var leave = pose.AddExitTransition();
+        leave.AddCondition(AnimatorConditionMode.If, 0, "Done");
+        leave.duration = 0;
+        machine.AddStateMachineTransition(nested, walk);
+        var tracking = pose.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
+        tracking.debugString = "Sample tracking";
+        var layer = walk.AddStateMachineBehaviour<VRCAnimatorLayerControl>();
+        layer.layer = 1;
+        layer.blendDuration = .5f;
+        layer.goalWeight = .625f;
+
+        AnimationClip Sample(int i, Vector2 position)
+        {
+            var clip = new AnimationClip { frameRate = 30, name = "Stride" + i };
+            void Add(string path, System.Type type, string name, AnimationCurve curve) =>
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, type, name), curve);
+            Add("", typeof(Animator), Axis, AnimationCurve.Linear(0, .1f * i, 1, -.1f * i));
+            Add("Marker", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0, position.x, 1, position.x + .5f));
+            Add("Marker", typeof(Transform), "m_LocalPosition.y", AnimationCurve.Constant(0, 1, position.y));
+            Add("Marker", typeof(Transform), "m_LocalPosition.z", AnimationCurve.EaseInOut(0, 0, 1, .5f));
+            AssetDatabase.CreateAsset(clip, "Assets/" + clip.name + ".anim");
+            return clip;
+        }
+        var points = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.left, Vector2.down,
+            Vector2.one, new Vector2(2, 0) };
+        var clips = points.Select((p, i) => Sample(i, p)).ToArray();
+        BlendTree Tree(BlendTreeType type, int count)
+        {
+            var tree = new BlendTree { name = type.ToString(), blendParameter = "X", blendParameterY = "Y",
+                blendType = type, useAutomaticThresholds = false };
+            AssetDatabase.AddObjectToAsset(tree, ctrl);
+            tree.children = points.Take(count).Select((p, i) => new ChildMotion { motion = clips[i],
+                timeScale = 1, threshold = i, position = p, directBlendParameter = i == 0 ? "X" : "Y" }).ToArray();
+            return tree;
+        }
+        walk.motion = Tree(BlendTreeType.FreeformDirectional2D, points.Length);
+        pose.motion = Tree(BlendTreeType.Simple1D, 2);
+        var mix = machine.AddState("Mix");
+        mix.motion = Tree(BlendTreeType.Direct, 2);
+        var jump = machine.AddAnyStateTransition(mix);
+        jump.AddCondition(AnimatorConditionMode.Equals, 2, "Mode");
+        jump.duration = 0;
+        jump.canTransitionToSelf = false;
+
+        var mask = new AvatarMask { name = "Partial", transformCount = 2 };
+        mask.SetHumanoidBodyPartActive(AvatarMaskBodyPart.RightArm, false);
+        mask.SetTransformPath(0, "");
+        mask.SetTransformActive(0, true);
+        mask.SetTransformPath(1, "Marker");
+        mask.SetTransformActive(1, false);
+        AssetDatabase.CreateAsset(mask, "Assets/Partial.mask");
+        ctrl.AddLayer("Empty");
+        var layers = ctrl.layers;
+        layers[1].avatarMask = mask;
+        ctrl.layers = layers;
+        descriptor.baseAnimationLayers[0].isDefault = false;
+        descriptor.baseAnimationLayers[0].animatorController = ctrl;
+        descriptor.baseAnimationLayers[0].mask = mask;
+        var parameters = ScriptableObject.CreateInstance<Parameters>();
+        parameters.parameters = new[] { new Parameters.Parameter { name = "Show", valueType = Parameters.ValueType.Bool,
+            defaultValue = 0, saved = true, networkSynced = true } };
+        AssetDatabase.CreateAsset(parameters, "Assets/Parameters.asset");
+        var menu = ScriptableObject.CreateInstance<Menu>();
+        var sub = ScriptableObject.CreateInstance<Menu>();
+        sub.controls.Add(new Menu.Control { name = "Toggle", type = Menu.Control.ControlType.Toggle,
+            parameter = new Menu.Control.Parameter { name = "Show" }, value = 1 });
+        AssetDatabase.CreateAsset(sub, "Assets/Toggle.asset");
+        menu.controls.Add(new Menu.Control { name = "Options", type = Menu.Control.ControlType.SubMenu, subMenu = sub,
+            icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/HumanoidDiffuse.asset") });
+        AssetDatabase.CreateAsset(menu, "Assets/Options.asset");
+        descriptor.customExpressions = true;
+        descriptor.expressionParameters = parameters;
+        descriptor.expressionsMenu = menu;
+    }
+
+    public static void Verify(GameObject root)
+    {
+        var descriptor = root.GetComponent<VRCAvatarDescriptor>();
+        var layer = descriptor.baseAnimationLayers[0];
+        var mask = layer.mask;
+        if (layer.isDefault || !layer.animatorController || !mask || mask.transformCount != 2 ||
+            mask.GetHumanoidBodyPartActive(AvatarMaskBodyPart.RightArm) || !mask.GetHumanoidBodyPartActive(AvatarMaskBodyPart.LeftArm) ||
+            mask.GetTransformPath(1) != "Marker" || mask.GetTransformActive(1))
+            throw new InvalidDataException("Incorrect base controller or mask.");
+        var control = descriptor.expressionsMenu.controls.Single();
+        var parameter = descriptor.expressionParameters.parameters.Single();
+        if (!descriptor.customExpressions || !control.icon || !control.subMenu || control.subMenu.controls.Single().parameter.name != "Show" ||
+            parameter.name != "Show" || parameter.valueType != Parameters.ValueType.Bool || !parameter.networkSynced || !parameter.saved)
+            throw new InvalidDataException("Invalid expression menu or parameters.");
+        Debug.Log("HUMANOID_EXPRESSIONS_OK");
+
+        var reference = Object.Instantiate(root);
+        try
+        {
+            Animator Start(GameObject obj, RuntimeAnimatorController controller)
+            {
+                var animator = obj.GetComponent<Animator>();
+                animator.runtimeAnimatorController = controller;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.Rebind();
+                animator.Update(0);
+                return animator;
+            }
+            var expected = Start(reference, AssetDatabase.LoadAssetAtPath<AnimatorController>(Path));
+            var actual = Start(root, layer.animatorController);
+            var layerControl = actual.GetBehaviour<VRCAnimatorLayerControl>();
+            if (!layerControl || layerControl.goalWeight != .625f || layerControl.layer != 1 ||
+                actual.GetBehaviour<VRCAnimatorTrackingControl>()?.debugString != "Sample tracking")
+                throw new InvalidDataException("Missing SDK state behaviour.");
+            void Compare(string name, float x, float y, int mode, bool done = false)
+            {
+                foreach (var a in new[] { expected, actual })
+                {
+                    a.SetFloat("X", x);
+                    a.SetFloat("Y", y);
+                    a.SetInteger("Mode", mode);
+                    if (done) a.SetTrigger("Done");
+                    a.Update(0);
+                    a.Update(.05f);
+                }
+                if (!expected.GetCurrentAnimatorStateInfo(0).IsName(name) || !actual.GetCurrentAnimatorStateInfo(0).IsName(name))
+                    throw new InvalidDataException($"Incorrect base state for {name}.");
+                var left = expected.transform.Find("Marker").localPosition;
+                var right = actual.transform.Find("Marker").localPosition;
+                float angle = Quaternion.Angle(expected.GetBoneTransform(HumanBodyBones.LeftUpperArm).localRotation,
+                    actual.GetBoneTransform(HumanBodyBones.LeftUpperArm).localRotation);
+                if (!(Vector3.Distance(left, right) < .001f) || !(angle < .1f))
+                    throw new InvalidDataException($"Unexpected {name} at {x}/{y}, expected {left:F5}, got {right:F5}, arm delta {angle}.");
+            }
+            Compare("Walk", 0, 0, 0);
+            Compare("Walk", .5f, .375f, 0);
+            Compare("Walk", 1.75f, .25f, 0);
+            Compare("Walk", -.5f, -.5f, 0);
+            Compare("Pose", .25f, .75f, 1);
+            Compare("Walk", .75f, 0, 0, true);
+            Compare("Mix", .25f, .75f, 2);
+            Debug.Log("HUMANOID_MOTION_OK");
+        }
+        finally { Object.DestroyImmediate(reference); }
+    }
+}
