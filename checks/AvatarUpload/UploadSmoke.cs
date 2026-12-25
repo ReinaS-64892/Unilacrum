@@ -138,7 +138,10 @@ public static class UploadSmoke
             Check(!AvatarBuilder.Selected(), "Accepted a disabled descriptor");
             descriptor.enabled = true;
             Check(EditorApplication.ExecuteMenuItem("Tools/Unilacrum/Build and Upload Selected Avatar..."), "Menu");
-            EditorWindow.GetWindow<AvatarUploadWindow>().Close();
+            var window = EditorWindow.GetWindow<AvatarUploadWindow>();
+            Selection.activeGameObject = root.transform.GetChild(0).gameObject;
+            Check(!await window.StartBuild(false), "Accepted a stale window selection");
+            Selection.activeGameObject = root;
             Check(new AvatarBuildCallback().OnPreprocessAvatar(null), "Hook active before build");
             var pm = root.GetComponent<PipelineManager>();
             var service = new Service();
@@ -146,12 +149,14 @@ public static class UploadSmoke
             if (Environment.GetEnvironmentVariable("ULAC_CHECK_ONLY") == "1")
             {
                 pm.blueprintId = null;
-                await AvatarBuilder.BuildAndVerify(root, pm.blueprintId, Debug.Log, null, default);
+                Check(await window.StartBuild(false), "Menu check-only build failed");
+                window.Close();
                 Check(string.IsNullOrEmpty(pm.blueprintId) && !AvatarBuilder.Busy, "Check-only altered the blueprint");
                 Debug.Log("ULAC_UPLOAD_OFFLINE_OK");
                 EditorApplication.Exit(0);
                 return;
             }
+            window.Close();
             pm.blueprintId = "not-an-avatar";
             await Fails<InvalidDataException>(() => Open());
             pm.blueprintId = "";

@@ -23,18 +23,20 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 - この機能ではローカルの C# コードと SDK のビルドフックが動きます。信頼できるプロジェクトとパッケージを使用してください。
 
 1. Hierarchy で有効な VRCAvatarDescriptor が付いたアバターのルートを **1 個** 選びます。
-2. **Tools → Unilacrum → Build and Upload Selected Avatar...** を開きます。
-3. **ビルドと検査のみ** を選ぶと、Blueprint ID を予約せずに別の Unity Editor での検査まで実行できます。検査後に一時出力を削除します。
+2. **Tools → Unilacrum → Build and Upload Selected Avatar...** を開きます。実行前に選択を変更した場合は、対象を選び直してメニューを開き直します。
+3. **ビルドと検査のみ** で、ID の予約や送信をせずに別の Unity Editor での検査まで実行できます。Blueprint ID が未設定なら検査用の一時 ID を出力だけに使います。検査後に一時出力を削除します。
 4. 送信するときは VRChat SDK にログインし、**ビルドしてアップロード…** を選びます。新規作成では名前と説明を入力し、PNG または JPEG のサムネイルを選びます。画像は中央を 4:3 に切り抜き、800 × 600 の PNG に変換します。
 5. 読み込み検査後に、送信先の名前、ID、公開範囲、サイズを確認します。送信には最終確認と SDK が求める権利確認が必要です。
 
-新規作成では、事前の確認後に名前と説明を VRChat に送り、非公開の ID を予約します。シーンの PipelineManager に ID が設定されます。必要に応じてシーンを保存してください。途中で中止した場合も予約済み ID は自動削除せず、次回の実行で再利用します。すでに公開されているアバターを更新すると、**公開状態を維持したまま Windows 版を更新**します。既存の画像、説明、タグは変更しません。
+新規作成では、事前の確認後に名前と説明を VRChat に送り、非公開の ID を予約します。所有者と非公開の予約状態を確認してから、シーンの PipelineManager に ID を設定します。必要に応じてシーンを保存してください。設定後にビルドや検査を中止しても ID は残り、次回の実行で再利用します。PipelineManager がない場合は検査だけの実行でもコンポーネントを追加します。
+
+すでに公開されているアバターを更新すると、**公開状態を維持したまま Windows 版を更新**します。既存の画像、説明、タグは変更しません。送信後に SDK の応答または再取得で Windows 版の更新を確認します。送信中の中断や応答エラーがあった場合は、再試行の前に SDK で反映状況を確認してください。
 
 ## 検査と対応範囲
 
 - [VRChat SDK の公開 API](https://creators.vrchat.com/sdk/public-sdk-api/) の `Build` に合わせて、前処理後の複製をキャプチャします。通常の SDK 操作ではキャプチャは無効です。SDK が生成した Bundle は開かず、送信もしません。
 - `capture.ulac` から独自 Writer が `upload.vrca` を作成します。送信先 ID は別途指定し、Local Test 用のマーカーを含めません。PC の[ダウンロードと非圧縮サイズの上限](https://creators.vrchat.com/avatars/avatar-size-limits/)を確認します。
 - 同じ Unity Editor を別プロセスで起動し、今回生成したファイルを標準 API で読み込みます。Prefab、ID、Descriptor、Animator、リグ、メッシュ、欠損スクリプトとアンロードを確認します。起動失敗、タイムアウト、クラッシュ、読み込みエラー、検査完了記録の欠落で送信を中止します。検査には SDK のインポート時間と追加のメモリが必要です。
-- 送信には `UpdateAvatarBundle` または `CreateNewAvatar` を使用します。所有者や公開範囲、版、対象 ID が変わった場合は停止します。既存の SDK の Build & Publish や Local Test の出力先は置き換えません。
+- 送信には `UpdateAvatarBundle` または `CreateNewAvatar` を使用します。送信前に所有者や公開範囲、版、対象 ID、Windows 版の変更を再確認し、変更があれば停止します。既存の SDK の Build & Publish や Local Test の出力先は置き換えません。
 - 取り込みは独自 Writer の対応範囲に限ります。画像は長辺 1024 ピクセルまで、シェーダーはプロジェクト内の対応する Forward 系と lilToon が対象です。検査は読み込みまでです。サーバーの受理、VRChat での外観、ギミックの動作は別途確認してください。
 - 一時ファイルはプロジェクトの `Temp/Unilacrum-*` に作成します。クラッシュや強制終了で残った場合は非公開データとして扱ってください。再起動時にアップロードが再開されることはありません。

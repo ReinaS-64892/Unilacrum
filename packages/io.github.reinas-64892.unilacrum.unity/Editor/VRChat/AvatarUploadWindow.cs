@@ -71,9 +71,9 @@ namespace Unilacrum.VRChat
                     EditorGUILayout.HelpBox("既存アバターは公開範囲を維持して Windows 版だけを更新します。予約済みの新規 ID ではサムネイルを選択します。", MessageType.Info);
                 GUILayout.Label("SDK でビルド → Unilacrum で再生成 → 別の Unity Editor で読み込み検査");
                 GUILayout.Space(6);
-                if (GUILayout.Button("ビルドと検査のみ", GUILayout.Height(28))) StartBuild(false);
+                if (GUILayout.Button("ビルドと検査のみ", GUILayout.Height(28))) _ = StartBuild(false);
                 using (new EditorGUI.DisabledScope(create && string.IsNullOrWhiteSpace(avatarName)))
-                    if (GUILayout.Button("ビルドしてアップロード…", GUILayout.Height(28))) StartBuild(true);
+                    if (GUILayout.Button("ビルドしてアップロード…", GUILayout.Height(28))) _ = StartBuild(true);
             }
             if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, severity);
             if (operation != null && !operation.IsCancellationRequested && GUILayout.Button("キャンセル"))
@@ -128,13 +128,13 @@ namespace Unilacrum.VRChat
                 $"このアバターを VRChat にアップロードしますか？", action, "キャンセル");
         }
 
-        async void StartBuild(bool upload)
+        internal async Task<bool> StartBuild(bool upload)
         {
-            if (operation != null || AvatarBuilder.Busy || !target) return;
+            if (operation != null || AvatarBuilder.Busy || !target) return false;
             if (AvatarBuilder.Selected() != target)
             {
                 Report("選択が変わりました。表示中のアバターを選び直すか、Tools メニューを開き直してください。", MessageType.Warning);
-                return;
+                return false;
             }
             operation = new CancellationTokenSource();
             var cancel = operation.Token;
@@ -182,6 +182,7 @@ namespace Unilacrum.VRChat
 
                 await AvatarBuilder.BuildAndVerify(target, id, message => Report(message), upload ? Send : null, cancel);
                 Report(upload ? "Windows 版アバターのアップロードが完了しました。" : "読み込み検査に成功しました。アップロードは行っていません。");
+                return true;
             }
             catch (OperationCanceledException) { Report("キャンセルしました。", MessageType.Warning); }
             catch (Exception e)
@@ -195,6 +196,7 @@ namespace Unilacrum.VRChat
                 operation = null;
                 if (this) Repaint();
             }
+            return false;
         }
     }
 }
