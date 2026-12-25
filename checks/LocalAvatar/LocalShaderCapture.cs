@@ -133,16 +133,18 @@ public sealed class LocalShaderCapture
             if (mode is "META" or "NEVER") continue;
             if (mode is not ("" or "FORWARDBASE" or "FORWARDADD" or "SHADOWCASTER") || pass.IsGrabPass ||
                 !pass.HasShaderStage(ShaderType.Vertex) || !pass.HasShaderStage(ShaderType.Fragment) ||
-                pass.HasShaderStage(ShaderType.Geometry) || pass.HasShaderStage(ShaderType.Hull) ||
+                pass.HasShaderStage(ShaderType.Hull) ||
                 pass.HasShaderStage(ShaderType.Domain))
                 throw new NotSupportedException($"Unsupported pass {pass.Name}.");
             string[] keywords = mode == "" ? Array.Empty<string>() :
                 new[] { mode == "SHADOWCASTER" ? "SHADOWS_DEPTH" : "DIRECTIONAL" };
             using var rawPass = passes.GetArrayElementAtIndex(i);
-            captured.Add(Field.Group("data", "Pass", new[] {
+            var stages = new List<Field> {
                 RenderState(rawPass), Read(rawPass, "m_Tags"),
                 Compile(pass, ShaderType.Vertex, keywords), Compile(pass, ShaderType.Fragment, keywords)
-            }));
+            };
+            if (pass.HasShaderStage(ShaderType.Geometry)) stages.Add(Compile(pass, ShaderType.Geometry, keywords));
+            captured.Add(Field.Group("data", "Pass", stages));
         }
         if (captured.Count == 0) throw new InvalidDataException("No supported shader passes.");
         string key = "AvatarShader." + shaders.Count;

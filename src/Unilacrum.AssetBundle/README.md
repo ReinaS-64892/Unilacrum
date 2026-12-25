@@ -126,7 +126,7 @@ Win64 の Local Test では、ルートに `AvatarMaterial.<材質 ID>` と `Ava
 `UsePass` の参照先の描画設定を取得する。Writer はコンパイル時の
 [定数バッファー](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.ConstantBufferInfo.html)、
 テクスチャ、頂点属性の情報から各パスのバインド表を作る。プログラム本体は解釈しない。
-対象は D3D11 の ShaderLab target 3.5 で、頂点・フラグメントの各ステージに 1 バリアントを使う。
+対象は D3D11 の頂点・フラグメントと任意のジオメトリステージ。各パスに 1 バリアントを使う。
 定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは検証した lilToon の
 宣言順（trilinear repeat、linear clamp）を前提に、画像に対応しないスロットを補う。
 任意のシェーダーのバインド表を推定する機能はない。

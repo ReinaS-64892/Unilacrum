@@ -30,6 +30,7 @@ namespace Unilacrum.AssetBundle
             }
 
             var programs = new ShaderProgramTable();
+            int count = 0;
             w.Write(1); // First subshader, with UsePass entries resolved at capture time
             w.Write(passes.Count);
             foreach (var pass in passes)
@@ -37,6 +38,8 @@ namespace Unilacrum.AssetBundle
                 var names = new Dictionary<string, int>(StringComparer.Ordinal);
                 var vertex = new D3D11Stage(pass["Vertex"], names);
                 var fragment = new D3D11Stage(pass["Fragment"], names);
+                var geometry = pass.Children.SingleOrDefault(s => s.Name == "Geometry");
+                var extra = geometry == null ? null : new D3D11Stage(geometry, names);
                 w.Write(names.Count);
                 foreach (var entry in names.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
@@ -45,10 +48,14 @@ namespace Unilacrum.AssetBundle
                 }
                 w.Write(0); // Normal pass
                 CapturedPassState(w, pass["m_State"]);
-                w.Write(6); // Vertex and fragment
-                vertex.Write(w, programs);
-                fragment.Write(w, programs);
-                for (int i = 0; i < 4; i++) w.Write(new byte[12 * 4]);
+                int stages = extra == null ? 2 : 3;
+                count += stages;
+                w.Write(extra == null ? 6 : 14); // vertex, fragment and optional geometry
+                long requirements = extra == null ? 0xfeb : 0x1feb;
+                vertex.Write(w, programs, requirements);
+                fragment.Write(w, programs, requirements);
+                extra?.Write(w, programs, requirements);
+                for (int i = stages; i < 6; i++) w.Write(new byte[12 * 4]);
                 w.Write(0);
                 Text(w, ""); Text(w, ""); Text(w, "");
                 ShaderTags(w, pass["m_Tags"]["tags"]);
@@ -59,7 +66,7 @@ namespace Unilacrum.AssetBundle
             Text(w, shader["name"].GetValue<string>());
             Text(w, ""); Text(w, "");
             w.Write(0); w.Write(0); w.Write(0);
-            WriteShaderPrograms(w, programs.ToArray(), 2 * passes.Count);
+            WriteShaderPrograms(w, programs.ToArray(), count);
         }
 
         static void CapturedPassState(BinaryWriter w, SnapshotField state)

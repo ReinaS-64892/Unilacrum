@@ -76,6 +76,8 @@ public static class VerifyHumanoid
         if (passes == null || passes.arraySize != 2) throw new InvalidDataException("Expected two shader passes.");
         using var layer = passes.GetArrayElementAtIndex(0);
         using var shared = passes.GetArrayElementAtIndex(1);
+        using var mask = layer.FindPropertyRelative("m_ProgramMask");
+        if (mask.intValue != 14) throw new InvalidDataException("Missing geometry stage.");
         using var layerName = layer.FindPropertyRelative("m_State.m_Name");
         using var blend = layer.FindPropertyRelative("m_State.rtBlend0.destBlend.name");
         using var stencil = layer.FindPropertyRelative("m_State.stencilRef.name");

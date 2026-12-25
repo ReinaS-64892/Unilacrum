@@ -12,7 +12,7 @@ namespace Unilacrum.AssetBundle
     {
         const string BeaconShaderName = "Unilacrum/Beacon";
         const string DiffuseShaderName = "Unilacrum/AvatarDiffuse";
-        const int VertexProgram = 15, FragmentProgram = 17;
+        const int VertexProgram = 15, FragmentProgram = 17, GeometryProgram = 19;
 
         // Two 4x4 matrices, a color, and optionally _MainTex_ST.
         static int GlobalsSize(bool diffuse) => diffuse ? 160 : 144;

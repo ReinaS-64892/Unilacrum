@@ -1665,8 +1665,8 @@ XDG_DATA_HOME="$(mktemp -d)" "$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Unity" \
 
 Unity 6000.0.67f1、lilToon 2.4.1 の通常・透過・輪郭線・FakeShadow を組み合わせた
 Humanoid で、VRChat の Local Test へのロード、歩行と外観を確認した。
-対象は Win64 / D3D11 の ForwardBase、ForwardAdd、ShadowCaster で、各パス 1 バリアント。
-全ライト種別・ステレオ描画の切り替え、独自キーワード、ジオメトリやテッセレーションを使う
+対象は Win64 / D3D11 の ForwardBase、ForwardAdd、ShadowCaster で、各パス 1 バリアント。ファーのジオメトリシェーダーも収録する。
+全ライト種別・ステレオ描画の切り替え、独自キーワード、テッセレーションを使う
 シェーダー、任意のシェーダーの混在には対応していない。
 
 **単純な色・拡散画像で試す場合**は `ULAC_SHADER_PROFILE` を設定せず、最初に別の
@@ -1780,5 +1780,5 @@ VRC の全 6 制約と 17 番目のソースまでを確認した結果。
 `--shaders` は自作の Humanoid を Prefab として保存してから取り込む。
 自作の [AvatarLayers.shader](checks/LocalAvatar/AvatarLayers.shader) を使い、
 lilToon をインストールせずに同じパス取得処理を通す。粒子を含む 3 個の Shader で画像を共有し、
-マスクの UV、描画順、ブレンド、ステンシルと `UsePass` の参照先が正しければ
+マスクの UV、描画順、ブレンド、ジオメトリステージ、ステンシルと `UsePass` の参照先が正しければ
 `HUMANOID_SHADERS_OK` も出す。どちらの検査も実機の Local Test は更新しない。

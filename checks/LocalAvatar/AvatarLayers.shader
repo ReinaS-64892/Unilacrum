@@ -17,9 +17,10 @@ Shader "Unilacrum/AvatarLayers" {
             Blend [_SrcBlend] [_DstBlend]
             Stencil { Ref [_Ref] Comp Equal }
             HLSLPROGRAM
-            #pragma target 3.5
+            #pragma target 4.0
             #pragma only_renderers d3d11
             #pragma vertex Position
+            #pragma geometry EmitTriangle
             #pragma fragment Paint
 
             cbuffer Frame { float4x4 unity_MatrixVP; }
@@ -40,6 +41,11 @@ Shader "Unilacrum/AvatarLayers" {
                 v.position = mul(unity_MatrixVP, mul(unity_ObjectToWorld, position));
                 v.uv = uv * _Mask_ST.xy + _Mask_ST.zw + normal.xy;
                 return v;
+            }
+
+            [maxvertexcount(3)]
+            void EmitTriangle(triangle Vertex input[3], inout TriangleStream<Vertex> output) {
+                for (int i = 0; i < 3; ++i) output.Append(input[i]);
             }
 
             float4 Paint(Vertex v) : SV_Target {

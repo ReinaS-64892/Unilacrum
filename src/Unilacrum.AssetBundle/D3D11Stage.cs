@@ -52,7 +52,11 @@ namespace Unilacrum.AssetBundle
             public D3D11Stage(SnapshotField stage, Dictionary<string, int> names)
             {
                 this.names = names;
-                type = stage.Name == "Vertex" ? VertexProgram : FragmentProgram;
+                type = stage.Name switch
+                {
+                    "Vertex" => VertexProgram, "Fragment" => FragmentProgram, "Geometry" => GeometryProgram,
+                    _ => throw new InvalidDataException("Unsupported D3D11 stage.")
+                };
                 program = stage["program"].GetValue<ReadOnlyMemory<byte>>();
                 attributes = stage["attributes"].Children.Select(ShaderInt).ToArray();
                 buffers = stage["buffers"].Children;
@@ -106,7 +110,7 @@ namespace Unilacrum.AssetBundle
                 }
             }
 
-            public void Write(BinaryWriter w, ShaderProgramTable table)
+            public void Write(BinaryWriter w, ShaderProgramTable table, long requirements)
             {
                 int parameters = table.Add(Layout);
                 int code = table.Add(Code);
@@ -117,7 +121,7 @@ namespace Unilacrum.AssetBundle
                 }
                 Tiers();
                 w.Write(code); w.Write(0);
-                w.Write(0xfebL); w.Write(type);
+                w.Write(requirements); w.Write(type);
                 Tiers();
                 w.Write(parameters);
                 w.Write(0L); // No loose vectors or matrices
