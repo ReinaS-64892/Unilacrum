@@ -1,0 +1,13 @@
+{
+  "name": "Unilacrum.VRChat.Editor",
+  "includePlatforms": ["Editor"],
+  "references": [
+    "VRC.SDKBase", "VRC.SDKBase.Editor", "VRC.SDKBase.Editor.BuildPipeline",
+    "VRC.SDK3A", "VRC.SDK3A.Editor"
+  ],
+  "defineConstraints": ["ULAC_VRC_BASE", "ULAC_VRC_AVATARS"],
+  "versionDefines": [
+    { "name": "com.vrchat.base", "expression": "3.11.0-beta.1", "define": "ULAC_VRC_BASE" },
+    { "name": "com.vrchat.avatars", "expression": "3.11.0-beta.1", "define": "ULAC_VRC_AVATARS" }
+  ]
+}

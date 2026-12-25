@@ -1,0 +1,157 @@
+#if UNITY_EDITOR && ULAC_VRC_BASE && ULAC_VRC_AVATARS
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using UnityEditor;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
+using PackageSource = UnityEditor.PackageManager.PackageSource;
+
+namespace Unilacrum.VRChat
+{
+    // One immutable job directory, outside Assets and the SDK's output tree.
+    internal sealed class BuildWorkspace : IDisposable
+    {
+        static Assembly adapter;
+        readonly string package = PackageInfo.FindForAssembly(typeof(BuildWorkspace).Assembly).resolvedPath;
+        readonly string directory = Path.GetFullPath("Temp/Unilacrum-" + Guid.NewGuid().ToString("N"));
+        string Project => Path.Combine(directory, "Verifier");
+        public string Scene => Path.Combine(directory, "capture.ulac");
+        string Bundle => Path.Combine(directory, "upload.vrca");
+
+        static ProcessStartInfo Command(string file, string arguments, string cwd) =>
+            new ProcessStartInfo(file, arguments) {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = cwd,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+
+        static async Task Run(ProcessStartInfo info, string stage, CancellationToken cancel, string editorLog = null)
+        {
+            cancel.ThrowIfCancellationRequested();
+            // The Editor starts long-lived helpers that can inherit output pipes.
+            // Use a private log file so those helpers cannot delay verification.
+            if (editorLog != null) info.RedirectStandardOutput = info.RedirectStandardError = false;
+            using var process = Process.Start(info) ?? throw new IOException("Could not start " + stage);
+            var output = editorLog == null ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
+            var errors = editorLog == null ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
+            // Both streams must be drained concurrently. Do not remove temporary
+            // files while the SDK, compiler, or the child Editor is using them.
+            if (!await Task.Run(() => process.WaitForExit(600_000)))
+            {
+                process.Kill();
+                throw new TimeoutException(stage + " timed out.");
+            }
+            var streams = Task.WhenAll(output, errors);
+            if (await Task.WhenAny(streams, Task.Delay(5000)) != streams)
+                throw new TimeoutException(stage + " did not close its output.");
+            await streams;
+            cancel.ThrowIfCancellationRequested();
+            if (process.ExitCode != 0)
+            {
+                string details = (errors.Result + "\n" + output.Result).Trim();
+                if (editorLog != null && File.Exists(editorLog))
+                    details = string.Join("\n", File.ReadLines(editorLog).Where(line =>
+                        line.Contains("error CS") || line.Contains("Exception:") || line.StartsWith("Aborting batchmode")).Take(5));
+                if (details.Length > 1600) details = details.Substring(0, 1600);
+                throw new InvalidOperationException($"{stage} failed (exit {process.ExitCode}).\n{details}");
+            }
+        }
+
+        public async Task<IAvatarCapture> Prepare(CancellationToken cancel)
+        {
+            if (Directory.Exists(directory)) throw new IOException("Avatar build directory already exists.");
+            var start = Command("dotnet", "run --file Tools~/Prepare.cs", package);
+            var env = start.EnvironmentVariables;
+            env["ULAC_PACKAGE"] = package;
+            env["ULAC_BUILD_DIR"] = directory;
+            env["ULAC_SDK_BASE"] = PackageInfo.FindForAssetPath("Packages/com.vrchat.base/package.json").resolvedPath;
+            env["ULAC_SDK_AVATARS"] = PackageInfo.FindForAssetPath("Packages/com.vrchat.avatars/package.json").resolvedPath;
+            env["UnityManaged"] = Path.Combine(EditorApplication.applicationContentsPath, "Managed/UnityEngine");
+            env["UlacEditorAssembly"] = typeof(IAvatarCapture).Assembly.Location;
+            await Run(start, "Unilacrum tool build", cancel);
+
+            // Only load our public adapter and its own managed dependencies, once
+            // per Editor domain. No DLLs are installed into the user's Assets.
+            if (adapter == null)
+            {
+                string output = Path.Combine(directory, "tools/bin/Unilacrum.AvatarCapture/release");
+                Assembly Load(string name) => Assembly.Load(File.ReadAllBytes(Path.Combine(output, name + ".dll")));
+                foreach (string name in new[] { "System.Runtime.CompilerServices.Unsafe", "Google.Protobuf",
+                    "Unilacrum", "Unilacrum.Unity.Runtime" })
+                    if (!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == name))
+                        Load(name);
+                adapter = Load("Unilacrum.AvatarCapture");
+            }
+            return adapter.CreateInstance("Unilacrum.VRChat.UploadCapture") as IAvatarCapture ??
+                throw new InvalidOperationException("Cannot create the Unilacrum capture adapter.");
+        }
+
+        public async Task Write(string blueprint, CancellationToken cancel)
+        {
+            var start = Command("dotnet", "tools/bin/Unilacrum.AvatarWriter/release/Unilacrum.AvatarWriter.dll", directory);
+            start.EnvironmentVariables["ULAC_AVATAR_ID"] = blueprint;
+            await Run(start, "Unilacrum Writer", cancel);
+            if (!File.Exists(Bundle) || new FileInfo(Bundle).Length == 0)
+                throw new InvalidDataException("The Writer produced no avatar.");
+        }
+
+        void CreateVerifier()
+        {
+            // Resolve only the SDK dependency closure. Using local file: packages
+            // avoids a second download and keeps project Editor extensions out.
+            var packages = PackageInfo.GetAllRegisteredPackages().ToDictionary(p => p.name);
+            var deps = new Dictionary<string, string>();
+            void Add(string name)
+            {
+                if (deps.ContainsKey(name)) return;
+                var p = packages[name];
+                deps.Add(name, p.source == PackageSource.BuiltIn ? p.version : "file:" + p.resolvedPath.Replace('\\', '/'));
+                foreach (var child in p.resolvedDependencies) Add(child.name);
+            }
+            Add("com.vrchat.base");
+            Add("com.vrchat.avatars");
+            foreach (var p in packages.Values)
+                if (p.source == PackageSource.BuiltIn && p.name.StartsWith("com.unity.modules.", StringComparison.Ordinal))
+                    Add(p.name);
+            Directory.CreateDirectory(Path.Combine(Project, "Packages"));
+            Directory.CreateDirectory(Path.Combine(Project, "ProjectSettings"));
+            Directory.CreateDirectory(Path.Combine(Project, "Assets/Editor"));
+            File.WriteAllText(Path.Combine(Project, "Packages/manifest.json"), JsonConvert.SerializeObject(new { dependencies = deps }));
+            File.WriteAllText(Path.Combine(Project, "ProjectSettings/ProjectVersion.txt"),
+                "m_EditorVersion: " + Application.unityVersion + "\n");
+            File.Copy(Path.Combine(package, "Tools~/VerifyUpload.cs"), Path.Combine(Project, "Assets/Editor/VerifyUpload.cs"));
+        }
+
+        public async Task<string> Verify(string blueprint, CancellationToken cancel)
+        {
+            CreateVerifier();
+            string ticket = Guid.NewGuid().ToString("N");
+            string proof = Path.Combine(directory, "verified");
+            if (File.Exists(proof)) throw new IOException("Unexpected verification result.");
+            string log = Path.Combine(directory, "verification.log");
+            var start = Command(EditorApplication.applicationPath,
+                "-batchmode -nographics -quit -buildTarget Win64 -projectPath Verifier " +
+                "-executeMethod Unilacrum.Verification.VerifyUpload.Run -logFile \"" + log + "\"", directory);
+            start.EnvironmentVariables["ULAC_AVATAR_ID"] = blueprint;
+            start.EnvironmentVariables["ULAC_VERIFY_TICKET"] = ticket;
+            await Run(start, "Unity avatar load check", cancel, log);
+            if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)
+                throw new InvalidDataException("The isolated Editor did not confirm the avatar load.");
+            return Bundle;
+        }
+
+        public void Dispose()
+        {
+            try { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+            catch (Exception e) { Debug.LogWarning("Could not clean up the temporary avatar build. " + e.Message); }
+        }
+    }
+}
+#endif

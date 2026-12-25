@@ -1,0 +1,15 @@
+#if UNITY_EDITOR && ULAC_VRC_BASE && ULAC_VRC_AVATARS
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace Unilacrum.VRChat
+{
+    // Implemented by our on-demand Editor adapter. No Unilacrum runtime or
+    // serialization dependencies have to be imported into the Unity project.
+    public interface IAvatarCapture
+    {
+        void Capture(GameObject processedAvatar);
+        Task Save(string destination);
+    }
+}
+#endif

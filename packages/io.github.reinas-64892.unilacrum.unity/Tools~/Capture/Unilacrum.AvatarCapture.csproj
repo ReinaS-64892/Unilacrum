@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <UnilacrumRoot Condition="'$(UnilacrumRoot)' == ''">../../../..</UnilacrumRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(UnilacrumRoot)/unity/Unilacrum.Unity.Runtime.csproj" />
+    <Compile Include="$(UnilacrumRoot)/editor/SerializedObjectCapture.cs" />
+    <Compile Include="$(UnilacrumRoot)/checks/LocalAvatar/*Capture.cs" />
+    <!-- All Unity and VRChat assemblies remain in their original installation. -->
+    <Reference Include="$(UnityManaged)/UnityEditor.CoreModule.dll;$(UnityManaged)/UnityEngine.*Module.dll" Private="false" />
+    <Reference Include="$(UlacBasePlugins)/VRCCore-Editor.dll;$(UlacBasePlugins)/VRCSDKBase.dll;$(UlacBasePlugins)/VRC.Dynamics.dll;$(UlacBasePlugins)/VRC.SDK3.Dynamics.*.dll" Private="false" />
+    <Reference Include="$(UlacAvatarPlugins)/VRCSDK3A.dll" Private="false" />
+    <Reference Include="$(UlacEditorAssembly)" Private="false" />
+  </ItemGroup>
+</Project>
