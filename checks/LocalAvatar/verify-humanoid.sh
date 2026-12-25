@@ -12,8 +12,8 @@ source checks/LocalAvatar/project.sh
 create_local_avatar_project sdk
 add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
-cp checks/LocalAvatar/AvatarParticles.shader "$project/Assets/"
-cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarDynamicsCapture,AvatarAudioCapture,AvatarPlaybackCapture,AvatarControllerCapture,AvatarAnimationCapture,AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
+cp packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader "$project/Assets/"
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarCapture,AvatarDynamicsCapture,AvatarAudioCapture,AvatarPlaybackCapture,AvatarControllerCapture,AvatarAnimationCapture,AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid}.cs \
     "$project/Assets/Editor/"
 if [[ ${ULAC_SHADER_PROFILE:-} == sample ]]; then
     cp checks/LocalAvatar/AvatarLayers.shader "$project/Assets/"

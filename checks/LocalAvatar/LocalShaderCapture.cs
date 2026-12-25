@@ -15,25 +15,27 @@ using Field = Unilacrum.SnapshotField;
 public sealed class LocalShaderCapture
 {
     readonly SceneNode owner;
+    readonly string particleShaderPath;
     readonly bool sample;
     readonly bool project;
     readonly Dictionary<Shader, string> shaders = new Dictionary<Shader, string>();
 
-    LocalShaderCapture(SceneNode owner, bool sample, bool project = false)
+    LocalShaderCapture(SceneNode owner, string particleShaderPath, bool sample, bool project = false)
     {
         this.owner = owner;
+        this.particleShaderPath = particleShaderPath;
         this.sample = sample;
         this.project = project;
     }
 
-    public static LocalShaderCapture Create(SceneNode owner)
+    public static LocalShaderCapture Create(SceneNode owner, string profile, string particleShaderPath)
     {
-        switch (Environment.GetEnvironmentVariable("ULAC_SHADER_PROFILE"))
+        switch (profile)
         {
             case null: case "": return null;
-            case "lilToon": return new LocalShaderCapture(owner, false);
-            case "project": return new LocalShaderCapture(owner, false, true);
-            case "sample": return new LocalShaderCapture(owner, true);
+            case "lilToon": return new LocalShaderCapture(owner, particleShaderPath, false);
+            case "project": return new LocalShaderCapture(owner, particleShaderPath, false, true);
+            case "sample": return new LocalShaderCapture(owner, particleShaderPath, true);
             default: throw new InvalidDataException("Unknown ULAC_SHADER_PROFILE.");
         }
     }
@@ -41,7 +43,7 @@ public sealed class LocalShaderCapture
     void CheckSource(Shader shader)
     {
         string path = AssetDatabase.GetAssetPath(shader);
-        bool allowed = path == "Assets/AvatarParticles.shader" || (sample
+        bool allowed = path == particleShaderPath || (sample
             ? path is "Assets/AvatarDiffuse.shader" or "Assets/AvatarLayers.shader"
             : path.StartsWith("Packages/jp.lilxyzw.liltoon/", StringComparison.Ordinal) ||
               path.StartsWith(project ? "Assets/" : "Assets/lilToon/", StringComparison.Ordinal));
@@ -183,9 +185,9 @@ public sealed class LocalShaderCapture
         {
             // Compile our own billboard pass. Read only the material settings of
             // Standard Unlit particles, never the built-in shader program.
-            selected = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarParticles.shader");
+            selected = AssetDatabase.LoadAssetAtPath<Shader>(particleShaderPath);
             if (!selected || selected.name != "Unilacrum/AvatarParticles")
-                throw new InvalidDataException("Install AvatarParticles.shader in Assets/.");
+                throw new InvalidDataException("Cannot find the Unilacrum particle shader.");
             if (material.GetFloat("_FlipbookMode") != 0 || material.shaderKeywords.Any(k =>
                 k is not ("_ALPHATEST_ON" or "_ALPHABLEND_ON" or "_COLORCOLOR_ON" or "_EMISSION" or "_FADING_ON")))
                 throw new NotSupportedException("Unsupported particle shader variant.");

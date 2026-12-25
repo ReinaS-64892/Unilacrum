@@ -1632,6 +1632,7 @@ SDK が生成した .vrca は読み込まない。
 
 - [SerializedObjectCapture.cs](editor/SerializedObjectCapture.cs)
 - [CaptureAvatar.cs](checks/LocalAvatar/CaptureAvatar.cs)
+- [AvatarCapture.cs](checks/LocalAvatar/AvatarCapture.cs)
 - [LocalShaderCapture.cs](checks/LocalAvatar/LocalShaderCapture.cs)
 - [AvatarDynamicsCapture.cs](checks/LocalAvatar/AvatarDynamicsCapture.cs)
 - [AvatarAudioCapture.cs](checks/LocalAvatar/AvatarAudioCapture.cs)
@@ -1639,7 +1640,7 @@ SDK が生成した .vrca は読み込まない。
 - [AvatarControllerCapture.cs](checks/LocalAvatar/AvatarControllerCapture.cs)
 - [AvatarAnimationCapture.cs](checks/LocalAvatar/AvatarAnimationCapture.cs)
 
-パーティクルを含む場合は [AvatarParticles.shader](checks/LocalAvatar/AvatarParticles.shader) を
+パーティクルを含む場合は [AvatarParticles.shader](packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader) を
 `Assets/AvatarParticles.shader` に配置する。検証には Unity 6000.0.67f1 と VRChat SDK
 3.11.0-beta.3 を使用した。古い `.ulac` に存在しないコンポーネントを追加するには、
 上記ファイルの更新後に SDK のビルドからやり直す。
