@@ -1,0 +1,55 @@
+using System.Numerics;
+using Unilacrum;
+using Unilacrum.AssetBundle;
+using Xunit;
+using F = Unilacrum.SnapshotField;
+
+public class ParticleBundleTests
+{
+    static ObjectSnapshot Component(int i, bool renderer, params F[] fields) =>
+        new("AvatarComponent." + i, renderer ? "ParticleSystemRenderer" : "ParticleSystem", fields,
+            "UnityEngine", "UnityEngine.ParticleSystemModule.dll");
+
+    static PrefabPlan Plan(SceneDocument scene) => new(scene, BundleTarget.StandaloneWindows64, true);
+
+    [Fact]
+    public void IncludesResourcesUsedOnlyByParticleSystemsAndSharesThemAcrossEmitters()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sample");
+        var child = root.CreateChild("Sparks");
+        scene.AddMaterial("sheet", Vector3.One);
+        scene.AddMesh("triangle", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        var mesh = F.Reference("m_Mesh", "PPtr<Mesh>", "triangle");
+        var slot = F.Reference("data", "PPtr<Material>", "sheet");
+        var slots = F.Group("m_Materials", "vector", [slot, F.Reference("data", slot.TypeName, "")], slot.TypeName);
+        root.AddSnapshot(Component(0, false, F.Group("ShapeModule", "ShapeModule", [mesh])));
+        root.AddSnapshot(Component(1, true, slots));
+        child.AddSnapshot(Component(2, false));
+        child.AddSnapshot(Component(3, true, slots, mesh));
+        var plan = Plan(scene);
+        var components = plan.Components;
+        Assert.Empty(components.Scripts);
+        Assert.Equal(4, components.All.Count());
+        Assert.Equal(4, components.All.Select(c => c.Path).Distinct().Count());
+        Assert.Equal(Assert.Single(plan.Materials).Value, components.Resolve(plan, slot));
+        Assert.Equal(Assert.Single(plan.Meshes).Value, components.Resolve(plan, mesh));
+        Assert.Equal(components.ByOwner[plan.Nodes[child.Id].GameObject].First().Path,
+            components.Resolve(plan, F.Reference("emitter", "PPtr<ParticleSystem>", "AvatarComponent.2")));
+        Assert.Throws<InvalidDataException>(() =>
+            components.Resolve(plan, F.Reference("emitter", "PPtr<ParticleSystem>", "AvatarComponent.3")));
+    }
+
+    [Fact]
+    public void RejectsOrphanRenderersDuplicateEmittersAndMissingResources()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sample");
+        root.AddSnapshot(Component(1, true, F.Reference("m_Mesh", "PPtr<Mesh>", "missing")));
+        Assert.Contains("particle system", Assert.Throws<InvalidDataException>(() => Plan(scene)).Message);
+        root.AddSnapshot(Component(0, false));
+        Assert.Contains("resource", Assert.Throws<InvalidDataException>(() => Plan(scene)).Message);
+        root.AddSnapshot(Component(2, false));
+        Assert.Contains("particle system", Assert.Throws<InvalidDataException>(() => Plan(scene)).Message);
+    }
+}

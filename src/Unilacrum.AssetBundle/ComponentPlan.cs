@@ -31,19 +31,49 @@ namespace Unilacrum.AssetBundle
         internal readonly ILookup<long, Instance> ByOwner;
         internal readonly ComponentLayout[] Scripts;
 
-        internal ComponentPlan(IEnumerable<SceneNode> nodes, PrefabPlan plan, bool avatar, ref long next)
+        internal ComponentPlan(IEnumerable<SceneNode> nodes, IReadOnlyDictionary<string, NodeReferences> paths,
+            bool avatar, ref long next)
         {
             foreach (var node in nodes)
                 foreach (var snapshot in node.Snapshots.Values)
                 {
                     if (!snapshot.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)) continue;
                     if (!avatar) throw new NotSupportedException("Avatar components require an avatar profile.");
-                    var instance = new Instance(snapshot, plan.Nodes[node.Id].GameObject, next++);
-                    if (plan.Nodes.ContainsKey(snapshot.Key) || !instances.TryAdd(snapshot.Key, instance))
+                    var instance = new Instance(snapshot, paths[node.Id].GameObject, next++);
+                    if (paths.ContainsKey(snapshot.Key) || !instances.TryAdd(snapshot.Key, instance))
                         throw new InvalidDataException($"Ambiguous component key {snapshot.Key}.");
                 }
             ByOwner = All.ToLookup(i => i.Owner);
+            foreach (var group in ByOwner)
+            {
+                int particles = group.Count(i => i.Layout.ClassId == 198);
+                int renderers = group.Count(i => i.Layout.ClassId == 199);
+                if (particles > 1 || renderers > particles)
+                    throw new InvalidDataException("Expected a single particle system for its renderer.");
+            }
             Scripts = All.Select(i => i.Layout).Where(l => l.Managed).Distinct().ToArray();
+        }
+
+        internal IEnumerable<SnapshotField> ParticleResources()
+        {
+            foreach (var c in All)
+            {
+                if (c.Layout.ClassId == 198)
+                {
+                    foreach (var module in c.Snapshot.Fields.Where(f => f.Name == "ShapeModule"))
+                        foreach (var field in module.Children)
+                            if (field.Name is "m_Mesh" or "m_Texture") yield return field;
+                }
+                else if (c.Layout.ClassId == 199)
+                {
+                    foreach (var field in c.Snapshot.Fields)
+                        if (field.Name == "m_Materials")
+                        {
+                            foreach (var slot in field.Children) yield return slot;
+                        }
+                        else if (field.Name is "m_Mesh" or "m_Mesh1" or "m_Mesh2" or "m_Mesh3") yield return field;
+                }
+            }
         }
 
         // The capture uses node IDs for unique node properties, and a separate
@@ -53,10 +83,15 @@ namespace Unilacrum.AssetBundle
             string id = field.GetValue<string>();
             if (id.Length == 0) return 0;
             long path = 0;
-            if (instances.TryGetValue(id, out var instance))
+            if (field.TypeName == "PPtr<Material>") plan.Materials.TryGetValue(id, out path);
+            else if (field.TypeName == "PPtr<Mesh>") plan.Meshes.TryGetValue(id, out path);
+            else if (field.TypeName == "PPtr<Texture2D>") plan.Textures.TryGetValue(id, out path);
+            else if (instances.TryGetValue(id, out var instance))
             {
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
+                    ("PPtr<ParticleSystem>", "ParticleSystem") => true,
+                    ("PPtr<$Renderer>", "ParticleSystemRenderer") => true,
                     ("PPtr<$VRCPhysBoneBase>", "VRCPhysBone") => true,
                     ("PPtr<$VRCPhysBoneColliderBase>", "VRCPhysBoneCollider") => true,
                     _ => false

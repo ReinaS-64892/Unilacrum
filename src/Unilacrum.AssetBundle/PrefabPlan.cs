@@ -156,14 +156,29 @@ namespace Unilacrum.AssetBundle
                     MaterialSlots(node), node.MeshCollider, skinned, camera, light,
                     Resource(meshes, node.RetainedMeshFilterId)));
             }
+            Components = new ComponentPlan(ordered, nodes, allowAvatarRoot, ref next);
             var textures = new Dictionary<string, long>();
+            var geometry = scene.Meshes;
+            foreach (var field in Components.ParticleResources())
+            {
+                if (!field.IsReference) throw new InvalidDataException($"Expected a particle resource at {field.Name}.");
+                string id = field.GetValue<string>();
+                if (id.Length == 0) continue;
+                var table = field.TypeName switch
+                {
+                    "PPtr<Material>" when resources.ContainsKey(id) => materials,
+                    "PPtr<Mesh>" when geometry.ContainsKey(id) => meshes,
+                    "PPtr<Texture2D>" when images.ContainsKey(id) => textures,
+                    _ => throw new InvalidDataException($"Unresolved particle resource at {field.Name} ({id}).")
+                };
+                Resource(table, id);
+            }
             foreach (string id in materials.Keys)
                 foreach (var binding in resources[id].Textures) Resource(textures, binding.Id);
             Textures = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(textures);
             Nodes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, NodeReferences>(nodes);
             Meshes = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(meshes);
             Materials = new System.Collections.ObjectModel.ReadOnlyDictionary<string, long>(materials);
-            Components = new ComponentPlan(ordered, this, allowAvatarRoot, ref next);
         }
     }
 }

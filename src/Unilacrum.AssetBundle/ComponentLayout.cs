@@ -55,6 +55,10 @@ namespace Unilacrum.AssetBundle
 
         static IEnumerable<ComponentLayout> Supported()
         {
+            const string particles = "UnityEngine.ParticleSystemModule";
+            yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystem", Particles(), 198, 8);
+            yield return new ComponentLayout(particles, "UnityEngine", "ParticleSystemRenderer", ParticleRenderer(), 199, 6);
+
             ComponentLayout Dynamics(string family, string name, Field[] fields)
             {
                 string assembly = "VRC.SDK3.Dynamics." + family;
