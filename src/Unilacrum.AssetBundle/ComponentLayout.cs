@@ -63,24 +63,27 @@ namespace Unilacrum.AssetBundle
             yield return new ComponentLayout(core, "UnityEngine", "Camera", Camera(), 20, 2, fixedSize: true);
             yield return new ComponentLayout(core, "UnityEngine", "Light", Light(), 108, 11, fixedSize: true);
             const string physics = "UnityEngine.PhysicsModule";
+            Field PhysicsMask(string name) => LayerMask(name).WithFlags(0x800000, descendants: 0x800000);
             yield return new ComponentLayout(physics, "UnityEngine", "Rigidbody", new[] {
                 Float("m_Mass"), Float("m_Drag"), Float("m_AngularDrag"), V3("m_CenterOfMass"),
-                V3("m_InertiaTensor"), Rotation("m_InertiaRotation"), LayerMask("m_IncludeLayers"),
-                LayerMask("m_ExcludeLayers"), Bool("m_ImplicitCom", 0), Bool("m_ImplicitTensor", 0),
+                V3("m_InertiaTensor"), Rotation("m_InertiaRotation"), PhysicsMask("m_IncludeLayers"),
+                PhysicsMask("m_ExcludeLayers"), Bool("m_ImplicitCom", 0x800000), Bool("m_ImplicitTensor", 0x800000),
                 Bool("m_UseGravity", 0), Bool("m_IsKinematic", 0),
                 new Field("UInt8", "m_Interpolate", 1, Align, source: "Enum"),
-                Int("m_Constraints"), EnumValue("m_CollisionDetection")
+                Int("m_Constraints", 0xc00001), EnumValue("m_CollisionDetection").WithFlags(0x800000)
             }, 54, 4, fixedSize: true);
             yield return new ComponentLayout(physics, "UnityEngine", "SpringJoint", new[] {
-                Link("m_ConnectedBody", "Rigidbody"), Link("m_ConnectedArticulationBody", "ArticulationBody"),
-                V3("m_Anchor"), Bool("m_AutoConfigureConnectedAnchor"), V3("m_ConnectedAnchor"),
+                Link("m_ConnectedBody", "Rigidbody", 1), Link("m_ConnectedArticulationBody", "ArticulationBody", 1),
+                V3("m_Anchor"), Bool("m_AutoConfigureConnectedAnchor", Align | 0x800000),
+                V3("m_ConnectedAnchor").WithFlags(0x800000, descendants: 0x800000),
                 Float("m_Spring"), Float("m_Damper"), Float("m_MinDistance"), Float("m_MaxDistance"),
                 Float("m_Tolerance"), Float("m_BreakForce"), Float("m_BreakTorque"), Bool("m_EnableCollision", 0),
-                Bool("m_EnablePreprocessing"), Float("m_MassScale"), Float("m_ConnectedMassScale")
+                Bool("m_EnablePreprocessing"), Float("m_MassScale").WithFlags(0x800000),
+                Float("m_ConnectedMassScale").WithFlags(0x800000)
             }, 145, 4, fixedSize: true);
             yield return new ComponentLayout(physics, "UnityEngine", "BoxCollider", new[] {
-                Link("m_Material", "PhysicsMaterial"), LayerMask("m_IncludeLayers"), LayerMask("m_ExcludeLayers"),
-                Int("m_LayerOverridePriority"), Bool("m_IsTrigger", 0), Bool("m_ProvidesContacts"),
+                Link("m_Material", "PhysicsMaterial"), PhysicsMask("m_IncludeLayers"), PhysicsMask("m_ExcludeLayers"),
+                Int("m_LayerOverridePriority", 0x800000), Bool("m_IsTrigger", 0), Bool("m_ProvidesContacts", Align | 0x800000),
                 Bool("m_Enabled", Align | 0x101), V3("m_Size"), V3("m_Center")
             }, 65, 3, fixedSize: true);
             yield return NativeConstraint("Position", 1818360608);
@@ -93,8 +96,8 @@ namespace Unilacrum.AssetBundle
             yield return new ComponentLayout("UnityEngine.AudioModule", "UnityEngine", "AudioSource", AudioSource(), 82, 4);
             yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCSpatialAudioSource", SpatialAudio());
             yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCStation", new[] {
-                EnumValue("PlayerMobility"), Bool("canUseStationFromStation"),
-                Link("animatorController", "$RuntimeAnimatorController"), Bool("disableStationExit"), Bool("seated"),
+                EnumValue("PlayerMobility"), AvatarFlag("canUseStationFromStation"),
+                Link("animatorController", "$RuntimeAnimatorController"), AvatarFlag("disableStationExit"), AvatarFlag("seated"),
                 Link("stationEnterPlayerLocation", "$Transform"), Link("stationExitPlayerLocation", "$Transform"),
                 Link("controlsObject", "$VRC_ObjectApi")
             });
@@ -115,7 +118,7 @@ namespace Unilacrum.AssetBundle
             foreach (var kind in new[] { "Position", "Rotation", "Scale", "Aim", "LookAt", "Parent" })
                 yield return Dynamics("Constraint", "VRC" + kind + "Constraint", VrcConstraint(kind));
             yield return new ComponentLayout("VRCSDK3A", "VRC.SDK3.Avatars.Components", "VRCHeadChop", new[] {
-                List("targetBones", Group("data", "HeadChopBone", Link("transform", "$Transform"),
+                ManagedList("targetBones", Group("data", "HeadChopBone", Link("transform", "$Transform"),
                     Float("scaleFactor"), EnumValue("applyCondition")), "HeadChopBone"),
                 Float("globalScaleFactor")
             });

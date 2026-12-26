@@ -20,6 +20,7 @@ namespace Unilacrum.AssetBundle
         readonly IHash structure = HashFactory.Crypto.CreateMD4();
         public byte[] StructureHash { get; private set; } = Array.Empty<byte>();
         int depth;
+        int inheritedFlags;
 
         int Intern(string label)
         {
@@ -31,8 +32,10 @@ namespace Unilacrum.AssetBundle
             return offset;
         }
 
-        void Field(string type, string name, int size, int flags = 0, Action? children = null, ushort version = 1)
+        void Field(string type, string name, int size, int flags = 0, Action? children = null, ushort version = 1,
+            int descendants = 0)
         {
+            flags |= inheritedFlags;
             int index = rows.Count, level = depth;
             int t = Intern(type), n = Intern(name);
             bool isArray = type is "Array" or "TypelessData";
@@ -59,7 +62,10 @@ namespace Unilacrum.AssetBundle
                 w.Write(0L);
             });
             depth++;
+            int previous = inheritedFlags;
+            inheritedFlags |= descendants;
             children?.Invoke();
+            inheritedFlags = previous;
             depth--;
         }
 

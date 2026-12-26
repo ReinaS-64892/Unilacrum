@@ -12,15 +12,15 @@ namespace Unilacrum.AssetBundle
         static Field[] Camera() => new[] {
             Enabled(), new Field("unsigned int", "m_ClearFlags", 4, source: "Enum"), Color("m_BackGroundColor"),
             Int("m_projectionMatrixMode"), new Field("int", "m_GateFitMode", 4, Align), Int("m_Iso"),
-            Float("m_ShutterSpeed"), Float("m_Aperture"), Float("m_FocusDistance"), Float("m_FocalLength"),
+            Float("m_ShutterSpeed"), Float("m_Aperture"), Float("m_FocusDistance"), Float("m_FocalLength").WithFlags(0x800000),
             Int("m_BladeCount"), V2("m_Curvature"), Float("m_BarrelClipping"), Float("m_Anamorphism"),
             V2("m_SensorSize"), V2("m_LensShift"),
             new Field("Rectf", "m_NormalizedViewPortRect", 16, version: 2, source: "Rect",
                 members: new[] { Float("x"), Float("y"), Float("width"), Float("height") }),
-            Float("near clip plane"), Float("far clip plane"), Float("field of view"), Bool("orthographic"),
-            Float("orthographic size"), Float("m_Depth"), LayerMask("m_CullingMask"), EnumValue("m_RenderingPath"),
-            Link("m_TargetTexture", "RenderTexture"), Int("m_TargetDisplay"), Int("m_TargetEye"),
-            Bool("m_HDR", 0), Bool("m_AllowMSAA", 0), Bool("m_AllowDynamicResolution", 0), Bool("m_ForceIntoRT", 0),
+            Float("near clip plane"), Float("far clip plane"), Float("field of view").WithFlags(0x800000), Bool("orthographic"),
+            Float("orthographic size"), Float("m_Depth"), LayerMask("m_CullingMask"), EnumValue("m_RenderingPath").WithFlags(0x800000),
+            Link("m_TargetTexture", "RenderTexture"), Int("m_TargetDisplay", 0x800000), Int("m_TargetEye"),
+            Bool("m_HDR", 0), Bool("m_AllowMSAA", 0), Bool("m_AllowDynamicResolution", 0x800000), Bool("m_ForceIntoRT", 0),
             Bool("m_OcclusionCulling"), Float("m_StereoConvergence"), Float("m_StereoSeparation")
         };
 

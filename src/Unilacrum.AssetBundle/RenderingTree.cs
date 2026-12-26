@@ -4,8 +4,8 @@ namespace Unilacrum.AssetBundle
 {
     internal sealed partial class TypeTree
     {
-        void ListField(string name, Action item, int flags = 1) =>
-            Field("vector", name, -1, Variable | flags, () => Items(flags, item));
+        void ListField(string name, Action item, int flags = 1, int layout = Align) =>
+            Field("vector", name, -1, Variable | flags, () => Items(flags, item, layout));
 
         void Floats(string name, string axes, int flags = 0)
         {
@@ -14,7 +14,7 @@ namespace Unilacrum.AssetBundle
                 flags | 0x200000, () =>
                 {
                     foreach (char axis in axes) Field("float", axis.ToString(), 4, color ? 0x200001 : 0x200000);
-                });
+                }, descendants: flags);
         }
 
         void Filter()
@@ -38,34 +38,12 @@ namespace Unilacrum.AssetBundle
             Pointer("Mesh", "m_Mesh");
         }
 
+        internal static readonly PlayerField[] RendererFields = ComponentLayout.RendererFields();
+
         void RendererBase()
         {
             Pointer("GameObject", "m_GameObject", 0x41);
-            Field("bool", "m_Enabled", 1, 1);
-            void Byte(string name, int flags = 0) => Field("UInt8", "m_" + name, 1, flags);
-            Byte("CastShadows"); Byte("ReceiveShadows", 256); Byte("DynamicOccludee", 256);
-            Byte("StaticShadowCaster", 0x800100); Byte("MotionVectors"); Byte("LightProbeUsage");
-            Byte("ReflectionProbeUsage"); Byte("RayTracingMode"); Byte("RayTraceProcedural", 256);
-            Byte("RayTracingAccelStructBuildFlagsOverride", 0x800100);
-            Byte("RayTracingAccelStructBuildFlags", 0x800000); Byte("SmallMeshCulling", Align | 256);
-            Field("unsigned int", "m_RenderingLayerMask", 4);
-            Field("int", "m_RendererPriority", 4);
-            Field("UInt16", "m_LightmapIndex", 2, 0x800001);
-            Field("UInt16", "m_LightmapIndexDynamic", 2, 0x800001);
-            Floats("m_LightmapTilingOffset", "xyzw", 0x800001);
-            Floats("m_LightmapTilingOffsetDynamic", "xyzw", 0x800001);
-            ListField("m_Materials", () => Pointer("Material", "data", 32), 32);
-            Field("StaticBatchInfo", "m_StaticBatchInfo", 4, 1, () =>
-            {
-                Field("UInt16", "firstSubMesh", 2, 1);
-                Field("UInt16", "subMeshCount", 2, 1);
-            });
-            Pointer("Transform", "m_StaticBatchRoot", 1);
-            Pointer("Transform", "m_ProbeAnchor");
-            Pointer("GameObject", "m_LightProbeVolumeOverride", Align);
-            Field("int", "m_SortingLayerID", 4, 0x800001);
-            Field("SInt16", "m_SortingLayer", 2, 1);
-            Field("SInt16", "m_SortingOrder", 2, Align | 1);
+            foreach (var field in RendererFields) field.Describe(this);
         }
 
         void SkinnedRenderer()
@@ -139,14 +117,14 @@ namespace Unilacrum.AssetBundle
                 }), Variable));
             Text("m_Name", 0x80001);
             Pointer("Shader", "m_Shader");
-            ListField("m_ValidKeywords", () => Text("data"), 0);
-            ListField("m_InvalidKeywords", () => Text("data"), 0);
+            ListField("m_ValidKeywords", () => Text("data"), 0, Align | Variable);
+            ListField("m_InvalidKeywords", () => Text("data"), 0, Align | Variable);
             Field("unsigned int", "m_LightmapFlags", 4);
             Field("bool", "m_EnableInstancingVariants", 1);
             Field("bool", "m_DoubleSidedGI", 1, Align);
             Field("int", "m_CustomRenderQueue", 4);
             Property("stringTagMap", () => Text("second"));
-            ListField("disabledShaderPasses", () => Text("data"), 0);
+            ListField("disabledShaderPasses", () => Text("data"), 0, Align | Variable);
             Field("UnityPropertySheet", "m_SavedProperties", -1, Variable, () =>
             {
                 Property("m_TexEnvs", () => Field("UnityTexEnv", "second", 28, 0, () =>
@@ -159,7 +137,7 @@ namespace Unilacrum.AssetBundle
                 Property("m_Colors", () => Floats("second", "rgba"));
             }, 3);
             ListField("m_BuildTextureStacks", () => Field("BuildTextureStackReference", "data", -1, Variable,
-                () => { Text("groupName"); Text("itemName"); }), 0);
+                () => { Text("groupName"); Text("itemName"); }), 0, Align | Variable);
         }
 
         void Bounds(string name) => Field("AABB", name, 24, 1, () =>
@@ -189,12 +167,12 @@ namespace Unilacrum.AssetBundle
                 {
                     UInt("firstVertex"); UInt("vertexCount");
                     Field("bool", "hasNormals", 1, 1); Field("bool", "hasTangents", 1, Align | 1);
-                }));
+                }), layout: Align | Variable);
                 ListField("channels", () => Field("MeshBlendShapeChannel", "data", -1, Variable | 1, () =>
                 {
                     Text("name", 1); UInt("nameHash");
                     Field("int", "frameIndex", 4, 1); Field("int", "frameCount", 4, 1);
-                }));
+                }), layout: Align | Variable);
                 ListField("fullWeights", () => Field("float", "data", 4, 1));
             });
             ListField("m_BindPose", () => Field("Matrix4x4f", "data", 64, 1, () =>

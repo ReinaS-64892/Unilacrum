@@ -37,6 +37,28 @@ public class AvatarSerializationTests
     }
 
     [Fact]
+    public void ManagedPlayerFieldsKeepSdkStorageTypesAndAlignment()
+    {
+        var constraint = ComponentLayout.For(new ObjectSnapshot("AvatarComponent.0", "VRCParentConstraint", [],
+            "VRC.SDK3.Dynamics.Constraint.Components", "VRC.SDK3.Dynamics.Constraint.dll"));
+        var active = constraint.Fields.Single(f => f.Name == "IsActive");
+        Assert.Equal(("UInt8", "bool", 0x4100), (active.Type, active.Source, active.Flags));
+        var sources = constraint.Fields.Single(f => f.Name == "Sources");
+        Assert.Equal(0, sources.Flags);
+        Assert.Equal(1, sources.Members.Single(f => f.Name == "totalLength").Flags);
+        var overflow = sources.Members.Single(f => f.Name == "overflowList");
+        Assert.Equal(("VRCConstraintSource", 0), (overflow.Type, overflow.Flags));
+        Assert.Equal(264, TypeTree.Create(114, constraint).NodeCount);
+
+        var parameters = ComponentLayout.PlaybackScript(new ObjectSnapshot("AvatarExpressions.0",
+            "VRCExpressionParameters", [], "VRC.SDK3.Avatars.ScriptableObjects", "VRCSDK3A.dll"));
+        var list = parameters.Fields.Single(f => f.Name == "parameters");
+        Assert.Equal(("Parameter", TypeTree.Variable), (list.Type, list.Flags));
+        Assert.Equal("UInt8", list.Element.Members.Single(f => f.Name == "saved").Type);
+        Assert.Equal(29, TypeTree.Create(114, parameters).NodeCount);
+    }
+
+    [Fact]
     public void BeaconDefaultsMatchSdkDescriptorPayloadAndFullTree()
     {
         var root = new SceneDocument().CreateGameObject("Beacon");

@@ -129,7 +129,7 @@ namespace Unilacrum.AssetBundle
             };
         }
 
-        static Field[] ParticleRenderer()
+        internal static Field[] RendererFields()
         {
             const int rendererFlags = 0x800000;
             Field Flag(string name, int flags = 0) => new("UInt8", name, 1, flags | 0x100, source: "bool");
@@ -151,7 +151,14 @@ namespace Unilacrum.AssetBundle
                     .WithFlags(1, descendants: 1),
                 Link("m_StaticBatchRoot", "Transform", 1), Link("m_ProbeAnchor", "Transform"),
                 Link("m_LightProbeVolumeOverride", "GameObject", Align), Int("m_SortingLayerID", rendererFlags | 1),
-                new Field("SInt16", "m_SortingLayer", 2, 1), new Field("SInt16", "m_SortingOrder", 2, Align | 1),
+                new Field("SInt16", "m_SortingLayer", 2, 1), new Field("SInt16", "m_SortingOrder", 2, Align | 1)
+            };
+        }
+
+        static Field[] ParticleRenderer()
+        {
+            const int rendererFlags = 0x800000;
+            return RendererFields().Concat(new[] {
                 UShort("m_RenderMode"), Byte("m_MeshDistribution"), Byte("m_SortMode"),
                 Float("m_MinParticleSize"), Float("m_MaxParticleSize"), Float("m_CameraVelocityScale"),
                 Float("m_VelocityScale"), Float("m_LengthScale"), Float("m_SortingFudge"),
@@ -166,7 +173,7 @@ namespace Unilacrum.AssetBundle
                 Link("m_Mesh", "Mesh"), Link("m_Mesh1", "Mesh"), Link("m_Mesh2", "Mesh"), Link("m_Mesh3", "Mesh"),
                 Float("m_MeshWeighting"), Float("m_MeshWeighting1"), Float("m_MeshWeighting2"),
                 Float("m_MeshWeighting3"), Int("m_MaskInteraction", rendererFlags)
-            };
+            }).ToArray();
         }
     }
 }

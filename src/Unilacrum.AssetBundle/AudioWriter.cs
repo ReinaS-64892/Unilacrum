@@ -21,7 +21,7 @@ namespace Unilacrum.AssetBundle
 
         static Field[] SpatialAudio() => new[] {
             Float("Gain"), Float("Far"), Float("Near"), Float("VolumetricRadius"),
-            Bool("EnableSpatialization"), Bool("UseAudioSourceVolumeCurve")
+            AvatarFlag("EnableSpatialization"), AvatarFlag("UseAudioSourceVolumeCurve")
         };
     }
 

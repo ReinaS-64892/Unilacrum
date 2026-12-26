@@ -114,7 +114,7 @@ namespace Unilacrum.AssetBundle
                 Bool("m_IKPass");
                 Bool("m_SyncedLayerAffectsTiming", Align);
             }
-            Text("m_Name", 0x8c001);
+            Text("m_Name", 0x84001);
             UInt("m_ControllerSize");
             Field("ControllerConstant", "m_Controller", -1, Variable, () =>
             {
@@ -153,7 +153,7 @@ namespace Unilacrum.AssetBundle
                 MotionArray("m_StateMachineBehaviourIndices", () => UInt("data"), Align, Variable);
             });
             MotionArray("m_StateMachineBehaviours", () => Pointer("MonoBehaviour", "data"), Align, Variable);
-            Bool("m_MultiThreadedStateMachine", Align);
+            Bool("m_MultiThreadedStateMachine", Align | 1);
         }
     }
 }

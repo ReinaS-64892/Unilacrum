@@ -30,12 +30,14 @@ namespace Unilacrum.AssetBundle
         {
             Text("m_Name", 0x80001);
             Field("bool", "m_Legacy", 1);
-            Field("bool", "m_Compressed", 1);
-            Field("bool", "m_UseHighQualityCurve", 1, Align);
+            Field("bool", "m_Compressed", 1, 0x10);
+            Field("bool", "m_UseHighQualityCurve", 1, Align | 0x10);
             // Non-legacy clips store their curves in the player clip. These
             // empty arrays still need the element descriptions in the tree.
             void Curves(string name, string type, Action fields, ushort version = 1) =>
-                MotionArray(name, () => Field(type, "data", -1, Variable, fields, version), Variable | Align, Variable);
+                Field("vector", name, -1, Variable | 1,
+                    () => Items(0, () => Field(type, "data", -1, Variable, fields, version), Variable | Align),
+                    descendants: 1);
             void KeyCurve(int width)
             {
                 void Value(string name)
@@ -125,8 +127,8 @@ namespace Unilacrum.AssetBundle
                 }, 2), Align | Variable, Variable);
                 MotionArray("pptrCurveMapping", () => Pointer("Object", "data"), Align, Variable);
             });
-            Field("bool", "m_HasGenericRootTransform", 1);
-            Field("bool", "m_HasMotionFloatCurves", 1, Align);
+            Field("bool", "m_HasGenericRootTransform", 1, 0x10);
+            Field("bool", "m_HasMotionFloatCurves", 1, Align | 0x10);
             Curves("m_Events", "AnimationEvent", () =>
             {
                 Field("float", "time", 4);
