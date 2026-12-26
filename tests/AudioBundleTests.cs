@@ -5,10 +5,10 @@ using F = Unilacrum.SnapshotField;
 
 public class AudioBundleTests
 {
-    static ObjectSnapshot Clip(int index, int channels = 2, int rate = 48000, int bytes = 400) =>
+    static ObjectSnapshot Clip(int index, int channels = 2, int rate = 48000, int bytes = 400, byte[] samples = null) =>
         new("AvatarAudio." + index, "AudioClip", [
             F.Scalar("name", "string", "Sample"), F.Scalar("channels", "int", channels),
-            F.Scalar("frequency", "int", rate), F.Scalar("pcm16", "bytes", new byte[bytes])
+            F.Scalar("frequency", "int", rate), F.Scalar("pcm16", "bytes", samples ?? new byte[bytes])
         ]);
 
     [Fact]
@@ -37,13 +37,39 @@ public class AudioBundleTests
         using var body = new BinaryWriter(metadata);
         using var resources = new BinaryWriter(data);
         new AudioAsset(Clip(0, 2, 48000, 68), 3).Write(body, resources, Guid.Empty);
-        Assert.Equal(96 + 96, data.Length);
+        Assert.Equal(96 + 128, data.Length);
         new AudioAsset(Clip(1, 1, 32001, 30), 4).Write(body, resources, Guid.Empty);
-        Assert.Equal(192 + 96 + 32, data.Length);
+        Assert.Equal(224 + 96 + 64, data.Length);
         using var output = new MemoryStream();
         UnityFsWriter.Write(output, Guid.Empty, metadata.ToArray(), BundleCompression.None, data.ToArray());
         // Two blocks and two directory entries with aligned header and table.
         Assert.Equal(64 + 176 + metadata.Length + data.Length, output.Length);
+    }
+
+    [Theory]
+    [InlineData(1, 4096, 32)]
+    [InlineData(1, 4097, 30)]
+    [InlineData(1, 4104, 16)]
+    [InlineData(1, 4105, 46)]
+    [InlineData(1, 16907, 42)]
+    [InlineData(2, 4096, 32)]
+    [InlineData(2, 4097, 60)]
+    [InlineData(2, 4801, 60)]
+    public void AudioBankKeepsEightSilentFramesOutsideThePlaybackLength(int channels, int frames, int padding)
+    {
+        int bytes = frames * channels * sizeof(short);
+        var samples = new byte[bytes];
+        samples[^1] = 123;
+        var clip = Clip(0, channels, samples: samples);
+        using var metadata = new MemoryStream();
+        using var data = new MemoryStream();
+        using var body = new BinaryWriter(metadata);
+        using var resources = new BinaryWriter(data);
+        new AudioAsset(clip, 3).Write(body, resources, Guid.Empty);
+        Assert.Equal(96 + bytes + padding, data.Length);
+        Assert.Equal(0, data.Length % 32);
+        Assert.Equal(123, data.GetBuffer()[96 + bytes - 1]);
+        Assert.True(data.GetBuffer().AsSpan(96 + bytes, padding).SequenceEqual(new byte[padding]));
     }
 
     [Fact]

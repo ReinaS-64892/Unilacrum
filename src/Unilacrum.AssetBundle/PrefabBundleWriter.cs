@@ -373,7 +373,7 @@ namespace Unilacrum.AssetBundle
             var archiveId = Guid.NewGuid();
             using var resources = new MemoryStream();
             using var audio = new BinaryWriter(resources, Encoding.UTF8, true);
-            foreach (var clip in plan.Audio.Values)
+            foreach (var clip in plan.Audio.Values.OrderBy(c => body.PathId(c.Path)))
                 Record(clip.Path, 83, () => clip.Write(body, audio, archiveId));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             if (records.Count != localCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())

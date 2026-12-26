@@ -88,7 +88,10 @@ namespace Unilacrum.AssetBundle
         internal void Write(BinaryWriter body, BinaryWriter resources, Guid archive)
         {
             long start = resources.BaseStream.Position;
-            int dataSize = checked((samples.Length + 31) & ~31);
+            // Unity reserves eight silent PCM16 frames before rounding the
+            // bank up to 32 bytes. The subsound length excludes this tail.
+            const int tailFrames = 8;
+            int dataSize = checked((samples.Length + tailFrames * channels * sizeof(short) + 31) & ~31);
             resources.Write(0x35425346); // FSB5
             resources.Write(1); // format version
             resources.Write(1); // one subsound
@@ -109,7 +112,7 @@ namespace Unilacrum.AssetBundle
             }
             PrefabBundleWriter.Align(resources, 32);
             resources.Write(samples.Span);
-            PrefabBundleWriter.Align(resources, 32);
+            resources.Write(new byte[dataSize - samples.Length]);
 
             PrefabBundleWriter.Text(body, name);
             body.Write(0); // decompress on load

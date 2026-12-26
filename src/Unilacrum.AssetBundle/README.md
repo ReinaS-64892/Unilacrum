@@ -222,7 +222,8 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   変形の割り当てが一意なら Mesh も共有する。サブエミッターは別の ParticleSystem を参照する。
 - [音声](AudioWriter.cs) は AudioSource と VRCSpatialAudioSource の設定を保持する。
   同じクリップを参照する音源は AudioClip を共有する。モノラルとステレオのインターリーブ PCM16 を
-  クリップごとに 32 バイト境界に配置し、アーカイブ内の開始位置と長さを記録する。
+  クリップの本文と同じ順に配置し、アーカイブ内の開始位置と長さを記録する。
+  再生フレームの後に 8 フレーム分のゼロを追加してから 32 バイト境界に揃える。
 
 Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショットに保存した自作の
 [Beacon.shader](../../checks/LocalAvatar/Beacon.shader) の頂点・フラグメントプログラムを
