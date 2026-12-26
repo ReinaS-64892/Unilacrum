@@ -24,7 +24,7 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 
 1. Hierarchy で有効な VRCAvatarDescriptor が付いたアバターのルートを **1 個** 選びます。
 2. **Tools → Unilacrum → Build and Upload Selected Avatar...** を開きます。実行前に選択を変更した場合は、対象を選び直してメニューを開き直します。
-3. **ビルドと検査のみ** で、ID の予約や送信をせずに別の Unity Editor での検査まで実行できます。Blueprint ID が未設定なら検査用の一時 ID を出力だけに使います。検査後に一時出力を削除します。
+3. **ビルドと検査のみ** で、ID の予約や送信をせずに別の Unity Editor での検査まで実行できます。Blueprint ID が未設定なら、検査用の一時 ID は Prefab 名だけに使い、PipelineManager の ID は空のまま検査します。検査後に一時出力を削除します。
 4. 送信するときは VRChat SDK にログインし、**ビルドしてアップロード…** を選びます。新規作成では名前と説明を入力し、PNG または JPEG のサムネイルを選びます。画像は中央を 4:3 に切り抜き、800 × 600 の PNG に変換します。
 5. 読み込み検査後に、送信先の名前、ID、公開範囲、サイズを確認します。送信には最終確認と SDK が求める権利確認が必要です。
 

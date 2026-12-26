@@ -14,12 +14,14 @@ try
     using var input = File.OpenRead("capture.ulac");
     var scene = ScenePackage.Read(input, ScenePackage.AvatarSceneLimit);
     var root = scene.Roots.Single();
-    var profile = AvatarProfile.ForUpload(root, Environment.GetEnvironmentVariable("ULAC_AVATAR_ID"));
+    string containerId = Environment.GetEnvironmentVariable("ULAC_AVATAR_ID");
+    var profile = Environment.GetEnvironmentVariable("ULAC_ANONYMOUS_CHECK") == "1"
+        ? AvatarProfile.ForAnonymousCheck(root, containerId) : AvatarProfile.ForUpload(root, containerId);
     if (!scene.Nodes.Any(n => n.MeshId.Length > 0) ||
         !root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal)))
         throw new InvalidDataException("Expected a captured avatar with geometry and compiled materials.");
 
-    root.Name = $"prefab-id-v1_{profile.BlueprintId}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
+    root.Name = $"prefab-id-v1_{containerId}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
     using (var output = File.Open("writing.tmp", FileMode.CreateNew, FileAccess.Write))
     {
         PrefabBundleWriter.Write(output, scene, root.Name + ".prefab.unity3d",

@@ -85,8 +85,9 @@ Local Test はテスト用マーカーを付け、キャプチャした `bluepri
 Prefab 名に使う。ID が未設定のときは Prefab 名にだけ一時 ID を使う。
 [Unity パッケージ](../../packages/io.github.reinas-64892.unilacrum.unity/README.md) の
 `AvatarProfile.ForUpload` は送信先 ID を引数で受け取り、テスト用マーカーを付けない。
-Writer はキャプチャした ID が送信先と異なる場合に出力を拒否する。以前のキャプチャで ID がない場合や
-ID 未設定の検査用ビルドでは、引数の ID を補う。
+Writer はキャプチャした ID が送信先と異なる場合に出力を拒否する。以前のキャプチャで
+`blueprintId` 自体がない場合だけ、送信先の ID を補う。ID 未設定で検査だけを行う場合は
+一時 ID を Prefab 名に使い、PipelineManager にはキャプチャした空文字を保つ。
 
 [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
 Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。

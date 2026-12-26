@@ -64,23 +64,20 @@ namespace Unilacrum.AssetBundle
             Default("completedSDKPipeline", "bool", false);
             Default("blueprintId", "string", profile.BlueprintId);
             Default("contentType", "Enum", 0);
-            Default("assetBundleUnityVersion", "string", profile.BlueprintId.Length == 0 ? "" : PrefabPlan.Version);
+            Default("assetBundleUnityVersion", "string", profile.ContainerId.Length == 0 ? "" : PrefabPlan.Version);
             // Generic Beacon builds have status 2. Humanoid status depends on
             // the SDK build, so retain the initial 0 if it was never captured.
             Default("fallbackStatus", "Enum", root.GenericAvatar != null ? 2 : 0);
 
-            // Local Test keeps the captured ID. An upload destination must
-            // agree with it, except for legacy or unassigned captures.
-            if (profile.BlueprintId.Length != 0)
+            // Even an explicitly empty ID belongs to the capture. Only a
+            // missing field in a legacy package uses the profile default.
+            if (profile.ContainerId.Length != 0)
             {
                 var id = fields["blueprintId"];
                 if (id.TypeName != "string" || id.IsReference)
                     throw new InvalidDataException("Expected a string blueprintId.");
-                string captured = id.GetValue<string>();
-                if (captured.Length == 0)
-                    fields["blueprintId"] = Value.Scalar("blueprintId", "string", profile.BlueprintId);
-                else if (captured != profile.BlueprintId)
-                    throw new InvalidDataException("Captured blueprintId does not match the upload destination.");
+                if (id.GetValue<string>() != profile.BlueprintId)
+                    throw new InvalidDataException("Captured blueprintId does not match the requested build.");
             }
             return new AvatarScriptData("PipelineManager", fields, ComponentLayout.PipelineFields());
         }

@@ -93,10 +93,11 @@ namespace Unilacrum.VRChat
                 throw new InvalidOperationException("Cannot create the Unilacrum capture adapter.");
         }
 
-        public async Task Write(string blueprint, CancellationToken cancel)
+        public async Task Write(string containerId, bool anonymous, CancellationToken cancel)
         {
             var start = Command("dotnet", "tools/bin/Unilacrum.AvatarWriter/release/Unilacrum.AvatarWriter.dll", directory);
-            start.EnvironmentVariables["ULAC_AVATAR_ID"] = blueprint;
+            start.EnvironmentVariables["ULAC_AVATAR_ID"] = containerId;
+            start.EnvironmentVariables["ULAC_ANONYMOUS_CHECK"] = anonymous ? "1" : "0";
             await Run(start, "Unilacrum Writer", cancel);
             if (!File.Exists(Bundle) || new FileInfo(Bundle).Length == 0)
                 throw new InvalidDataException("The Writer produced no avatar.");
@@ -168,7 +169,11 @@ namespace Unilacrum.VRChat
         public Task<VerifiedAvatar> Verify(string blueprint, CancellationToken cancel) =>
             VerifiedAvatar.Load(this, blueprint, cancel);
 
-        async Task VerifyInEditor(string blueprint, CancellationToken cancel)
+        // An anonymous load check cannot produce an object accepted by Send.
+        public Task VerifyAnonymous(string temporaryId, CancellationToken cancel) =>
+            VerifyInEditor(temporaryId, cancel, anonymous: true);
+
+        async Task VerifyInEditor(string containerId, CancellationToken cancel, bool anonymous = false)
         {
             CreateVerifier();
             string ticket = Guid.NewGuid().ToString("N");
@@ -178,7 +183,8 @@ namespace Unilacrum.VRChat
             var start = Command(EditorApplication.applicationPath,
                 "-batchmode -nographics -quit -job-worker-count 2 -buildTarget Win64 -projectPath Verifier " +
                 "-executeMethod Unilacrum.Verification.VerifyUpload.Run -logFile \"" + log + "\"", directory);
-            start.EnvironmentVariables["ULAC_AVATAR_ID"] = blueprint;
+            start.EnvironmentVariables["ULAC_AVATAR_ID"] = containerId;
+            start.EnvironmentVariables["ULAC_ANONYMOUS_CHECK"] = anonymous ? "1" : "0";
             start.EnvironmentVariables["ULAC_VERIFY_TICKET"] = ticket;
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)

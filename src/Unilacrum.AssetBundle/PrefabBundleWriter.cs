@@ -33,10 +33,10 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
             if (avatar?.TestMarker != null && rig == null)
                 throw new InvalidDataException("This Local Test profile expects a captured rig.");
-            bool upload = avatar != null && avatar.BlueprintId.Length != 0;
+            bool upload = avatar != null && avatar.ContainerId.Length != 0;
             if (upload && (target != BundleTarget.StandaloneWindows64 || rig == null ||
                 bundleName != root.Name + suffix ||
-                !root.Name.StartsWith("prefab-id-v1_" + avatar!.BlueprintId + "_", StringComparison.Ordinal)))
+                !root.Name.StartsWith("prefab-id-v1_" + avatar!.ContainerId + "_", StringComparison.Ordinal)))
                 throw new InvalidDataException("Expected a captured Win64 prefab for the upload blueprint.");
             root.Snapshots.TryGetValue(BeaconShaderName, out var shader);
             bool diffuse = root.Snapshots.TryGetValue(DiffuseShaderName, out var diffuseShader);

@@ -28,7 +28,6 @@ public class AvatarBundleTests
 
     [Theory]
     [InlineData(null)] // Older .ulac files omitted this field.
-    [InlineData("")] // Anonymous check-only build with a temporary ID.
     [InlineData(Destination)]
     public void UploadPipelineUsesTheConfirmedBlueprint(string capturedId)
     {
@@ -37,6 +36,20 @@ public class AvatarBundleTests
         Assert.Equal(Destination, data.Values["blueprintId"].Value);
         Assert.Equal(PrefabPlan.Version, data.Values["assetBundleUnityVersion"].Value);
         Assert.Equal(6, data.Fields.Length);
+    }
+
+    [Fact]
+    public void KeepsAnUnassignedBlueprintEmptyAndUsesTheTemporaryIdOnlyForTheContainer()
+    {
+        var root = UploadRoot(capturedId: "");
+        var check = AvatarProfile.ForAnonymousCheck(root, Destination);
+        Assert.Equal(Destination, check.ContainerId);
+        Assert.Empty(check.BlueprintId);
+        Assert.Null(check.TestMarker);
+        Assert.Equal("", AvatarScriptData.Pipeline(check, root).Values["blueprintId"].Value);
+        Assert.Throws<InvalidDataException>(() => AvatarScriptData.Pipeline(AvatarProfile.ForUpload(root, Destination), root));
+        Assert.Throws<InvalidDataException>(() => AvatarScriptData.Pipeline(check, UploadRoot(capturedId: Destination)));
+        Assert.Throws<ArgumentException>(() => AvatarProfile.ForAnonymousCheck(root, ""));
     }
 
     [Fact]

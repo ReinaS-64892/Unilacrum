@@ -63,8 +63,8 @@ namespace Unilacrum.VRChat
             CheckTarget(root, blueprint);
             // Anonymous verification never has an upload continuation. Leave
             // the scene's pipeline ID intact and only name the disposable bundle.
-            string destination = onVerified == null && string.IsNullOrEmpty(blueprint)
-                ? $"avtr_{Guid.NewGuid():D}" : blueprint;
+            bool anonymous = onVerified == null && string.IsNullOrEmpty(blueprint);
+            string destination = anonymous ? $"avtr_{Guid.NewGuid():D}" : blueprint;
             AvatarPublication.ValidateId(destination);
             Busy = true;
             try
@@ -85,9 +85,11 @@ namespace Unilacrum.VRChat
                 report("キャプチャした抽象表現を保存しています。");
                 await capture.Save(job.Scene);
                 report("Unilacrum で AssetBundle を生成しています。");
-                await job.Write(destination, cancel);
+                await job.Write(destination, anonymous, cancel);
                 report("別の Unity Editor で Prefab を読み込んで検査しています。起動には数分かかる場合があります。");
-                var bundle = await job.Verify(destination, cancel);
+                BuildWorkspace.VerifiedAvatar bundle = null;
+                if (anonymous) await job.VerifyAnonymous(destination, cancel);
+                else bundle = await job.Verify(destination, cancel);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
                 if (onVerified != null) await onVerified(bundle);

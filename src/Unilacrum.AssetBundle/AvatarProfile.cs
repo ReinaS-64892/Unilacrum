@@ -39,6 +39,8 @@ namespace Unilacrum.AssetBundle
         /// <summary>Explicit upload destination. A Local Test may carry a captured
         /// PipelineManager ID while leaving this property empty.</summary>
         public string BlueprintId { get; } = "";
+        // A check without an assigned blueprint still needs a unique filename.
+        internal string ContainerId { get; } = "";
         internal Script[] Scripts => TestMarker == null
             ? new[] { Descriptor, Pipeline }
             : new[] { Descriptor, Pipeline, TestMarker };
@@ -53,15 +55,23 @@ namespace Unilacrum.AssetBundle
             TestMarker = testMarker;
         }
 
-        AvatarProfile(Script descriptor, Script pipeline, Vector3 viewPosition, string blueprintId)
+        AvatarProfile(Script descriptor, Script pipeline, Vector3 viewPosition, string containerId, bool anonymous)
             : this(descriptor, pipeline, viewPosition)
         {
-            BlueprintId = blueprintId;
+            ContainerId = containerId;
+            BlueprintId = anonymous ? "" : containerId;
         }
 
         /// <summary>Bind a captured avatar to a separately supplied upload destination.
         /// The scene itself never supplies a destination or a Local Test marker.</summary>
-        public static AvatarProfile ForUpload(SceneNode root, string blueprintId)
+        public static AvatarProfile ForUpload(SceneNode root, string blueprintId) =>
+            Captured(root, blueprintId, anonymous: false);
+
+        /// <summary>Verify an unassigned avatar with a temporary container name and an empty pipeline ID.</summary>
+        public static AvatarProfile ForAnonymousCheck(SceneNode root, string temporaryId) =>
+            Captured(root, temporaryId, anonymous: true);
+
+        static AvatarProfile Captured(SceneNode root, string blueprintId, bool anonymous)
         {
             if (root == null) throw new ArgumentNullException(nameof(root));
             if (blueprintId == null || !blueprintId.StartsWith("avtr_", StringComparison.Ordinal) ||
@@ -79,7 +89,7 @@ namespace Unilacrum.AssetBundle
             var pipeline = Identity("PipelineManager", "VRCCore-Editor.dll", "VRC.Core", "PipelineManager");
             var point = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
             return new AvatarProfile(descriptor, pipeline, new Vector3(point["x"].GetValue<float>(),
-                point["y"].GetValue<float>(), point["z"].GetValue<float>()), blueprintId);
+                point["y"].GetValue<float>(), point["z"].GetValue<float>()), blueprintId, anonymous);
         }
     }
 }

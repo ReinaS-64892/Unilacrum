@@ -27,6 +27,7 @@ namespace Unilacrum.Verification
             if (settings) EditorBuildSettings.AddConfigObject(XRGeneralSettings.k_SettingsKey, settings, true);
 
             string id = Environment.GetEnvironmentVariable("ULAC_AVATAR_ID");
+            string expectedBlueprint = Environment.GetEnvironmentVariable("ULAC_ANONYMOUS_CHECK") == "1" ? "" : id;
             string ticket = Environment.GetEnvironmentVariable("ULAC_VERIFY_TICKET");
             if (string.IsNullOrEmpty(id) || !Guid.TryParseExact(ticket, "N", out _))
                 throw new InvalidOperationException("Missing verification request.");
@@ -51,7 +52,7 @@ namespace Unilacrum.Verification
                         throw new InvalidDataException("Unexpected avatar container.");
                     var root = bundle.LoadAsset<GameObject>(path);
                     if (!root || root.name != Path.GetFileNameWithoutExtension(path) ||
-                        !root.TryGetComponent<PipelineManager>(out var manager) || manager.blueprintId != id ||
+                        !root.TryGetComponent<PipelineManager>(out var manager) || manager.blueprintId != expectedBlueprint ||
                         root.GetComponentInChildren<VRC.SDK3.VRCTestMarker>(true) ||
                         !root.GetComponent<VRCAvatarDescriptor>() ||
                         !root.TryGetComponent<Animator>(out var animator) || !animator.avatar || !animator.avatar.isValid)
