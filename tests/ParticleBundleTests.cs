@@ -84,6 +84,48 @@ public class ParticleBundleTests
         Assert.Throws<InvalidDataException>(() => Encode(editor));
     }
 
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(2, false, false)]
+    [InlineData(3, true, true)]
+    [InlineData(4, true, false)]
+    public void ResetsOnlyInactiveParticleGradients(int mode, bool max, bool min)
+    {
+        var initial = ComponentLayout.Native(198).Fields.Single(f => f.Name == "InitialModule");
+        var color = initial.Members.Single(f => f.Name == "startColor");
+        F Color(string name, float value) => F.Group(name, "Color", "rgba".Select(c =>
+            F.Scalar(c.ToString(), "float", value)));
+        F Gradient(string name) => F.Group(name, "Gradient",
+            Enumerable.Range(0, 8).Select(i => Color("key" + i, i < 2 ? .5f : .25f))
+                .Concat(new[] { "ctime", "atime" }.SelectMany(prefix => Enumerable.Range(0, 8)
+                    .Select(i => F.Scalar(prefix + i, "ushort", i == 1 ? 65535UL : 0UL))))
+                .Concat([F.Scalar("m_Mode", "byte", 1UL), F.Scalar("m_ColorSpace", "sbyte", 1L),
+                    F.Scalar("m_NumColorKeys", "byte", 2UL), F.Scalar("m_NumAlphaKeys", "byte", 2UL)]));
+        var source = F.Group("startColor", "MinMaxGradient", [
+            F.Scalar("minMaxState", "ushort", (ulong)mode), Color("minColor", .125f), Color("maxColor", .75f),
+            Gradient("maxGradient"), Gradient("minGradient")
+        ]);
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        color.Encode(writer, source);
+        var data = output.ToArray();
+        const int gradientSize = 8 * 16 + 16 * 2 + 4;
+        Assert.Equal(36 + 2 * gradientSize, data.Length);
+        Assert.Equal(.125f, BitConverter.ToSingle(data, 4));
+        Assert.Equal(.75f, BitConverter.ToSingle(data, 20));
+        void Check(int offset, bool active)
+        {
+            Assert.Equal(active ? .5f : 1f, BitConverter.ToSingle(data, offset));
+            Assert.Equal(active ? .25f : 0f, BitConverter.ToSingle(data, offset + 7 * 16));
+            Assert.Equal(ushort.MaxValue, BitConverter.ToUInt16(data, offset + 8 * 16 + 2));
+            Assert.Equal(active ? (byte)1 : byte.MaxValue, data[offset + gradientSize - 3]);
+        }
+        Check(36, max);
+        Check(36 + gradientSize, min);
+        Assert.Equal(.25f, source["maxGradient"]["key7"]["r"].GetValue<float>());
+    }
+
     [Fact]
     public void IncludesResourcesUsedOnlyByParticleSystemsAndSharesThemAcrossEmitters()
     {

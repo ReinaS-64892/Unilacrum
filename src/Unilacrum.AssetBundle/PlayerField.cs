@@ -111,6 +111,8 @@ namespace Unilacrum.AssetBundle
                     bool labels = !editorKey && value.Children.Count != Members.Length;
                     if (labels && value.Children.Count != Members.Length + Members.Count(m => m.editorLabel != null))
                         throw new InvalidDataException($"Unexpected {Name} member count.");
+                    if (omitKeys && Type == "Gradient")
+                        value = Name == "minGradient" ? ComponentLayout.InactiveGradient.Min : ComponentLayout.InactiveGradient.Max;
                     int index = 0;
                     foreach (var member in Members)
                     {
@@ -123,6 +125,14 @@ namespace Unilacrum.AssetBundle
                             ulong mode = value.Children[0].GetValue<ulong>();
                             if (mode > 3) throw new InvalidDataException("Invalid particle curve mode.");
                             skip = mode != 2 && (mode != 1 || member.Name != "maxCurve");
+                        }
+                        else if (Type == "MinMaxGradient" && member.Type == "Gradient")
+                        {
+                            ulong mode = value.Children[0].GetValue<ulong>();
+                            if (mode > 4) throw new InvalidDataException("Invalid particle gradient mode.");
+                            // Gradient and RandomColor use the maximum. Only
+                            // TwoGradients uses both. Keep both color scalars.
+                            skip = mode is 0 or 2 || (mode != 3 && member.Name == "minGradient");
                         }
                         member.Encode(writer, value.Children[index++], resolve, skip);
                         if (labels && member.editorLabel != null)

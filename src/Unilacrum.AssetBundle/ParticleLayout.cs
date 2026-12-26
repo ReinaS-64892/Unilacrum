@@ -31,6 +31,36 @@ namespace Unilacrum.AssetBundle
             UShort("minMaxState", Align), Color("minColor"), Color("maxColor"),
             Gradient("maxGradient"), Gradient("minGradient"));
 
+        // Unused gradients in a player have two opaque white keys at the
+        // endpoints. The Editor can retain old keys even in single-color mode.
+        internal static class InactiveGradient
+        {
+            internal static readonly SnapshotField Max = Create("maxGradient");
+            internal static readonly SnapshotField Min = Create("minGradient");
+
+            static SnapshotField Create(string name)
+            {
+                var layout = Gradient(name);
+                return SnapshotField.Group(name, layout.Source, layout.Members.Select(field =>
+                {
+                    if (field.Type == "ColorRGBA")
+                    {
+                        float value = field.Name is "key0" or "key1" ? 1f : 0f;
+                        return SnapshotField.Group(field.Name, field.Source, field.Members.Select(channel =>
+                            SnapshotField.Scalar(channel.Name, channel.Source, value)));
+                    }
+                    object scalar = field.Name switch
+                    {
+                        "ctime1" or "atime1" => (ulong)ushort.MaxValue,
+                        "m_NumColorKeys" or "m_NumAlphaKeys" => 2UL,
+                        "m_ColorSpace" => -1L,
+                        _ => 0UL
+                    };
+                    return SnapshotField.Scalar(field.Name, field.Source, scalar);
+                }));
+            }
+        }
+
         static Field Range(string name) => Group(name, "MinMaxCurve", 2,
             UShort("minMaxState", Align), Float("scalar"), Float("minScalar"), Curve("maxCurve"), Curve("minCurve"));
 
