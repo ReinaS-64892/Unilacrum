@@ -102,8 +102,8 @@ public sealed class LocalShaderCapture
             Equals(a.Value, b.Value) && a.Children.Count == b.Children.Count &&
             a.Children.Zip(b.Children, Same).All(equal => equal);
 
-        // Only share a stage's binding table between compatible variants.
-        // Keep the original program field so older writers can use it too.
+        // The first program supplies the stage defaults. A keyword can change
+        // the vertex inputs, active constants or even the resource slots.
         var fields = new List<Field> { mask };
         var variants = new List<Field>();
         Field[] layout = null;
@@ -121,14 +121,11 @@ public sealed class LocalShaderCapture
                 fields.Add(Field.Scalar("program", "bytes", program));
                 fields.AddRange(layout);
             }
-            else if (!layout.Zip(bindings, Same).All(equal => equal))
-            {
-                Debug.LogWarning($"ULAC_SHADER_VARIANT_SKIPPED pass={pass.Name} stage={type} different bindings");
-                continue;
-            }
             var variant = new List<Field> {
                 List("keywords", "int", indices.Where(i => set.Contains(Name(i))).Select(i => Number("data", i)))
             };
+            for (int i = 0; i < layout.Length; i++)
+                if (!Same(layout[i], bindings[i])) variant.Add(bindings[i]);
             if (!program.SequenceEqual(result.ShaderData)) variant.Add(Field.Scalar("program", "bytes", result.ShaderData));
             variants.Add(Field.Group("data", "Variant", variant));
         }

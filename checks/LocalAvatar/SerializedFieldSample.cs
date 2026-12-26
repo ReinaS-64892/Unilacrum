@@ -181,6 +181,11 @@ public sealed class SerializedFieldSample : SerializedFieldBase
                 passes[2]["usePass"]["m_UseName"].GetValue<string>() != "Unilacrum/AvatarDiffuse/BASE" ||
                 passes[3]["Vertex"]["variants"].Children.Count != 6 || passes[3]["Fragment"]["variants"].Children.Count != 6)
                 throw new InvalidDataException("Missing shader keywords, UsePass or stereo and shadow variants.");
+            int Overrides(string stage, string field) => passes[3][stage]["variants"].Children.Count(
+                variant => variant.Children.Any(item => item.Name == field && item.Children.Count > 0));
+            if (Overrides("Vertex", "attributes") != 3 || Overrides("Vertex", "buffers") != 3 ||
+                Overrides("Fragment", "textures") != 3)
+                throw new InvalidDataException("Missing point-light shadow bindings.");
         }
         Debug.Log("ULAC_PLAYER_FIELDS_OK");
     }

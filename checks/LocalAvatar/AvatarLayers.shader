@@ -74,10 +74,25 @@ Shader "Unilacrum/AvatarLayers" {
             #pragma multi_compile UNITY_PASS_SHADOWCASTER
             cbuffer Frame { float4x4 unity_MatrixVP; }
             cbuffer Draw { float4x4 unity_ObjectToWorld; }
+            // Only point-light shadows use the normal offset and mask.
+            #if defined(SHADOWS_CUBE)
+            float _Gain;
+            Texture2D _Mask;
+            SamplerState sampler_Mask;
+            float4 Cast(float4 position : POSITION, float3 normal : NORMAL) : SV_POSITION {
+                position.xyz += normal * (.001 * _Gain);
+                return mul(unity_MatrixVP, mul(unity_ObjectToWorld, position));
+            }
+            float4 Depth(float4 position : SV_POSITION) : SV_Target {
+                clip(_Mask.Sample(sampler_Mask, position.xy * .01).a - .5);
+                return 0;
+            }
+            #else
             float4 Cast(float4 position : POSITION) : SV_POSITION {
                 return mul(unity_MatrixVP, mul(unity_ObjectToWorld, position));
             }
             float4 Depth() : SV_Target { return 0; }
+            #endif
             ENDHLSL
         }
     }

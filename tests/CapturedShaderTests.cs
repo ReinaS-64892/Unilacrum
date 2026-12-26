@@ -27,16 +27,20 @@ public class CapturedShaderTests
     static SceneDocument Sample() => Sample(Field.Reference("shader", "Shader", Key));
 
     [Fact]
-    public void KeepsAllVertexInputsForSharedMeshesAcrossRenderersAndPasses()
+    public void KeepsAllVertexInputsForSharedMeshesAcrossRenderersPassesAndVariants()
     {
         var scene = Sample();
         var root = scene.Roots.Single();
-        Field Pass(params int[] attributes) => Field.Group("data", "Pass", [
-            Field.Group("Vertex", "D3D11", [Field.Group("attributes", "vector",
-                attributes.Select(i => Field.Scalar("data", "int", i)), "int")])
+        Field Inputs(params int[] indices) => Field.Group("attributes", "vector",
+            indices.Select(i => Field.Scalar("data", "int", i)), "int");
+        Field Pass(int attribute, params int[] extra) => Field.Group("data", "Pass", [
+            Field.Group("Vertex", "D3D11", [
+                Inputs(0, attribute), Field.Group("variants", "vector", extra.Select(input =>
+                    Field.Group("data", "Variant", [Inputs(0, input)])), "Variant")
+            ])
         ]);
         root.AddSnapshot(new ObjectSnapshot(Key, "Shader", [
-            Field.Group("passes", "vector", [Pass(0, 1), Pass(0, 4)], "Pass")
+            Field.Group("passes", "vector", [Pass(1, 2, 5), Pass(4)], "Pass")
         ]));
         var other = root.CreateChild("Second");
         other.MeshId = root.MeshId;
@@ -44,12 +48,12 @@ public class CapturedShaderTests
         root.AddSnapshot(new ObjectSnapshot("AvatarMaterial.tinted", "Material",
             [Field.Reference("shader", "Shader", "AvatarShader.1")]));
         root.AddSnapshot(new ObjectSnapshot("AvatarShader.1", "Shader", [
-            Field.Group("passes", "vector", [Pass(0, 3)], "Pass")
+            Field.Group("passes", "vector", [Pass(3)], "Pass")
         ]));
         var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
         var mask = Assert.Single(PrefabBundleWriter.MeshVertexInputs(root, plan));
         Assert.Equal(plan.Nodes[root.Id].Mesh, mask.Key);
-        Assert.Equal((1 << 0) | (1 << 1) | (1 << 3) | (1 << 4), mask.Value);
+        Assert.Equal(0b11_1111, mask.Value);
     }
 
     [Fact]

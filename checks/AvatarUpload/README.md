@@ -87,6 +87,12 @@ VRCAvatarDescriptor は 3 構成とも 642 ノードが一致した。レコー�
 | AssetBundle | 1 | プリロード表の並び順。参照先の集合は一致 |
 
 この件数はレコード単位で、別ストリームの音声や圧縮後のファイル全体の一致、実機での動作を判定しない。
+自作の `AvatarLayers` の ShadowCaster では、点光源のときだけ法線、定数とマスク画像を使う。
+頂点とフラグメントの共通パラメーター表 2 件と、各 6 バリアントのパラメーター領域 12 件は
+SDK 版と Writer 版で一致した。Shader レコード全体には圧縮ブロックの差が残る。
+別に自作したシェーダー 8 種でも、共有する定数、配列、スロットの変更や
+追加のサンプラーを含めて共通の表 16 件とバリアント別のパラメーター領域 32 件が一致した。
+
 別途、状態に `VRCPlayableLayerControl`、`VRCAnimatorTemporaryPoseSpace`、
 `VRCAvatarParameterDriver` を追加した自作例でも全 49 型の TypeTree が一致し、
 27 件の MonoBehaviour に差がなかった。

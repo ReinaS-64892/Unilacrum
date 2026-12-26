@@ -191,12 +191,20 @@ namespace Unilacrum.AssetBundle
                 {
                     var vertex = pass.Children.SingleOrDefault(field => field.Name == "Vertex");
                     if (vertex == null) continue; // GrabPass
-                    foreach (var input in vertex["attributes"].Children)
+                    void Include(SnapshotField attributes)
                     {
-                        int attribute = CapturedInt(input);
-                        if ((uint)attribute >= 12) throw new InvalidDataException("Invalid mesh vertex input.");
-                        mask |= 1 << attribute;
+                        foreach (var input in attributes.Children)
+                        {
+                            int attribute = CapturedInt(input);
+                            if ((uint)attribute >= 12) throw new InvalidDataException("Invalid mesh vertex input.");
+                            mask |= 1 << attribute;
+                        }
                     }
+                    Include(vertex["attributes"]);
+                    if (vertex.Children.SingleOrDefault(f => f.Name == "variants") is { } variants)
+                        foreach (var variant in variants.Children)
+                            if (variant.Children.SingleOrDefault(f => f.Name == "attributes") is { } inputs)
+                                Include(inputs);
                 }
                 return stages[key] = (mask & 1) != 0 ? mask : -1;
             }
