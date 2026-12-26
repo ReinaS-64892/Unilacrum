@@ -163,6 +163,12 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         if (spine["target"]["attribute"].GetValue<long>() != 138 ||
             spine["range"]["start"].GetValue<float>() != .0625f || spine["range"]["stop"].GetValue<float>() != .1875f)
             throw new InvalidDataException("Missing trimmed translation curve endpoints.");
+        // Halfway between the samples at 1/6 and 1/3 of the eased segment.
+        var root = trimmed["motionSettings"];
+        if (trimmed["m_UseHighQualityCurve"].GetValue<bool>() ||
+            !(Math.Abs(root["m_StartX"].Children[0].GetValue<float>() - 1f / 48) < 1e-7f) ||
+            root["m_StopX"].Children[0].GetValue<float>() != .125f)
+            throw new InvalidDataException("Incorrect sampled root motion.");
         var step = saved.Values.Single(s => s.TypeName == "AnimationClip" && s["name"].GetValue<string>() == "Stride7");
         var pose = step["motionSettings"];
         if (pose["m_StartX"].Children[1].GetValue<float>() != .5f ||

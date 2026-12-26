@@ -71,7 +71,10 @@ public static class ControllerSample
                     new Keyframe(.847f, .125f) { inWeight = .2f, weightedMode = WeightedMode.In }));
             }
             if (i == 6)
+            {
                 Add("", typeof(Animator), "SpineTDOF.y", AnimationCurve.Linear(0, 0, 1, .25f));
+                Add("", typeof(Animator), "RootT.x", AnimationCurve.EaseInOut(.2f, 0, .4f, .125f));
+            }
             if (i == 7)
             {
                 Add("", typeof(Animator), "RootT.y", AnimationCurve.Linear(0, .5f, 1, .75f));
@@ -89,6 +92,12 @@ public static class ControllerSample
                 range.startTime = .25f;
                 range.stopTime = .75f;
                 AnimationUtility.SetAnimationClipSettings(clip, range);
+                // The root is dense, while the translation and transform
+                // stay streamed. The clip starts between frames 7 and 8.
+                using var serialized = new SerializedObject(clip);
+                using var quality = serialized.FindProperty("m_UseHighQualityCurve");
+                quality.boolValue = false;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
             }
             AssetDatabase.CreateAsset(clip, "Assets/" + clip.name + ".anim");
             return clip;

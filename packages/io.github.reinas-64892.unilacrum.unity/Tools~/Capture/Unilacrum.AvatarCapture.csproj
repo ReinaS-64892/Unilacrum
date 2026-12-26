@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="$(UnilacrumRoot)/unity/Unilacrum.Unity.Runtime.csproj" />
     <Compile Include="$(UnilacrumRoot)/editor/SerializedObjectCapture.cs" />
+    <Compile Include="$(UnilacrumRoot)/src/Unilacrum.AssetBundle/AnimationSampling.cs" />
     <Compile Include="$(UnilacrumRoot)/checks/LocalAvatar/*Capture.cs" />
     <!-- All Unity and VRChat assemblies remain in their original installation. -->
     <Reference Include="$(UnityManaged)/UnityEditor.CoreModule.dll;$(UnityManaged)/UnityEngine.*Module.dll" Private="false" />

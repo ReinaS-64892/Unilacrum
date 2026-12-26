@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.."
 source checks/LocalAvatar/project.sh
 create_local_avatar_project sdk
 add_local_avatar_runtime
+cp src/Unilacrum.AssetBundle/AnimationSampling.cs "$project/Assets/Editor/"
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
 cp packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader "$project/Assets/"
 cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{CaptureAvatar,AvatarCapture,AvatarDynamicsCapture,AvatarAudioCapture,AvatarPlaybackCapture,AvatarControllerCapture,AvatarAnimationCapture,AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,LocalShaderCapture,HumanoidSample,VerifyHumanoid,SerializedFieldSample}.cs \

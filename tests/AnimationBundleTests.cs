@@ -28,7 +28,7 @@ public class AnimationBundleTests
     [Fact]
     public void KeyTuplesUseSecondsAndPreserveSteppedAndCurvedSegments()
     {
-        var keys = AnimationWriter.Keys(Keys(0, 1, 0, float.PositiveInfinity, 1, 2, 0, 1, 3, 6, -1, 0));
+        var keys = AnimationSampling.Keys(Keys(0, 1, 0, float.PositiveInfinity, 1, 2, 0, 1, 3, 6, -1, 0));
         Assert.Equal((0f, 0f, 0f), keys[0].Coefficients(keys[1]));
         var (a, b, c) = keys[1].Coefficients(keys[2]);
         float Value(float t) => ((a * t + b) * t + c) * t + keys[1].Value;
@@ -43,7 +43,7 @@ public class AnimationBundleTests
     public void RejectsInvalidAnimationKeys()
     {
         void Reject(params float[] data) =>
-            Assert.Throws<InvalidDataException>(() => AnimationWriter.Keys(Keys(data)));
+            Assert.Throws<InvalidDataException>(() => AnimationSampling.Keys(Keys(data)));
         Reject();
         Reject(1, 2, 3);
         Reject(float.PositiveInfinity, 1, 0, 0);
@@ -56,7 +56,7 @@ public class AnimationBundleTests
     [Fact]
     public void ConstantTracksCompareEveryKeyToTheFirstAndKeepSteppedTangents()
     {
-        bool Constant(params float[] data) => AnimationWriter.IsConstant(AnimationWriter.Keys(Keys(data)));
+        bool Constant(params float[] data) => AnimationSampling.IsConstant(AnimationSampling.Keys(Keys(data)));
         Assert.True(Constant(.5f, 1, 0, 0));
         Assert.True(Constant(0, 0, -1e-6f, 0, .5f, 1e-6f, 0, 0, 1, -1e-6f, 0, 1e-6f));
         Assert.False(Constant(0, 0, 0, 0, .5f, .9e-6f, 0, 0, 1, 1.8e-6f, 0, 0));
@@ -67,25 +67,55 @@ public class AnimationBundleTests
     [Fact]
     public void ConstantTransformTracksUseVectorLengthsForValuesAndTangents()
     {
-        var offset = AnimationWriter.Keys(Keys(0, 0, 0, 0, 1, .7e-6f, 0, 0));
-        var tangent = AnimationWriter.Keys(Keys(0, 0, 0, .8e-6f, 1, 0, 0, 0));
-        Assert.True(AnimationWriter.IsConstant(offset, offset, tangent));
-        Assert.False(AnimationWriter.IsConstant(offset, offset, offset));
-        Assert.False(AnimationWriter.IsConstant(offset, tangent, tangent));
+        var offset = AnimationSampling.Keys(Keys(0, 0, 0, 0, 1, .7e-6f, 0, 0));
+        var tangent = AnimationSampling.Keys(Keys(0, 0, 0, .8e-6f, 1, 0, 0, 0));
+        Assert.True(AnimationSampling.IsConstant(offset, offset, tangent));
+        Assert.False(AnimationSampling.IsConstant(offset, offset, offset));
+        Assert.False(AnimationSampling.IsConstant(offset, tangent, tangent));
     }
 
     [Fact]
     public void RetainsPlayerPrecisionOnLinearMuscleSegments()
     {
-        var keys = AnimationWriter.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
+        var keys = AnimationSampling.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
         Assert.Equal((0f, -2.9802322e-8f, -.2f), keys[0].Coefficients(keys[1]));
-        var unequal = AnimationWriter.Keys(Keys(0, .5f, 0, -.3f, 1, .2f, -.3f, 0));
+        var unequal = AnimationSampling.Keys(Keys(0, .5f, 0, -.3f, 1, .2f, -.3f, 0));
         Assert.Equal((0f, 0f, -.3f), unequal[0].Coefficients(unequal[1]));
-        var sampled = AnimationWriter.Keys(Keys(0, 0, 0, 0, 1f / 30, .16589613f, 0, 0));
+        var sampled = AnimationSampling.Keys(Keys(0, 0, 0, 0, 1f / 30, .16589613f, 0, 0));
         Assert.Equal((-8958.39f, 447.91953f, 0f), sampled[0].Coefficients(sampled[1]));
-        var close = AnimationWriter.Keys(Keys(0, 0, 0, 2, .00001f, 1, 1, 0));
-        var limit = AnimationWriter.Keys(Keys(0, 0, 0, 2, .0001f, 1, 1, 0));
+        var close = AnimationSampling.Keys(Keys(0, 0, 0, 2, .00001f, 1, 1, 0));
+        var limit = AnimationSampling.Keys(Keys(0, 0, 0, 2, .0001f, 1, 1, 0));
         Assert.Equal(limit[0].Coefficients(limit[1]), close[0].Coefficients(close[1]));
+    }
+
+    [Fact]
+    public void DenseTracksRequireEnoughKeysAndKeepSubframeOrSteppedTimingInTheStream()
+    {
+        bool CanSample(float end, float slope = 0) =>
+            AnimationSampling.CanSample(AnimationSampling.Keys(Keys(0, 0, 0, slope, end, 1, 0, 0)), 8);
+        Assert.True(CanSample(.125f));
+        Assert.True(CanSample(.1246f));
+        Assert.False(CanSample(.1244f));
+        Assert.True(CanSample(14f / 8));
+        Assert.False(CanSample(14.01f / 8));
+        Assert.False(CanSample(.125f, float.PositiveInfinity));
+        Assert.False(AnimationSampling.Fits(int.MaxValue, 4));
+    }
+
+    [Fact]
+    public void DenseMotionInterpolatesBetweenSamplesOnTheClipsOriginalGrid()
+    {
+        var keys = AnimationSampling.Keys(Keys(.25f, 0, 0, 0, .75f, 1, 0, 0));
+        int count = AnimationSampling.FrameCount(.25f, .75f, 4);
+        Assert.Equal(4, count);
+        float At(float time) => AnimationSampling.SampledValue(keys, time, .25f, 4, count);
+        int index = 0;
+        Assert.Equal(.15625f, AnimationSampling.Sample(keys, ref index, .375f));
+        Assert.Equal(0, At(0));
+        Assert.Equal(.25f, At(.375f));
+        Assert.Equal(.75f, At(.625f));
+        Assert.Equal(1, At(2));
+        Assert.Equal(3, AnimationSampling.FrameCount(.25f, .74f, 4));
     }
 
     static SceneDocument Scene()
@@ -273,18 +303,19 @@ public class AnimationBundleTests
     public void WritesCapturedMuscleDeltasOnlyOnHumanoidChannels()
     {
         var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
-        byte[] Write(int index, float delta, int type = 95)
+        byte[] Write(int index, float delta, int type = 95, bool sample = false)
         {
             F track = F.Group("data", "Curve", [
                 Text("path", ""), Text("property", "Left Arm Down-Up"),
                 F.Group("target", "Property", [
                     Number("class", type), Number("custom", 8), Number("attribute", 81), Text("script", "")
                 ]),
-                Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0),
+                Keys(0, .1f, 0, -.2f, sample ? .1f : 1, -.1f, -.2f, 0),
                 F.Group("muscle", "Muscle", [Number("index", index), F.Scalar("delta", "float", delta)])
             ]);
             var clip = new ObjectSnapshot(data.Key, data.TypeName,
                 data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                    .Append(F.Scalar("m_UseHighQualityCurve", "bool", !sample))
                     .Append(F.Group("curves", "vector", [track], "Curve")));
             using var output = new MemoryStream();
             using var writer = new BinaryWriter(output);
@@ -292,6 +323,8 @@ public class AnimationBundleTests
             return output.ToArray();
         }
         Assert.NotEqual(Write(39, 0), Write(39, .2f));
+        Assert.Equal(Write(39, 0, sample: true), Write(39, .2f, sample: true));
+        Assert.Throws<InvalidDataException>(() => Write(39, float.NaN, sample: true));
         Assert.Throws<InvalidDataException>(() => Write(38, 0));
         Assert.Throws<InvalidDataException>(() => Write(95, 0));
         Assert.Throws<InvalidDataException>(() => Write(39, float.NaN));
@@ -302,7 +335,8 @@ public class AnimationBundleTests
     public void WritesTrimmedCurveEndpointsAndTranslationDeltas()
     {
         var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
-        byte[] Write(float? first, float last = .25f, float end = 1f, float begin = 0f, float stop = 1f)
+        byte[] Write(float? first, float last = .25f, float end = 1f, float begin = 0f, float stop = 1f,
+            bool highQuality = true)
         {
             var track = new List<F> {
                 Text("path", ""), Text("property", "SpineTDOF.y"),
@@ -317,6 +351,7 @@ public class AnimationBundleTests
                 ]));
             var clip = new ObjectSnapshot(data.Key, data.TypeName,
                 data.Fields.Where(f => f.Name is not ("curves" or "materialCurves" or "stop"))
+                    .Append(F.Scalar("m_UseHighQualityCurve", "bool", highQuality))
                     .Append(F.Scalar("stop", "float", stop))
                     .Append(F.Group("curves", "vector", [F.Group("data", "Curve", track)], "Curve")));
             using var output = new MemoryStream();
@@ -331,6 +366,13 @@ public class AnimationBundleTests
         var words = Enumerable.Range(0, trimmed.Length / 4).Select(i => i * 4)
             .Where(i => BitConverter.ToInt32(original, i) != BitConverter.ToInt32(trimmed, i));
         Assert.Equal(new[] { -.125f, .0625f, .1875f }, words.Select(i => BitConverter.ToSingle(trimmed, i)));
+        // A dense track replaces three streamed records with five samples.
+        var shortClip = Write(null, end: .1f, stop: .05f);
+        var dense = Write(null, end: .1f, stop: .05f, highQuality: false);
+        Assert.Equal(shortClip.Length - (3 * 7 - 5) * sizeof(float), dense.Length);
+        Assert.Equal(dense, Write(.0625f, .1875f, end: .1f, stop: .05f, highQuality: false));
+        Assert.NotEqual(shortClip, Write(.0625f, .1875f, end: .1f, stop: .05f));
+        Assert.Equal(original.Length, Write(null, highQuality: false).Length);
         Assert.Throws<InvalidDataException>(() => Write(float.NaN));
         Assert.Throws<InvalidDataException>(() => Write(null, end: float.MaxValue));
         // With all keys before zero the player keeps start = 0 and stops at the last key.

@@ -1673,6 +1673,7 @@ SDK が生成した .vrca は読み込まない。
 - [AvatarPlaybackCapture.cs](checks/LocalAvatar/AvatarPlaybackCapture.cs)
 - [AvatarControllerCapture.cs](checks/LocalAvatar/AvatarControllerCapture.cs)
 - [AvatarAnimationCapture.cs](checks/LocalAvatar/AvatarAnimationCapture.cs)
+- [AnimationSampling.cs](src/Unilacrum.AssetBundle/AnimationSampling.cs)
 
 パーティクルを含む場合は [AvatarParticles.shader](packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader) を
 `Assets/AvatarParticles.shader` に配置する。検証には Unity 6000.0.67f1 と VRChat SDK
@@ -1760,6 +1761,8 @@ Humanoid の Base、Additive、Gesture、Action、FX と、Sitting、T-Pose、IK
 - AnimationClip は Humanoid の筋肉、Transform、表示切り替え、表情、マテリアルの数値、
   音量、PhysBone やパーティクルの設定などを数値カーブで保持する。
   重み付き接線のあるカーブは Unity でクリップのフレームレートに合わせて再サンプリングする。
+  `m_UseHighQualityCurve` がオフのときはキーの間隔に応じてフレームごとの値を記録し、
+  クリップを切り出した位置のルート姿勢や筋肉の変化量にも同じサンプルを使う。
   加算参照クリップから指定時刻の値を取得し、参照側にない Animator や BlendShape のチャンネルは 0 とする。
 - Renderer のマテリアルスロットを切り替えるキーは時刻と参照先を保持する。
   初期状態では使わないマテリアルと画像も収録し、同じマテリアルを複数のキーで共有できる。

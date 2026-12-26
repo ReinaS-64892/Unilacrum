@@ -5,6 +5,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Unilacrum;
+using Sampling = Unilacrum.AssetBundle.AnimationSampling;
 using F = Unilacrum.SnapshotField;
 using Object = UnityEngine.Object;
 
@@ -89,6 +90,11 @@ public sealed partial class AvatarPlaybackCapture
                     for (int j = 0; j < width; j++)
                         channels[j][k] = new Keyframe(time.floatValue, value[j], incoming[j], outgoing[j],
                             inWeight[j], outWeight[j]) { weightedMode = weighting };
+                    // A step on one axis holds the entire orientation, also
+                    // when evaluating an endpoint inside the stepped interval.
+                    if (attribute == 2 && k > 0 && channels.Any(c =>
+                        float.IsInfinity(c[k - 1].outTangent) || float.IsInfinity(c[k].inTangent)))
+                        foreach (var channel in channels) channel[k - 1].outTangent = float.PositiveInfinity;
                 }
                 result.Add((path.stringValue, attribute), channels);
             }
@@ -257,6 +263,15 @@ public sealed partial class AvatarPlaybackCapture
         if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
             path = "";
         var poses = new Dictionary<int, (float first, float last)>();
+        var sampledPoses = new Dictionary<int, Sampling.Key[]>();
+        float begin = float.MaxValue, end = float.MinValue;
+        int channelCount = 0;
+        void Span(float first, float last)
+        {
+            begin = Mathf.Min(begin, first);
+            end = Mathf.Max(end, last);
+            channelCount++;
+        }
         var transforms = TransformKeys(source);
         // The public curve API can enumerate a muscle before a transform even
         // when the compiled clip stores the transform's three channels first.
@@ -291,8 +306,10 @@ public sealed partial class AvatarPlaybackCapture
                 curve = new AnimationCurve(keys);
             }
             var target = Target(binding);
+            Span(keys[0].time, keys[keys.Length - 1].time);
+            var savedKeys = F.Scalar("keys", "float4[]", Keys(keys));
             var fields = new List<F> { Text("path", binding.path), Text("property", binding.propertyName),
-                target, F.Scalar("keys", "float4[]", Keys(keys)) };
+                target, savedKeys };
             float first = curve.Evaluate(settings.startTime), last = curve.Evaluate(settings.stopTime);
             if (first != curve[0].value || last != curve[curve.length - 1].value)
                 fields.Add(F.Group("range", "CurveRange", new[] { Float("start", first), Float("stop", last) }));
@@ -303,10 +320,11 @@ public sealed partial class AvatarPlaybackCapture
                 {
                     // Motion is sampled after the player folds nearly flat
                     // scalar tracks into the constant table.
-                    float value = curve[0].value;
-                    bool constant = keys.All(k => Mathf.Abs(k.value - value) <= 1e-6f &&
-                        Mathf.Abs(k.inTangent) <= 1e-6f && Mathf.Abs(k.outTangent) <= 1e-6f);
-                    poses.Add(index, constant ? (value, value) : (first, last));
+                    var channel = Sampling.Keys(savedKeys);
+                    bool constant = Sampling.IsConstant(channel);
+                    poses.Add(index, constant ? (channel[0].Value, channel[0].Value) : (first, last));
+                    if (!constant && quality != null && !quality.boolValue && Sampling.CanSample(channel, clip.frameRate))
+                        sampledPoses.Add(index, channel);
                 }
                 // Finger curve names differ from HumanTrait.MuscleName.
                 // The bound attributes cover all 95 muscles in player order.
@@ -357,6 +375,7 @@ public sealed partial class AvatarPlaybackCapture
             var frames = AnimationUtility.GetObjectReferenceCurve(clip, binding);
             if (frames.Length == 0 || frames.Any(k => k.value && !(k.value is Material)))
                 throw new InvalidDataException("Expected material keys.");
+            Span(frames[0].time, frames[frames.Length - 1].time);
             return Row("MaterialCurve", Text("path", binding.path), Text("property", binding.propertyName),
                 Target(binding), Items("frames", "MaterialKey", frames.Select(k =>
                     Row("MaterialKey", Float("time", k.time), Ref("material", "Material", k.value)))));
@@ -379,6 +398,18 @@ public sealed partial class AvatarPlaybackCapture
         };
         if (origin != null) clipFields.Add(Flag("startAtOrigin", origin.boolValue));
         if (quality != null) clipFields.Add(Flag("m_UseHighQualityCurve", quality.boolValue));
+        // The sample grid uses the span of every binding, including other
+        // objects and discrete material keys. All tracks are known now.
+        if (sampledPoses.Count != 0)
+        {
+            int count = Sampling.FrameCount(begin, end, clip.frameRate);
+            if (Sampling.Fits(count, channelCount))
+                foreach (var pose in sampledPoses)
+                {
+                    float At(float t) => Sampling.SampledValue(pose.Value, t, begin, clip.frameRate, count);
+                    poses[pose.Key] = (At(settings.startTime), At(settings.stopTime));
+                }
+        }
         if (poses.Count != 0 || !clip.averageSpeed.Equals(Vector3.zero) || clip.averageAngularSpeed != 0)
             clipFields.Add(MotionSettings(clip, poses));
         return new ObjectSnapshot(key, "AnimationClip", clipFields);

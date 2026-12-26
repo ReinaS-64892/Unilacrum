@@ -93,6 +93,11 @@ SDK 版と Writer 版で一致した。Shader レコード全体には圧縮ブ�
 別に自作したシェーダー 8 種でも、共有する定数、配列、スロットの変更や
 追加のサンプラーを含めて共通の表 16 件とバリアント別のパラメーター領域 32 件が一致した。
 
+AnimationClip は別に自作した 2,281 本について、Unity でビルドしたレコードと
+キャプチャから Writer が作ったレコードの全フィールドが一致した。
+重み付き接線、軸ごとに異なるキー時刻、ステップ補間、定数、フレーム単位の記録、
+再生区間を切り出したルートと手足の姿勢を含む。
+
 別途、状態に `VRCPlayableLayerControl`、`VRCAnimatorTemporaryPoseSpace`、
 `VRCAvatarParameterDriver` を追加した自作例でも全 49 型の TypeTree が一致し、
 27 件の MonoBehaviour に差がなかった。

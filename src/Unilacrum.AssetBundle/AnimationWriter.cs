@@ -1,9 +1,9 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using static Unilacrum.AssetBundle.AnimationSampling;
 using static Unilacrum.AssetBundle.PrefabBundleWriter;
 using Field = Unilacrum.SnapshotField;
 
@@ -20,8 +20,6 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException($"Out of range integer at {field.Name}.");
         }
 
-        static float Finite(float value) => float.IsFinite(value) ? value :
-            throw new InvalidDataException("Nonfinite animation value.");
         static float F(Field field) => Finite(field.GetValue<float>());
 
         // Player binding paths and Animator.StringToHash use CRC32 of UTF-8.
@@ -58,95 +56,6 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        internal readonly struct Key
-        {
-            internal readonly float Time, Value, In, Out;
-            Key(float time, float value, float incoming)
-            {
-                Time = time;
-                Value = value;
-                In = incoming;
-                Out = float.PositiveInfinity;
-            }
-
-            internal Key(float time, int pointer) : this(time, pointer, float.PositiveInfinity) { }
-            internal Key WithStep() => new Key(Time, Value, In);
-
-            internal Key(ReadOnlySpan<byte> key)
-            {
-                float Number(ReadOnlySpan<byte> data) =>
-                    BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data));
-                Time = Finite(Number(key));
-                Value = Finite(Number(key.Slice(4)));
-                In = Number(key.Slice(8));
-                Out = Number(key.Slice(12));
-                if (float.IsNaN(In) || float.IsNaN(Out))
-                    throw new InvalidDataException("Invalid animation tangent.");
-            }
-
-            // A segment is a cubic in seconds relative to this key. Infinite
-            // slopes in editor keys denote a step, i.e. a constant polynomial.
-            internal (float a, float b, float c) Coefficients(Key next)
-            {
-                if (next.Time <= Time || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
-                // Hermite coefficients on the unit interval, then convert
-                // back to seconds. Keep each subtraction at player precision.
-                // The player limits the inverse duration of tightly spaced keys.
-                const float minDuration = .0001f;
-                float dt = Math.Max(next.Time - Time, minDuration), dv = next.Value - Value;
-                float left = Out * dt, right = next.In * dt;
-                float inverse = 1f / dt, square = inverse * inverse;
-                float a = (left + right - dv - dv) * square * inverse;
-                float b = (3f * dv - left - left - right) * square;
-                if (float.IsFinite(a) && float.IsFinite(b) && square != 0) return (a, b, Out);
-                // Very large time spans or values can overflow intermediate
-                // floats even when the resulting polynomial is representable.
-                double span = Math.Max((double)next.Time - Time, minDuration), secant = ((double)next.Value - Value) / span;
-                return (Finite((float)(((double)Out + next.In - 2 * secant) / (span * span))),
-                    Finite((float)((3 * secant - next.In - 2.0 * Out) / span)), Out);
-            }
-        }
-
-        internal static Key[] Keys(Field field)
-        {
-            var source = field.GetValue<ReadOnlyMemory<byte>>().Span;
-            if (source.IsEmpty || source.Length % 16 != 0)
-                throw new InvalidDataException("Expected one or more animation key tuples.");
-            var keys = new Key[source.Length / 16];
-            for (int i = 0; i < keys.Length; i++)
-            {
-                keys[i] = new Key(source.Slice(i * 16));
-                if (keys[i].Time == float.MinValue || i > 0 && keys[i].Time <= keys[i - 1].Time)
-                    throw new InvalidDataException("Expected strictly increasing animation key times.");
-            }
-            return keys;
-        }
-
-        // Compare all keys to the first. A step has infinite tangents and
-        // stays in the stream even when both endpoints have the same value.
-        internal static bool IsConstant(params Key[][] curves)
-        {
-            const float epsilon = 1e-6f;
-            // Older captures stored the axes independently.
-            if (curves.Any(c => c.Length != curves[0].Length))
-                return curves.All(c => IsConstant(c));
-            for (int i = 0; i < curves[0].Length; i++)
-            {
-                float distance = 0, incoming = 0, outgoing = 0;
-                foreach (var curve in curves)
-                {
-                    var key = curve[i];
-                    float change = key.Value - curve[0].Value;
-                    distance += change * change;
-                    incoming += key.In * key.In;
-                    outgoing += key.Out * key.Out;
-                }
-                if (distance > epsilon * epsilon || incoming > epsilon * epsilon || outgoing > epsilon * epsilon)
-                    return false;
-            }
-            return true;
-        }
-
         // A step on any quaternion component holds the entire orientation.
         static void RotationSteps(Key[][] curves)
         {
@@ -169,8 +78,17 @@ namespace Unilacrum.AssetBundle
             internal readonly Key[][] Curves;
             internal readonly float?[] ReferenceValues;
             internal readonly (float Start, float Stop)[] Values;
-            internal readonly Field? Muscle;
+            internal readonly float? MuscleDelta;
             internal readonly bool Discrete, Constant;
+            internal bool Sampled { get; private set; }
+
+            internal void SampleRange(float start, float stop, float begin, float rate, int frameCount)
+            {
+                Sampled = true;
+                for (int i = 0; i < Curves.Length; i++)
+                    Values[i] = (SampledValue(Curves[i], start, begin, rate, frameCount),
+                        SampledValue(Curves[i], stop, begin, rate, frameCount));
+            }
 
             Binding(Field track)
             {
@@ -233,7 +151,7 @@ namespace Unilacrum.AssetBundle
                         if (Class != 95 || Custom != 8 || (uint)(Attribute - 42) >= 95 ||
                             I(muscle["index"]) != Attribute - 42)
                             throw new InvalidDataException("Invalid humanoid muscle.");
-                        Muscle = muscle;
+                        MuscleDelta = F(muscle["delta"]);
                     }
                     var reference = item.Children.SingleOrDefault(f => f.Name == "reference");
                     if (reference != null) ReferenceValues[axis] = F(reference);
@@ -262,7 +180,7 @@ namespace Unilacrum.AssetBundle
                     translation[index - 137] = Finite(first - last);
                 else if (index >= 42 && index < 137)
                 {
-                    float value = binding.Muscle is { } muscle ? F(muscle["delta"]) : Finite(first - last);
+                    float value = !binding.Sampled && binding.MuscleDelta is float captured ? captured : Finite(first - last);
                     delta[index - 42] = binding.Constant ? 0 : value;
                 }
             }
@@ -317,20 +235,25 @@ namespace Unilacrum.AssetBundle
             var slots = PlaybackPlan.MaterialCurves(clip).Select(t => new Binding(t, materials, pointers)).ToArray();
             if (slots.GroupBy(b => (b.Path, b.Class, b.Attribute)).Any(g => g.Count() != 1))
                 throw new InvalidDataException("Duplicate material slot binding.");
-            // Discrete keys index the PPtr table and are never interpolated.
-            // They follow the ordinary streamed channels and precede constants.
-            var bindings = numeric.Where(b => !b.Constant).Concat(slots).Concat(numeric.Where(b => b.Constant)).ToArray();
-            var channels = bindings.SelectMany(b => b.Curves).ToArray();
-            bool empty = channels.Length == 0;
-            float begin = empty ? 0 : channels.Min(c => c[0].Time);
-            float end = empty ? 0 : channels.Max(c => c[^1].Time);
+            var all = numeric.Concat(slots).SelectMany(b => b.Curves).ToArray();
+            bool empty = all.Length == 0;
+            float begin = empty ? 0 : all.Min(c => c[0].Time);
+            float end = empty ? 0 : all.Max(c => c[^1].Time);
             // A curve entirely before the origin retains a zero start and
             // a negative stop equal to its last key. Reject other inversions.
             if (stop < start && (start != 0 || stop != end))
                 throw new InvalidDataException("Invalid clip playback range.");
-            float framesInSpan = (end - begin) * rate;
-            if (framesInSpan >= int.MaxValue) throw new InvalidDataException("Animation key span is too long.");
-            int streamed = numeric.Where(b => !b.Constant).Sum(b => b.Curves.Length) + slots.Length;
+            int frameCount = empty ? 0 : FrameCount(begin, end, rate);
+            bool highQuality = clip.Fields.SingleOrDefault(f => f.Name == "m_UseHighQualityCurve")?.GetValue<bool>() ?? true;
+            var moving = numeric.Where(b => !b.Constant).ToArray();
+            var dense = highQuality || !Fits(frameCount, all.Length) ? Array.Empty<Binding>()
+                : moving.Where(b => b.Curves.All(c => CanSample(c, rate))).ToArray();
+            int sampled = dense.Sum(b => b.Curves.Length);
+            foreach (var track in dense) track.SampleRange(start, stop, begin, rate, frameCount);
+            // PPtr curves are discrete and follow the other streamed channels.
+            var bindings = moving.Except(dense).Concat(slots).Concat(dense).Concat(numeric.Where(b => b.Constant)).ToArray();
+            var channels = bindings.SelectMany(b => b.Curves).ToArray();
+            int streamed = moving.Sum(b => b.Curves.Length) - sampled + slots.Length;
             if (streamed > ushort.MaxValue) throw new InvalidDataException("Too many streamed curves.");
             var frames = new SortedDictionary<float, List<(int curve, int key)>>();
             for (int i = 0; i < streamed; i++)
@@ -344,17 +267,18 @@ namespace Unilacrum.AssetBundle
                 }
             }
             int words = empty ? 0 : checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
-            int constants = channels.Length - streamed;
+            int constants = channels.Length - streamed - sampled;
+            int samples = sampled * frameCount;
             Text(w, S(clip["name"]));
             w.Write(false); w.Write(false); // Non-legacy, uncompressed curves
-            w.Write(clip.Fields.SingleOrDefault(f => f.Name == "m_UseHighQualityCurve")?.GetValue<bool>() ?? true);
+            w.Write(highQuality);
             Align(w, 4);
             Zero(w, 7);
             w.Write(rate); w.Write(I(clip["wrap"]));
             foreach (var item in bounds) w.Write(F(item));
             // The player allocates the pose, scalar values and start/stop
             // deltas separately from the serialized bindings.
-            w.Write(empty ? 0 : checked(2528 + 4 * (words + constants) + 8 * channels.Length));
+            w.Write(empty ? 0 : checked(2528 + 4 * (words + samples + constants) + 8 * channels.Length));
             var motion = clip.Fields.SingleOrDefault(f => f.Name == "motionSettings");
             if (motion != null && motion.TypeName != "Motion")
                 throw new InvalidDataException("Invalid animation motion settings.");
@@ -376,10 +300,19 @@ namespace Unilacrum.AssetBundle
             w.Write((ushort)(streamed - slots.Length)); w.Write((ushort)slots.Length);
             // The dense header describes the source key span, independent
             // of the playback range, even when it contains no dense samples.
-            w.Write(empty ? 0 : (int)framesInSpan + 2);
-            w.Write(0); w.Write(empty ? 0f : rate); w.Write(begin); w.Write(0);
+            w.Write(frameCount); w.Write(sampled); w.Write(empty ? 0f : rate); w.Write(begin); w.Write(samples);
+            if (sampled > 0)
+            {
+                var indices = new int[sampled];
+                for (int frame = 0; frame < frameCount; frame++)
+                {
+                    float time = FrameTime(begin, frame, rate);
+                    for (int i = 0; i < sampled; i++)
+                        w.Write(Sample(channels[streamed + i], ref indices[i], time));
+                }
+            }
             w.Write(constants);
-            for (int i = streamed; i < channels.Length; i++) w.Write(channels[i][0].Value);
+            for (int i = streamed + sampled; i < channels.Length; i++) w.Write(channels[i][0].Value);
             w.Write(start); w.Write(stop); w.Write(F(clip["orientation"]));
             w.Write(F(clip["level"])); w.Write(F(clip["cycle"]));
             w.Write(motion == null ? 0f : F(motion["m_AverageAngularSpeed"]));
