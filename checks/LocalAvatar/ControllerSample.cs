@@ -51,6 +51,15 @@ public static class ControllerSample
             void Add(string path, System.Type type, string name, AnimationCurve curve) =>
                 AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, type, name), curve);
             Add("", typeof(Animator), Axis, AnimationCurve.Linear(0, .1f * i, 1, -.1f * i));
+            if (i == 4)
+            {
+                // Exercise both normalization and relative translation.
+                Add("", typeof(Animator), "RootT.x", AnimationCurve.Linear(0, .2f, 1, .9f));
+                Add("", typeof(Animator), "RootQ.x", AnimationCurve.Linear(0, .25f, 1, .0625f));
+                Add("", typeof(Animator), "RootQ.y", AnimationCurve.Linear(0, .33f, 1, .42f));
+                Add("", typeof(Animator), "RootQ.z", AnimationCurve.Linear(0, .48f, 1, .07f));
+                Add("", typeof(Animator), "RootQ.w", AnimationCurve.Linear(0, .61f, 1, .59f));
+            }
             if (i == 5)
             {
                 Add("", typeof(Animator), HumanTrait.MuscleName[0], new AnimationCurve(

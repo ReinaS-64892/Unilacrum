@@ -142,6 +142,12 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             stride["assetPath"].GetValue<string>() != "Assets/Stride1.anim" || muscle["index"].GetValue<long>() != 39 ||
             muscle["delta"].GetValue<float>() != .2f)
             throw new InvalidDataException("Missing controller clip references or muscle delta.");
+        // Player-space result for the simultaneous rotation and translation
+        // of Stride4. Check single-precision rounding, including the sign.
+        var delta = saved[clips[4].GetValue<string>()]["motionSettings"]["m_RootX"];
+        if (!delta.Children.Select(f => f.GetValue<float>()).SequenceEqual(new[] {
+            -.22406337f, .039508253f, -.66199285f, -.107598014f, -.07627201f, .5056913f, .8525734f }))
+            throw new InvalidDataException("Incorrect relative root transform.");
         var trimmed = saved[clips[6].GetValue<string>()];
         var spine = trimmed["curves"].Children.Single(f => f["property"].GetValue<string>() == "SpineTDOF.y");
         if (spine["target"]["attribute"].GetValue<long>() != 138 ||

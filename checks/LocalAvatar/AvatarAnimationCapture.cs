@@ -80,6 +80,48 @@ public sealed partial class AvatarPlaybackCapture
         return stream.ToArray();
     }
 
+    // Keep the intermediate products at player precision. The two ways
+    // of summing the squares can round differently for X/Z and Y/W.
+    static Quaternion NormalizePose(Quaternion q)
+    {
+        var v = new Vector4(q.x, q.y, q.z, q.w);
+        var d = Vector4.Scale(v, v);
+        var pairs = d + new Vector4(d.y, d.z, d.w, d.x);
+        float xzLength = Mathf.Sqrt(pairs.x + pairs.z), ywLength = Mathf.Sqrt(pairs.y + pairs.w);
+        if (xzLength == 0 || ywLength == 0) return Quaternion.identity;
+        float xz = 1f / xzLength, yw = 1f / ywLength;
+        return new Quaternion(q.x * xz, q.y * yw, q.z * xz, q.w * yw);
+    }
+
+    // Quaternion product, with the components grouped the same way as
+    // the relative rotations in a player clip.
+    static Quaternion PoseProduct(Quaternion a, Quaternion b)
+    {
+        var first = new Vector4(a.y * b.z, a.z * b.x, a.w * b.z, a.w * b.w);
+        var second = new Vector4(a.z * b.y, a.x * b.z, a.y * b.x, a.x * b.x);
+        var third = new Vector4(a.w * b.x, a.w * b.y, a.z * b.w, -a.z * b.z);
+        var fourth = new Vector4(a.x * b.w, a.y * b.w, a.x * b.y, -a.y * b.y);
+        var product = first - second + third + fourth;
+        return new Quaternion(product.x, product.y, product.z, product.w);
+    }
+
+    static Vector3 RotateDelta(Quaternion q, Vector3 v)
+    {
+        // Form the three columns of the rotation minus identity. Apply
+        // the correction to v without first rounding the diagonal of R.
+        var p = new Vector3(q.x, q.y, q.z);
+        var square = Vector3.Scale(p, p);
+        var diag = -2f * (new Vector3(square.y, square.z, square.x) + new Vector3(square.z, square.x, square.y));
+        var products = Vector3.Scale(p, new Vector3(q.y, q.z, q.x));
+        var spin = new Vector3(q.z, q.x, q.y) * q.w;
+        var plus = 2f * (products + spin);
+        var minus = 2f * (products - spin);
+        var x = new Vector3(diag.x, plus.x, minus.z);
+        var y = new Vector3(minus.x, diag.y, plus.y);
+        var z = new Vector3(plus.z, minus.y, diag.z);
+        return (v + x * v.x) + (y * v.y + z * v.z);
+    }
+
     // The editor exposes the root and IK tracks as individual Animator
     // curves. Sample the endpoints before any weighted keys are resampled.
     static F MotionSettings(AnimationClip clip, Dictionary<int, (float first, float last)> tracks)
@@ -90,10 +132,7 @@ public sealed partial class AvatarPlaybackCapture
                 ? (end ? values.last : values.first) : fallback;
             var t = new Vector3(Sample(0), Sample(1), Sample(2));
             var q = new Quaternion(Sample(3), Sample(4), Sample(5), Sample(6, 1));
-            float length = Mathf.Sqrt(Quaternion.Dot(q, q));
-            if (length == 0) return (t, Quaternion.identity);
-            float inverse = 1f / length;
-            return (t, new Quaternion(q.x * inverse, q.y * inverse, q.z * inverse, q.w * inverse));
+            return (t, NormalizePose(q));
         }
         F Transform(string name, (Vector3 t, Quaternion q) pose) => Items(name, "float",
             new[] { pose.t.x, pose.t.y, pose.t.z, pose.q.x, pose.q.y, pose.q.z, pose.q.w }
@@ -102,8 +141,8 @@ public sealed partial class AvatarPlaybackCapture
         {
             var first = Pose(index);
             var last = Pose(index, end: true);
-            var inverse = Quaternion.Inverse(last.q);
-            return Transform(name, (inverse * (first.t - last.t), inverse * first.q));
+            var inverse = new Quaternion(-last.q.x, -last.q.y, -last.q.z, last.q.w);
+            return Transform(name, (RotateDelta(inverse, first.t - last.t), PoseProduct(inverse, first.q)));
         }
         var speed = clip.averageSpeed;
         var fields = new List<F> {
