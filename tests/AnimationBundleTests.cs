@@ -58,6 +58,10 @@ public class AnimationBundleTests
     {
         var keys = AnimationWriter.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
         Assert.Equal((0f, -2.9802322e-8f, -.2f), keys[0].Coefficients(keys[1]));
+        var unequal = AnimationWriter.Keys(Keys(0, .5f, 0, -.3f, 1, .2f, -.3f, 0));
+        Assert.Equal((0f, 0f, -.3f), unequal[0].Coefficients(unequal[1]));
+        var sampled = AnimationWriter.Keys(Keys(0, 0, 0, 0, 1f / 30, .16589613f, 0, 0));
+        Assert.Equal((-8958.39f, 447.91953f, 0f), sampled[0].Coefficients(sampled[1]));
     }
 
     static SceneDocument Scene()
@@ -99,13 +103,30 @@ public class AnimationBundleTests
         var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true).Playback;
         long controller = plan.Link(Link("RuntimeAnimatorController", "AvatarController.1"), "RuntimeAnimatorController");
         Assert.Equal(controller, plan.Link(Link("$RuntimeAnimatorController", "AvatarController.1"), "$RuntimeAnimatorController"));
-        Assert.NotEqual(controller, plan.Link(Link("AvatarMask", "AvatarMask.2"), "AvatarMask"));
+        var mask = Link("AvatarMask", "AvatarMask.2");
+        Assert.Equal("Mask", plan.Find(mask, "AvatarMask")!.Data["name"].GetValue<string>());
+        Assert.DoesNotContain(plan.All, item => item.ClassId == 319);
+        Assert.Throws<InvalidDataException>(() => plan.Link(mask, "AvatarMask"));
         Assert.Equal(0, plan.Link(Link("AvatarMask", ""), "AvatarMask"));
         var profile = new AvatarProfile(new("Example.dll", "Example", "Descriptor"),
             new("Example.dll", "Example", "Manager"), System.Numerics.Vector3.Zero);
         using var output = new MemoryStream();
         PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64, BundleCompression.Lz4, profile);
         Assert.True(output.Length > 0);
+    }
+
+    [Fact]
+    public void AllocatesOneMaskWhenTheControllerAndDescriptorShareIt()
+    {
+        var scene = Scene();
+        var mask = F.Reference("mask", "PPtr<$AvatarMask>", "AvatarMask.2");
+        var layers = F.Group("baseAnimationLayers", "vector",
+            [F.Group("data", "CustomAnimLayer", [mask])], "CustomAnimLayer");
+        scene.Roots.Single().AddSnapshot(new ObjectSnapshot("AvatarDescriptor", "VRCAvatarDescriptor", [layers]));
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true).Playback;
+        var asset = Assert.Single(plan.All, item => item.ClassId == 319);
+        Assert.Equal(asset.Path, plan.Link(mask, "$AvatarMask"));
+        Assert.Same(asset, plan.Find(Link("AvatarMask", "AvatarMask.2"), "AvatarMask"));
     }
 
     [Fact]
@@ -194,6 +215,34 @@ public class AnimationBundleTests
         Assert.Equal(1, expected[14]);
         expected[14] = 0;
         Assert.Equal(expected, Write(false));
+    }
+
+    [Fact]
+    public void ValidatesMotionSamplesAndKeepsACurveFreeClipEmpty()
+    {
+        var original = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        var fields = original.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+            .Append(F.Group("curves", "vector", [], "Curve"));
+        byte[] Write(params F[] settings)
+        {
+            var clip = new ObjectSnapshot(original.Key, original.TypeName, settings.Length == 0
+                ? fields : fields.Append(F.Group("motionSettings", "Motion", settings)));
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            AnimationWriter.Clip(writer, clip, _ => 0, new Dictionary<string, long>());
+            return output.ToArray();
+        }
+        F Pose(string name, params float[] parts) =>
+            F.Group(name, "vector", parts.Select(v => F.Scalar("data", "float", v)), "float");
+        var speed = F.Scalar("m_AverageAngularSpeed", "float", 0f);
+        var empty = Write();
+        // Name, aligned flags, seven empty editor curve lists, rate, wrap and bounds.
+        Assert.Equal(0, BitConverter.ToInt32(empty, 76));
+        Assert.Equal(empty, Write(Pose("m_RootX", 0, 0, 0, 0, 0, 0, 1), speed));
+        Assert.NotEqual(empty, Write(Pose("m_StopX", 1, 2, 3, 0, 0, 0, 1), speed));
+        Assert.Throws<InvalidDataException>(() => Write(Pose("m_StartX", 0, 1), speed));
+        Assert.Throws<InvalidDataException>(() => Write(Pose("m_AverageSpeed", 0, float.NaN, 0), speed));
+        Assert.Throws<InvalidDataException>(() => Write(Pose("m_GoalArray[2]", 1, 2, 3), speed));
     }
 
     [Fact]

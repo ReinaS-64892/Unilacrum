@@ -51,6 +51,12 @@ public static class ControllerSample
             void Add(string path, System.Type type, string name, AnimationCurve curve) =>
                 AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, type, name), curve);
             Add("", typeof(Animator), Axis, AnimationCurve.Linear(0, .1f * i, 1, -.1f * i));
+            if (i == 7)
+            {
+                Add("", typeof(Animator), "RootT.y", AnimationCurve.Linear(0, .5f, 1, .75f));
+                Add("", typeof(Animator), "LeftFootT.z", AnimationCurve.Linear(0, .25f, 1, -.25f));
+                Add("", typeof(Animator), "LeftHand.Thumb.1 Stretched", AnimationCurve.Linear(0, .25f, 1, .5f));
+            }
             Add("Marker", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0, position.x, 1, position.x + .5f));
             Add("Marker", typeof(Transform), "m_LocalPosition.y", AnimationCurve.Constant(0, 1, position.y));
             Add("Marker", typeof(Transform), "m_LocalPosition.z", AnimationCurve.EaseInOut(0, 0, 1, .5f));
@@ -109,7 +115,10 @@ public static class ControllerSample
         AssetDatabase.CreateAsset(mask, "Assets/Partial.mask");
         ctrl.AddLayer("Empty");
         var layers = ctrl.layers;
-        layers[1].avatarMask = mask;
+        var controllerMask = Object.Instantiate(mask);
+        controllerMask.name = "ControllerOnly";
+        AssetDatabase.CreateAsset(controllerMask, "Assets/ControllerOnly.mask");
+        layers[1].avatarMask = controllerMask;
         ctrl.layers = layers;
         descriptor.baseAnimationLayers[0].isDefault = false;
         descriptor.baseAnimationLayers[0].animatorController = ctrl;

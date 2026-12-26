@@ -97,20 +97,24 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 | --- | --- |
 | `AvatarDescriptor` | 口形、目線、顔トラッキング、Playable Layers、表情メニューとパラメーターへの参照、アニメーション一覧など |
 | `PipelineManager` | SDK のビルド時の設定と Blueprint ID。アップロード時は別途指定した送信先と照合 |
+| `GameObject.components` | ルートと、描画用コンポーネントが他の設定と混在するノードでの取り付け順。Local Test のマーカーは末尾に追加 |
 | `Animator.settings` | 更新とカリングのモード、ルートモーション、無効化時の状態保持など 11 項目 |
 | `AvatarMesh.*` | 頂点属性ごとのストリーム番号、ボーン境界、ブレンドシェイプの法線と接線の有無、メッシュの使用・保持設定。組み込みの基本形状 6 種は `defaultResourceId` だけを保存 |
 | `AvatarTexture.*` | 変換前の Texture2D の読み取り可否、W 軸の繰り返し、ミップマップ制限グループやストリーミングの設定 |
 | `AvatarMaterial.*`、`AvatarMaterialSettings.*` | 材質名、描画順、GI、インスタンシング、画像未設定のスロットの UV 等。後者は AvatarDiffuse 用 |
 | `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
-| `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定、各レイヤーのマスク |
+| `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定。コントローラー内のマスクはレイヤーに書き込み、Descriptor が参照するものには独立したレコードも作る |
 | `AvatarClip.*` | [数値カーブとマテリアルスロットの切り替え](AnimationWriter.cs) |
 | `AvatarBehaviour.*`、`AvatarExpressions.*` | [対応する SDK の状態制御と表情設定](PlaybackScripts.cs)、アセット名 |
 | `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
 
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
 Transform の各軸は 1 個のバインディングにまとめる。クリップのバインディング順と、
-Humanoid の筋肉カーブから取得した開始時と終了時の値の差を反映する。
+指を含む Humanoid の筋肉カーブから取得した開始時と終了時の値の差を反映する。
+`motionSettings` には開始・終了時のルート姿勢、足の初期姿勢と手足の相対変換を
+カーブから求めて保存する。平均速度と平均角速度には `AnimationClip` の公開プロパティを使う。
+キーがないクリップはストリームの終端フレームも書かない。
 `m_StartAtOrigin` と `m_UseHighQualityCurve` は値を取得できる場合に保存し、
 ない場合は自作例で確認した true を使う。
 マテリアルキーは補間せず、時刻ごとに

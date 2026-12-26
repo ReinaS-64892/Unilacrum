@@ -110,6 +110,9 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         // The Editor can synthesize defaults on load. Check the captured
         // metadata and the ordered references before invoking the writer.
         var saved = doc.Roots.Single().Snapshots;
+        if (!saved["GameObject.components"]["m_Component"].Children.Take(4).Select(c => c.GetValue<string>())
+            .SequenceEqual(new[] { "Transform", "PipelineManager", "Animator", "AvatarDescriptor" }))
+            throw new InvalidDataException("Missing root component order.");
         var renderer = doc.Nodes.Single(n => n.Snapshots.ContainsKey("Renderer.settings"));
         var skin = renderer.Snapshots["SkinnedMeshRenderer.settings"];
         if (!skin["m_RootBone"].IsReference || skin["m_BlendShapeWeights"].Children.Single().GetValue<float>() != 25 ||
@@ -137,6 +140,15 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             stride["assetPath"].GetValue<string>() != "Assets/Stride1.anim" || muscle["index"].GetValue<long>() != 39 ||
             muscle["delta"].GetValue<float>() != .2f)
             throw new InvalidDataException("Missing controller clip references or muscle delta.");
+        var step = saved.Values.Single(s => s.TypeName == "AnimationClip" && s["name"].GetValue<string>() == "Stride7");
+        var pose = step["motionSettings"];
+        if (pose["m_StartX"].Children[1].GetValue<float>() != .5f ||
+            pose["m_StopX"].Children[1].GetValue<float>() != .75f ||
+            pose["m_LeftFootStartX"].Children[2].GetValue<float>() != .25f ||
+            pose["m_GoalArray[0]"].Children[2].GetValue<float>() != .5f ||
+            !step["curves"].Children.SelectMany(c => c.Children).Any(f => f.Name == "muscle" &&
+                f["index"].GetValue<long>() == 55 && f["delta"].GetValue<float>() == -.25f))
+            throw new InvalidDataException("Missing root, goal or finger motion.");
         if (HumanoidSample.UseLayers)
         {
             var shader = saved[saved["AvatarMaterial.mat1"]["shader"].GetValue<string>()];

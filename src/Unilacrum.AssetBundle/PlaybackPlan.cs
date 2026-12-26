@@ -34,7 +34,7 @@ namespace Unilacrum.AssetBundle
         }
 
         readonly Dictionary<string, Asset> assets = new();
-        internal IEnumerable<Asset> All => assets.Values;
+        internal IEnumerable<Asset> All => assets.Values.Where(asset => asset.Path != 0);
         internal readonly ObjectSnapshot? Settings;
         internal IEnumerable<ComponentLayout> Scripts => All.Where(a => a.Script != null).Select(a => a.Script!);
 
@@ -42,6 +42,16 @@ namespace Unilacrum.AssetBundle
         {
             if (root == null) return;
             root.Snapshots.TryGetValue("AvatarPlayback", out Settings);
+            // Controller layers compile the mask into their own data. Only
+            // a descriptor layer holds a pointer to a standalone AvatarMask.
+            // Older captures keep the descriptor layers in AvatarPlayback.
+            var masks = new HashSet<string>(root.Snapshots.Values
+                .Where(s => s.Key is "AvatarDescriptor" or "AvatarPlayback")
+                .SelectMany(s => s.Fields)
+                .Where(f => f.Name is "baseAnimationLayers" or "specialAnimationLayers")
+                .SelectMany(f => f.Children).SelectMany(layer => layer.Children)
+                .Where(field => field.Name == "mask" && field.IsReference)
+                .Select(field => field.GetValue<string>()), StringComparer.Ordinal);
             foreach (var s in root.Snapshots.Values)
             {
                 int id = s.Key.Split('.')[0] switch
@@ -54,7 +64,8 @@ namespace Unilacrum.AssetBundle
                 };
                 if (id == 0) continue;
                 if (Settings == null || id < 0) throw new InvalidDataException($"Invalid playback asset {s.Key}.");
-                assets.Add(s.Key, new Asset(s, id, next++));
+                long path = id == 319 && !masks.Contains(s.Key) ? 0 : next++;
+                assets.Add(s.Key, new Asset(s, id, path));
             }
         }
 
@@ -74,7 +85,12 @@ namespace Unilacrum.AssetBundle
             return asset;
         }
 
-        internal long Link(SnapshotField field, string type) => Find(field, type)?.Path ?? 0;
+        internal long Link(SnapshotField field, string type)
+        {
+            var asset = Find(field, type);
+            if (asset?.Path == 0) throw new InvalidDataException($"No standalone record for {asset.Data.Key}.");
+            return asset?.Path ?? 0;
+        }
 
         // Older snapshots only contain numeric tracks.
         internal static IReadOnlyList<SnapshotField> MaterialCurves(ObjectSnapshot clip)

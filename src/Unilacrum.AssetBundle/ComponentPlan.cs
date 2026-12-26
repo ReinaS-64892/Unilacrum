@@ -33,6 +33,24 @@ namespace Unilacrum.AssetBundle
         internal readonly ComponentLayout[] Scripts;
         internal readonly IReadOnlyDictionary<string, ConstraintAnchor> Anchors;
 
+        internal static long[] Order(ObjectSnapshot snapshot, IReadOnlyList<(string Key, long Path)> components)
+        {
+            if (snapshot.TypeName != "GameObject" || snapshot.Fields.Count != 1 ||
+                snapshot.Fields[0] is not { Name: "m_Component", ElementType: "PPtr<Component>" } list ||
+                list.Children.Count != components.Count || components.Count == 0)
+                throw new InvalidDataException("Invalid captured component list.");
+            var paths = components.ToDictionary(pair => pair.Key, pair => pair.Path, StringComparer.Ordinal);
+            var ordered = new long[components.Count];
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var field = list.Children[i];
+                if (!field.IsReference || field.TypeName != list.ElementType || field.Value is not string key ||
+                    (i == 0 && key != "Transform") || !paths.Remove(key, out ordered[i]))
+                    throw new InvalidDataException("Missing, repeated or unknown component in the captured order.");
+            }
+            return ordered;
+        }
+
         internal ComponentPlan(IEnumerable<SceneNode> nodes, IReadOnlyDictionary<string, NodeReferences> paths,
             bool avatar, ref long next)
         {

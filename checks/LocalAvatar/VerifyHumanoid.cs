@@ -244,6 +244,9 @@ public static class VerifyHumanoid
                 throw new InvalidDataException("Local Test prefab and captured PipelineManager have different IDs.");
 
             var animator = root.GetComponent<Animator>();
+            if (!root.GetComponents<Component>().Take(4).Select(c => c.GetType()).SequenceEqual(new[] {
+                typeof(Transform), typeof(VRC.Core.PipelineManager), typeof(Animator), typeof(VRCAvatarDescriptor) }))
+                throw new InvalidDataException("Different root component order.");
             if (!animator || !animator.enabled || !animator.avatar || !animator.avatar.isValid || !animator.isHuman ||
                 !animator.keepAnimatorStateOnDisable)
                 throw new InvalidDataException("Expected a valid and active Humanoid Animator.");

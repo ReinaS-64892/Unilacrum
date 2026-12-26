@@ -9,6 +9,22 @@ public class AvatarComponentTests
     static readonly AvatarProfile Profile = new(new("Example.dll", "Example", "Descriptor"),
         new("Example.dll", "Example", "Pipeline"), Vector3.Zero);
 
+    [Fact]
+    public void CapturedComponentOrderMustBeAPermutationStartingWithTransform()
+    {
+        (string, long)[] paths = [("Transform", 2), ("Animator", 3), ("PipelineManager", 4), ("AvatarComponent.0", 5)];
+        long[] Order(params string[] keys) => ComponentPlan.Order(
+            new ObjectSnapshot("GameObject.components", "GameObject", [
+                F.Group("m_Component", "vector", keys.Select(k => F.Reference("data", "PPtr<Component>", k)),
+                    "PPtr<Component>")
+            ]), paths);
+        Assert.Equal([2L, 4L, 5L, 3L], Order("Transform", "PipelineManager", "AvatarComponent.0", "Animator"));
+        Assert.Throws<InvalidDataException>(() => Order("Animator", "Transform", "PipelineManager", "AvatarComponent.0"));
+        Assert.Throws<InvalidDataException>(() => Order("Transform", "PipelineManager", "Animator", "Animator"));
+        Assert.Throws<InvalidDataException>(() => Order("Transform", "PipelineManager", "Animator", "AvatarComponent.1"));
+        Assert.Throws<InvalidDataException>(() => Order("Transform", "PipelineManager", "Animator"));
+    }
+
     static ObjectSnapshot Chop(int index, string target, string assembly = "VRCSDK3A.dll") =>
         new("AvatarComponent." + index, "VRCHeadChop", [
             F.Scalar("m_Enabled", "bool", true),

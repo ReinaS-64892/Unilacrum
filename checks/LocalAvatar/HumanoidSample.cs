@@ -68,6 +68,7 @@ public static class HumanoidSample
         if (!avatar || !avatar.isHuman || !avatar.isValid) throw new InvalidDataException("Invalid sample rig.");
         avatar.name = "LocalTestRig";
         AssetDatabase.CreateAsset(avatar, "Assets/LocalTestRig.asset");
+        root.AddComponent<VRC.Core.PipelineManager>();
         var animator = root.AddComponent<Animator>();
         animator.avatar = avatar;
         animator.keepAnimatorStateOnDisable = true;
@@ -118,7 +119,6 @@ public static class HumanoidSample
         skin.sortingOrder = -7;
         skin.allowOcclusionWhenDynamic = false;
         skin.SetBlendShapeWeight(0, 25);
-        root.AddComponent<VRC.Core.PipelineManager>();
         var descriptor = root.AddComponent<VRCAvatarDescriptor>();
         descriptor.ViewPosition = ViewPosition;
         descriptor.lipSync = VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape;

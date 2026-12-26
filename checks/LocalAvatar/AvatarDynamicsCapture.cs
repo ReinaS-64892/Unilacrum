@@ -43,6 +43,38 @@ public static class AvatarDynamicsCapture
         var owners = doc.Nodes.ToDictionary(n => n.Id);
         var external = new Dictionary<Transform, string>();
 
+        // Script registration order need not match the GameObject. Keep the
+        // original order where separately captured components are interleaved.
+        foreach (var entry in nodes)
+        {
+            var node = owners[entry.Value];
+            bool isRoot = entry.Key == root.transform;
+            if (!isRoot && node.MeshId.Length == 0) continue;
+            string ComponentKey(Component component)
+            {
+                if (!component) return null;
+                if (ids.TryGetValue(component, out var key)) return key;
+                return component switch {
+                    Transform => "Transform",
+                    Animator when isRoot => "Animator",
+                    VRC.Core.PipelineManager when isRoot => "PipelineManager",
+                    VRCAvatarDescriptor when isRoot => "AvatarDescriptor",
+                    MeshFilter when node.MeshId.Length != 0 && node.Deformation == null => "MeshFilter",
+                    MeshRenderer when node.MeshId.Length != 0 && node.Deformation == null => "MeshRenderer",
+                    SkinnedMeshRenderer when node.Deformation != null => "SkinnedMeshRenderer",
+                    _ => null
+                };
+            }
+            var keys = entry.Key.GetComponents<Component>().Select(ComponentKey).Where(k => k != null).ToArray();
+            if (!isRoot && keys.SequenceEqual(node.Deformation == null
+                ? new[] { "Transform", "MeshFilter", "MeshRenderer" }
+                : new[] { "Transform", "SkinnedMeshRenderer" })) continue;
+            node.AddSnapshot(new ObjectSnapshot("GameObject.components", "GameObject", new[] {
+                SnapshotField.Group("m_Component", "vector", keys.Select(key =>
+                    SnapshotField.Reference("data", "PPtr<Component>", key)), "PPtr<Component>")
+            }));
+        }
+
         // A reference to a prefab asset stays outside the instantiated avatar.
         string Anchor(Transform t)
         {

@@ -84,15 +84,20 @@ namespace Unilacrum.AssetBundle
             // slopes in editor keys denote a step, i.e. a constant polynomial.
             internal (float a, float b, float c) Coefficients(Key next)
             {
-                double dt = (double)next.Time - Time;
-                if (dt <= 0 || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
-                double secant = ((double)next.Value - Value) / dt;
-                // The player rounds the quadratic numerator at single precision.
-                // Avoid intermediate overflow for otherwise representable segments.
-                float rounded = 3f * (float)secant - next.In - 2f * Out;
-                double quadratic = float.IsFinite(rounded) ? rounded : 3 * secant - next.In - 2.0 * Out;
-                return (Finite((float)(((double)Out + next.In - 2 * secant) / (dt * dt))),
-                    Finite((float)(quadratic / dt)), Out);
+                if (next.Time <= Time || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
+                // Hermite coefficients on the unit interval, then convert
+                // back to seconds. Keep each subtraction at player precision.
+                float dt = next.Time - Time, dv = next.Value - Value;
+                float left = Out * dt, right = next.In * dt;
+                float inverse = 1f / dt, square = inverse * inverse;
+                float a = (left + right - dv - dv) * square * inverse;
+                float b = (3f * dv - left - left - right) * square;
+                if (float.IsFinite(a) && float.IsFinite(b) && square != 0) return (a, b, Out);
+                // Very large time spans or values can overflow intermediate
+                // floats even when the resulting polynomial is representable.
+                double span = (double)next.Time - Time, secant = ((double)next.Value - Value) / span;
+                return (Finite((float)(((double)Out + next.In - 2 * secant) / (span * span))),
+                    Finite((float)((3 * secant - next.In - 2.0 * Out) / span)), Out);
             }
         }
 
@@ -179,7 +184,7 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static void Pose(BinaryWriter w, IReadOnlyList<Field> curves)
+        static void Pose(BinaryWriter w, IReadOnlyList<Field> curves, Field? motion)
         {
             // HumanTrait lists the body first. The player stores both hand
             // arrays before the body in its delta pose.
@@ -198,16 +203,32 @@ namespace Unilacrum.AssetBundle
                 w.Write(count);
                 for (int i = first; i < first + count; i++) w.Write(delta[i] ?? 0f);
             }
-            void Identity() { Zero(w, 6); for (int i = 0; i < 4; i++) w.Write(1f); }
-            Identity();
+            Field? Optional(string name) => motion?.Children.SingleOrDefault(f => f.Name == name);
+            void Vector(Field values, int size)
+            {
+                if (values.ElementType != "float" || values.Children.Count != size)
+                    throw new InvalidDataException($"Invalid motion field {values.Name}.");
+                foreach (var component in values.Children) w.Write(F(component));
+            }
+            void Transform(string? name = null)
+            {
+                if (name != null && Optional(name) is { } transform) Vector(transform, 7);
+                else { Zero(w, 6); w.Write(1f); }
+                for (int i = 0; i < 3; i++) w.Write(1f); // Unit scale
+            }
+            Transform("m_RootX");
             Zero(w, 7);
             w.Write(4);
-            for (int i = 0; i < 4; i++) { Identity(); Zero(w, 6); }
-            for (int i = 0; i < 2; i++) { Identity(); Muscles(55 + i * 20, 20); Zero(w, 4); }
+            for (int i = 0; i < 4; i++) { Transform($"m_GoalArray[{i}]"); Zero(w, 6); }
+            for (int i = 0; i < 2; i++) { Transform(); Muscles(55 + i * 20, 20); Zero(w, 4); }
             Muscles(0, 55);
             w.Write(21); Zero(w, 63);
-            for (int i = 0; i < 4; i++) Identity();
-            Zero(w, 3);
+            Transform("m_StartX");
+            Transform("m_StopX");
+            Transform("m_LeftFootStartX");
+            Transform("m_RightFootStartX");
+            if (Optional("m_AverageSpeed") is { } speed) Vector(speed, 3);
+            else Zero(w, 3);
         }
 
         internal static void Clip(BinaryWriter w, ObjectSnapshot clip, Func<string, long> script,
@@ -244,7 +265,8 @@ namespace Unilacrum.AssetBundle
                     at.Add((i, j));
                 }
             }
-            int words = checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
+            bool empty = channels.Length == 0;
+            int words = empty ? 0 : checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
             int constants = channels.Length - streamed;
             Text(w, S(clip["name"]));
             w.Write(false); w.Write(false); // Non-legacy, uncompressed curves
@@ -255,8 +277,11 @@ namespace Unilacrum.AssetBundle
             foreach (var item in bounds) w.Write(F(item));
             // The player allocates the pose, scalar values and start/stop
             // deltas separately from the serialized bindings.
-            w.Write(checked(2528 + 4 * (words + constants) + 8 * channels.Length));
-            Pose(w, clip["curves"].Children);
+            w.Write(empty ? 0 : checked(2528 + 4 * (words + constants) + 8 * channels.Length));
+            var motion = clip.Fields.SingleOrDefault(f => f.Name == "motionSettings");
+            if (motion != null && motion.TypeName != "Motion")
+                throw new InvalidDataException("Invalid animation motion settings.");
+            Pose(w, clip["curves"].Children, motion);
             w.Write(words);
             foreach (var frame in frames)
             {
@@ -270,14 +295,15 @@ namespace Unilacrum.AssetBundle
                     w.Write(a); w.Write(b); w.Write(c); w.Write(keys[Math.Max(j, 0)].Value);
                 }
             }
-            w.Write(float.PositiveInfinity); w.Write(0);
+            if (!empty) { w.Write(float.PositiveInfinity); w.Write(0); }
             w.Write((ushort)(streamed - slots.Length)); w.Write((ushort)slots.Length);
-            w.Write((int)Math.Round((stop - start) * rate) + 2);
-            w.Write(0); w.Write(rate); Zero(w, 2); // no dense samples
+            w.Write(empty ? 0 : (int)Math.Round((stop - start) * rate) + 2);
+            w.Write(0); w.Write(empty ? 0f : rate); Zero(w, 2); // no dense samples
             w.Write(constants);
             for (int i = streamed; i < channels.Length; i++) w.Write(channels[i][0].Value);
             w.Write(start); w.Write(stop); w.Write(F(clip["orientation"]));
-            w.Write(F(clip["level"])); w.Write(F(clip["cycle"])); w.Write(0f);
+            w.Write(F(clip["level"])); w.Write(F(clip["cycle"]));
+            w.Write(motion == null ? 0f : F(motion["m_AverageAngularSpeed"]));
             var muscles = Enumerable.Repeat(-1, 200).ToArray();
             int offset = 0;
             foreach (var binding in bindings)

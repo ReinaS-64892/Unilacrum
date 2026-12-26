@@ -262,28 +262,33 @@ namespace Unilacrum.AssetBundle
                 var item = plan.Nodes[node.Id];
                 Record(item.GameObject, 1, () =>
                 {
-                    var attached = plan.Components.ByOwner[item.GameObject];
-                    int count = (item.Mesh == 0 ? 1 : 2) + attached.Count();
-                    if (item.MeshFilter != 0) count++;
-                    if (item.MeshCollider != 0) count++;
+                    var components = new List<(string Key, long Path)> { ("Transform", item.Transform) };
+                    void Add(string key, long path)
+                    {
+                        if (path != 0) components.Add((key, path));
+                    }
+                    Add("MeshFilter", item.MeshFilter);
+                    Add("MeshRenderer", item.MeshRenderer);
+                    Add("MeshCollider", item.MeshCollider);
+                    Add("SkinnedMeshRenderer", item.SkinnedMeshRenderer);
+                    Add("Camera", item.Camera);
+                    Add("Light", item.Light);
                     bool attach = avatar != null && item == ids;
-                    if (attach) count += 1 + scriptCount;
-                    body.Write(count + (item.Camera == 0 ? 0 : 1) + (item.Light == 0 ? 0 : 1));
-                    Reference(body, item.Transform);
-                    if (item.MeshFilter != 0) Reference(body, item.MeshFilter);
-                    if (item.MeshRenderer != 0) Reference(body, item.MeshRenderer);
-                    if (item.MeshCollider != 0) Reference(body, item.MeshCollider);
-                    if (item.SkinnedMeshRenderer != 0) Reference(body, item.SkinnedMeshRenderer);
-                    if (item.Camera != 0) Reference(body, item.Camera);
-                    if (item.Light != 0) Reference(body, item.Light);
                     if (attach)
                     {
-                        Reference(body, animator);
-                        Reference(body, behaviours + 1);
-                        Reference(body, behaviours);
+                        Add("Animator", animator);
+                        Add("PipelineManager", behaviours + 1);
+                        Add("AvatarDescriptor", behaviours);
                     }
-                    foreach (var component in attached) Reference(body, component.Path);
-                    if (attach && scriptCount == 3) Reference(body, behaviours + 2); // appended by Local Test
+                    foreach (var component in plan.Components.ByOwner[item.GameObject])
+                        Add(component.Snapshot.Key, component.Path);
+                    bool marker = attach && scriptCount == 3;
+                    body.Write(components.Count + (marker ? 1 : 0));
+                    if (avatar != null && node.Snapshots.TryGetValue("GameObject.components", out var order))
+                        foreach (long path in ComponentPlan.Order(order, components)) Reference(body, path);
+                    else
+                        foreach (var component in components) Reference(body, component.Path);
+                    if (marker) Reference(body, behaviours + 2); // appended by Local Test
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
