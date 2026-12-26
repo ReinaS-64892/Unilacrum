@@ -80,7 +80,7 @@ namespace Unilacrum.VRChat
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var sdk) ||
                     sdk.BuildState == SdkBuildState.Building || sdk.UploadState == SdkUploadState.Uploading)
                     throw new InvalidOperationException("Open the VRChat SDK panel and wait for an idle avatar builder.");
-                var rebuild = output == AvatarOutput.Writer ? null : new AvatarRebuild(output);
+                using var rebuild = output == AvatarOutput.Writer ? null : new AvatarRebuild(output, root);
                 await AvatarBuildCallback.Build(sdk, root, blueprint, capture, rebuild);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);

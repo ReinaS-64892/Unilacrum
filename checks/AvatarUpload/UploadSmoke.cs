@@ -29,9 +29,20 @@ public sealed class RebuildWitness : AssetPostprocessor
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!prefab) continue;
             var skin = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
-            var paths = new UnityEngine.Object[] { skin.sharedMesh, skin.sharedMaterial, prefab.GetComponent<Animator>().avatar,
+            var paths = new UnityEngine.Object[] { prefab.GetComponent<Animator>().avatar,
                 prefab.GetComponentInChildren<Light>(true).cookie, prefab.GetComponentInChildren<Camera>(true).targetTexture }
                 .Select(AssetDatabase.GetAssetPath).ToArray();
+            var graphics = new[] { AssetDatabase.GetAssetPath(skin.sharedMesh), AssetDatabase.GetAssetPath(skin.sharedMaterial) };
+            if (GeneratedSample.Enabled)
+            {
+                var d = prefab.GetComponent<VRCAvatarDescriptor>();
+                var generated = new UnityEngine.Object[] { d.expressionsMenu, d.expressionsMenu.controls[0].subMenu,
+                    d.expressionParameters, d.baseAnimationLayers[0].animatorController, d.baseAnimationLayers[0].mask,
+                    d.baseAnimationLayers.Single(l => (int)l.type == 5).animatorController };
+                if (!GeneratedSample.Released || generated.Any(o => !o || AssetDatabase.GetAssetPath(o) != path) ||
+                    graphics.Any(p => p != path)) continue;
+            }
+            else paths = paths.Concat(graphics).ToArray();
             if (paths.All(p => p == path)) observed = AvatarOutput.UnityLoaded;
             if (paths.All(p => p != path && !string.IsNullOrEmpty(p))) observed = AvatarOutput.UnityProject;
             CancelAfterImport?.Cancel();

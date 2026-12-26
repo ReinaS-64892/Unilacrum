@@ -43,8 +43,11 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 | Unity で再ビルド（ロードしたメッシュ・材質を保持） | ロードしたメッシュ、材質、テクスチャ、リグ、マスク、表情メニューとパラメーターを一時 Prefab 内で共有します。材質の設定や頂点を手動で変換する処理はありません。 |
 
 保持するのは **Writer の出力をロードした時点の値** です。最初のキャプチャでのテクスチャ縮小などはどの方式でも行われます。Unity が再シリアライズするため、出力のバイト列は変わります。
-Player 用のシェーダーや AnimatorController にはコンパイルに必要な情報が揃わないので、シェーダーのソース、ステートマシン、音声、外部の参照先、スクリプトの型にはプロジェクトの原本を使います。
-アニメーションで材質などを切り替える場合はクリップの参照位置を照合し、同じ一時 Prefab 内でコントローラーを複製してロード済みのアセットに結び直します。対応するクリップを一意に特定できない場合や、複製対象が 1 コントローラーあたり 4,096 オブジェクトを超える場合は停止します。
+原本を参照する方式では、SDK の前処理で生成されたメニュー、パラメーター、メッシュ、材質などは前処理後の値を確保し、一時 Prefab 内で共有します。
+両方式とも、前処理で生成された AnimatorController は SDK のビルドが終わる前に編集用のステートマシンごと確保します。前処理中だけ有効なファイルにも対応します。
+保持方式でアニメーションが材質を切り替える場合は、クリップ表と各キーの参照位置を照合してロード済みの材質を結び直します。
+参照が一致しない場合や、複製するコントローラーのグラフが 1 件あたり 4,096 オブジェクトを超える場合は停止します。
+シェーダーのソース、音声、外部の参照先、スクリプトの型にはプロジェクトの原本が必要です。
 このとき Unity が `AnimatorState` や `AnimatorStateTransition` などの編集専用オブジェクトを Bundle から除外したという警告を出すことがあります。自作サンプルでは再ロード後に Animator の遷移と材質の切り替えを確認しています。
 
 再ビルドでは [AssetBundle.LoadFromFile](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.LoadFromFile.html) と [BuildPipeline.BuildAssetBundles](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/BuildPipeline.BuildAssetBundles.html) を使います。対象は実行中のジョブが生成したファイルに限ります。

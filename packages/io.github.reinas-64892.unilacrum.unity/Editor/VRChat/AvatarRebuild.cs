@@ -18,9 +18,9 @@ namespace Unilacrum.VRChat
 {
     internal enum AvatarOutput { Writer, UnityProject, UnityLoaded }
 
-    // The SDK destroys its processed clone after Build. Remember only the
-    // project references at each component slot, never the clone itself.
-    internal sealed class AvatarRebuild
+    // The SDK destroys its processed clone after Build. Remember the sources
+    // at each component slot without keeping the clone alive.
+    internal sealed class AvatarRebuild : IDisposable
     {
         sealed class Slot
         {
@@ -30,14 +30,18 @@ namespace Unilacrum.VRChat
         }
 
         readonly List<Slot> slots = new();
+        readonly RebuildSources sources;
         public bool KeepLoaded { get; }
 
-        public AvatarRebuild(AvatarOutput output)
+        public AvatarRebuild(AvatarOutput output, GameObject root)
         {
             if (output is not (AvatarOutput.UnityProject or AvatarOutput.UnityLoaded))
                 throw new ArgumentOutOfRangeException(nameof(output));
             KeepLoaded = output == AvatarOutput.UnityLoaded;
+            sources = new RebuildSources(root, KeepLoaded);
         }
+
+        public void Dispose() => sources.Dispose();
 
         // Traverse serialized references, including hidden arrays. Hierarchy
         // links are already remapped by Instantiate. m_Script must be bound to
@@ -51,8 +55,8 @@ namespace Unilacrum.VRChat
             while (p.Next(children))
             {
                 children = p.propertyType == SerializedPropertyType.Generic;
-                if (p.depth == 0 && p.name is "m_CorrespondingSourceObject" or "m_PrefabInstance" or
-                    "m_PrefabAsset" or "m_GameObject" or "m_Father" or "m_Children")
+                if (p.depth == 0 && (p.name is "m_CorrespondingSourceObject" or "m_PrefabInstance" or
+                    "m_PrefabAsset" or "m_GameObject" || owner is Transform && p.name is ("m_Father" or "m_Children")))
                 {
                     children = false;
                     continue;
@@ -61,7 +65,7 @@ namespace Unilacrum.VRChat
                 var value = p.objectReferenceValue;
                 if (!value) continue;
                 var t = value is Component component ? component.transform : (value as GameObject)?.transform;
-                if (t && t.IsChildOf(root)) continue;
+                if (t && root && t.IsChildOf(root)) continue;
                 var replacement = bind(p.propertyPath, value);
                 if (output == null || replacement == value) continue;
                 using var destination = output.FindProperty(p.propertyPath);
@@ -81,9 +85,7 @@ namespace Unilacrum.VRChat
                     Path = AnimationUtility.CalculateTransformPath(component.transform, clone.transform) };
                 References(component, null, clone.transform, (key, asset) =>
                 {
-                    // Keep the shader source even if a plugin releases its
-                    // generated material before the SDK build completes.
-                    slot.Sources.Add(key, KeepLoaded && asset is Material m ? m.shader : asset);
+                    slot.Sources.Add(key, sources.Capture(asset));
                     return asset;
                 });
                 slots.Add(slot);
@@ -101,7 +103,7 @@ namespace Unilacrum.VRChat
         {
             var root = Object.Instantiate(loaded);
             root.name = loaded.name;
-            var assets = KeepLoaded ? new LoadedAvatarAssets(context, root.transform) : null;
+            var assets = KeepLoaded ? new LoadedAvatarAssets(context, root.transform, sources) : null;
 
             var components = root.GetComponentsInChildren<Component>(true);
             if (components.Length != slots.Count)
@@ -120,11 +122,12 @@ namespace Unilacrum.VRChat
                         throw new InvalidDataException($"Unexpected reference on {slot.Type.Name}.{key}");
                     bound++;
                     string field = slot.Type.Name + "." + key;
-                    return KeepLoaded ? assets.Bind(value, source, field) : ProjectAsset(source, field);
+                    return KeepLoaded ? assets.Bind(value, source, field) : sources.Resolve(source, field);
                 });
                 if (bound != slot.Sources.Count)
                     throw new InvalidDataException("Missing reference on " + slot.Type.Name);
             }
+            sources.Attach(context);
             context.AddObjectToAsset("avatar", root);
             context.SetMainObject(root);
         }

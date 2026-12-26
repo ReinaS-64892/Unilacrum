@@ -9,6 +9,8 @@ using VRC.SDKBase;
 
 public static class VerifyHumanoid
 {
+    static bool UnusedBone => System.Environment.GetEnvironmentVariable("ULAC_TEST_GENERATED") == "1";
+
     static Color ReadColor(Material material)
     {
         if (material.HasProperty("_Color")) return material.GetColor("_Color");
@@ -121,9 +123,21 @@ public static class VerifyHumanoid
             !mesh.GetIndices(0).SequenceEqual(new[] { 0, 1, 2 }) ||
             !mesh.uv.SequenceEqual(new[] { Vector2.zero, Vector2.right, Vector2.up }))
             throw new InvalidDataException("Unexpected Humanoid triangle or UVs.");
-        if (mesh.bindposes.Length != 1 || mesh.boneWeights.Length != 3 ||
+        if (mesh.bindposes.Length != (UnusedBone ? 2 : 1) || mesh.boneWeights.Length != 3 ||
             mesh.boneWeights.Any(weight => weight.boneIndex0 != 0 || weight.weight0 != 1))
             throw new InvalidDataException("Unexpected Humanoid skin weights or bind pose count.");
+        if (UnusedBone)
+        {
+            using var data = new SerializedObject(mesh);
+            using var bounds = data.FindProperty("m_BonesAABB");
+            using var second = bounds.GetArrayElementAtIndex(1);
+            using var min = second.FindPropertyRelative("m_Min");
+            using var max = second.FindPropertyRelative("m_Max");
+            for (int axis = 0; axis < 3; axis++)
+                if (!float.IsPositiveInfinity(min.vector3Value[axis]) || !float.IsNegativeInfinity(max.vector3Value[axis]))
+                    throw new InvalidDataException("Incorrect bounds for an unused bone.");
+            Debug.Log("ULAC_UNUSED_BONE_OK");
+        }
         if (mesh.blendShapeCount != 1 || mesh.GetBlendShapeName(0) != HumanoidSample.ShapeName ||
             mesh.GetBlendShapeFrameCount(0) != 1 || mesh.GetBlendShapeFrameWeight(0, 0) != 100 ||
             skin.GetBlendShapeWeight(0) != 25)
@@ -294,8 +308,8 @@ public static class VerifyHumanoid
             ParticleSample.Verify(instance, liveSkin);
             PlaybackSample.Verify(instance);
             ControllerSample.Verify(instance);
-            if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)
-                throw new InvalidDataException("The instantiated Humanoid skin does not bind to Hips.");
+            if (liveSkin.rootBone != hips || !liveSkin.bones.SequenceEqual(UnusedBone ? new[] { hips, head } : new[] { hips }))
+                throw new InvalidDataException("Unexpected bone mapping on the instantiated Humanoid skin.");
         }
         finally { Object.DestroyImmediate(instance); }
     }

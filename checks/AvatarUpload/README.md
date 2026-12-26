@@ -50,6 +50,7 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 
 ```bash
 VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh --rebuild
+VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh --generated
 ```
 
 配布用 ZIP を新しいプロジェクトに導入し、自作のフル構成について以下の 2 経路を実行する。
@@ -60,7 +61,7 @@ VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh --rebuild
 | `UnityLoaded` | 今回の Writer 出力を Unity でロードし、一時 Prefab 内で保持したオブジェクト |
 
 [UploadSmoke](UploadSmoke.cs) はインポート中に参照先のパスを調べ、2 経路が意図したアセットを使っていることを検査する。
-両経路とも Blueprint ID 未設定でのメニュー操作と、テスト用 ID に対する送信処理を実行する。
+`--rebuild` では両経路とも Blueprint ID 未設定でのメニュー操作と、テスト用 ID に対する送信処理を実行する。
 SDK の `Build`、Writer、Unity の再ビルド、別プロセスの Editor による検査は実際に実行し、アカウント操作と送信だけをテスト用の実装で置き換える。
 
 模擬送信の直前に [CompareBuild](CompareBuild.cs) が同じジョブの `writer.vrca` と `upload.vrca` を再ロードする。
@@ -71,6 +72,10 @@ SDK の `Build`、Writer、Unity の再ビルド、別プロセスの Editor に
 自作サンプルでは、Player 用のオブジェクトをすべてそのまま複製すると、シェーダーのデータと音声リソースを再ビルドできず、AnimatorController のクリップも欠落した。
 そのため、保持方式でもシェーダーのコンパイルと音声のビルドにはプロジェクトの原本を使い、AnimatorController は原本のステートマシンにロードした材質を結び直す。
 フル構成で材質は 4 件、Texture2D と RenderTexture はそれぞれ 1 件。アニメーションから参照する材質 3 件のうち 2 件が描画側と共有され、切り替えと復帰ができた。
+
+`--generated` では [GeneratedSample](GeneratedSample.cs) が前処理中にメニュー、サブメニュー、パラメーター、マスク、ベースコントローラー、クリップ、材質、メッシュをメモリ上で生成する。
+ベースのステートマシンと FX コントローラーには一時プロジェクト内にテスト用の原本を作り、異なる材質カーブを持つ 2 つのクリップを意図的に同名にする。SDK がビルドを終えた時点で生成物を破棄し、両方式とも一時 Prefab 内で参照を維持できることを確かめる。
+同時に、どの頂点にもウェイトを持たないボーンを 1 本追加する。Writer 版と再ビルド版を開き、`m_BonesAABB` の当該ボーンの最小値 3 成分が正の無限大、最大値 3 成分が負の無限大であることを確認する。
 
 ## Writer と SDK の配置を追加で比較した結果
 

@@ -83,8 +83,8 @@ namespace Unilacrum.VRChat
                 else
                     EditorGUILayout.HelpBox("切り分け用です。今回生成した Bundle を読み込み、一時 Prefab から Unity で再ビルドして別の Editor で検査します。\n" +
                         (Output == AvatarOutput.UnityLoaded
-                            ? "メッシュ・材質・テクスチャ・リグはロードした値を使います。シェーダーのソース、コントローラー、音声などはプロジェクトから参照します。"
-                            : "メッシュ・材質・リグなどの参照先には同じビルドの原本を使います。"), MessageType.Info);
+                            ? "メッシュ・材質・テクスチャ・リグはロードした値を使います。コントローラーは前処理後のものを使い、シェーダーのソースと音声はプロジェクトから参照します。"
+                            : "メッシュ・材質・リグなどは同じビルドの原本を使います。前処理で生成されたものは一時 Prefab 内に保持します。"), MessageType.Info);
                 GUILayout.Space(6);
                 if (GUILayout.Button("ビルドと検査のみ", GUILayout.Height(28))) _ = StartBuild(false);
                 using (new EditorGUI.DisabledScope(create && string.IsNullOrWhiteSpace(avatarName)))

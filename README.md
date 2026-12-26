@@ -1561,6 +1561,7 @@ SDK の公開 `Build` で処理したアバターを取り込み、独自 Writer
 自作 Humanoid を使う `VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh` は
 アカウント操作をテスト用に置き換えるため、実際の予約やアップロードは行わない。
 `--rebuild` を付けると配布用 ZIP から両方の再ビルド方式を試し、ID 未設定の検査と模擬送信を確認する。
+`--generated` では SDK 前処理で生成したメニュー、コントローラー、材質、未使用ボーンのあるメッシュを SDK のビルド直後に破棄し、両方式で再ビルドと再生を検査する。
 `--compare` を付けると、自作の最小構成とフル構成について、同じ SDK ビルドから得た SDK 版と独自 Writer 版を
 Unity Editor でロードする。[コンポーネントとメタデータの比較結果](checks/AvatarUpload/README.md)も参照。
 ローカルのロード検査では VRChat サーバーでの合否は判定できない。
