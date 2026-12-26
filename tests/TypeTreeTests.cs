@@ -41,5 +41,25 @@ public class TypeTreeTests
     public void ComputesPlayerLayoutIdentifier(int classId, string expected)
     {
         Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId).StructureHash));
+        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId, commonStrings: true).StructureHash));
+    }
+
+    [Fact]
+    public void AvatarTreeUsesSharedLabelsAndKeepsOtherFieldsLocal()
+    {
+        var tree = TypeTree.Create(1, commonStrings: true);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        tree.Write(writer);
+        var bytes = stream.ToArray();
+        // Two counts, then 32-byte nodes. The root type and name are both shared.
+        Assert.Equal(0x80000000u | 172u, BitConverter.ToUInt32(bytes, 12)); // GameObject
+        Assert.Equal(0x80000000u | 55u, BitConverter.ToUInt32(bytes, 16)); // Base
+        Assert.Equal(0x80000000u | 981u, BitConverter.ToUInt32(bytes, 44)); // vector
+        Assert.Equal(0u, BitConverter.ToUInt32(bytes, 48)); // m_Component
+        var local = System.Text.Encoding.UTF8.GetString(bytes, 8 + tree.NodeCount * 32, BitConverter.ToInt32(bytes, 4));
+        Assert.StartsWith("m_Component\0", local);
+        Assert.DoesNotContain("GameObject\0", local);
+        Assert.DoesNotContain("m_Name\0", local);
     }
 }

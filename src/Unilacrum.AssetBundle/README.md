@@ -28,6 +28,10 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 1. PrefabPlan は SceneDocument.Validate の親優先順で GameObject と Transform を採番する。
    0 は参照なし、1 は Bundle 用に予約する。Mesh と Material は種類別に初出時に採番し、
    同じリソースへの参照を再利用する。ID はこの計画内だけで有効。
+   アバター出力では計画内の ID を符号付き 64 ビットの非連番 PathID に変換する。
+   オブジェクト表、スクリプト表、ローカル参照に同じ変換を適用し、外部参照と 0、1 は維持する。
+   TypeTree は[自作サンプルで確認した共通文字列](../../checks/AvatarUpload/README.md)を参照し、
+   未確認の文字列は各型のローカル文字列表に格納する。
    パーティクル、表情メニュー、アニメーションだけが参照するリソースも事前読み込みに含め、
    全 ID と出力レコードの対応を検査する。
    複数ルート、汎用コンポーネント、外部描画参照、未展開 Prefab、シーン設定を拒否する。

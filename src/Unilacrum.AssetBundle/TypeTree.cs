@@ -8,8 +8,7 @@ using HashLib4CSharp.Interfaces;
 
 namespace Unilacrum.AssetBundle
 {
-    // Player layout for the supported classes. Keep all names local to
-    // the tree so no Editor string table is needed to produce the file.
+    // Player layout for the supported classes.
     internal sealed partial class TypeTree
     {
         internal const int Align = 0x4000, Variable = 0x8000;
@@ -22,8 +21,14 @@ namespace Unilacrum.AssetBundle
         int depth;
         int inheritedFlags;
 
+        readonly bool commonStrings;
+
+        TypeTree(bool commonStrings) => this.commonStrings = commonStrings;
+
         int Intern(string label)
         {
+            if (commonStrings && CommonOffsets.TryGetValue(label, out int common))
+                return int.MinValue | common;
             if (offsets.TryGetValue(label, out var offset)) return offset;
             offset = strings.Count;
             offsets.Add(label, offset);
@@ -149,9 +154,10 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
-        public static TypeTree Create(int classId, ComponentLayout? layout = null, PlayerField[]? rootFields = null)
+        public static TypeTree Create(int classId, ComponentLayout? layout = null, PlayerField[]? rootFields = null,
+            bool commonStrings = false)
         {
-            var tree = new TypeTree();
+            var tree = new TypeTree(commonStrings);
             tree.structure.Initialize();
             layout ??= ComponentLayout.Native(classId);
             if (layout != null && !layout.Managed)

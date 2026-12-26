@@ -82,7 +82,7 @@ namespace Unilacrum.AssetBundle
             int localCount = checked((int)(next - plan.BundleId - 1));
             int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);
             using var data = new MemoryStream();
-            using var body = new BinaryWriter(data, Encoding.UTF8, true);
+            using var body = new RecordWriter(data, avatar != null);
             var records = new List<RecordInfo>();
 
             // The class table stores only classes used by this prefab, in first-use order.
@@ -96,7 +96,8 @@ namespace Unilacrum.AssetBundle
                 if (!trees.TryGetValue((id, script), out var tree))
                 {
                     var layout = id == 114 && script >= scriptCount ? layouts[script - scriptCount] : null;
-                    trees.Add((id, script), tree = TypeTree.Create(id, layout, id == 114 ? RootScript(script)?.Fields : null));
+                    trees.Add((id, script), tree = TypeTree.Create(id, layout,
+                        id == 114 ? RootScript(script)?.Fields : null, commonStrings: avatar != null));
                 }
                 return tree;
             }
@@ -395,7 +396,10 @@ namespace Unilacrum.AssetBundle
             if (records.Count != localCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
                 throw new InvalidDataException("Prefab records do not match the planned preload range.");
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data, first, metadata, Tree,
+            // The object table is sorted by the signed on-disk ID, independently of data offsets.
+            if (avatar != null)
+                records.Sort((a, b) => body.PathId(a.Path).CompareTo(body.PathId(b.Path)));
+            var file = SerializedFile(plan, classes, records, body, first, metadata, Tree,
                 shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
@@ -403,6 +407,35 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException("Uncompressed avatar exceeds the PC size limit.");
             UnityFsWriter.Write(output, archiveId, file, compression,
                 resources.GetBuffer().AsMemory(0, checked((int)resources.Length)));
+        }
+
+        // Keep planning IDs dense. Only local references and the two metadata tables
+        // use the serialized ID. This is our own stable numbering, not Unity's algorithm.
+        internal sealed class RecordWriter : BinaryWriter
+        {
+            internal readonly MemoryStream Data;
+            readonly bool avatar;
+
+            internal RecordWriter(MemoryStream data, bool avatar) : base(data, Encoding.UTF8, true)
+                => (Data, this.avatar) = (data, avatar);
+
+            internal long PathId(long path)
+            {
+                if (!avatar || path == 0 || path == 1) return path;
+                // SplitMix64 finalizer. Odd multiplication and xor shifts permute all
+                // 64-bit values and fix zero. Skip one to reserve the bundle itself.
+                static ulong Mix(ulong x)
+                {
+                    unchecked
+                    {
+                        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9UL;
+                        x = (x ^ (x >> 27)) * 0x94d049bb133111ebUL;
+                        return x ^ (x >> 31);
+                    }
+                }
+                ulong id = Mix(unchecked((ulong)path));
+                return unchecked((long)(id == 1 ? Mix(1) : id));
+            }
         }
 
         private readonly struct RecordInfo
@@ -415,7 +448,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
-            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarScriptMetadata[] scripts,
+            List<RecordInfo> records, RecordWriter body, long firstScript, AvatarScriptMetadata[] scripts,
             Func<int, short, TypeTree> treeFor, bool builtins)
         {
             using var file = new MemoryStream();
@@ -440,7 +473,7 @@ namespace Unilacrum.AssetBundle
             foreach (var record in records)
             {
                 Align(writer, 4);
-                writer.Write(record.Path);
+                writer.Write(body.PathId(record.Path));
                 writer.Write(record.Offset);
                 writer.Write(record.Size);
                 writer.Write(record.Type);
@@ -450,7 +483,7 @@ namespace Unilacrum.AssetBundle
             {
                 writer.Write(0);
                 Align(writer, 4);
-                writer.Write(firstScript + i);
+                writer.Write(body.PathId(firstScript + i));
             }
             bool defaultResources = plan.DefaultMeshIds.Count != 0;
             writer.Write((defaultResources ? 1 : 0) + (builtins ? 1 : 0));
@@ -475,7 +508,7 @@ namespace Unilacrum.AssetBundle
             int metadataLength = checked((int)file.Position - header);
             Align(writer, 16);
             long start = file.Position;
-            data.WriteTo(file);
+            body.Data.WriteTo(file);
             var bytes = file.ToArray();
             // SerializedFile v22 extended header is big-endian, metadata and records are little-endian.
             BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(8), 22);
@@ -497,7 +530,7 @@ namespace Unilacrum.AssetBundle
         internal static void Reference(BinaryWriter w, PlayerReference reference)
         {
             w.Write(reference.File);
-            w.Write(reference.Path);
+            w.Write(reference.File == 0 && w is RecordWriter body ? body.PathId(reference.Path) : reference.Path);
         }
 
         static void Vector(BinaryWriter w, Vector3 v)
