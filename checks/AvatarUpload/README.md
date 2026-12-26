@@ -50,6 +50,8 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 
 自作サンプルで SDK の出力と同じビルド中のキャプチャから生成した Writer の出力を比較した。
 下表は Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 のファイル上の値。
+`BuildAndTest` の行には `bash checks/LocalAvatar/verify-humanoid.sh --shaders` の
+自作 Prefab とシェーダーを使った。
 `--compare` が出すロード後の JSON とは別に、互換出力の検証用に一時的に集計した。
 このリポジトリには読み込み用のコードも検体も含めていない。
 
@@ -64,6 +66,10 @@ TypeTree は各ノードの型名、フィールド名、深さ、バージョ�
 レコードの比較では毎回変わる Prefab 名の接尾辞を除き、ローカル参照を型、所有者、
 同じ型の取り付け順とアセットの対応で突き合わせた。`blueprintId` は値を比較した。
 MonoBehaviour にはコントローラーの状態制御や表情アセットも含む。Local Test にはマーカーが 1 個増える。
+
+VRCAvatarDescriptor は 3 構成とも 642 ノードが一致した。レコードの長さは最小構成で
+両方 2,076 バイト、フル構成では Build と BuildAndTest のいずれも両方 2,300 バイトだった。
+参照先を対応付けた後のフィールドに差はなかった。
 
 フル構成の BuildAndTest で残った差は以下のとおり。
 
@@ -141,8 +147,11 @@ SDK が前処理後に設定した値もこれで反映される。元シーン�
 | PipelineManager | 6 | 24 |
 | VRCPhysBone | 60 | 312 |
 
-固有フィールド数に Unity の共通ヘッダーは含めない。現在の PipelineManager は `blueprintId` を含む
-6 項目を `.ulac` に記録し、アップロード用の出力では明示した送信先 ID と照合する。
+固有フィールド数に共通の `m_GameObject`、`m_Enabled`、`m_Script`、`m_Name` は含めない。
+この 4 項目を含めると、VRCAvatarDescriptor は 53 項目、PipelineManager は 10 項目になる。
+PipelineManager は `blueprintId` を含む固有の 6 項目を `.ulac` に記録し、
+アップロード用の出力では明示した送信先 ID と照合する。Local Test でも ID はキャプチャ値を使う。
+ID を割り当てずに検査するときは、Prefab 名にだけ一時 ID を使い、空の `blueprintId` を保持する。
 [出力レイアウト](../../src/Unilacrum.AssetBundle/AvatarScriptLayout.cs) と
 [テスト](../../tests/AvatarSerializationTests.cs) では、空配列でも要素の定義を保持する。
 この比較で使用した SDK の `MonoScript` には `.dll` 付きのアセンブリ名を記録した。
