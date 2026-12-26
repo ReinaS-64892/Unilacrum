@@ -518,10 +518,12 @@ namespace Unilacrum.AssetBundle
         static int CapturedInt(SnapshotField field) => field.Value is long n && n >= int.MinValue && n <= int.MaxValue
             ? (int)n : throw new InvalidDataException($"Invalid integer at {field.Name}.");
 
-        static float CapturedFloat(SnapshotField field)
+        static float CapturedFloat(SnapshotField field, string? parent = null)
         {
             float value = field.GetValue<float>();
-            return float.IsFinite(value) ? value : throw new InvalidDataException($"Non-finite {field.Name}.");
+            if (float.IsFinite(value)) return value;
+            string path = parent == null ? field.Name : parent + "." + field.Name;
+            throw new InvalidDataException($"Non-finite {path}.");
         }
 
         internal static void Reference(BinaryWriter w, PlayerReference reference)

@@ -77,10 +77,14 @@ namespace Unilacrum.AssetBundle
                 }, Version);
             }
 
-            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve = null) =>
-                Encode(writer, value, resolve, omitKeys: false);
+            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve = null,
+                string? owner = null) => Encode(writer, value, resolve, false, owner);
 
-            void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve, bool omitKeys)
+            string Path(string? parent) => parent == null ? Name :
+                Name == "data" && parent.EndsWith("]", StringComparison.Ordinal) ? parent : parent + "." + Name;
+
+            void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve, bool omitKeys,
+                string? parent)
             {
                 bool pointer = Type.StartsWith("PPtr<", StringComparison.Ordinal);
                 if (value.Name != Name || value.TypeName != Source || value.IsReference != pointer ||
@@ -96,8 +100,12 @@ namespace Unilacrum.AssetBundle
                     if (value.ElementType != Element.Source)
                         throw new InvalidDataException($"Expected {Element.Source} entries in {Name}.");
                     writer.Write(omitKeys ? 0 : value.Children.Count);
-                    if (!omitKeys)
-                        foreach (var child in value.Children) Element.Encode(writer, child, resolve);
+                    if (!omitKeys && value.Children.Count > 0)
+                    {
+                        string path = Path(parent);
+                        for (int i = 0; i < value.Children.Count; i++)
+                            Element.Encode(writer, value.Children[i], resolve, false, $"{path}[{i}]");
+                    }
                     if ((Flags & Variable) != 0 && Type == "vector") PrefabBundleWriter.Align(writer, 4);
                 }
                 else if (Members.Length > 0 && Type != "BitField")
@@ -113,6 +121,7 @@ namespace Unilacrum.AssetBundle
                         throw new InvalidDataException($"Unexpected {Name} member count.");
                     if (omitKeys && Type == "Gradient")
                         value = Name == "minGradient" ? ComponentLayout.InactiveGradient.Min : ComponentLayout.InactiveGradient.Max;
+                    string path = Path(parent);
                     int index = 0;
                     foreach (var member in Members)
                     {
@@ -134,7 +143,7 @@ namespace Unilacrum.AssetBundle
                             // TwoGradients uses both. Keep both color scalars.
                             skip = mode is 0 or 2 || (mode != 3 && member.Name == "minGradient");
                         }
-                        member.Encode(writer, value.Children[index++], resolve, skip);
+                        member.Encode(writer, value.Children[index++], resolve, skip, path);
                         if (labels && member.editorLabel != null)
                         {
                             var label = value.Children[index++];
@@ -146,7 +155,7 @@ namespace Unilacrum.AssetBundle
                 }
                 else
                 {
-                    try { WriteScalar(writer, value); }
+                    try { WriteScalar(writer, value, parent); }
                     catch (OverflowException e)
                     {
                         throw new InvalidDataException($"Value of {Name} is outside the range of {Type}.", e);
@@ -155,7 +164,7 @@ namespace Unilacrum.AssetBundle
                 if ((Flags & Align) != 0) PrefabBundleWriter.Align(writer, 4);
             }
 
-            void WriteScalar(BinaryWriter writer, SnapshotField value)
+            void WriteScalar(BinaryWriter writer, SnapshotField value, string? parent)
             {
                 switch (Type)
                 {
@@ -177,7 +186,7 @@ namespace Unilacrum.AssetBundle
                         bool limit = Name is "m_BreakForce" or "m_BreakTorque" or "maxStretch";
                         if (float.IsNaN(f) || float.IsInfinity(f) && Name is not ("inSlope" or "outSlope") &&
                             !(limit && f > 0))
-                            throw new InvalidDataException($"Non-finite {Name}.");
+                            throw new InvalidDataException($"Non-finite {Path(parent)}.");
                         writer.Write(f);
                         break;
                     case "string": PrefabBundleWriter.Text(writer, value.GetValue<string>()); break;

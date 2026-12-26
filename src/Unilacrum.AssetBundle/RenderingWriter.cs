@@ -44,7 +44,7 @@ namespace Unilacrum.AssetBundle
                 {
                     if (field.Name == "m_Enabled") continue;
                     if (field.Name == "m_Materials") Materials();
-                    else field.Encode(w, settings.Fields[index++], value => plan.Components.Resolve(plan, value));
+                    else field.Encode(w, settings.Fields[index++], value => plan.Components.Resolve(plan, value), type);
                 }
                 return;
             }

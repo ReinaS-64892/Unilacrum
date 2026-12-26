@@ -31,6 +31,18 @@ public class PlayerFieldTests
     }
 
     [Fact]
+    public void NonFiniteCoordinatesIdentifyTheComponentAndArrayElement()
+    {
+        var field = new Field("vector", "points", -1, element:
+            new Field("Vector3f", "data", 12, members: [new Field("float", "x", 4)]));
+        SnapshotField Point(float x) => SnapshotField.Group("data", "Vector3", [SnapshotField.Scalar("x", "float", x)]);
+        var values = SnapshotField.Group("points", "vector", [Point(0), Point(float.NaN)], "Vector3");
+        using var writer = new BinaryWriter(Stream.Null);
+        var error = Assert.Throws<InvalidDataException>(() => field.Encode(writer, values, owner: "Example"));
+        Assert.Equal("Non-finite Example.points[1].x.", error.Message);
+    }
+
+    [Fact]
     public void OnlyAllowsInfinityForSteppedKeySlopes()
     {
         using var writer = new BinaryWriter(Stream.Null);

@@ -47,9 +47,8 @@ namespace Unilacrum.AssetBundle
             Reference(w, rootBone);
             if (Optional("m_AABB") is { } box)
             {
-                Vector3 Point(SnapshotField p) => new(CapturedFloat(p["x"]), CapturedFloat(p["y"]), CapturedFloat(p["z"]));
-                Vector(w, Point(box["m_Center"]));
-                Vector(w, Point(box["m_Extent"]));
+                Vector(w, CapturedPoint(box["m_Center"], "SkinnedMeshRenderer.m_AABB.m_Center"));
+                Vector(w, CapturedPoint(box["m_Extent"], "SkinnedMeshRenderer.m_AABB.m_Extent"));
             }
             else if (skin.Renderer is { } settings)
             {
@@ -156,9 +155,14 @@ namespace Unilacrum.AssetBundle
             if (boneBounds?.Children.Count == 0) boneBounds = null;
             if (boneBounds != null && boneBounds.Children.Count != skin.Bones.Count)
                 throw new InvalidDataException("Captured mesh bone bounds do not match the bind poses.");
+            // Unity initializes an empty MinMaxAABB to (+Infinity, -Infinity).
+            // A bone with no weighted vertices can keep this exact sentinel.
+            var emptyMin = new Vector3(float.PositiveInfinity);
+            var emptyMax = new Vector3(float.NegativeInfinity);
             int calculate = boneBounds == null ? skin.Bones.Count : 0;
-            var min = Enumerable.Repeat(new Vector3(float.MaxValue), calculate).ToArray();
-            var max = Enumerable.Repeat(new Vector3(float.MinValue), calculate).ToArray();
+            var min = Enumerable.Repeat(emptyMin, calculate).ToArray();
+            var max = Enumerable.Repeat(emptyMax, calculate).ToArray();
+            var used = new bool[skin.Bones.Count];
             var influences = skin.Influences.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
             var ordered = skin.Influences.OrderBy(i => i.Vertex).ThenByDescending(i => i.Weight).ToArray();
             bool variable = false;
@@ -175,31 +179,48 @@ namespace Unilacrum.AssetBundle
                             group.Count() > 4 ? influence.Weight / sum : influence.Weight);
                     else variable = true;
                     slot++;
-                    if (boneBounds != null) continue;
                     int bone = influence.Bone;
+                    used[bone] = true;
+                    if (boneBounds != null) continue;
                     var position = Vector3.Transform(mesh.Vertices[group.Key], skin.Bones[bone].BindPose);
                     min[bone] = Vector3.Min(min[bone], position);
                     max[bone] = Vector3.Max(max[bone], position);
                 }
             }
-            if (boneBounds != null)
+            for (int i = 0; i < skin.Bones.Count; i++)
             {
                 // Imported bounds can include displacement from blend shapes.
-                Vector3 Point(SnapshotField p) => new(CapturedFloat(p["x"]), CapturedFloat(p["y"]), CapturedFloat(p["z"]));
-                foreach (var bounds in boneBounds.Children)
+                var bounds = boneBounds?.Children[i];
+                var lower = bounds == null ? min[i] : Point(bounds["m_Min"]);
+                var upper = bounds == null ? max[i] : Point(bounds["m_Max"]);
+                if (used[i] || lower != emptyMin || upper != emptyMax)
                 {
-                    Vector(w, Point(bounds["m_Min"]));
-                    Vector(w, Point(bounds["m_Max"]));
+                    CheckPoint(lower, "Mesh.m_BonesAABB", "m_Min", i);
+                    CheckPoint(upper, "Mesh.m_BonesAABB", "m_Max", i);
                 }
-            }
-            for (int i = 0; i < calculate; i++)
-            {
-                if (min[i].X > max[i].X) min[i] = max[i] = Vector3.Zero;
-                Vector(w, min[i]); Vector(w, max[i]);
+                Vector(w, lower); Vector(w, upper);
             }
             if (variable) WriteVariableWeights(w, mesh.Vertices.Count, ordered);
             else w.Write(0);
             return influences;
+        }
+
+        static Vector3 Point(SnapshotField p) =>
+            new(p["x"].GetValue<float>(), p["y"].GetValue<float>(), p["z"].GetValue<float>());
+
+        static Vector3 CapturedPoint(SnapshotField p, string path)
+        {
+            var v = Point(p);
+            CheckPoint(v, path);
+            return v;
+        }
+
+        static void CheckPoint(Vector3 v, string path, string? member = null, int index = 0)
+        {
+            string? axis = !float.IsFinite(v.X) ? "x" : !float.IsFinite(v.Y) ? "y" : !float.IsFinite(v.Z) ? "z" : null;
+            if (axis == null) return;
+            if (member != null) path += $"[{index}].{member}";
+            throw new InvalidDataException($"Non-finite {path}.{axis}.");
         }
 
         // Offsets (including a sentinel) and packed UNorm16 weight / UInt16 bone pairs.

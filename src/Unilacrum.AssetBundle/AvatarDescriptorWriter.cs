@@ -11,12 +11,14 @@ namespace Unilacrum.AssetBundle
     // the MonoBehaviour or its TypeTree. Older packages store only a subset.
     internal sealed class AvatarScriptData
     {
+        readonly string owner;
         internal readonly Field[] Fields;
         internal readonly bool Enabled;
         internal readonly IReadOnlyDictionary<string, Value> Values;
 
         AvatarScriptData(string key, Dictionary<string, Value> values, IEnumerable<Field> schema)
         {
+            owner = key;
             Enabled = true;
             if (values.Remove("m_Enabled", out var enabled))
             {
@@ -191,7 +193,7 @@ namespace Unilacrum.AssetBundle
                 "PPtr<$AvatarMask>" => plan.Playback.Link(field, "$AvatarMask"),
                 _ => plan.Components.Resolve(plan, field)
             };
-            foreach (var field in Fields) field.Encode(writer, Values[field.Name], Resolve);
+            foreach (var field in Fields) field.Encode(writer, Values[field.Name], Resolve, owner);
         }
     }
 }

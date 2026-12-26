@@ -107,7 +107,7 @@ namespace Unilacrum.AssetBundle
                             bones[i]["m_HumanName"].GetValue<string>() != humanoid.Human[i].HumanName)
                             throw new InvalidDataException("Animator.avatar has a different Humanoid bone mapping.");
                 }
-                foreach (var field in Rig) field.Encode(writer, rig[field.Name]);
+                foreach (var field in Rig) field.Encode(writer, rig[field.Name], owner: "Avatar");
             }
             catch (InvalidOperationException e)
             {

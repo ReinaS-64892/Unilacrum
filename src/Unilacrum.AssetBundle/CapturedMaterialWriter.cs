@@ -121,8 +121,9 @@ namespace Unilacrum.AssetBundle
                         if (slot.Children.Count == 1) continue; // A previously bound texture was removed.
                         var scale = slot["m_Scale"];
                         var offset = slot["m_Offset"];
-                        bindings.Add(name, (0, new Vector4(CapturedFloat(scale["x"]), CapturedFloat(scale["y"]),
-                            CapturedFloat(offset["x"]), CapturedFloat(offset["y"]))));
+                        const string scalePath = "Material.m_TexEnvs.m_Scale", offsetPath = "Material.m_TexEnvs.m_Offset";
+                        bindings.Add(name, (0, new Vector4(CapturedFloat(scale["x"], scalePath), CapturedFloat(scale["y"], scalePath),
+                            CapturedFloat(offset["x"], offsetPath), CapturedFloat(offset["y"], offsetPath))));
                     }
                     order.Add(name);
                 }

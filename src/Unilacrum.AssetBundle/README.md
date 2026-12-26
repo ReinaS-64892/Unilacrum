@@ -132,6 +132,10 @@ SDK のビルド中に [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPl
 | `AvatarBehaviour.*`、`AvatarExpressions.*` | [対応する SDK の状態制御と表情設定](PlaybackScripts.cs)、アセット名 |
 | `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
 
+どの頂点にもウェイトを持たないボーンでは、Unity が `Mesh.m_BonesAABB` に空の境界を記録することがある。
+このとき最小値の 3 軸がすべて正の無限大、最大値の 3 軸がすべて負の無限大なら、その組を保持する。
+ウェイトのあるボーンの非有限値、片側だけの無限大、NaN は該当するフィールドと配列位置を示して拒否する。
+
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
 Transform は .anim または `SerializedObject` から取得した同期後のキーを使い、各軸を 1 個のバインディングにまとめる。
 1 軸だけを編集した場合も残りの軸の値を保持する。重み付きカーブでは、各キーの時刻を保ち、

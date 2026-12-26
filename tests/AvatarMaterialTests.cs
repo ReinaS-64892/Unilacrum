@@ -110,6 +110,45 @@ public class AvatarMaterialTests
     }
 
     [Fact]
+    public void AllowsTheEmptyMinMaxAabbOnlyForUnweightedBones()
+    {
+        var emptyMin = new Vector3(float.PositiveInfinity);
+        var emptyMax = new Vector3(float.NegativeInfinity);
+        void Write(Vector3 min, Vector3 max, bool weighted = false, bool capture = true)
+        {
+            var scene = new SceneDocument();
+            var root = scene.CreateGameObject("Rig");
+            var child = root.CreateChild("Mesh");
+            child.MeshId = scene.AddMesh("skin", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+            child.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+            child.SetDeformation([new SceneBone(root.Id, Matrix4x4.Identity), new SceneBone(child.Id, Matrix4x4.Identity)],
+                Enumerable.Range(0, 3).Select(i => new SceneInfluence(i, weighted && i == 2 ? 1 : 0, 1)), [], root.Id);
+            SnapshotField Point(string name, Vector3 v) => SnapshotField.Group(name, "Vector3", [
+                SnapshotField.Scalar("x", "float", v.X), SnapshotField.Scalar("y", "float", v.Y),
+                SnapshotField.Scalar("z", "float", v.Z)]);
+            SnapshotField Box(Vector3 a, Vector3 b) => SnapshotField.Group("data", "MinMaxAABB",
+                [Point("m_Min", a), Point("m_Max", b)]);
+            if (capture)
+                root.AddSnapshot(new ObjectSnapshot("AvatarMesh.skin", "Mesh",
+                    [SnapshotField.Group("m_BonesAABB", "vector", [Box(Vector3.Zero, Vector3.One), Box(min, max)], "MinMaxAABB")]));
+            using var output = new MemoryStream();
+            PrefabBundleWriter.Write(output, scene, "skin", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, Profile);
+        }
+        Write(emptyMin, emptyMax);
+        Write(default, default, capture: false);
+        Write(Vector3.Zero, Vector3.One, weighted: true);
+        var error = Assert.Throws<InvalidDataException>(() => Write(emptyMin, emptyMax, weighted: true));
+        Assert.Contains("Mesh.m_BonesAABB[1].m_Min.x", error.Message);
+        Assert.Throws<InvalidDataException>(() => Write(emptyMax, emptyMin));
+        Assert.Throws<InvalidDataException>(() => Write(emptyMin, Vector3.Zero));
+        Assert.Throws<InvalidDataException>(() => Write(Vector3.Zero, emptyMax));
+        Assert.Throws<InvalidDataException>(() => Write(new(float.PositiveInfinity, 0, 0), emptyMax));
+        error = Assert.Throws<InvalidDataException>(() => Write(Vector3.Zero, new(0, 0, float.NaN)));
+        Assert.Contains("Mesh.m_BonesAABB[1].m_Max.z", error.Message);
+    }
+
+    [Fact]
     public void PreservesCompactBoneChannelsWhenTheInfluencesStillFit()
     {
         long Write(int weights, int indices, bool edited = false)

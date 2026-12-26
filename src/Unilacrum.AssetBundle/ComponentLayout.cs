@@ -144,7 +144,7 @@ namespace Unilacrum.AssetBundle
             {
                 if (snapshot.Fields.Count != Fields.Length + (Managed ? 1 : 0) + (hasScriptName ? 1 : 0))
                     throw new InvalidDataException($"Unexpected field count in {snapshot.Key} ({Identity.Name}).");
-                foreach (var field in Fields) field.Encode(body, snapshot[field.Name], resolve);
+                foreach (var field in Fields) field.Encode(body, snapshot[field.Name], resolve, Identity.Name);
             }
             catch (Exception e) when (e is InvalidOperationException or OverflowException)
             {
