@@ -104,7 +104,7 @@ namespace Unilacrum.AssetBundle
                 {
                     "MouthOpenBlendShapeName" => "Facial_Blends.Jaw_Down",
                     "unityVersion" => PrefabPlan.Version,
-                    "sdkVersion" => "3.11.0-beta.3",
+                    "sdkVersion" => AvatarScriptMetadata.SdkVersion,
                     _ => ""
                 }),
                 "float" => Value.Scalar(name, type, (root, name) switch

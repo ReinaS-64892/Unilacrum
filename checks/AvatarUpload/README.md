@@ -46,7 +46,22 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 トップレベルの 319 フィールドの名前、型、並びを照合する。この数には `m_Enabled` と
 `blueprintId` を含む。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
 
-## AssetBundle のバイナリ比較
+## SDK スクリプトの識別子と型ハッシュ
+
+Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 で自作 Humanoid の BuildAndTest を行い、
+同じビルドのキャプチャを使って [Writer の対応表](../../src/Unilacrum.AssetBundle/AvatarScriptMetadata.cs)
+を適用した出力を SDK 版と直接比較した。アセンブリ名、名前空間、クラス名で型を対応付けた。
+
+| 構成 | スクリプト識別子 | 型ハッシュ | `m_PropertiesHash` | MonoScript 全バイト |
+|---|---:|---:|---:|---:|
+| フル構成 | 21 / 21 | 21 / 21 | 21 / 21 | 21 / 21 |
+| 状態制御を 3 型追加 | 24 / 24 | 24 / 24 | 24 / 24 | 24 / 24 |
+
+追加検証では別の自作プロジェクトで `VRCPlayableLayerControl`、
+`VRCAnimatorTemporaryPoseSpace`、`VRCAvatarParameterDriver` を状態に追加した。
+以下の修正前の集計には MonoScript の差が含まれる。
+
+## SDK スクリプトの識別子と型ハッシュを修正する前のバイナリ比較
 
 自作サンプルで SDK の出力と同じビルド中のキャプチャから生成した Writer の出力を比較した。
 下表は Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 のファイル上の値。
@@ -121,7 +136,7 @@ SDK 3.11.0-beta.3 で自作した最小構成、フル構成、Local Test 用の
 同じビルドで取得した `.ulac` から出力した結果を SDK 版と比較した。
 3 件とも TypeTree の 24 ノードが一致した。各 100 バイトの本体では
 GameObject と MonoScript の参照 ID だけが異なり、`blueprintId` を含む固有の 68 バイトは一致した。
-`fallbackStatus` は順に 3、1、1 だった。型テーブルのレイアウト識別子には差が残る。
+`fallbackStatus` は順に 3、1、1 だった。この比較時点では型テーブルのレイアウト識別子に差があった。
 
 SDK を使わずに準備する Generic の Beacon も 24 ノードが一致した。
 こちらは元の `.ulac` に PipelineManager がないため、独自出力の `blueprintId` は空になる。

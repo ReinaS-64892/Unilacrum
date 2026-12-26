@@ -45,7 +45,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 空の一時プロジェクトで自作 Root と Room を Unity Editor でビルドし、出力側の配置を確認した。
 非公開アセット、VRCSDK、既存の配布 Bundle は使用していない。読み込みや解析を行うライブラリは提供しない。
 型ツリーを省いた出力は Editor が拒否したため、使用するクラスの型ツリーを独自に組み立てる。
-クラスの型ハッシュは型名、項目名、サイズ、配列指定、バージョン、整列指定から計算する。
+Unity 標準クラスの型ハッシュは型名、項目名、サイズ、配列指定、バージョン、整列指定から計算する。
 [Unity の形式資料](https://github.com/Unity-Technologies/UnityDataTools/blob/main/Documentation/command-serialized-file.md)
 にある Unity 6.0 の型識別用 MD4 を使う。アーカイブ識別子は生成ごとに変わる。
 [TypeTreeTests](../../tests/TypeTreeTests.cs) は自作サンプルで確認した型識別子を期待値として使う。
@@ -72,7 +72,14 @@ VRCAvatarDescriptor と PipelineManager は [プレイヤーのフィールド�
 自作 Beacon で確認した SDK 3.11.0-beta.3 の既定値を使う。視点の既定値はプロファイルで指定する。
 Unity 6000.0.67f1 の Win64 向け Beacon では、SDK 出力と型ツリーの 642 ノードが一致し、
 本体 1,668 バイトの差は GameObject と MonoScript の参照 ID に限られた。
-型ツリーとは別に記録される型ハッシュとスクリプト識別子には差がある。
+
+同じ環境の自作 Humanoid と状態制御のサンプルで確認した SDK 24 型について、
+[型ごとの対応表](AvatarScriptMetadata.cs)からスクリプト識別子と型ハッシュを選ぶ。
+型ハッシュは `MonoScript.m_PropertiesHash` にも書き込む。
+対象は Unity 6000.0.67f1、Win64、SDK 3.11.0-beta.3 で、アセンブリ名、名前空間、
+クラス名、型ツリーの構造ハッシュが一致する場合に限る。条件が異なる場合は従来どおり
+スクリプトの名前情報と型ツリーからそれぞれ計算する。SDK 版との一致は保証しない。
+
 以前の部分的なキャプチャで `AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。
 Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。

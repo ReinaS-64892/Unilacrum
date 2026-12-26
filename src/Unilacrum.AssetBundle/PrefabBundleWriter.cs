@@ -64,6 +64,7 @@ namespace Unilacrum.AssetBundle
             var playback = plan.Playback;
             var layouts = plan.Components.Scripts.Concat(playback.Scripts).Distinct().ToArray();
             var scripts = rootScripts.Concat(layouts.Select(l => l.Identity)).ToArray();
+            var metadata = new AvatarScriptMetadata[scripts.Length];
             long behaviours = first + scripts.Length;
             long animator = behaviours + scriptCount;
             long rigId = rig == null ? 0 : animator + 1;
@@ -147,15 +148,18 @@ namespace Unilacrum.AssetBundle
 
                 void AddScript(short index, AvatarProfile.Script script)
                 {
+                    // Legacy captures only carried the assembly filename.
+                    string assemblyName = assemblyNames.TryGetValue(script.Assembly, out var name) ? name : script.Assembly;
+                    metadata[index] = AvatarScriptMetadata.Resolve(script, assemblyName, Tree(114, index),
+                        plan.Target, plan.UnityVersion, descriptor!.Values["sdkVersion"].Value as string);
                     Record(first + index, 115, () =>
                     {
                         Text(body, script.Name);
                         body.Write(0);
-                        body.Write(Tree(114, index).StructureHash);
+                        body.Write(metadata[index].TypeHash);
                         Text(body, script.Name);
                         Text(body, script.Namespace);
-                        // Legacy captures only carried the assembly filename.
-                        Text(body, assemblyNames.TryGetValue(script.Assembly, out var name) ? name : script.Assembly);
+                        Text(body, assemblyName);
                     });
                     if (index >= scriptCount) return;
                     Record(behaviours + index, 114, () =>
@@ -391,7 +395,7 @@ namespace Unilacrum.AssetBundle
             if (records.Count != localCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
                 throw new InvalidDataException("Prefab records do not match the planned preload range.");
             Align(body, 16);
-            var file = SerializedFile(plan, classes, records, data, first, scripts, Tree,
+            var file = SerializedFile(plan, classes, records, data, first, metadata, Tree,
                 shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
@@ -411,7 +415,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
-            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarProfile.Script[] scripts,
+            List<RecordInfo> records, MemoryStream data, long firstScript, AvatarScriptMetadata[] scripts,
             Func<int, short, TypeTree> treeFor, bool builtins)
         {
             using var file = new MemoryStream();
@@ -427,9 +431,9 @@ namespace Unilacrum.AssetBundle
                 writer.Write(classId);
                 writer.Write(false);
                 writer.Write(script);
-                if (classId == 114) writer.Write(scripts[script].Identifier);
+                if (classId == 114) writer.Write(scripts[script].ScriptId);
                 var tree = treeFor(classId, script);
-                writer.Write(tree.StructureHash);
+                writer.Write(classId == 114 ? scripts[script].TypeHash : tree.StructureHash);
                 tree.Write(writer);
             }
             writer.Write(records.Count);
