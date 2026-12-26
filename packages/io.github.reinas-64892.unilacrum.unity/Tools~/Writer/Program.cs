@@ -23,7 +23,7 @@ try
     using (var output = File.Open("writing.tmp", FileMode.CreateNew, FileAccess.Write))
     {
         PrefabBundleWriter.Write(output, scene, root.Name + ".prefab.unity3d",
-            BundleTarget.StandaloneWindows64, BundleCompression.Lz4HC, profile);
+            BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);
         if (output.Length > 200L * 1024 * 1024)
             throw new InvalidDataException("Compressed avatar exceeds the PC download limit.");
     }

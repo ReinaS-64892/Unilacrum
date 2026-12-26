@@ -6,7 +6,7 @@ using System.Linq;
 namespace Unilacrum.AssetBundle
 {
     public enum BundleTarget { StandaloneLinux64, StandaloneWindows64 }
-    public enum BundleCompression { None, Lz4, Lz4HC }
+    public enum BundleCompression { None, Lz4, Lz4HC, Lzma }
 
     // IDs are local to this build. Zero denotes null; one is reserved for the bundle.
     public sealed class NodeReferences

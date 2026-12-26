@@ -10,7 +10,10 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
   に沿って、オブジェクトを保持する SerializedFile と外側のアーカイブを分ける。
   対象は単一 Prefab、単一 SerializedFile。音声がある場合は同じアーカイブに音声用のリソースも格納する。
 - [Unity 6 の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)
-  に合わせ、非圧縮と 128 KiB 単位の LZ4 を選択できるようにした。
+  に合わせ、非圧縮、128 KiB 単位の LZ4、一括圧縮の LZMA に対応する。
+  アップロード用と Local Test 用の Writer は `BundleCompression.Lzma` を使う。
+  SerializedFile と音声用リソースを連続した 1 ブロックとして LZMA で圧縮し、ブロック表には LZ4HC を使う。
+  自作データで確認した Unity 6000.0.67f1 の既定設定に合わせ、辞書サイズは 512 KiB とした。
   ライブラリの `BundleCompression.Lz4HC` はデータとブロック表の両方を高圧縮モードで圧縮し、
   元より小さくなる場合にのみ圧縮結果を採用する。
 - [UnityFS の非公式な公開形式記述](https://reverseengineering.wiki/index.php/Format%3AUnity_asset_bundle_%28UnityFS%29)
@@ -30,12 +33,12 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
    複数ルート、汎用コンポーネント、外部描画参照、未展開 Prefab、シーン設定を拒否する。
 2. リポジトリ直下で `bash checks/test-bundle.sh Win64` または `bash checks/test-bundle.sh Linux64`
    を実行すると、一時ディレクトリの *.plan.json に採番結果が残る。
-   compatibility.json の unilacrum-none / unilacrum-lz4 が独自出力を含む比較。
+   compatibility.json の unilacrum-none / unilacrum-lz4 / unilacrum-lzma が独自出力を含む比較。
 3. PrefabBundleWriter は SerializedFile v22 の型表、オブジェクト表、AssetBundle、GameObject、
    Transform、MeshFilter、MeshRenderer、MeshCollider、SkinnedMeshRenderer、Mesh、Material、Texture2D、Camera、Light を生成する。型名・フィールド名は各 TypeTree 内で管理する。
    UnityFsWriter は SerializedFile と、必要に応じて音声用の `.resource` を格納する。
    全ブロックをメモリに保持するため小規模な実験向け。
-   圧縮で縮まないブロックはそのまま格納する。
+   LZ4 と LZ4HC では圧縮で縮まないブロックをそのまま格納する。
 
 ## 形式確認と制約
 
@@ -124,6 +127,7 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   カメラの描画先と `AvatarMaterial.*` の `renderTargets` が同じオブジェクトを参照できる。
   マテリアルにはシェーダープロパティ名と UV の拡縮・オフセットを記録する。
 - [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
+  カスタムデータの色とベクトルのラベルはスナップショットに残し、Player の出力から除く。
   粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
   SkinnedMeshRenderer を直接参照する。粒子とスキンが同じメッシュを参照していて、
   変形の割り当てが一意なら Mesh も共有する。サブエミッターは別の ParticleSystem を参照する。

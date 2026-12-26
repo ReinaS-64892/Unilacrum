@@ -1429,12 +1429,12 @@ Unity Editor がロードしたオブジェクトを公開 API で観測し、�
 
 - `source` は SceneDocument の期待値（ファイル名は `*.expected.json`）
 - `import` はインポート済み Prefab
-- `unity-lz4` と `unity-none` は Unity が今回生成した LZ4 と非圧縮 Bundle のロード結果
-- `unilacrum-lz4` と `unilacrum-none` は .NET で .ulac から直接生成した Bundle のロード結果
+- `unity-lz4`、`unity-lzma`、`unity-none` は Unity が生成した LZ4、LZMA、非圧縮 Bundle のロード結果
+- `unilacrum-lz4`、`unilacrum-lzma`、`unilacrum-none` は .NET で .ulac から直接生成した Bundle のロード結果
 
 Root、位置・回転・スケール・レイヤー・有効状態を変えた Pivot、同名の兄弟とタグ付きの子を含む
-Hierarchy、共有 Mesh・Material を持つ Room で6種類を各15組比較する。
-合計60組のうち36組が独自出力を含む。
+Hierarchy、共有 Mesh・Material を持つ Room で8種類を各28組比較する。
+合計112組のうち72組が独自出力を含む。
 
 自作の静的な階層と描画リソースを ufbx 経由で取り込む場合は次のように実行する。
 
@@ -1443,14 +1443,14 @@ bash checks/test-bundle.sh Linux64 ufbx
 bash checks/test-bundle.sh Win64 ufbx
 ```
 
-この場合は Unity Editor の FBX インポート結果（`unity-fbx`）を加えた7種類を
-Stand で21組比較する。FBX と Prefab の比較ではアセットのパスを
+この場合は Unity Editor の FBX インポート結果（`unity-fbx`）を加えた9種類を
+Stand で36組比較する。FBX と Prefab の比較ではアセットのパスを
 出力先の `Assets/Stand.prefab` に揃える。位置・回転・非一様スケール、親子と兄弟順、
 日本語の子名を確認する。この FBX はメッシュやアニメーションを含まない。
 
 さらに頂点色付きの Colored、2つのサブメッシュと8組の UV を持つ Multi、
-同じ FBX で `addColliders` を有効にした ColliderMulti を各15組比較する。
-ここまでの126組のうち74組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
+同じ FBX で `addColliders` を有効にした ColliderMulti を各28組比較する。
+ここまでの232組のうち147組が独自出力を含む。Renderer の有効状態、マテリアルスロット順、サブメッシュごとの
 インデックス数、法線、接線、頂点色、UV を照合する。別途 Unity の直接 FBX インポート結果と
 各 Bundle の三角形をスロットごとに照合し、頂点の巡回シフトだけを許して面の向きと各頂点の属性、
 マテリアルの色を比較する。ColliderMulti では MeshCollider の設定と Mesh の共有を検証し、
@@ -1458,7 +1458,7 @@ Stand で21組比較する。FBX と Prefab の比較ではアセットのパス
 
 変形の検証では Deformed、Weights、NoCluster0、NoCluster2、AuxBone2、ExtraBone10、
 VisibilityOnlySkin、VisibilityOnlyShape、Joined、DifferentSkin、DifferentShape、
-Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween、ShapeFallback、ShapeWeights、SharedName を各15組比較する。
+Converge、Diverge、LaterSplit、EarlySplit、NormalSplit、Inbetween、ShapeFallback、ShapeWeights、SharedName を各28組比較する。
 Joined、DifferentSkin、DifferentShape は、同じ位置の別の制御点を統合する場合と、ウェイトまたはシェイプ差分が異なるため分離する場合を扱う。
 Converge と Diverge では変形によって接線の向きが近づく場合と離れる場合の基底接線も比較する。
 LaterSplit と EarlySplit は頂点の分割を伴う変形の順序を入れ替えて接線差分を確認し、
@@ -1472,11 +1472,11 @@ NoCluster0 と NoCluster2 はウェイトなしのボーンとシェイプの有
 位置・法線・接線差分、`BakeMesh` で得た変形後の頂点。各ボーンを動かし、シェイプがある場合は
 各チャンネルの重みを 0、25、50、75、100 と変える。複数ある場合は全チャンネルを同時に 50 にした場合も照合する。
 材質や画面の描画結果はこの20例の比較に含まない。
-Textured では自作の 2×2 画像を使い、同じ6通りで画素の並び、色空間、サンプラー設定、UV 変換と拡散色を照合する。
+Textured では自作の 2×2 画像を使い、同じ8通りで画素の並び、色空間、サンプラー設定、UV 変換と拡散色を照合する。
 Cam と SimpleCam は物理カメラの取り込み設定を切り替え、各5台の投影とレンズ設定を比較する。
 Lamp と LampLimits では各5灯の種類、色、強度、単位、範囲、内外の照射角、影、面の寸法を比較する。各例で階層、姿勢と
 属性が未指定のノードも照合する。付随するメッシュの形状と材質はこの4例の比較に含めない。
-ufbx 指定時は全体で846組、うち506組が独自出力を含む。
+ufbx 指定時は全体で1,576組、うち1,011組が独自出力を含む。
 
 静的モデルの階層は兄弟順を保つ深さ優先順で記録する。メッシュとマテリアルは初出順に採番し、
 同じ内容のリソースでも共有が失われると差分になる。属性・コンポーネント順・三角形インデックスは完全一致、
@@ -1510,7 +1510,7 @@ PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneWindows64
 入力例には上記の結合テスト用一時ディレクトリに生成される Root.ulac、Pivot.ulac、Hierarchy.ulac、Room.ulac が使える。
 
 ```sh
-dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lz4
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lzma
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Pivot.ulac pivot.bundle Linux64 none
 ```
 
@@ -1579,7 +1579,7 @@ bash checks/LocalAvatar/write-beacon.sh
    シリアライズ項目と、自作の [Beacon.shader](checks/LocalAvatar/Beacon.shader) をコンパイルした
    頂点・フラグメントプログラムを取得し、モデルと一緒に `dist/local-avatar/BeaconRig.ulac` に保存する。
 2. `write-beacon.sh` がこの .ulac と [local-test.json](checks/LocalAvatar/local-test.json) の
-   コンポーネント参照・視点を使い、Win64 向けの LZ4HC Bundle を新規作成する。
+   コンポーネント参照・視点を使い、Win64 向けの LZMA Bundle を新規作成する。
    成功時に `dist/local-avatar/Avatars/UnilacrumBeaconDirect.vrca` だけを置き換える。
    Bundle 内部の識別子は毎回変わる。SDK 版の .vrca は入力に使わない。
 

@@ -340,7 +340,7 @@ namespace Unilacrum.AssetBundle
             if (upload && file.LongLength + resources.Length > 500L * 1024 * 1024)
                 throw new InvalidDataException("Uncompressed avatar exceeds the PC size limit.");
             UnityFsWriter.Write(output, archiveId, file, compression,
-                resources.GetBuffer().AsSpan(0, checked((int)resources.Length)));
+                resources.GetBuffer().AsMemory(0, checked((int)resources.Length)));
         }
 
         private readonly struct RecordInfo

@@ -13,7 +13,7 @@ var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
 var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
-    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4"];
+    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma"];
 var modelImport = args is ["model-to-scene", _, _] or ["model-to-scene", _, _, "--backend", _];
 if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["fbx-to-scene", _, _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
@@ -26,7 +26,7 @@ if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-pref
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
-    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4] [--large-scene]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4|lzma] [--large-scene]");
     return 2;
 }
 
@@ -55,7 +55,12 @@ try
     if (bundleExport)
     {
         var target = args[3] == "Linux64" ? BundleTarget.StandaloneLinux64 : BundleTarget.StandaloneWindows64;
-        var compression = args.Length == 5 && args[4] == "lz4" ? BundleCompression.Lz4 : BundleCompression.None;
+        var compression = args.ElementAtOrDefault(4) switch
+        {
+            "lz4" => BundleCompression.Lz4,
+            "lzma" => BundleCompression.Lzma,
+            _ => BundleCompression.None
+        };
         SceneCommands.ExportBundle(args[1], args[2], target, compression, sceneLimit);
         return 0;
     }

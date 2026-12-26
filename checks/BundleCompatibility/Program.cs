@@ -143,7 +143,7 @@ foreach (var scene in scenes)
     {
         var source = ScenePackage.Read(input);
         var key = name.ToLowerInvariant();
-        foreach (var mode in new[] { BundleCompression.None, BundleCompression.Lz4 })
+        foreach (var mode in new[] { BundleCompression.None, BundleCompression.Lz4, BundleCompression.Lzma })
         {
             var builder = "unilacrum-" + mode.ToString().ToLowerInvariant();
             var folder = Directory.CreateDirectory(Path.Combine(work, "Bundles", name, builder));

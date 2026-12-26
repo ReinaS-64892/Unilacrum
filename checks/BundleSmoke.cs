@@ -30,7 +30,7 @@ public static class BundleSmoke
     {
         public string unity = Application.unityVersion;
         public string target = EditorUserBuildSettings.activeBuildTarget.ToString();
-        public string independentBuilder = "Root, Pivot, Hierarchy, Room (none, lz4)";
+        public string independentBuilder = "Root, Pivot, Hierarchy, Room (none, lz4, lzma)";
         public float tolerance = Comparison.Tolerance;
         public bool passed;
         public string error = "";
@@ -43,7 +43,7 @@ public static class BundleSmoke
         var report = new Report();
         try
         {
-            foreach (string mode in new[] { "none", "lz4" })
+            foreach (string mode in new[] { "none", "lz4", "lzma" })
             {
                 VerifyStaticShape(Path.Combine(work, "Bundles", "StaticShape", "unilacrum-" + mode, "staticshape"));
                 VerifyConstraints(Path.Combine(work, "Bundles", "Constraints", "unilacrum-" + mode, "constraints"));
@@ -59,7 +59,7 @@ public static class BundleSmoke
                 models.AddRange(Fixtures.TransparentMaps);
                 models.AddRange(Fixtures.Textured);
                 models.AddRange(Fixtures.Skinned);
-                report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4)";
+                report.independentBuilder += ", " + string.Join(", ", models) + " (none, lz4, lzma)";
                 foreach (string fixture in models)
                     Verify(work, fixture, report);
             }
@@ -248,8 +248,8 @@ public static class BundleSmoke
         if (fixture == "Room") RoomFixture.Check(prefab);
         var builders = new IFixtureBuilder[]
         {
-            new EditorBuilder("lz4"), new EditorBuilder("none"),
-            new IndependentBuilder("none"), new IndependentBuilder("lz4")
+            new EditorBuilder("lz4"), new EditorBuilder("none"), new EditorBuilder("lzma"),
+            new IndependentBuilder("none"), new IndependentBuilder("lz4"), new IndependentBuilder("lzma")
         };
         foreach (var builder in builders)
         {

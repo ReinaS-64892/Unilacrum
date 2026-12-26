@@ -18,11 +18,11 @@ namespace Unilacrum.AssetBundle
         internal static string ArchiveName(Guid id) => "CAB-" + id.ToString("N");
         internal static string ResourceName(Guid id) => ArchiveName(id) + ".resource";
 
-        public static void Write(Stream output, Guid archiveId, ReadOnlySpan<byte> serializedFile,
-            BundleCompression compression, ReadOnlySpan<byte> resources = default)
+        public static void Write(Stream output, Guid archiveId, ReadOnlyMemory<byte> serializedFile,
+            BundleCompression compression, ReadOnlyMemory<byte> resources = default)
         {
             if (serializedFile.IsEmpty) throw new ArgumentException("Empty serialized file.");
-            if (compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC))
+            if (compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC or BundleCompression.Lzma))
                 throw new ArgumentOutOfRangeException(nameof(compression));
             if (!output.CanWrite || (output.CanSeek && (output.Position != 0 || output.Length != 0)))
                 throw new ArgumentException("Expected a fresh writable stream.", nameof(output));
@@ -31,29 +31,25 @@ namespace Unilacrum.AssetBundle
             using var data = new MemoryStream();
             var info = new BigEndian(table);
             table.Write(new byte[16]); // No content hash supplied in this experimental profile.
-            int Blocks(int length) => length == 0 ? 0 : 1 + (length - 1) / ChunkSize;
-            info.Int32(Blocks(serializedFile.Length) + Blocks(resources.Length));
-            bool highCompression = compression == BundleCompression.Lz4HC;
-            var level = highCompression ? LZ4Level.L09_HC : LZ4Level.L00_FAST;
-            ushort blockFormat = highCompression ? (ushort)3 : (ushort)2;
-            var scratch = compression != BundleCompression.None
-                ? new byte[LZ4Codec.MaximumOutputSize(ChunkSize)] : Array.Empty<byte>();
-            void Payload(ReadOnlySpan<byte> remaining)
+            if (compression == BundleCompression.Lzma)
             {
-                while (!remaining.IsEmpty)
-                {
-                    var block = remaining.Slice(0, Math.Min(remaining.Length, ChunkSize));
-                    remaining = remaining.Slice(block.Length);
-                    int size = scratch.Length == 0 ? 0 : LZ4Codec.Encode(block, scratch, level);
-                    bool compressed = size > 0 && size < block.Length;
-                    info.Int32(block.Length);
-                    info.Int32(compressed ? size : block.Length);
-                    info.UInt16(compressed ? blockFormat : (ushort)0);
-                    data.Write(compressed ? scratch.AsSpan(0, size) : block);
-                }
+                // Unity's default standalone build uses a single streamed
+                // LZMA block spanning both the SerializedFile and its resources.
+                using var input = new PayloadStream(serializedFile, resources);
+                var encoder = new SevenZip.Compression.LZMA.Encoder();
+                encoder.SetCoderProperties(new[] { SevenZip.CoderPropID.DictionarySize }, new object[] { 512 * 1024 });
+                encoder.WriteCoderProperties(data);
+                // The block entry supplies the size, so omit the .lzma length field.
+                encoder.Code(input, data, input.Length, -1, null);
+                info.Int32(1);
+                info.Int32(checked((int)input.Length));
+                info.Int32(checked((int)data.Length));
+                info.UInt16(0x40 | 1); // Streamed, LZMA
             }
-            Payload(serializedFile);
-            Payload(resources);
+            else
+            {
+                WriteChunks(info, data, serializedFile, resources, compression);
+            }
             info.Int32(resources.IsEmpty ? 1 : 2);
             info.Int64(0);
             info.Int64(serializedFile.Length);
@@ -69,7 +65,7 @@ namespace Unilacrum.AssetBundle
 
             int tableSize = checked((int)table.Length);
             int tableCompression = 0;
-            if (highCompression)
+            if (compression is BundleCompression.Lz4HC or BundleCompression.Lzma)
             {
                 var packed = new byte[LZ4Codec.MaximumOutputSize(tableSize)];
                 int written = LZ4Codec.Encode(table.GetBuffer().AsSpan(0, tableSize), packed, LZ4Level.L09_HC);
@@ -98,6 +94,68 @@ namespace Unilacrum.AssetBundle
             header.WriteTo(output);
             table.WriteTo(output);
             data.WriteTo(output);
+        }
+
+        static void WriteChunks(BigEndian info, MemoryStream data, ReadOnlyMemory<byte> serializedFile,
+            ReadOnlyMemory<byte> resources, BundleCompression compression)
+        {
+            bool highCompression = compression == BundleCompression.Lz4HC;
+            int Blocks(int length) => length == 0 ? 0 : 1 + (length - 1) / ChunkSize;
+            info.Int32(Blocks(serializedFile.Length) + Blocks(resources.Length));
+            var level = highCompression ? LZ4Level.L09_HC : LZ4Level.L00_FAST;
+            ushort blockFormat = highCompression ? (ushort)3 : (ushort)2;
+            var scratch = compression != BundleCompression.None
+                ? new byte[LZ4Codec.MaximumOutputSize(ChunkSize)] : Array.Empty<byte>();
+            void Payload(ReadOnlySpan<byte> remaining)
+            {
+                while (!remaining.IsEmpty)
+                {
+                    var block = remaining.Slice(0, Math.Min(remaining.Length, ChunkSize));
+                    remaining = remaining.Slice(block.Length);
+                    int size = scratch.Length == 0 ? 0 : LZ4Codec.Encode(block, scratch, level);
+                    bool compressed = size > 0 && size < block.Length;
+                    info.Int32(block.Length);
+                    info.Int32(compressed ? size : block.Length);
+                    info.UInt16(compressed ? blockFormat : (ushort)0);
+                    data.Write(compressed ? scratch.AsSpan(0, size) : block);
+                }
+            }
+            Payload(serializedFile.Span);
+            Payload(resources.Span);
+        }
+
+        // Feed the two existing buffers to the encoder without allocating a
+        // second copy of an entire avatar just to concatenate its audio.
+        sealed class PayloadStream : Stream
+        {
+            readonly ReadOnlyMemory<byte> file, resources;
+            int offset;
+
+            public PayloadStream(ReadOnlyMemory<byte> file, ReadOnlyMemory<byte> resources)
+            {
+                this.file = file;
+                this.resources = resources;
+                Length = checked(file.Length + resources.Length);
+            }
+
+            public override int Read(byte[] buffer, int start, int count)
+            {
+                var source = offset < file.Length ? file.Span.Slice(offset) : resources.Span.Slice(offset - file.Length);
+                int size = Math.Min(count, source.Length);
+                source.Slice(0, size).CopyTo(buffer.AsSpan(start, size));
+                offset += size;
+                return size;
+            }
+
+            public override long Length { get; }
+            public override long Position { get => offset; set => throw new NotSupportedException(); }
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
 
         static long Align16(long value) => (value + 15) & ~15L;

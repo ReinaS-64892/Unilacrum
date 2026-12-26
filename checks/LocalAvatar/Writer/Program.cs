@@ -63,7 +63,7 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     root.Name = $"prefab-id-v1_avtr_{Guid.NewGuid():D}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
-        BundleTarget.StandaloneWindows64, BundleCompression.Lz4HC, profile);
+        BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);
     var components = scene.Nodes.SelectMany(n => n.Snapshots.Values)

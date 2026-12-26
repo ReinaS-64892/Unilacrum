@@ -43,6 +43,28 @@ public class UnityFsWriterTests
     }
 
     [Fact]
+    public void LzmaSpansBothPayloadsAndCompressesAcrossTheirBoundary()
+    {
+        var pattern = new byte[UnityFsWriter.ChunkSize + 1];
+        new Random(42).NextBytes(pattern);
+        long Size(byte[] file, byte[] audio)
+        {
+            using var output = new MemoryStream();
+            UnityFsWriter.Write(output, Guid.Empty, file, BundleCompression.Lzma, audio);
+            return output.Length;
+        }
+
+        // A second copy in the resource reuses the same LZMA dictionary.
+        long single = Size(pattern, []);
+        long repeated = Size(pattern, pattern);
+        Assert.InRange(repeated, single + 1, single + 1024);
+        var other = new byte[pattern.Length];
+        new Random(43).NextBytes(other);
+        Assert.True(Size(pattern, other) > single + other.Length / 2);
+        Assert.InRange(Size(new byte[3 * UnityFsWriter.ChunkSize], []), 1, 1024);
+    }
+
+    [Fact]
     public void RejectsInvalidInputsBeforeWriting()
     {
         using var output = new MemoryStream();

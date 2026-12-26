@@ -52,6 +52,7 @@ public class AvatarBundleTests
     [InlineData(BundleCompression.None)]
     [InlineData(BundleCompression.Lz4)]
     [InlineData(BundleCompression.Lz4HC)]
+    [InlineData(BundleCompression.Lzma)]
     public void WritesAScriptedPrefabWithoutAnEditor(BundleCompression mode)
     {
         var scene = new SceneDocument();
