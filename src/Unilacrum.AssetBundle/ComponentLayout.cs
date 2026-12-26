@@ -30,11 +30,11 @@ namespace Unilacrum.AssetBundle
         }
 
         static Field Float(string name) => new("float", name, 4);
-        static Field Int(string name) => new("int", name, 4);
+        static Field Int(string name, int flags = 0) => new("int", name, 4, flags);
         static Field EnumValue(string name) => new("int", name, 4, source: "Enum");
         static Field Bool(string name, int flags = Align) => new("bool", name, 1, flags);
         static Field String(string name) => new("string", name, -1);
-        static Field Link(string name, string target) => new($"PPtr<{target}>", name, 12);
+        static Field Link(string name, string target, int flags = 0) => new($"PPtr<{target}>", name, 12, flags);
         static Field List(string name, Field item, string source = "vector") =>
             new("vector", name, -1, Variable, element: item, source: source);
         static Field Coordinates(string name, string type, string axes) => new(type, name, axes.Length * 4, 0x200000,
@@ -53,7 +53,7 @@ namespace Unilacrum.AssetBundle
             List("m_Curve", Group("data", "Keyframe", 3,
                 Float("time"), Float("value"), Float("inSlope"), Float("outSlope"),
                 Int("weightedMode"), Float("inWeight"), Float("outWeight"))),
-            Int("m_PreInfinity"), Int("m_PostInfinity"), Int("m_RotationOrder"));
+            Int("m_PreInfinity"), Int("m_PostInfinity"), Int("m_RotationOrder")).WithFlags(0, descendants: 1);
 
         static readonly Dictionary<string, ComponentLayout> Layouts = Supported().ToDictionary(c => c.Identity.Name);
 

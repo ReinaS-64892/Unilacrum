@@ -13,6 +13,49 @@ public class ParticleBundleTests
     static PrefabPlan Plan(SceneDocument scene) => new(scene, BundleTarget.StandaloneWindows64, true);
 
     [Fact]
+    public void OmitsOnlyInspectorLabelsFromCustomParticleData()
+    {
+        var module = ComponentLayout.Native(198)!.Fields.Single(f => f.Name == "CustomDataModule");
+        F Data(TypeTree.PlayerField field)
+        {
+            if (field.Element != null) return F.Group(field.Name, field.Source, [], field.Element.Source);
+            if (field.Members.Length != 0) return F.Group(field.Name, field.Source, field.Members.Select(Data));
+            object value = field.Source switch
+            {
+                "bool" => true, "int" or "sbyte" => 1L, "byte" or "ushort" => 2UL, "float" => .75f,
+                _ => throw new InvalidDataException(field.Name)
+            };
+            return F.Scalar(field.Name, field.Source, value);
+        }
+        byte[] Encode(IEnumerable<F> fields)
+        {
+            using var buffer = new MemoryStream();
+            using var writer = new BinaryWriter(buffer);
+            module.Encode(writer, F.Group(module.Name, module.Source, fields));
+            return buffer.ToArray();
+        }
+        var player = module.Members.Select(Data).ToArray();
+        var editor = new List<F>();
+        foreach (var field in player)
+        {
+            editor.Add(field);
+            if (field.Name.StartsWith("color") || field.Name.StartsWith("vector") && field.Name.Contains('_'))
+            {
+                string label = field.Name.Replace("color", "colorLabel").Replace("vector", "vectorLabel");
+                editor.Add(F.Scalar(label, "string", "Inspector caption"));
+            }
+        }
+        Assert.Equal(15, player.Length);
+        Assert.Equal(25, editor.Count);
+        Assert.Equal(Encode(player), Encode(editor));
+        Assert.Throws<InvalidDataException>(() => Encode(editor.SkipLast(1)));
+        editor[^1] = F.Reference("vectorLabel1_3", "string", "other");
+        Assert.Throws<InvalidDataException>(() => Encode(editor));
+        editor[^1] = F.Scalar("unknown", "string", "");
+        Assert.Throws<InvalidDataException>(() => Encode(editor));
+    }
+
+    [Fact]
     public void IncludesResourcesUsedOnlyByParticleSystemsAndSharesThemAcrossEmitters()
     {
         var scene = new SceneDocument();

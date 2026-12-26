@@ -12,12 +12,14 @@ namespace Unilacrum.AssetBundle
         {
             public readonly string Type, Name, Source;
             public readonly int Size, Flags;
+            readonly int childFlags;
+            readonly string? editorLabel;
             public readonly ushort Version;
             public readonly PlayerField[] Members;
             public readonly PlayerField? Element;
 
             public PlayerField(string type, string name, int size, int flags = 0, ushort version = 1,
-                PlayerField[]? members = null, PlayerField? element = null, string? source = null)
+                PlayerField[]? members = null, PlayerField? element = null, string? source = null, int childFlags = 0, string? editorLabel = null)
             {
                 Type = type;
                 Name = name;
@@ -38,25 +40,37 @@ namespace Unilacrum.AssetBundle
                 Size = size;
                 Flags = flags;
                 Version = version;
+                this.childFlags = childFlags;
+                this.editorLabel = editorLabel;
                 Members = members ?? Array.Empty<PlayerField>();
                 Element = element;
             }
 
-            public void Describe(TypeTree tree)
+            // A field's own padding never propagates to its children. Only
+            // explicitly declared metadata applies to the entire subtree.
+            internal PlayerField WithFlags(int flags, int descendants = 0) =>
+                new(Type, Name, Size, Flags | flags, Version, Members, Element, Source, childFlags | descendants, editorLabel);
+
+            internal PlayerField WithEditorLabel(string label) =>
+                new(Type, Name, Size, Flags, Version, Members, Element, Source, childFlags, label);
+
+            public void Describe(TypeTree tree, int inherited = 0)
             {
-                if (Type == "string") tree.Text(Name, Flags);
+                int flags = Flags | inherited;
+                if (Type == "string") tree.Text(Name, flags);
                 else if (Type.StartsWith("PPtr<", StringComparison.Ordinal))
-                    tree.Pointer(Type.Substring(5, Type.Length - 6), Name, Flags);
-                else tree.Field(Type, Name, Size, Flags, () =>
+                    tree.Pointer(Type.Substring(5, Type.Length - 6), Name, flags);
+                else tree.Field(Type, Name, Size, flags, () =>
                 {
+                    int nested = inherited | childFlags;
                     if (Element != null)
                     {
                         int arrayFlags = Flags & Variable;
                         if (Type == "vector" && arrayFlags != 0)
                             arrayFlags = Align | (Element.Flags & Variable);
-                        tree.Items(0, () => Element.Describe(tree), arrayFlags);
+                        tree.Items(nested, () => Element.Describe(tree, nested), arrayFlags);
                     }
-                    foreach (var member in Members) member.Describe(tree);
+                    foreach (var member in Members) member.Describe(tree, nested);
                 }, Version);
             }
 
@@ -85,10 +99,24 @@ namespace Unilacrum.AssetBundle
                     // and weights. The player uses the evaluated slopes directly.
                     bool editorKey = Type == "Keyframe" && value.Children.Count == Members.Length + 1 &&
                         value.Children[4] is { Name: "tangentMode", TypeName: "int", Value: long };
-                    if (value.Children.Count != Members.Length && !editorKey)
+                    // Custom particle streams have a string label after each
+                    // color or curve in the Editor. Require all labels or none.
+                    bool labels = !editorKey && value.Children.Count != Members.Length;
+                    if (labels && value.Children.Count != Members.Length + Members.Count(m => m.editorLabel != null))
                         throw new InvalidDataException($"Unexpected {Name} member count.");
-                    for (int i = 0; i < Members.Length; i++)
-                        Members[i].Encode(writer, value.Children[editorKey && i >= 4 ? i + 1 : i], resolve);
+                    int index = 0;
+                    foreach (var member in Members)
+                    {
+                        if (editorKey && index == 4) index++;
+                        member.Encode(writer, value.Children[index++], resolve);
+                        if (labels && member.editorLabel != null)
+                        {
+                            var label = value.Children[index++];
+                            if (label.Name != member.editorLabel || label.TypeName != "string" ||
+                                label.IsReference || label.Value is not string)
+                                throw new InvalidDataException($"Expected string {member.editorLabel}.");
+                        }
+                    }
                 }
                 else
                 {

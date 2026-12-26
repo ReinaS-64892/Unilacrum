@@ -63,9 +63,9 @@ namespace Unilacrum.AssetBundle
             depth--;
         }
 
-        void Pointer(string type, string name, int flags = 0)
+        void Pointer(string type, string name, int flags = 0, int? partFlags = null)
         {
-            int parts = (flags & 0x41) == 0x41 ? flags : 0x800001;
+            int parts = partFlags ?? ((flags & 0x41) == 0x41 ? flags : 0x800001 | (flags & 0x20));
             Field($"PPtr<{type}>", name, 12, flags, () =>
             {
                 Field("int", "m_FileID", 4, parts);
@@ -98,7 +98,7 @@ namespace Unilacrum.AssetBundle
             Coordinates("m_LocalScale", "xyz", Align);
             Field("vector", "m_Children", -1, Variable | 0x41,
                 () => Items(0x41, () => Pointer("Transform", "data", 0x41)));
-            Pointer("Transform", "m_Father", 1);
+            Pointer("Transform", "m_Father", 1, partFlags: 1);
         }
 
         void GameObject()

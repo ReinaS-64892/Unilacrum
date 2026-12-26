@@ -42,6 +42,13 @@ public static class ParticleSample
             return effect;
         }
         var ps = Effect(root, "Effect");
+        var custom = ps.customData;
+        custom.enabled = true;
+        custom.SetMode(ParticleSystemCustomData.Custom1, ParticleSystemCustomDataMode.Vector);
+        custom.SetVectorComponentCount(ParticleSystemCustomData.Custom1, 4);
+        custom.SetVector(ParticleSystemCustomData.Custom1, 3, new ParticleSystem.MinMaxCurve(.875f));
+        custom.SetMode(ParticleSystemCustomData.Custom2, ParticleSystemCustomDataMode.Color);
+        custom.SetColor(ParticleSystemCustomData.Custom2, new ParticleSystem.MinMaxGradient(Color.cyan));
         var lights = ps.lights;
         lights.light = root.Find("Monitor").GetComponent<Light>();
         var main = ps.main;
@@ -131,6 +138,13 @@ public static class ParticleSample
             }
             if (!colorMode) throw new InvalidDataException("Missing particle color mode.");
         }
+        var custom = ps.customData;
+        if (!custom.enabled || custom.GetMode(ParticleSystemCustomData.Custom1) != ParticleSystemCustomDataMode.Vector ||
+            custom.GetVectorComponentCount(ParticleSystemCustomData.Custom1) != 4 ||
+            custom.GetVector(ParticleSystemCustomData.Custom1, 3).constant != .875f ||
+            custom.GetMode(ParticleSystemCustomData.Custom2) != ParticleSystemCustomDataMode.Color ||
+            custom.GetColor(ParticleSystemCustomData.Custom2).color != Color.cyan)
+            throw new InvalidDataException("Incorrect particle custom data.");
         var streams = new List<ParticleSystemVertexStream>();
         renderer.GetActiveVertexStreams(streams);
         if (!streams.SequenceEqual(new[] {

@@ -10,9 +10,9 @@ namespace Unilacrum.AssetBundle
         static Field Byte(string name, int flags = 0) => new("UInt8", name, 1, flags);
         static Field UShort(string name, int flags = 0) => new("UInt16", name, 2, flags);
         static Field V2(string name) => Coordinates(name, "Vector2f", "xy");
-        static Field Color(string name) => Coordinates(name, "ColorRGBA", "rgba");
+        static Field Color(string name) => Coordinates(name, "ColorRGBA", "rgba").WithFlags(0, descendants: 1);
         static Field LayerMask(string name) => new("BitField", name, 4, version: 2,
-            members: new[] { new Field("unsigned int", "m_Bits", 4) }, source: "LayerMask");
+            members: new[] { new Field("unsigned int", "m_Bits", 4, 0x400001) }, source: "LayerMask");
 
         static Field Gradient(string name)
         {
@@ -23,8 +23,8 @@ namespace Unilacrum.AssetBundle
             fields.Add(Byte("m_Mode"));
             fields.Add(new Field("SInt8", "m_ColorSpace", 1));
             fields.Add(Byte("m_NumColorKeys"));
-            fields.Add(Byte("m_NumAlphaKeys"));
-            return Group(name, "Gradient", 2, fields.ToArray());
+            fields.Add(Byte("m_NumAlphaKeys", Align));
+            return Group(name, "Gradient", 2, fields.ToArray()).WithFlags(0, descendants: 1);
         }
 
         static Field ColorRange(string name) => Group(name, "MinMaxGradient", 2,
@@ -50,20 +50,16 @@ namespace Unilacrum.AssetBundle
             {
                 custom.Add(Int("mode" + i));
                 custom.Add(Int("vectorComponentCount" + i));
-                custom.Add(ColorRange("color" + i));
-                custom.Add(String("colorLabel" + i));
+                custom.Add(ColorRange("color" + i).WithEditorLabel("colorLabel" + i));
                 for (int j = 0; j < 4; j++)
-                {
-                    custom.Add(Range($"vector{i}_{j}"));
-                    custom.Add(String($"vectorLabel{i}_{j}"));
-                }
+                    custom.Add(Range($"vector{i}_{j}").WithEditorLabel($"vectorLabel{i}_{j}"));
             }
 
             return new[] {
                 Float("lengthInSec"), Float("simulationSpeed"), Int("stopAction"), Int("cullingMode"),
                 Int("ringBufferMode"), V2("ringBufferLoopRange"), Int("emitterVelocityMode"),
                 Bool("looping", 0), Bool("prewarm", 0), Bool("playOnAwake", 0), Bool("useUnscaledTime", 0),
-                Bool("autoRandomSeed"), Range("startDelay"), Int("moveWithTransform"),
+                Bool("autoRandomSeed"), Range("startDelay").WithFlags(Align), Int("moveWithTransform", Align),
                 Link("moveWithCustomTransform", "Transform"), Int("scalingMode"), Int("randomSeed"),
                 Module("InitialModule", 3, Range("startLifetime"), Range("startSpeed"), ColorRange("startColor"),
                     Range("startSize"), Range("startSizeY"), Range("startSizeZ"),
@@ -83,7 +79,7 @@ namespace Unilacrum.AssetBundle
                     Bool("m_TextureBilinearFiltering"), Float("randomDirectionAmount"), Float("sphericalDirectionAmount"),
                     Float("randomPositionAmount"), Parameter("radius"), Parameter("arc")),
                 Module("EmissionModule", 4, Range("rateOverTime"), Range("rateOverDistance"),
-                    Int("m_BurstCount"), List("m_Bursts", burst)),
+                    Int("m_BurstCount", Align), List("m_Bursts", burst)),
                 Module("SizeModule", 1, Range("curve"), Range("y"), Range("z"), Bool("separateAxes")),
                 Module("RotationModule", 1, Range("x"), Range("y"), Range("curve"), Bool("separateAxes")),
                 Module("ColorModule", 1, ColorRange("gradient")),
@@ -121,7 +117,7 @@ namespace Unilacrum.AssetBundle
                     Int("colliderQueryMode"), Float("radiusScale"), List("primitives", Link("data", "Component"))),
                 Module("SubModule", 2, List("subEmitters", emitter)),
                 Module("LightsModule", 1, Float("ratio"), Link("light", "Light"), Bool("randomDistribution", 0),
-                    Bool("color", 0), Bool("range", 0), Bool("intensity"), Range("rangeCurve"),
+                    Bool("color", 0), Bool("range", 0), Bool("intensity", 0), Range("rangeCurve"),
                     Range("intensityCurve"), Int("maxLights")),
                 Module("TrailModule", 1, Int("mode"), Float("ratio"), Range("lifetime"), Float("minVertexDistance"),
                     Int("textureMode"), V2("textureScale"), Int("ribbonCount"), Float("shadowBias"),
@@ -135,33 +131,41 @@ namespace Unilacrum.AssetBundle
 
         static Field[] ParticleRenderer()
         {
-            Field Flag(string name, int flags = 0) => new("UInt8", name, 1, flags, source: "bool");
+            const int rendererFlags = 0x800000;
+            Field Flag(string name, int flags = 0) => new("UInt8", name, 1, flags | 0x100, source: "bool");
+            Field Tiling(string name) => Coordinates(name, "Vector4f", "xyzw")
+                .WithFlags(rendererFlags | 1, descendants: rendererFlags | 1);
             Field Mode(string name) => new("UInt8", name, 1, source: "Enum");
             return new[] {
                 Bool("m_Enabled", 1), Mode("m_CastShadows"), Flag("m_ReceiveShadows"), Flag("m_DynamicOccludee"),
-                Flag("m_StaticShadowCaster"), Mode("m_MotionVectors"), Byte("m_LightProbeUsage"),
+                Flag("m_StaticShadowCaster", rendererFlags), Mode("m_MotionVectors"), Byte("m_LightProbeUsage"),
                 Byte("m_ReflectionProbeUsage"), Byte("m_RayTracingMode"), Flag("m_RayTraceProcedural"),
-                Flag("m_RayTracingAccelStructBuildFlagsOverride"), Byte("m_RayTracingAccelStructBuildFlags"),
+                Flag("m_RayTracingAccelStructBuildFlagsOverride", rendererFlags),
+                Byte("m_RayTracingAccelStructBuildFlags", rendererFlags),
                 Flag("m_SmallMeshCulling", Align), new Field("unsigned int", "m_RenderingLayerMask", 4),
-                Int("m_RendererPriority"), UShort("m_LightmapIndex"), UShort("m_LightmapIndexDynamic"),
-                Coordinates("m_LightmapTilingOffset", "Vector4f", "xyzw"),
-                Coordinates("m_LightmapTilingOffsetDynamic", "Vector4f", "xyzw"),
-                List("m_Materials", Link("data", "Material")),
-                Group("m_StaticBatchInfo", "StaticBatchInfo", UShort("firstSubMesh"), UShort("subMeshCount")),
-                Link("m_StaticBatchRoot", "Transform"), Link("m_ProbeAnchor", "Transform"),
-                Link("m_LightProbeVolumeOverride", "GameObject"), Int("m_SortingLayerID"),
-                new Field("SInt16", "m_SortingLayer", 2), new Field("SInt16", "m_SortingOrder", 2, Align),
+                Int("m_RendererPriority"), UShort("m_LightmapIndex", rendererFlags | 1),
+                UShort("m_LightmapIndexDynamic", rendererFlags | 1),
+                Tiling("m_LightmapTilingOffset"), Tiling("m_LightmapTilingOffsetDynamic"),
+                List("m_Materials", Link("data", "Material")).WithFlags(0x20, descendants: 0x20),
+                Group("m_StaticBatchInfo", "StaticBatchInfo", UShort("firstSubMesh"), UShort("subMeshCount"))
+                    .WithFlags(1, descendants: 1),
+                Link("m_StaticBatchRoot", "Transform", 1), Link("m_ProbeAnchor", "Transform"),
+                Link("m_LightProbeVolumeOverride", "GameObject", Align), Int("m_SortingLayerID", rendererFlags | 1),
+                new Field("SInt16", "m_SortingLayer", 2, 1), new Field("SInt16", "m_SortingOrder", 2, Align | 1),
                 UShort("m_RenderMode"), Byte("m_MeshDistribution"), Byte("m_SortMode"),
                 Float("m_MinParticleSize"), Float("m_MaxParticleSize"), Float("m_CameraVelocityScale"),
                 Float("m_VelocityScale"), Float("m_LengthScale"), Float("m_SortingFudge"),
-                Float("m_NormalDirection"), Float("m_ShadowBias"), Int("m_RenderAlignment"),
-                V3("m_Pivot"), V3("m_Flip"), Bool("m_EnableGPUInstancing", 0), Bool("m_ApplyActiveColorSpace", 0),
-                Bool("m_AllowRoll", 0), Bool("m_FreeformStretching", 0), Bool("m_RotateWithStretchDirection", 0),
-                Bool("m_UseCustomVertexStreams"), List("m_VertexStreams", Byte("data")),
-                Bool("m_UseCustomTrailVertexStreams"), List("m_TrailVertexStreams", Byte("data")),
+                Float("m_NormalDirection"), Float("m_ShadowBias"), Int("m_RenderAlignment", rendererFlags),
+                V3("m_Pivot"), V3("m_Flip"), Bool("m_EnableGPUInstancing", rendererFlags),
+                Bool("m_ApplyActiveColorSpace", rendererFlags),
+                Bool("m_AllowRoll", rendererFlags), Bool("m_FreeformStretching", rendererFlags),
+                Bool("m_RotateWithStretchDirection", rendererFlags | Align),
+                Bool("m_UseCustomVertexStreams", rendererFlags | Align), List("m_VertexStreams", Byte("data")),
+                Bool("m_UseCustomTrailVertexStreams", rendererFlags | Align),
+                List("m_TrailVertexStreams", Byte("data")).WithFlags(Align),
                 Link("m_Mesh", "Mesh"), Link("m_Mesh1", "Mesh"), Link("m_Mesh2", "Mesh"), Link("m_Mesh3", "Mesh"),
                 Float("m_MeshWeighting"), Float("m_MeshWeighting1"), Float("m_MeshWeighting2"),
-                Float("m_MeshWeighting3"), Int("m_MaskInteraction")
+                Float("m_MeshWeighting3"), Int("m_MaskInteraction", rendererFlags)
             };
         }
     }
