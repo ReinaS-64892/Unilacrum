@@ -109,6 +109,18 @@ public static class HumanoidSample
         first.SetTexture("_MainTex", texture);
         first.SetTextureScale("_MainTex", TextureScale);
         first.SetTextureOffset("_MainTex", TextureOffset);
+        // A previous shader can leave saved texture entries on a material.
+        // The player only keeps slots declared by the current shader.
+        using (var state = new SerializedObject(first))
+        {
+            using var slots = state.FindProperty("m_SavedProperties.m_TexEnvs");
+            int next = slots.arraySize;
+            slots.arraySize = next + 1;
+            using var old = slots.GetArrayElementAtIndex(next);
+            using var key = old.FindPropertyRelative("first");
+            key.stringValue = "_PreviousTexture";
+            state.ApplyModifiedPropertiesWithoutUndo();
+        }
         AssetDatabase.CreateAsset(first, "Assets/HumanoidTextured.mat");
 
         var skin = body.gameObject.AddComponent<SkinnedMeshRenderer>();

@@ -134,9 +134,17 @@ public sealed class AvatarCapture
         // Vertex values live in SceneMesh. Preserve the stream assignment and
         // the per-frame flags which GetBlendShapeFrameVertices cannot report.
         var streams = new byte[14];
+        var dimensions = new byte[14];
         foreach (var attribute in mesh.GetVertexAttributes())
+        {
             streams[(int)attribute.attribute] = checked((byte)attribute.stream);
-        var fields = new List<SnapshotField> { SnapshotField.Scalar("streams", "byte[]", streams) };
+            dimensions[(int)attribute.attribute] = checked((byte)attribute.dimension);
+        }
+        var fields = new List<SnapshotField> {
+            SnapshotField.Scalar("streams", "byte[]", streams),
+            SnapshotField.Scalar("dimensions", "byte[]", dimensions),
+            SnapshotField.Scalar("stripUnusedMeshComponents", "bool", PlayerSettings.stripUnusedMeshComponents)
+        };
         using var source = new SerializedObject(mesh);
         foreach (string path in new[] { "m_Shapes.shapes", "m_BonesAABB", "m_KeepVertices", "m_KeepIndices",
             "m_MeshUsageFlags", "m_CookingOptions", "m_MeshMetrics[0]", "m_MeshMetrics[1]" })

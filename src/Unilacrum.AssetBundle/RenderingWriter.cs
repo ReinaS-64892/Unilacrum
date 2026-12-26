@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -175,7 +176,48 @@ namespace Unilacrum.AssetBundle
             w.Write(0); // Texture stacks
         }
 
-        static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin, ObjectSnapshot? settings, bool componentMesh)
+        // Only remove a channel when the captured player setting allows it and
+        // none of the compiled vertex stages for this mesh declare that input.
+        // Keep inputs needed after a material swap, or by a second renderer.
+        internal static Dictionary<long, int> MeshVertexInputs(SceneNode root, PrefabPlan plan)
+        {
+            var stages = new Dictionary<string, int>();
+            int Inputs(string material)
+            {
+                string key = CapturedShaderKey(root, material);
+                if (stages.TryGetValue(key, out int cached)) return cached;
+                int mask = 0;
+                foreach (var pass in root.Snapshots[key]["passes"].Children)
+                {
+                    var vertex = pass.Children.SingleOrDefault(field => field.Name == "Vertex");
+                    if (vertex == null) continue; // GrabPass
+                    foreach (var input in vertex["attributes"].Children)
+                    {
+                        int attribute = CapturedInt(input);
+                        if ((uint)attribute >= 12) throw new InvalidDataException("Invalid mesh vertex input.");
+                        mask |= 1 << attribute;
+                    }
+                }
+                return stages[key] = (mask & 1) != 0 ? mask : -1;
+            }
+            var slots = plan.Materials.ToDictionary(pair => pair.Value, pair => Inputs(pair.Key));
+            int animated = 0;
+            foreach (var key in plan.Playback.AnimatedMaterials())
+                if (key.GetValue<string>() is { Length: > 0 } id) animated |= Inputs(id);
+            var result = new Dictionary<long, int>();
+            foreach (var node in plan.Nodes.Values)
+            {
+                if (node.Mesh == 0 || node.MeshReference.File != 0) continue;
+                result.TryGetValue(node.Mesh, out int mask);
+                foreach (long path in node.MaterialSlots)
+                    mask |= slots.TryGetValue(path, out var inputs) ? inputs : -1;
+                result[node.Mesh] = node.MaterialSlots.Count == 0 ? -1 : mask | animated;
+            }
+            return result;
+        }
+
+        static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin, ObjectSnapshot? settings,
+            bool componentMesh, int inputs)
         {
             if (settings != null && settings.TypeName != "Mesh")
                 throw new InvalidDataException("Invalid avatar mesh settings.");
@@ -229,7 +271,29 @@ namespace Unilacrum.AssetBundle
             if (mesh.Colors.Count > 0) channels[3] = 4;
             for (int i = 0; i < 8; i++)
                 if (mesh.GetUVs(i).Count > 0) channels[i + 4] = 2;
-            if (influences != null) channels[12] = channels[13] = 4;
+            if (Optional("stripUnusedMeshComponents")?.GetValue<bool>() == true)
+                for (int i = 1; i < 12; i++)
+                    if ((inputs & (1 << i)) == 0) channels[i] = 0;
+            if (influences != null)
+            {
+                channels[12] = channels[13] = 4;
+                if (Optional("dimensions") is { } captured)
+                {
+                    var dims = captured.GetValue<ReadOnlyMemory<byte>>().Span;
+                    if (dims.Length != channels.Length || dims[12] > 4 || dims[13] > 4 ||
+                        dims[12] != dims[13] && !(dims[12] == 0 && dims[13] == 1))
+                        throw new InvalidDataException("Invalid captured bone channels.");
+                    // A single bone can use an implicit weight of one. Promote
+                    // to four channels if edited influences no longer fit.
+                    int count = dims[13];
+                    if (count != 0 && !influences.Where((v, i) => i % 4 >= count).Any(v => v.Weight != 0) &&
+                        (dims[12] != 0 || influences.Where((v, i) => i % 4 == 0).All(v => v.Weight == 1)))
+                    {
+                        channels[12] = dims[12];
+                        channels[13] = dims[13];
+                    }
+                }
+            }
             w.Write(channels.Length);
             var streams = Optional("streams")?.GetValue<ReadOnlyMemory<byte>>().ToArray() ?? new byte[channels.Length];
             if (streams.Length != channels.Length || streams.Any(stream => stream >= 4))
@@ -277,9 +341,9 @@ namespace Unilacrum.AssetBundle
                             w.Write(uv.X); w.Write(uv.Y);
                         }
                     if (Has(12))
-                        for (int j = 0; j < 4; j++) w.Write(influences![i * 4 + j].Weight);
+                        for (int j = 0; j < channels[12]; j++) w.Write(influences![i * 4 + j].Weight);
                     if (Has(13))
-                        for (int j = 0; j < 4; j++) w.Write(influences![i * 4 + j].Bone);
+                        for (int j = 0; j < channels[13]; j++) w.Write(influences![i * 4 + j].Bone);
                 }
             }
             w.Write(new byte[5 * 20 + 5 * 12 + 4]); // Empty packed channels and UV info

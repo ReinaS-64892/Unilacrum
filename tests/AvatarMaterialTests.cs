@@ -110,6 +110,40 @@ public class AvatarMaterialTests
     }
 
     [Fact]
+    public void PreservesCompactBoneChannelsWhenTheInfluencesStillFit()
+    {
+        long Write(int weights, int indices, bool edited = false)
+        {
+            var scene = new SceneDocument();
+            var root = scene.CreateGameObject("Rig");
+            var child = root.CreateChild("Mesh");
+            child.MeshId = scene.AddMesh("skin", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+            child.MaterialId = scene.AddMaterial("white", Vector3.One).Id;
+            var values = new List<SceneInfluence>();
+            for (int i = 0; i < 3; i++)
+            {
+                values.Add(new SceneInfluence(i, 0, edited ? .75f : 1f));
+                if (edited) values.Add(new SceneInfluence(i, 1, .25f));
+            }
+            child.SetDeformation([new SceneBone(root.Id, Matrix4x4.Identity), new SceneBone(child.Id, Matrix4x4.Identity)],
+                values, [], root.Id);
+            var dims = new byte[14];
+            dims[12] = (byte)weights;
+            dims[13] = (byte)indices;
+            root.AddSnapshot(new ObjectSnapshot("AvatarMesh.skin", "Mesh",
+                [SnapshotField.Scalar("dimensions", "byte[]", dims)]));
+            using var output = new MemoryStream();
+            PrefabBundleWriter.Write(output, scene, "skin", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, Profile);
+            return output.Length;
+        }
+        Assert.True(Write(0, 1) < Write(2, 2));
+        Assert.True(Write(2, 2) < Write(4, 4));
+        Assert.Equal(Write(4, 4, true), Write(0, 1, true));
+        Assert.Throws<InvalidDataException>(() => Write(4, 5));
+    }
+
+    [Fact]
     public void HonorsCapturedVertexStreamsAndChecksTheirShape()
     {
         long Write(byte[] streams)

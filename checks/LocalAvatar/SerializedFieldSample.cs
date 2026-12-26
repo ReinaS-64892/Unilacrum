@@ -128,6 +128,8 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         if (!saved["Animator.settings"]["m_KeepAnimatorStateOnDisable"].GetValue<bool>() ||
             renderer.Snapshots["Renderer.settings"]["m_SortingOrder"].GetValue<long>() != -7 ||
             mesh["streams"].GetValue<ReadOnlyMemory<byte>>().Length != 14 ||
+            mesh["dimensions"].GetValue<ReadOnlyMemory<byte>>().Span[13] != 4 ||
+            !mesh.Fields.Any(f => f.Name == "stripUnusedMeshComponents" && f.TypeName == "bool") ||
             mesh["m_BonesAABB"].Children.Count != 1 || shape["hasNormals"].GetValue<bool>() || shape["hasTangents"].GetValue<bool>() ||
             material["name"].GetValue<string>() != "HumanoidTextured" || material["queue"].GetValue<long>() != -1 ||
             !material["m_DoubleSidedGI"].GetValue<bool>() || material["textureSlots"].Children.Count != 1)

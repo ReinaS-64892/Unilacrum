@@ -250,12 +250,15 @@ namespace Unilacrum.AssetBundle
                 Record(anchor.Transform, 4, () => anchor.WriteTransform(body));
             }
             var meshes = scene.Meshes;
+            var vertexInputs = compiled ? MeshVertexInputs(root, plan) : null;
             void RecordMesh(long path, SceneMesh mesh, SceneDeformation? skin = null)
             {
                 ObjectSnapshot? settings = null;
                 if (avatar != null) root.Snapshots.TryGetValue("AvatarMesh." + mesh.Id, out settings);
                 bool componentMesh = plan.ComponentMeshes.TryGetValue(mesh.Id, out var used) && used == path;
-                Record(path, 43, () => Mesh(body, mesh, skin, settings, componentMesh));
+                int inputs = !componentMesh && vertexInputs != null && vertexInputs.TryGetValue(path, out int usedInputs)
+                    ? usedInputs : -1;
+                Record(path, 43, () => Mesh(body, mesh, skin, settings, componentMesh, inputs));
             }
             foreach (var node in nodes)
             {

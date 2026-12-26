@@ -272,10 +272,17 @@ public sealed class LocalShaderCapture
             throw new NotSupportedException("Expected a material without local shader keywords.");
         string shader = ShaderKey(selected);
         bool replacement = selected != material.shader;
+        // GetTexturePropertyNames also reports slots left behind by a previous
+        // shader. Player builds omit these slots, even when they hold an image.
+        bool TextureSlot(string name)
+        {
+            int index = selected.FindPropertyIndex(name);
+            return index >= 0 && selected.GetPropertyType(index) == ShaderPropertyType.Texture;
+        }
         var targets = new List<Field>();
         foreach (string name in material.GetTexturePropertyNames())
         {
-            if (replacement && selected.FindPropertyIndex(name) < 0) continue;
+            if (!TextureSlot(name)) continue;
             var texture = material.GetTexture(name);
             if (!texture) continue;
             if (texture is RenderTexture surface)
@@ -308,7 +315,7 @@ public sealed class LocalShaderCapture
             return Field.Group(saved.Name, saved.TypeName, saved.Children.Where(pair =>
                 selected.FindPropertyIndex(pair["first"].GetValue<string>()) >= 0), saved.ElementType);
         }
-        var fields = MaterialFields(material, source, name => !replacement || selected.FindPropertyIndex(name) >= 0);
+        var fields = MaterialFields(material, source, TextureSlot);
         fields.Add(Field.Reference("shader", "Shader", shader));
         fields.Add(List("renderTargets", "RenderTarget", targets));
         fields.AddRange(new[] { Values("m_Ints"), Values("m_Floats"), Values("m_Colors") });
