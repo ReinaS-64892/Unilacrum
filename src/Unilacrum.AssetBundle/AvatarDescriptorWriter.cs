@@ -60,6 +60,44 @@ namespace Unilacrum.AssetBundle
             return new AvatarScriptData("PipelineManager", fields, ComponentLayout.PipelineFields());
         }
 
+        // Defaults observed on the SDK 3.11.0-beta.3 Beacon. Use the player
+        // declaration for nested groups, null pointer types and empty arrays.
+        static Value DescriptorDefault(Field field, string root)
+        {
+            string name = field.Name;
+            string type = field.Source;
+            if (field.Element != null)
+                return Value.Group(name, type, Array.Empty<Value>(), field.Element.Source);
+            if (field.Type.StartsWith("PPtr<", StringComparison.Ordinal))
+                return Value.Reference(name, type, "");
+            if (field.Members.Length != 0)
+                return Value.Group(name, type, field.Members.Select(child => DescriptorDefault(child, root)));
+
+            return type switch
+            {
+                "bool" => Value.Scalar(name, type, name is "ScaleIPD" or "autoFootsteps" or "autoLocomotion"
+                    or "linked" or "isMirrored"),
+                "Enum" => Value.Scalar(name, type, 0L),
+                "string" => Value.Scalar(name, type, name switch
+                {
+                    "MouthOpenBlendShapeName" => "Facial_Blends.Jaw_Down",
+                    "unityVersion" => PrefabPlan.Version,
+                    "sdkVersion" => "3.11.0-beta.3",
+                    _ => ""
+                }),
+                "float" => Value.Scalar(name, type, (root, name) switch
+                {
+                    ("portraitCameraRotationOffset", "y") => 1f,
+                    ("portraitCameraRotationOffset", "w") => -4.371139e-8f,
+                    ("customEyeLookSettings", "confidence" or "excitement") => .5f,
+                    ("customEyeLookSettings", _) => 0f,
+                    (_, "w") => 1f,
+                    _ => 0f
+                }),
+                _ => throw new InvalidDataException($"Missing descriptor default for {type} {name}.")
+            };
+        }
+
         internal static AvatarScriptData Descriptor(AvatarProfile profile, SceneNode root, PlaybackPlan playback)
         {
             var fields = Read(root, "AvatarDescriptor", profile.Descriptor);
@@ -74,37 +112,16 @@ namespace Unilacrum.AssetBundle
                     Add(fields, field);
                 }
 
-            // Keep the original defaults for the Beacon and older, partial captures.
-            void Default(Value field) => fields.TryAdd(field.Name, field);
             var view = profile.ViewPosition;
             if (fields.TryGetValue("ViewPosition", out var point) && point.TypeName == "Vector3f" &&
                 point.Value == null && !point.IsArray)
                 fields[point.Name] = Value.Group(point.Name, "Vector3", point.Children);
-            Default(Value.Group("ViewPosition", "Vector3", new[] {
+            fields.TryAdd("ViewPosition", Value.Group("ViewPosition", "Vector3", new[] {
                 Value.Scalar("x", "float", view.X), Value.Scalar("y", "float", view.Y), Value.Scalar("z", "float", view.Z)
             }));
-            Default(Value.Scalar("Name", "string", ""));
-            Default(Value.Scalar("lipSync", "Enum", 0));
-            Default(Value.Reference("lipSyncJawBone", "PPtr<$Transform>", ""));
-            foreach (var name in new[] { "lipSyncJawClosed", "lipSyncJawOpen" })
-                Default(Value.Group(name, "Quaternion", "xyzw".Select(axis =>
-                    Value.Scalar(axis.ToString(), "float", axis == 'w' ? 1f : 0f))));
-            Default(Value.Reference("VisemeSkinnedMesh", "PPtr<$SkinnedMeshRenderer>", ""));
-            Default(Value.Scalar("MouthOpenBlendShapeName", "string", ""));
-            Default(Value.Group("VisemeBlendShapes", "vector", Array.Empty<Value>(), "string"));
-            Default(Value.Scalar("unityVersion", "string", ""));
-            Default(Value.Scalar("sdkVersion", "string", ""));
-            Default(Value.Group("networkIDs", "NetworkIDPair", Array.Empty<Value>(), "NetworkIDPair"));
-            Default(Value.Scalar("autoFootsteps", "bool", true));
-            Default(Value.Scalar("autoLocomotion", "bool", true));
-            if (fields.TryGetValue("customExpressions", out var expressions))
-            {
-                if (expressions.GetValue<bool>() &&
-                    (!fields.ContainsKey("expressionsMenu") || !fields.ContainsKey("expressionParameters")))
-                    throw new InvalidDataException("Missing custom expression fields.");
-                Default(Value.Reference("expressionsMenu", "PPtr<$VRCExpressionsMenu>", ""));
-                Default(Value.Reference("expressionParameters", "PPtr<$VRCExpressionParameters>", ""));
-            }
+            if (fields.TryGetValue("customExpressions", out var expressions) && expressions.GetValue<bool>() &&
+                (!fields.ContainsKey("expressionsMenu") || !fields.ContainsKey("expressionParameters")))
+                throw new InvalidDataException("Missing custom expression fields.");
             if (fields.ContainsKey("collider_head"))
                 foreach (var field in ComponentLayout.DescriptorColliders())
                     if (!fields.ContainsKey(field.Name)) throw new InvalidDataException($"Missing {field.Name}.");
@@ -136,7 +153,11 @@ namespace Unilacrum.AssetBundle
             }
             Layers("baseAnimationLayers", root.HumanoidAvatar == null ? new[] { 0, 4, 5 } : new[] { 0, 2, 3, 4, 5 });
             Layers("specialAnimationLayers", 6, 7, 8);
-            return new AvatarScriptData("AvatarDescriptor", fields, ComponentLayout.DescriptorFields());
+            var schema = ComponentLayout.DescriptorFields().ToArray();
+            foreach (var field in schema)
+                if (!fields.ContainsKey(field.Name))
+                    Add(fields, DescriptorDefault(field, field.Name));
+            return new AvatarScriptData("AvatarDescriptor", fields, schema);
         }
 
         internal void Write(BinaryWriter writer, PrefabPlan plan)

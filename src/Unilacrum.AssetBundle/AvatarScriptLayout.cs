@@ -17,51 +17,59 @@ namespace Unilacrum.AssetBundle
             yield return EnumValue("fallbackStatus");
         }
 
+        static Field DescriptorFlag(string name, int alignment = TypeTree.Align) =>
+            new("UInt8", name, 1, alignment | 0x100, source: "bool");
+
+        // Managed lists of records use the record name as their container type.
+        // Reference arrays have fixed-width entries and no trailing alignment.
+        static Field DescriptorList(string name, Field item, string type = "vector") =>
+            new(type, name, -1, item.Type.StartsWith("PPtr<", System.StringComparison.Ordinal) ? 0 : TypeTree.Variable,
+                element: item, arrayFlags: item.Type == "string" ? TypeTree.Align | TypeTree.Variable : null);
+
         internal static IEnumerable<Field> DescriptorFields()
         {
             yield return String("Name");
             yield return V3("ViewPosition");
             yield return EnumValue("Animations");
-            yield return Bool("ScaleIPD");
+            yield return DescriptorFlag("ScaleIPD");
             yield return EnumValue("lipSync");
             yield return Link("lipSyncJawBone", "$Transform");
             yield return Rotation("lipSyncJawClosed");
             yield return Rotation("lipSyncJawOpen");
             yield return Link("VisemeSkinnedMesh", "$SkinnedMeshRenderer");
             yield return String("MouthOpenBlendShapeName");
-            yield return List("VisemeBlendShapes", String("data"));
+            yield return DescriptorList("VisemeBlendShapes", String("data"));
             yield return String("unityVersion");
             yield return String("sdkVersion");
             yield return V3("portraitCameraPositionOffset");
             yield return Rotation("portraitCameraRotationOffset");
             yield return NetworkIds;
-            yield return Bool("customExpressions");
+            yield return DescriptorFlag("customExpressions");
             yield return Link("expressionsMenu", "$VRCExpressionsMenu");
             yield return Link("expressionParameters", "$VRCExpressionParameters");
-            yield return Bool("enableEyeLook");
+            yield return DescriptorFlag("enableEyeLook");
             yield return EyeLook();
-            yield return Bool("customizeAnimationLayers");
-            Field LayerFlag(string name) => new("UInt8", name, 1, TypeTree.Align | 0x100, source: "bool");
-            var layer = Group("data", "CustomAnimLayer", LayerFlag("isEnabled"), EnumValue("type"),
-                Link("animatorController", "$RuntimeAnimatorController"), Link("mask", "$AvatarMask"), LayerFlag("isDefault"));
-            yield return List("baseAnimationLayers", layer, layer.Type);
-            yield return List("specialAnimationLayers", layer, layer.Type);
+            yield return DescriptorFlag("customizeAnimationLayers");
+            var layer = Group("data", "CustomAnimLayer", DescriptorFlag("isEnabled"), EnumValue("type"),
+                Link("animatorController", "$RuntimeAnimatorController"), Link("mask", "$AvatarMask"), DescriptorFlag("isDefault"));
+            yield return DescriptorList("baseAnimationLayers", layer, layer.Type);
+            yield return DescriptorList("specialAnimationLayers", layer, layer.Type);
             yield return Link("AnimationPreset", "$ScriptableObject");
-            yield return List("animationHashSet", Group("data", "DebugHash", Int("hash"), String("name")), "DebugHash");
-            yield return Bool("autoFootsteps");
-            yield return Bool("autoLocomotion");
+            yield return DescriptorList("animationHashSet", Group("data", "DebugHash", Int("hash"), String("name")), "DebugHash").WithFlags(1, 1);
+            yield return DescriptorFlag("autoFootsteps");
+            yield return DescriptorFlag("autoLocomotion");
             foreach (var collider in DescriptorColliders()) yield return collider;
-            yield return Bool("enableFaceTracking");
-            yield return Bool("useAllTrackingKeys");
-            yield return List("faceTrackingMeshes", Link("data", "$SkinnedMeshRenderer"));
-            yield return List("faceTrackingBlendshapesSetList", Group("data", "FaceTrackingBlendshapesSet",
-                String("setName"), Float("setWeight"), List("faceTrackingBlendshapeNames", String("data")),
-                List("faceTrackingBlendshapeMultipliers", Float("data")), List("visemeBlendshapeNames", String("data")),
-                List("visemeBlendshapeMultipliers", Float("data"))), "FaceTrackingBlendshapesSet");
-            yield return List("faceTrackingParameterBehaviors", Group("data", "FaceTrackingParameterBehavior",
+            yield return DescriptorFlag("enableFaceTracking");
+            yield return DescriptorFlag("useAllTrackingKeys");
+            yield return DescriptorList("faceTrackingMeshes", Link("data", "$SkinnedMeshRenderer"));
+            yield return DescriptorList("faceTrackingBlendshapesSetList", Group("data", "FaceTrackingBlendshapesSet",
+                String("setName"), Float("setWeight"), DescriptorList("faceTrackingBlendshapeNames", String("data")),
+                DescriptorList("faceTrackingBlendshapeMultipliers", Float("data")), DescriptorList("visemeBlendshapeNames", String("data")),
+                DescriptorList("visemeBlendshapeMultipliers", Float("data"))), "FaceTrackingBlendshapesSet");
+            yield return DescriptorList("faceTrackingParameterBehaviors", Group("data", "FaceTrackingParameterBehavior",
                 EnumValue("targetMode"), String("outputParameterName"), String("targetBlendSetName"),
-                String("targetBlendshapeName"), String("weightBlendSetName"), List("inputTrackingKeys", Int("data")),
-                List("inputTrackingKeyNames", String("data")), List("inputInverted", Bool("data", 0)),
+                String("targetBlendshapeName"), String("weightBlendSetName"), DescriptorList("inputTrackingKeys", Int("data")),
+                DescriptorList("inputTrackingKeyNames", String("data")), DescriptorList("inputInverted", DescriptorFlag("data", 0)).WithFlags(0x4100, 0x100),
                 EnumValue("combineMode"), String("customExpression")), "FaceTrackingParameterBehavior");
             yield return EnumValue("visemeDampenMode");
             yield return Float("visemeDampenAmount");
@@ -69,7 +77,7 @@ namespace Unilacrum.AssetBundle
 
         static Field EyeLook()
         {
-            Field Eyes(string name) => Group(name, "EyeRotations", Bool("linked"), Rotation("left"), Rotation("right"));
+            Field Eyes(string name) => Group(name, "EyeRotations", DescriptorFlag("linked"), Rotation("left"), Rotation("right"));
             Field Lids(string name) => Group(name, "EyelidRotations", Eyes("upper"), Eyes("lower"));
             return Group("customEyeLookSettings", "CustomEyeLookSettings",
                 Group("eyeMovement", "EyeMovements", Float("confidence"), Float("excitement")),
@@ -79,7 +87,7 @@ namespace Unilacrum.AssetBundle
                 Link("upperLeftEyelid", "$Transform"), Link("upperRightEyelid", "$Transform"),
                 Link("lowerLeftEyelid", "$Transform"), Link("lowerRightEyelid", "$Transform"),
                 Lids("eyelidsDefault"), Lids("eyelidsClosed"), Lids("eyelidsLookingUp"), Lids("eyelidsLookingDown"),
-                Link("eyelidsSkinnedMesh", "$SkinnedMeshRenderer"), List("eyelidsBlendshapes", Int("data")));
+                Link("eyelidsSkinnedMesh", "$SkinnedMeshRenderer"), DescriptorList("eyelidsBlendshapes", Int("data")));
         }
     }
 }

@@ -34,6 +34,32 @@ public class AvatarSerializationTests
         Assert.Equal(312, TypeTree.Create(114, bone).NodeCount);
     }
 
+    [Fact]
+    public void BeaconDefaultsMatchSdkDescriptorPayloadAndFullTree()
+    {
+        var root = new SceneDocument().CreateGameObject("Beacon");
+        var profile = new AvatarProfile(Profile.Descriptor, Profile.Pipeline, new Vector3(0, 1.4f, .2f));
+        long first = 1;
+        var data = AvatarScriptData.Descriptor(profile, root, new PlaybackPlan(root, ref first));
+        Assert.Equal(49, data.Fields.Length);
+        var tree = TypeTree.Create(114, rootFields: data.Fields);
+        Assert.Equal(642, tree.NodeCount);
+        Assert.Equal("5298CA291231E071B2832199047EB777", Convert.ToHexString(tree.StructureHash));
+
+        // SDK 3.11.0-beta.3 Beacon, excluding the 32-byte MonoBehaviour header.
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        foreach (var field in data.Fields)
+            field.Encode(writer, data.Values[field.Name], reference =>
+            {
+                Assert.Equal("", reference.Value);
+                return 0;
+            });
+        Assert.Equal(1636, stream.Length);
+        Assert.Equal("DDB043E3C090A8475F21793BC9ACE3D40FA0BD705913939A81E8E6B2907EA9F3",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray())));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -76,6 +102,7 @@ public class AvatarSerializationTests
         stream.Position = 0;
         var data = Project(ScenePackage.Read(stream).Roots.Single());
         Assert.False(data.Enabled);
+        Assert.Equal(49, data.Fields.Length);
         Assert.Equal("fixture SDK", data.Values["sdkVersion"].Value);
         Assert.Equal("fixture Unity", data.Values["unityVersion"].Value);
         Assert.Equal("Fixture", data.Values["Name"].Value);

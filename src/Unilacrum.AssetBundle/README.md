@@ -68,8 +68,12 @@ Humanoid のボーン対応・初期姿勢を同じノードに記録する。Wr
 出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
 VRCAvatarDescriptor と PipelineManager は [プレイヤーのフィールド定義](AvatarScriptLayout.cs) と
 [キャプチャした値](AvatarDescriptorWriter.cs) を組み合わせて本体と型ツリーを生成する。
-空の配列でも要素の型とメンバーを保持する。以前の部分的なキャプチャでは従来の既定値を補い、
-`AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。
+空の配列でも要素の型とメンバーを保持する。Descriptor はキャプチャ値を優先し、不足する項目には
+自作 Beacon で確認した SDK 3.11.0-beta.3 の既定値を使う。視点の既定値はプロファイルで指定する。
+Unity 6000.0.67f1 の Win64 向け Beacon では、SDK 出力と型ツリーの 642 ノードが一致し、
+本体 1,668 バイトの差は GameObject と MonoScript の参照 ID に限られた。
+型ツリーとは別に記録される型ハッシュとスクリプト識別子には差がある。
+以前の部分的なキャプチャで `AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。
 Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
 カスタム指定のない層は SDK の既定値を使う。

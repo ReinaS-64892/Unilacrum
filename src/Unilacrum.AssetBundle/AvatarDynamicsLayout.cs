@@ -5,8 +5,8 @@ namespace Unilacrum.AssetBundle
 {
     internal sealed partial class ComponentLayout
     {
-        internal static readonly Field NetworkIds = List("networkIDs", Group("data", "NetworkIDPair",
-            Link("gameObject", "$GameObject"), Int("ID"), List("SerializedTypeNames", String("data"))), "NetworkIDPair");
+        internal static readonly Field NetworkIds = DescriptorList("networkIDs", Group("data", "NetworkIDPair",
+            Link("gameObject", "$GameObject"), Int("ID"), DescriptorList("SerializedTypeNames", String("data"))), "NetworkIDPair");
 
         internal static IEnumerable<Field> DescriptorColliders()
         {
@@ -14,7 +14,7 @@ namespace Unilacrum.AssetBundle
                 "head", "torso", "footR", "footL", "handR", "handL",
                 "fingerIndexL", "fingerMiddleL", "fingerRingL", "fingerLittleL",
                 "fingerIndexR", "fingerMiddleR", "fingerRingR", "fingerLittleR" })
-                yield return Group("collider_" + part, "ColliderConfig", Bool("isMirrored"),
+                yield return Group("collider_" + part, "ColliderConfig", DescriptorFlag("isMirrored"),
                     EnumValue("state"), Link("transform", "$Transform"), Float("radius"), Float("height"),
                     V3("position"), Rotation("rotation"));
         }

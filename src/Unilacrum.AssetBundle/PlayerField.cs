@@ -13,13 +13,15 @@ namespace Unilacrum.AssetBundle
             public readonly string Type, Name, Source;
             public readonly int Size, Flags;
             readonly int childFlags;
+            readonly int? arrayLayout;
             readonly string? editorLabel;
             public readonly ushort Version;
             public readonly PlayerField[] Members;
             public readonly PlayerField? Element;
 
             public PlayerField(string type, string name, int size, int flags = 0, ushort version = 1,
-                PlayerField[]? members = null, PlayerField? element = null, string? source = null, int childFlags = 0, string? editorLabel = null)
+                PlayerField[]? members = null, PlayerField? element = null, string? source = null, int childFlags = 0, string? editorLabel = null,
+                int? arrayFlags = null)
             {
                 Type = type;
                 Name = name;
@@ -41,6 +43,7 @@ namespace Unilacrum.AssetBundle
                 Flags = flags;
                 Version = version;
                 this.childFlags = childFlags;
+                arrayLayout = arrayFlags;
                 this.editorLabel = editorLabel;
                 Members = members ?? Array.Empty<PlayerField>();
                 Element = element;
@@ -49,10 +52,10 @@ namespace Unilacrum.AssetBundle
             // A field's own padding never propagates to its children. Only
             // explicitly declared metadata applies to the entire subtree.
             internal PlayerField WithFlags(int flags, int descendants = 0) =>
-                new(Type, Name, Size, Flags | flags, Version, Members, Element, Source, childFlags | descendants, editorLabel);
+                new(Type, Name, Size, Flags | flags, Version, Members, Element, Source, childFlags | descendants, editorLabel, arrayLayout);
 
             internal PlayerField WithEditorLabel(string label) =>
-                new(Type, Name, Size, Flags, Version, Members, Element, Source, childFlags, label);
+                new(Type, Name, Size, Flags, Version, Members, Element, Source, childFlags, label, arrayLayout);
 
             public void Describe(TypeTree tree, int inherited = 0)
             {
@@ -68,7 +71,7 @@ namespace Unilacrum.AssetBundle
                         int arrayFlags = Flags & Variable;
                         if (Type == "vector" && arrayFlags != 0)
                             arrayFlags = Align | (Element.Flags & Variable);
-                        tree.Items(nested, () => Element.Describe(tree, nested), arrayFlags);
+                        tree.Items(nested, () => Element.Describe(tree, nested), arrayLayout ?? arrayFlags);
                     }
                     foreach (var member in Members) member.Describe(tree, nested);
                 }, Version);
