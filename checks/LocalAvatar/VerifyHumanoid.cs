@@ -265,33 +265,38 @@ public static class VerifyHumanoid
                 !special.Select(l => (int)l.type).SequenceEqual(new[] { 6, 7, 8 }) ||
                 layers.Concat(special).Where(l => (int)l.type != 5 && (int)l.type != 0).Any(l => !l.isDefault || l.animatorController != null || l.mask != null))
                 throw new InvalidDataException("Incorrect Humanoid default playable layers.");
-            VerifySkin(skin);
 
-            var instance = Object.Instantiate(root);
-            try
-            {
-                var liveAnimator = instance.GetComponent<Animator>();
-                var hips = liveAnimator.GetBoneTransform(HumanBodyBones.Hips);
-                var head = liveAnimator.GetBoneTransform(HumanBodyBones.Head);
-                var leftHand = liveAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
-                var rightHand = liveAnimator.GetBoneTransform(HumanBodyBones.RightHand);
-                if (!hips || hips.name != "Hips" || !head || head.name != "Head" ||
-                    !leftHand || leftHand.name != "LeftHand" || !rightHand || rightHand.name != "RightHand" ||
-                    !head.IsChildOf(hips) || !leftHand.IsChildOf(hips) || !rightHand.IsChildOf(hips))
-                    throw new InvalidDataException("Incorrect instantiated Humanoid bone mapping.");
-                DynamicsSample.Verify(instance, hips, head);
-                await AudioSample.Verify(instance);
-                var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
-                VerifyMonitor(instance, liveSkin);
-                ParticleSample.Verify(instance, liveSkin);
-                PlaybackSample.Verify(instance);
-                ControllerSample.Verify(instance);
-                if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)
-                    throw new InvalidDataException("The instantiated Humanoid skin does not bind to Hips.");
-            }
-            finally { Object.DestroyImmediate(instance); }
+            await VerifyContents(root);
             Debug.Log("HUMANOID_DIRECT_OK " + path);
         }
         finally { bundle.Unload(true); }
+    }
+
+    internal static async Task VerifyContents(GameObject root)
+    {
+        VerifySkin(root.GetComponentInChildren<SkinnedMeshRenderer>(true));
+        var instance = Object.Instantiate(root);
+        try
+        {
+            var liveAnimator = instance.GetComponent<Animator>();
+            var hips = liveAnimator.GetBoneTransform(HumanBodyBones.Hips);
+            var head = liveAnimator.GetBoneTransform(HumanBodyBones.Head);
+            var leftHand = liveAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+            var rightHand = liveAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (!hips || hips.name != "Hips" || !head || head.name != "Head" ||
+                !leftHand || leftHand.name != "LeftHand" || !rightHand || rightHand.name != "RightHand" ||
+                !head.IsChildOf(hips) || !leftHand.IsChildOf(hips) || !rightHand.IsChildOf(hips))
+                throw new InvalidDataException("Incorrect instantiated Humanoid bone mapping.");
+            DynamicsSample.Verify(instance, hips, head);
+            await AudioSample.Verify(instance);
+            var liveSkin = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
+            VerifyMonitor(instance, liveSkin);
+            ParticleSample.Verify(instance, liveSkin);
+            PlaybackSample.Verify(instance);
+            ControllerSample.Verify(instance);
+            if (liveSkin.rootBone != hips || liveSkin.bones.Length != 1 || liveSkin.bones[0] != hips)
+                throw new InvalidDataException("The instantiated Humanoid skin does not bind to Hips.");
+        }
+        finally { Object.DestroyImmediate(instance); }
     }
 }

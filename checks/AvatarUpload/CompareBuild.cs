@@ -14,6 +14,7 @@ using VRC.SDK3A.Editor;
 using VRC.SDKBase.Editor;
 using VRC.SDKBase.Editor.BuildPipeline;
 using AvatarBuilder = Unilacrum.VRChat.AvatarBuilder;
+using AvatarOutput = Unilacrum.VRChat.AvatarOutput;
 
 // Installed only by verify.sh in its disposable, self-authored project.
 // Both bundle paths must come from this build. No external file argument,
@@ -152,7 +153,7 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         };
     }
 
-    static async Task<Observation> CheckLoad(string path, string stage)
+    static async Task<Observation> CheckLoad(string path, string stage, bool checkContents = false)
     {
         int error = 0;
         void OnLog(string message, string stack, LogType type)
@@ -178,6 +179,7 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                     root.GetComponentInChildren<VRC.SDK3.VRCTestMarker>(true))
                     throw new InvalidDataException("Unexpected " + stage + " avatar container or blueprint.");
                 result = Observe(root, stage);
+                if (checkContents) await VerifyHumanoid.VerifyContents(root);
                 result.bytes = new FileInfo(path).Length;
                 result.crcChecked = checkCrc;
                 result.bundleName = bundle.name;
@@ -189,6 +191,30 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         if (Volatile.Read(ref error) != 0)
             throw new InvalidDataException("Unity reported an error while checking " + stage);
         return result;
+    }
+
+    internal static async Task CheckRebuild(string writer, string rebuilt, string id, AvatarOutput output)
+    {
+        expected = id;
+        try
+        {
+            var before = await CheckLoad(writer, "writer", true);
+            var after = await CheckLoad(rebuilt, "rebuilt", true);
+            void Check(bool same, string field)
+            {
+                if (!same) throw new InvalidDataException("Unexpected Unity rebuild result for " + field);
+            }
+            Check(!File.ReadAllBytes(writer).SequenceEqual(File.ReadAllBytes(rebuilt)), "file contents");
+            Check(before.container == after.container && before.bundleName == after.bundleName, "container");
+            Check(before.hierarchy.SequenceEqual(after.hierarchy), "hierarchy");
+            Check(before.fields.Differences(after.fields).Length == 0, "script fields");
+            Check(before.audioFrames == after.audioFrames && before.externalTransforms == after.externalTransforms,
+                "audio or constraints");
+            Check(after.sharedParticleMesh && after.cameraTarget && after.visemeMesh && after.human && after.valid,
+                "mesh sharing, render target or rig");
+            Debug.Log($"ULAC_REBUILD_OK {output} scripts={after.scriptProperties} vertices={after.vertices} audioFrames={after.audioFrames}");
+        }
+        finally { expected = null; }
     }
 
     internal static async Task Run(string sample, string id)

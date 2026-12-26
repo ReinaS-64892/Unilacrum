@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-unset ULAC_CHECK_ONLY ULAC_WORKER_TEST ULAC_COMPARE_AVATAR
-if [[ $# -gt 1 || ( $# == 1 && $1 != --failures && $1 != --no-sdk && $1 != --compare ) ]]; then
-    echo "Usage: $0 [--failures|--no-sdk|--compare]" >&2
+unset ULAC_CHECK_ONLY ULAC_WORKER_TEST ULAC_COMPARE_AVATAR ULAC_TEST_REBUILD
+if [[ $# -gt 1 || ( $# == 1 && $1 != --failures && $1 != --no-sdk && $1 != --compare && $1 != --rebuild ) ]]; then
+    echo "Usage: $0 [--failures|--no-sdk|--compare|--rebuild]" >&2
     exit 2
 fi
 export ULAC_SHADER_PROFILE=sample
@@ -25,16 +25,19 @@ if [[ ${1:-} == --no-sdk ]]; then
     exit 0
 fi
 create_local_avatar_project sdk
-if [[ ${1:-} == --failures ]]; then
+unity+=(-job-worker-count 2)
+if [[ ${1:-} == --failures || ${1:-} == --rebuild ]]; then
     install_distribution
-    cp checks/AvatarUpload/FailedWorker.cs "$project/Packages/$pkg/Tools~/VerifyUpload.cs"
+    if [[ $1 == --failures ]]; then
+        cp checks/AvatarUpload/FailedWorker.cs "$project/Packages/$pkg/Tools~/VerifyUpload.cs"
+    fi
 else
     ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 fi
 mkdir -p "$project/Assets/Editor/Upload"
 cp checks/AvatarUpload/{UploadSmoke.cs,CompareBuild.cs,ScriptFields.cs,Test.asmref} "$project/Assets/Editor/Upload/"
 cp checks/LocalAvatar/{AvatarDiffuse,AvatarLayers}.shader "$project/Assets/"
-cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/"
+cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/Upload/"
 import_local_avatar_sdk
 test -s "$project/Library/ScriptAssemblies/Unilacrum.VRChat.Editor.dll"
 if [[ ${1:-} == --compare ]]; then
@@ -75,8 +78,22 @@ PY
     exit 0
 fi
 run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
+if [[ ${1:-} == --rebuild ]]; then
+    for mode in UnityProject UnityLoaded; do
+        export ULAC_TEST_REBUILD="$mode"
+        unset ULAC_CHECK_ONLY
+        run_local_avatar_editor -logFile "$project/$mode.log" -executeMethod UploadSmoke.Run
+        grep "^ULAC_REBUILD_OK $mode" "$project/$mode.log"
+        grep '^ULAC_UPLOAD_WORKFLOW_OK' "$project/$mode.log"
+        export ULAC_CHECK_ONLY=1
+        run_local_avatar_editor -logFile "$project/$mode-offline.log" -executeMethod UploadSmoke.Run
+        grep '^ULAC_UPLOAD_OFFLINE_OK' "$project/$mode-offline.log"
+        test -z "$(find "$project/Assets" -name '*.ulacverify*' -print -quit)"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --failures ]]; then
-    for fault in missing exit; do
+    for fault in missing exit cancel; do
         export ULAC_WORKER_TEST="$fault"
         run_local_avatar_editor -logFile "$project/$fault.log" -executeMethod UploadSmoke.Run
         grep "^ULAC_UPLOAD_BLOCKED_$fault" "$project/$fault.log"

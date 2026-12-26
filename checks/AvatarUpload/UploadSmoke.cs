@@ -13,6 +13,36 @@ using VRC.SDKBase.Editor.Api;
 using Unilacrum.VRChat;
 using AvatarBuilder = Unilacrum.VRChat.AvatarBuilder;
 
+// Check the origin of the imported references while the temporary Prefab
+// still exists. The two routes would otherwise look alike on this sample.
+public sealed class RebuildWitness : AssetPostprocessor
+{
+    static int count;
+    static AvatarOutput observed;
+    internal static CancellationTokenSource CancelAfterImport;
+
+    static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] from)
+    {
+        foreach (string path in imported.Where(p => p.EndsWith(".ulacverify", StringComparison.Ordinal)))
+        {
+            count++;
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!prefab) continue;
+            var skin = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var paths = new UnityEngine.Object[] { skin.sharedMesh, skin.sharedMaterial, prefab.GetComponent<Animator>().avatar,
+                prefab.GetComponentInChildren<Light>(true).cookie, prefab.GetComponentInChildren<Camera>(true).targetTexture }
+                .Select(AssetDatabase.GetAssetPath).ToArray();
+            if (paths.All(p => p == path)) observed = AvatarOutput.UnityLoaded;
+            if (paths.All(p => p != path && !string.IsNullOrEmpty(p))) observed = AvatarOutput.UnityProject;
+            CancelAfterImport?.Cancel();
+        }
+    }
+
+    internal static bool Matches(AvatarOutput output) =>
+        count == (output == AvatarOutput.Writer ? 0 : 1) && observed == output &&
+        !Directory.EnumerateFiles("Assets", "*.ulacverify*").Any();
+}
+
 // Only installed in the disposable project made by verify.sh. The SDK builder
 // and load check are real. All operations involving an account are simulated.
 public static class UploadSmoke
@@ -146,6 +176,14 @@ public static class UploadSmoke
             descriptor.enabled = true;
             Check(EditorApplication.ExecuteMenuItem("Tools/Unilacrum/Build and Upload Selected Avatar..."), "Menu");
             var window = EditorWindow.GetWindow<AvatarUploadWindow>();
+            Check(window.Output == AvatarOutput.Writer, "Rebuild was enabled by default");
+            var output = Environment.GetEnvironmentVariable("ULAC_TEST_REBUILD") switch {
+                "UnityProject" => AvatarOutput.UnityProject,
+                "UnityLoaded" => AvatarOutput.UnityLoaded,
+                null or "" => AvatarOutput.Writer,
+                _ => throw new InvalidDataException("Unknown test output.")
+            };
+            window.Output = output;
             Selection.activeGameObject = root.transform.GetChild(0).gameObject;
             Check(!await window.StartBuild(false), "Accepted a stale window selection");
             Selection.activeGameObject = root;
@@ -158,6 +196,7 @@ public static class UploadSmoke
                 pm.blueprintId = null;
                 Check(await window.StartBuild(false), "Menu check-only build failed");
                 window.Close();
+                Check(RebuildWitness.Matches(output), "Unexpected check-only Prefab dependencies or cleanup");
                 Check(string.IsNullOrEmpty(pm.blueprintId) && !AvatarBuilder.Busy, "Check-only altered the blueprint");
                 Debug.Log("ULAC_UPLOAD_OFFLINE_OK");
                 EditorApplication.Exit(0);
@@ -185,6 +224,11 @@ public static class UploadSmoke
             async Task Verified(BuildWorkspace.VerifiedAvatar file)
             {
                 folder = Path.GetDirectoryName(file.BundlePath);
+                string writer = Path.Combine(folder, "writer.vrca");
+                Check(File.Exists(writer) == (output != AvatarOutput.Writer), "Unexpected rebuild route");
+                Check(RebuildWitness.Matches(output), "Unexpected Prefab dependencies or cleanup");
+                if (output != AvatarOutput.Writer)
+                    await CompareBuild.CheckRebuild(writer, file.BundlePath, Id, output);
                 string image = Path.Combine(folder, "thumbnail.png");
                 File.WriteAllText(image, "fixture");
                 Task Send(bool confirm = true, CancellationToken token = default) =>
@@ -236,8 +280,25 @@ public static class UploadSmoke
                 Check(service.Sends == 4, "Missing or extra publication");
             }
 
-            Task Build() => AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default);
+            Task Build() => AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, default, output);
             string fault = Environment.GetEnvironmentVariable("ULAC_WORKER_TEST");
+            if (fault == "cancel")
+            {
+                using var stop = new CancellationTokenSource();
+                RebuildWitness.CancelAfterImport = stop;
+                try
+                {
+                    await Fails<OperationCanceledException>(() =>
+                        AvatarBuilder.BuildAndVerify(root, Id, Debug.Log, Verified, stop.Token, AvatarOutput.UnityLoaded));
+                }
+                finally { RebuildWitness.CancelAfterImport = null; }
+                Check(stop.IsCancellationRequested && RebuildWitness.Matches(AvatarOutput.UnityLoaded) &&
+                    !AvatarBuilder.Busy && folder == null && service.Consents == 0 && service.Sends == 0,
+                    "Cancelling after Prefab import left assets or reached publication");
+                Debug.Log("ULAC_UPLOAD_BLOCKED_cancel");
+                EditorApplication.Exit(0);
+                return;
+            }
             if (fault == "missing" || fault == "exit")
             {
                 bool rejected = false;
