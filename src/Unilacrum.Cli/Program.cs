@@ -15,14 +15,17 @@ var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
 var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
     ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma"];
 var modelImport = args is ["model-to-scene", _, _] or ["model-to-scene", _, _, "--backend", _];
-if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["fbx-to-scene", _, _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
+var avatarImport = args is ["avatar-geometry", _, _, _, ..] &&
+    args.Skip(4).All(a => a is "--humanoid" or "--playback") && args.Skip(4).Distinct().Count() == args.Length - 4;
+if (!sceneImport && !bundleExport && !modelImport && !avatarImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["fbx-to-scene", _, _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
+    Console.Error.WriteLine("Usage: unilacrum-cli avatar-geometry ASSETS INPUT.prefab OUTPUT.ulac [--humanoid] [--playback]");
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
     Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend assimp|ufbx] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli fbx-to-scene INPUT.fbx OUTPUT.ulac");
-    Console.Error.WriteLine("Usage: unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
+    Console.Error.WriteLine("       unilacrum-cli yaml-to-pb INPUT OUTPUT [--structured]");
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
@@ -32,6 +35,19 @@ if (!sceneImport && !bundleExport && !modelImport && args is not (["flatten-pref
 
 try
 {
+    if (avatarImport)
+    {
+        var avatar = AvatarPrefab.Import(args[1], args[2], includePlayback: args.Skip(4).Contains("--playback"));
+        if (args.Skip(4).Contains("--humanoid"))
+            avatar.Scene.Roots.Single().AddSnapshot(HumanoidRigBuilder.Build(avatar.Scene));
+        using var package = new MemoryStream();
+        ScenePackage.Write(package, avatar.Scene, ScenePackage.AvatarSceneLimit);
+        using var stream = File.Open(args[3], FileMode.CreateNew, FileAccess.Write);
+        package.WriteTo(stream);
+        Console.WriteLine($"Meshes={avatar.Scene.Meshes.Count} Materials={avatar.Scene.Materials.Count} " +
+            $"Textures={avatar.Scene.Textures.Count} OmittedScripts={avatar.OmittedScripts}");
+        return 0;
+    }
     if (args[0] == "flatten-prefab")
     {
         if (!args[3].EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Expected .prefab output.");

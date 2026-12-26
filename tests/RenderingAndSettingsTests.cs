@@ -63,6 +63,25 @@ public class RenderingAndSettingsTests
     }
 
     [Fact]
+    public void HumanoidModelSettingsAndPoseSurviveCloningAndPackaging()
+    {
+        var scene = new SceneDocument();
+        var root = scene.AddNode("root", "Model");
+        var hips = scene.AddNode("hips", "Hips", root.Id);
+        hips.LocalPosition = System.Numerics.Vector3.UnitY;
+        var description = new SceneHumanDescription([new SceneHumanBone("Hips", "Hips")],
+            scene.Nodes.Select(n => new SceneSkeletonBone(n.Name, n.LocalPosition, n.LocalRotation, n.LocalScale)));
+        var rig = description.CreateAvatar("Input", false, true, 1.5f, true).WithModelPose(scene);
+        root.HumanoidAvatar = rig.CreateAvatar("Output");
+        var saved = Package(scene, 72).Roots.Single().HumanoidAvatar;
+        Assert.Equal("Output", saved.Name);
+        Assert.True(saved.HasExtraRoot);
+        Assert.True(saved.SkeletonHasParents);
+        Assert.Equal(1.5f, saved.GlobalScale);
+        Assert.Equal(hips.LocalPosition, saved.DefaultPose[1].Position);
+    }
+
+    [Fact]
     public void HumanoidSourceMayHaveAnIndependentDescriptionWithoutCreatingAnAvatar()
     {
         var scene = new SceneDocument();

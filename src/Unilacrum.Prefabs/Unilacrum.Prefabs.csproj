@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
+    <ProjectReference Include="../Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
     <PackageReference Include="AssimpNetter" Version="6.0.6" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
   </ItemGroup>

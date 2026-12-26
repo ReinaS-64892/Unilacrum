@@ -25,6 +25,10 @@ namespace Unilacrum
             {
                 snapshot.Name = "";
                 snapshot.CullUpdateTransforms = false;
+                snapshot.DefaultPose.Clear();
+                snapshot.HasExtraRoot = false;
+                snapshot.ClearGlobalScale();
+                snapshot.ClearSkeletonHasParents();
             }
             Data.HumanoidAvatarSource = new Wire.HumanoidSource { Source = source, Description = snapshot };
         }
@@ -128,11 +132,21 @@ namespace Unilacrum
                 throw new InvalidDataException("Invalid humanoid description.");
         }
 
-        public SceneHumanoidAvatar CreateAvatar(string name, bool cullUpdateTransforms = false)
+        public SceneHumanoidAvatar CreateAvatar(string name, bool cullUpdateTransforms = false) =>
+            CreateAvatar(name, cullUpdateTransforms, Data.HasExtraRoot, Data.HasGlobalScale ? Data.GlobalScale : 1,
+                Data.HasSkeletonHasParents ? Data.SkeletonHasParents : null);
+
+        public SceneHumanoidAvatar CreateAvatar(string name, bool cullUpdateTransforms, bool hasExtraRoot,
+            float globalScale, bool? skeletonHasParents)
         {
             var rig = Data.Clone();
             rig.Name = name;
             rig.CullUpdateTransforms = cullUpdateTransforms;
+            rig.HasExtraRoot = hasExtraRoot;
+            if (globalScale != 1) rig.GlobalScale = globalScale;
+            else rig.ClearGlobalScale();
+            if (skeletonHasParents.HasValue) rig.SkeletonHasParents = skeletonHasParents.Value;
+            else rig.ClearSkeletonHasParents();
             return new SceneHumanoidAvatar(rig);
         }
 
@@ -144,6 +158,61 @@ namespace Unilacrum
     {
         public string Name => Data.Name;
         public bool CullUpdateTransforms => Data.CullUpdateTransforms;
+        public bool HasExtraRoot => Data.HasExtraRoot;
+        public float GlobalScale => Data.HasGlobalScale ? Data.GlobalScale : 1;
+        public bool SkeletonHasParents => Data.HasSkeletonHasParents ? Data.SkeletonHasParents : Skeleton.Any(b => b.ParentName.Length > 0);
+        public IReadOnlyList<SceneSkeletonBone> DefaultPose { get; } = Array.Empty<SceneSkeletonBone>();
+        internal bool HasModelSettings => DefaultPose.Count != 0 || HasExtraRoot || Data.HasGlobalScale || Data.HasSkeletonHasParents;
+
+        /// <summary>Retain the model pose independently of any prefab Transform overrides.</summary>
+        public SceneHumanoidAvatar WithModelPose(SceneDocument model)
+        {
+            var rig = Data.Clone();
+            rig.DefaultPose.Clear();
+            var nodes = ResolveSkeleton(model).Nodes;
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var n = nodes[i];
+                rig.DefaultPose.Add(new SceneSkeletonBone(Skeleton[i].Name, n.LocalPosition, n.LocalRotation,
+                    n.LocalScale, Skeleton[i].ParentName).Data);
+            }
+            return new SceneHumanoidAvatar(rig);
+        }
+
+        // ModelImporter skeletons are depth first. Prefab children can be reordered,
+        // renamed at the root, or augmented with unrelated accessory transforms.
+        public (SceneNode[] Nodes, int[] Parents, string[] Paths) ResolveSkeleton(SceneDocument scene)
+        {
+            int n = Skeleton.Count;
+            var nodes = new SceneNode[n];
+            var parents = new int[n];
+            var paths = new string[n];
+            var children = scene.Nodes.ToLookup(x => (x.ParentId, x.Name));
+            nodes[0] = scene.Roots.Single();
+            parents[0] = -1;
+            paths[0] = "";
+            var used = new HashSet<string> { nodes[0].Id };
+            for (int i = 1; i < n; i++)
+            {
+                var bone = Skeleton[i];
+                if (bone.Name.Contains('/')) throw new NotSupportedException("Ambiguous humanoid path.");
+                int p = i - 1;
+                for (; p >= 0; p = parents[p])
+                {
+                    if (bone.ParentName.Length != 0 && bone.ParentName != Skeleton[p].Name &&
+                        bone.ParentName != nodes[p].Name) continue;
+                    var matches = children[(nodes[p].Id, bone.Name)].ToArray();
+                    if (matches.Length > 1) throw new InvalidDataException("Duplicate sibling in humanoid skeleton.");
+                    if (matches.Length == 0 || !used.Add(matches[0].Id)) continue;
+                    nodes[i] = matches[0];
+                    parents[i] = p;
+                    paths[i] = p == 0 ? bone.Name : paths[p] + "/" + bone.Name;
+                    break;
+                }
+                if (p < 0) throw new InvalidDataException($"Cannot resolve humanoid skeleton entry {i} in hierarchy.");
+            }
+            return (nodes, parents, paths);
+        }
 
         public SceneHumanoidAvatar(string name, IEnumerable<SceneHumanBone> human, IEnumerable<SceneSkeletonBone> skeleton,
             float armTwist = .5f, float foreArmTwist = .5f, float upperLegTwist = .5f, float legTwist = .5f,
@@ -160,6 +229,11 @@ namespace Unilacrum
         internal SceneHumanoidAvatar(Wire.HumanoidAvatar data) : base(data)
         {
             if (Name.Length == 0) throw new InvalidDataException("Missing humanoid avatar name.");
+            if (!float.IsFinite(GlobalScale)) throw new InvalidDataException("Invalid humanoid global scale.");
+            DefaultPose = Array.AsReadOnly(data.DefaultPose.Select(b => new SceneSkeletonBone(b)).ToArray());
+            if (DefaultPose.Count != 0 && (DefaultPose.Count != Skeleton.Count ||
+                DefaultPose.Where((b, i) => b.Name != Skeleton[i].Name || b.ParentName != Skeleton[i].ParentName).Any()))
+                throw new InvalidDataException("Humanoid default pose does not match the skeleton.");
         }
     }
 }

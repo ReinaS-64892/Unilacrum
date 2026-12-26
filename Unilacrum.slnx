@@ -8,8 +8,10 @@
     <Project Path="packages/io.github.reinas-64892.unilacrum.unity/Tools~/Writer/Unilacrum.AvatarWriter.csproj" />
   </Folder>
   <Folder Name="/checks/">
+    <Project Path="checks/AvatarPlayback/AvatarPlayback.csproj" />
     <Project Path="checks/BehaviourEdit/BehaviourEdit.csproj" />
     <Project Path="checks/BundleCompatibility/BundleCompatibility.csproj" />
+    <Project Path="checks/HumanoidRig/HumanoidRig.csproj" />
     <Project Path="checks/LocalAvatar/Writer/Writer.csproj" />
     <Project Path="checks/ProjectRoundTrip/ProjectRoundTrip.csproj" />
     <Project Path="checks/TypeReport/TypeReport.csproj" />

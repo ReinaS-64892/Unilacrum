@@ -401,11 +401,12 @@ namespace Unilacrum
                     _ = node.CopiedHumanDescription;
                     if (Manifest.Minor < 25) Manifest.Minor = 25;
                 }
-                if (node.HumanoidAvatar != null)
+                if (node.HumanoidAvatar is { } humanoid)
                 {
                     if (node.GenericAvatar != null || node.GenericAvatarSource != null)
                         throw new InvalidDataException("Conflicting humanoid and generic avatars.");
                     if (Manifest.Minor < 24) Manifest.Minor = 24;
+                    if (humanoid.HasModelSettings && Manifest.Minor < 72) Manifest.Minor = 72;
                 }
                 if (node.GenericAvatarSource != null)
                 {

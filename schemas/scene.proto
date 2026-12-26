@@ -436,6 +436,12 @@ message HumanoidAvatar {
   float feet_spacing = 10;
   bool translation_dof = 11;
   bool cull_update_transforms = 12;
+  // 1.72. FBX rest transforms in skeleton order, before prefab overrides.
+  // When absent, use the corresponding scene transforms.
+  repeated SkeletonBone default_pose = 13;
+  bool has_extra_root = 14;
+  optional float global_scale = 15;
+  optional bool skeleton_has_parents = 16;
 }
 
 message HumanBone {

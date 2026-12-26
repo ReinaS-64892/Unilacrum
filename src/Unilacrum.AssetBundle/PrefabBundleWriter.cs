@@ -31,8 +31,6 @@ namespace Unilacrum.AssetBundle
             ObjectSnapshot? rig = null;
             if ((humanoid != null || generic != null) && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
-            if (avatar?.TestMarker != null && rig == null)
-                throw new InvalidDataException("This Local Test profile expects a captured rig.");
             bool upload = avatar != null && avatar.ContainerId.Length != 0;
             if (upload && (target != BundleTarget.StandaloneWindows64 || rig == null ||
                 bundleName != root.Name + suffix ||
@@ -46,6 +44,10 @@ namespace Unilacrum.AssetBundle
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
             if (compiled && shader != null)
                 throw new InvalidDataException("Expected a single avatar shader profile.");
+            // Local Test can load a geometry preview without an Animator Avatar.
+            // The builtin shader fallback failed during unpacking in the Beacon comparison.
+            if (avatar?.TestMarker != null && rig == null && !compiled && shader == null)
+                throw new InvalidDataException("Local Test geometry preview requires an embedded shader.");
             if ((compiled || shader != null) &&
                 (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
                 throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");

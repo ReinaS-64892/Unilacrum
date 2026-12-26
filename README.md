@@ -808,8 +808,9 @@ Hips の上に中間ノードがある場合も、親の移動・回転・一様
 腰の基準位置を補正する。Unity が自動生成した基準姿勢のルート名に付ける
 `(Clone)` は比較時に取り除く。独自の命名、極端な腕の向きや
 複雑な軸・スケールでは Unity と異なる場合がある。推定できない場合は Avatar を生成しない。
-この推定だけでは Prefab YAML や AssetBundle に Humanoid Avatar を生成できない。
-Unity で構築済みの Avatar は、後述の Local Test 用の手順で独自 AssetBundle に保存できる。
+Prefab YAML への Humanoid Avatar の書き出しには対応していない。
+Win64 Local Test では、後述の `avatar-geometry --humanoid` で
+HumanDescription から AssetBundle 用の Avatar を生成できる。
 
 **Humanoid のルートモーションを含めて再生する**
 
@@ -1655,6 +1656,143 @@ bash checks/LocalAvatar/install.sh /path/to/UnilacrumBeacon.vrca \
 
 実機では [Local Avatar Testing](https://creators.vrchat.com/avatars/#local-avatar-testing)
 に従い、SDK Test Avatars から選択して、鏡で青緑の八面体と視点位置を確認する。
+
+### Unity Editor を使わずに単体のアバターを Local Test に出力する（実験版）
+
+Linux で .NET、C コンパイラー、MinGW-w64 の `x86_64-w64-mingw32-gcc` と Wine を用意する。
+ルートに AvatarDescriptor と、Humanoid の FBX を参照する Animator がある Prefab が対象。
+次のコマンドは原本からリグと描画用シェーダーを作り、VRCTestMarker を含む Win64 版を出力する。
+既存の .ulac、Unity Editor、SDK の実行は不要。非公開データはリポジトリ外に保存する。
+
+```bash
+bash native/ufbx/build.sh
+stage=$(mktemp -d)
+bash checks/LocalAvatar/write-prefab.sh \
+  /path/to/Project/Assets /path/to/Project/Assets/Avatar.prefab "$stage/AvatarPlayback.vrca" --playback
+bash checks/LocalAvatar/install.sh "$stage/AvatarPlayback.vrca" /path/to/VRChat/Avatars
+```
+
+`--playback` で PhysBone、コントローラー、表情メニューも取り込む。
+形状、Humanoid リグ、視点、口形だけを試す場合はこのオプションを省略する。
+出力ファイルと配置先に同名の既存ファイルがある場合は上書きしない。
+中間ファイルは一時ディレクトリで生成し、終了時に削除する。
+自作の `AvatarDiffuse.shader` の HLSL を隔離した Wine 環境の `D3DCompile` でコンパイルし、
+定数バッファーのサイズと配置、テクスチャとサンプラーの割り当てを検査する。
+色とメイン画像を使う簡易表示で、元のシェーダー固有の効果は含まない。
+
+#### 形状とリグの入力を .ulac に保存する
+
+Linux で ufbx をビルドし、プロジェクトの Assets ディレクトリと単体の prefab を指定する。
+出力先には未作成のファイルを指定する。非公開データはリポジトリ外に保存する。
+
+```bash
+bash native/ufbx/build.sh
+export LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+dotnet run --project src/Unilacrum.Cli -- avatar-geometry \
+  /path/to/Project/Assets /path/to/Project/Assets/Avatar.prefab /tmp/avatar.ulac
+```
+
+`AvatarPrefab.Import(assets, prefab)` は YAML の階層を基準に、.meta の GUID と
+FBX のメッシュ名から計算した fileID で参照を解決する。スキンのボーン配列、ルート、
+BlendShape の初期値、ローカル境界、表示状態、マテリアルスロットと FBX のリグを取り込む。
+外部 .mat から基本色とメイン画像の UV 変換を読み、画像は長辺最大 1024 の RGBA にする。
+既定ではルート上の視点・口形フィールドを持つコンポーネントから AvatarDescriptor の一部を取り込む。
+`OmittedScripts` は丸ごと省略した MonoBehaviour の件数。Local Test 用に新しく作る
+PipelineManager も原本にあればこの件数に含まれる。Blueprint ID は引き継がない。
+NDMF 処理、独自シェーダー、TextureImporter 設定は再現しない。PrefabInstance や
+静的レンダラーを含む構成は対象外。読み戻しには `ScenePackage.AvatarSceneLimit` を使う。
+
+既定の出力にはキャプチャ用 Local Test Writer が必要とする `Animator.avatar` のスナップショットと
+コンパイル済みシェーダーが含まれない。そのまま `write-avatar.sh` には渡せない。
+
+#### Humanoid リグを生成する（実験版）
+
+`--humanoid` を指定すると、FBX の HumanDescription と Prefab の Transform 階層から
+`HumanoidRigBuilder.Build(scene)` が `Animator.avatar` を生成する。
+人体の関節間に挟まる補助ボーンは、筋肉軸を持たないノードとして保持する。
+モデルの骨格は親を先に深さ優先順で並べ、
+Prefab 側に同じパスが存在する必要がある。ルートの改名は許容する。
+曖昧な同名の兄弟、必須ボーンの欠落、パスの衝突はエラーになる。
+FBX の既定姿勢は `SceneHumanoidAvatar.DefaultPose` に保存し、Prefab の Transform の変更と
+HumanDescription の T ポーズをそれぞれ独立に保持する。既定姿勢または FBX の追加ルート・
+スケール・親名の設定を保存するシーンは最低 1.72。既定姿勢を持たない .ulac は
+シーンの Transform を使う。
+
+```bash
+umask 077
+stage=$(mktemp -d)
+dotnet run -c Release --project src/Unilacrum.Cli -- avatar-geometry \
+  /path/to/Project/Assets /path/to/Project/Assets/Avatar.prefab "$stage/human.ulac" --humanoid
+bash checks/LocalAvatar/compile-diffuse.sh "$stage/AvatarShader.ulac"
+dotnet run -c Release --project checks/LocalAvatar/Writer -- \
+  --humanoid "$stage/AvatarShader.ulac" "$stage/human.ulac" \
+  checks/LocalAvatar/local-test.json "$stage/AvatarHumanoid.vrca"
+bash checks/LocalAvatar/install.sh "$stage/AvatarHumanoid.vrca" /path/to/VRChat/Avatars
+```
+
+Animator に割り当てる Avatar は、全骨格と人体骨格の相互参照、左右の指の対応、
+関節ごとの回転軸と可動域、人体の重心・向き・スケールを含む。
+T ポーズでの関節の向きを親と関節自身の座標系に変換し、筋肉値ゼロの姿勢との差を補正する。
+既定の可動域、体重配分などは自作骨格での観測に基づく近似。
+ルートモーション用の追加骨格は生成しない。
+実機ではロードに加えて、頭・腕・脚の向き、指の曲がり方、身長と接地位置を確認する。
+
+検証用の `bash checks/HumanoidRig/verify.sh` は Unity Editor の公開 API を使う。
+自作骨格 6 種について、自作の AssetBundle の Avatar と `AvatarBuilder.BuildHumanAvatar` の
+Avatar に `HumanPoseHandler` で中立姿勢、各筋肉の正負、複合姿勢を適用し、
+全ボーンの位置と角度を比較する。`--diffuse` を付けると Wine でコンパイルした
+シェーダーとスキン、色、画像、UV の読み込みも検査する。ヘッドレス検証では D3D11 の画面描画は確認しない。
+
+#### PhysBone とアニメーションを取り込む
+
+上記の `avatar-geometry` に `--humanoid --playback` を指定すると、リグと再生用のデータを
+同じ .ulac に保存する。.NET からは `AvatarPrefab.Import(assets, prefab, includePlayback: true)`
+で再生用のデータを取り込み、必要に応じて `HumanoidRigBuilder.Build` でリグを追加する。
+プロジェクトの Assets と隣接する Packages から .meta を引き、SDK の型を識別する。
+SDK の DLL を読み込んだり、バンドルに収録したりする処理はない。
+
+| 入力 | 取り込む内容 |
+| --- | --- |
+| VRCPhysBone、VRCPhysBoneCollider | ルート、除外ボーン、力・半径・角度などのカーブ、制限、つかみ、コライダーの相互参照、有効状態 |
+| Animator、AvatarDescriptor、VRCStation | Animator の設定、Playable Layers、コントローラーとマスクへの参照、口形、目線、表情メニューとパラメーター |
+| .controller、.mask、.asset | レイヤー、パラメーター、入れ子のステートマシン、遷移条件、BlendTree、AvatarMask、SDK のステート動作、サブメニューとアイコン |
+| .anim | Humanoid の筋肉・ルート・IK、Transform、BlendShape、表示と PhysBone の切り替え、マテリアルスロット、加算アニメーションの参照ポーズ |
+
+同じ GameObject に付いた複数のコライダーを区別し、PhysBone のネットワーク ID は
+既存の割り当てを保って所有 GameObject ごとに不足分を補う。コントローラーは各レイヤーから
+参照されるステートをたどる。複数のステートや BlendTree から使うクリップは 1 個だけ保存する。
+古い .anim にバインディングの一覧がなくても、筋肉名などのプロパティから再生先を決める。
+同期レイヤー、AnimatorOverrideController、FBX 内のクリップ、Legacy 形式、イベント、
+圧縮回転カーブ、未対応のステート動作は対象外。
+
+検証用の `VRC_PACKAGES=/path/to/Project/Packages bash checks/AvatarPlayback/verify.sh` は、
+一時プロジェクトで自作のテスト用 Prefab とコントローラーを作成する。テスト用の骨格と
+三角形メッシュを使って YAML から .ulac を経由し、Local Test と同じ Writer で書き出す。
+Unity Editor の公開 API でこの自作バンドルを読み込み、PhysBone とコライダーの対応、
+パラメーターによる有効状態・表情・材質の変更、マスク、SDK のステート動作、
+元のコントローラーと同じ入力でのステート遷移と姿勢を検査する。
+VRChat の Local Test でも単体の Humanoid アバターで揺れ物とアニメーションの動作を確認した。
+
+#### 形状確認用の Local Test 版
+
+ルートに AvatarDescriptor があり、自作の `AvatarDiffuse.shader` をコンパイル済みの
+`AvatarShader.ulac` が手元にある場合は、以下の手順で Win64 版を生成できる。
+上記の `compile-diffuse.sh` で作ったファイルと、Unity Editor を使う
+`checks/LocalAvatar/prepare-avatar-shader.sh` で作ったファイルのどちらも使える。
+
+```bash
+umask 077
+stage=$(mktemp -d)
+dotnet run -c Release --project checks/LocalAvatar/Writer -- \
+  --geometry /path/to/AvatarShader.ulac /tmp/avatar.ulac \
+  checks/LocalAvatar/local-test.json "$stage/AvatarDiffuse.vrca"
+bash checks/LocalAvatar/install.sh "$stage/AvatarDiffuse.vrca" /path/to/VRChat/Avatars
+```
+
+出力時だけ Animator の Avatar を外し、スキン用のボーン、ウェイトと BlendShape を保持する。
+元の .ulac は変更しない。VRCTestMarker を付け、シェーダーを同梱する。
+Local Test の Beacon 比較では組み込みシェーダー参照の版だけが展開に失敗した。
+この方法で確認できるのは形状と基本色・メイン画像で、Humanoid の追従や元のシェーダーの再現は対象外。
 
 ### SDK のビルド中にアバターを .ulac に保存し、独自 Writer で Local Test に出力する
 
