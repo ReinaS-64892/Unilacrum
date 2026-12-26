@@ -375,7 +375,7 @@ public sealed partial class AvatarPlaybackCapture
             var frames = AnimationUtility.GetObjectReferenceCurve(clip, binding);
             if (frames.Length == 0 || frames.Any(k => k.value && !(k.value is Material)))
                 throw new InvalidDataException("Expected material keys.");
-            Span(frames[0].time, frames[frames.Length - 1].time);
+            Span(frames[0].time, Sampling.MaterialEnd(frames[frames.Length - 1].time, clip.frameRate));
             return Row("MaterialCurve", Text("path", binding.path), Text("property", binding.propertyName),
                 Target(binding), Items("frames", "MaterialKey", frames.Select(k =>
                     Row("MaterialKey", Float("time", k.time), Ref("material", "Material", k.value)))));

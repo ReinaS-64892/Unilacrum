@@ -139,6 +139,10 @@ namespace Unilacrum.AssetBundle
         static float Frames(float begin, float end, float rate) => (float)((float)(end - begin) * rate);
         internal static float FrameTime(float begin, int frame, float rate) => (float)(begin + (float)(frame / rate));
 
+        // A discrete object key occupies its entire frame. Add the period
+        // before comparing with other tracks and rounding the combined span.
+        internal static float MaterialEnd(float lastKey, float rate) => FrameTime(lastKey, 1, rate);
+
         // A sampled channel is played with linear interpolation, including
         // when a clip starts or stops between the sampled frames.
         internal static float SampledValue(Key[] keys, float time, float begin, float rate, int frameCount)

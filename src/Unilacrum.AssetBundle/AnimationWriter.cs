@@ -248,6 +248,8 @@ namespace Unilacrum.AssetBundle
             bool empty = all.Length == 0;
             float begin = empty ? 0 : all.Min(c => c[0].Time);
             float end = empty ? 0 : all.Max(c => c[^1].Time);
+            if (slots.Length != 0)
+                end = Math.Max(end, MaterialEnd(slots.Max(b => b.Curves[0][^1].Time), rate));
             // A curve entirely before the origin retains a zero start and
             // a negative stop equal to its last key. Reject other inversions.
             if (stop < start && (start != 0 || stop != end))

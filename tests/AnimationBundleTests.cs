@@ -103,6 +103,16 @@ public class AnimationBundleTests
     }
 
     [Fact]
+    public void LastMaterialKeyOccupiesOneFrameBeforeRoundingTheClipSpan()
+    {
+        float end = AnimationSampling.MaterialEnd(.42f, 30);
+        Assert.Equal(15, AnimationSampling.FrameCount(0, end, 30));
+        Assert.Equal(21, AnimationSampling.FrameCount(-.2f, end, 30));
+        // At a non-zero origin the rounded duration can be just under one frame.
+        Assert.Equal(2, AnimationSampling.FrameCount(.21f, AnimationSampling.MaterialEnd(.21f, 30), 30));
+    }
+
+    [Fact]
     public void DenseMotionInterpolatesBetweenSamplesOnTheClipsOriginalGrid()
     {
         var keys = AnimationSampling.Keys(Keys(.25f, 0, 0, 0, .75f, 1, 0, 0));
