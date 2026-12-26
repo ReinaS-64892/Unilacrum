@@ -74,6 +74,7 @@ internal static class MinimalSample
                 string folder = Path.GetDirectoryName(file.BundlePath);
                 string writer = output == AvatarOutput.Writer ? file.BundlePath : Path.Combine(folder, "writer.vrca");
                 var fields = await Read(writer, id, components);
+                await CompareBuild.CheckUncompressed(built, writer);
                 if (sdk.Differences(fields).Length != 0 || output != AvatarOutput.Writer &&
                     fields.Differences(await Read(file.BundlePath, id, components)).Length != 0)
                     throw new InvalidDataException("Minimal avatar script fields changed.");

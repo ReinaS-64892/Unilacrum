@@ -22,6 +22,9 @@ public sealed class AvatarCapture
     readonly List<Action> attach = new List<Action>();
     Exception refreshError;
     bool refreshed;
+    // The optional upload adapter associates capture keys with build input
+    // identifiers while the SDK clone still exists. Local Test needs no IDs.
+    internal Action<string, Object> Identify { get; set; }
 
     // Register dependencies while preprocessing. At prefab import we can
     // re-read the same live scripts without importing assets or traversing
@@ -323,19 +326,31 @@ public sealed class AvatarCapture
         var controllerId = AvatarPlaybackCapture.Capture(this, owner, animator, avatar, map, ImageId, m => MaterialId(m));
         AvatarDynamicsCapture.Capture(this, doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
             controllerId, TargetId);
+        if (Identify != null)
+        {
+            if (animator.avatar) Identify("Animator.avatar", animator.avatar);
+            foreach (var pair in meshes) Identify("AvatarMesh." + pair.Value, pair.Key);
+            foreach (var pair in materials) Identify("AvatarMaterial." + pair.Value, pair.Key);
+            foreach (var pair in images)
+                Identify(pair.Key is Texture2D ? "AvatarTexture." + pair.Value : pair.Value, pair.Key);
+            foreach (var pair in audio.Clips) Identify(pair.Value, pair.Key);
+            if (shaders != null)
+                foreach (var pair in shaders.Shaders) Identify(pair.Value, pair.Key);
+        }
         Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
         if (!minimal && count == 0) throw new InvalidDataException("No geometry.");
         captured = doc;
         processed = root;
     }
 
-    public async Task Save(string path)
+    public async Task Save(string path, ObjectSnapshot packing = null)
     {
         if (captured == null) throw new InvalidDataException("Build callback missing.");
         processed = null;
         if (refreshError != null) throw new InvalidDataException("Failed to refresh serialized avatar fields.", refreshError);
         if (!refreshed) Debug.LogWarning("No prefab import during avatar capture. Using the preprocess script fields.");
         foreach (var add in attach) add();
+        if (packing != null) captured.Roots.Single().AddSnapshot(packing);
         attach.Clear();
         refresh.Clear();
         await audio.Save(captured.Roots.Single());

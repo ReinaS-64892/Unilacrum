@@ -2,6 +2,8 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
+using HashLib4CSharp.Base;
+using HashLib4CSharp.Interfaces;
 using K4os.Compression.LZ4;
 
 namespace Unilacrum.AssetBundle
@@ -14,6 +16,15 @@ namespace Unilacrum.AssetBundle
         const int CombinedDirectory = 0x40;
         const int AlignData = 0x200;
         const int SerializedNode = 4;
+
+        // The standalone pipeline names a non-variant archive after the
+        // complete lowercase bundle filename. Keep digest bytes in text order
+        // (new Guid(byte[]) would reverse the first three fields).
+        internal static Guid ArchiveId(string bundleName)
+        {
+            byte[] digest = HashFactory.Crypto.CreateMD4().ComputeBytes(Encoding.UTF8.GetBytes(bundleName)).GetBytes();
+            return Guid.ParseExact(BitConverter.ToString(digest).Replace("-", ""), "N");
+        }
 
         internal static string ArchiveName(Guid id) => "CAB-" + id.ToString("N");
         internal static string ResourceName(Guid id) => ArchiveName(id) + ".resource";

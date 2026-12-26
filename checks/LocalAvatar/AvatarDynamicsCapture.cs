@@ -40,6 +40,8 @@ public static class AvatarDynamicsCapture
         // colliders may refer to each other or share the same GameObject.
         var components = root.GetComponentsInChildren<Component>(true).Where(Supported).ToArray();
         var ids = components.Select((c, i) => (c, key: "AvatarComponent." + i)).ToDictionary(x => x.c, x => x.key);
+        if (build.Identify != null)
+            foreach (var pair in ids) build.Identify(pair.Value, pair.Key);
         var owners = doc.Nodes.ToDictionary(n => n.Id);
         var external = new Dictionary<Transform, string>();
 
@@ -48,13 +50,15 @@ public static class AvatarDynamicsCapture
         foreach (var entry in nodes)
         {
             var node = owners[entry.Value];
+            build.Identify?.Invoke(node.Id + ".GameObject", entry.Key.gameObject);
+            build.Identify?.Invoke(node.Id + ".Transform", entry.Key);
             bool isRoot = entry.Key == root.transform;
             if (!isRoot && node.MeshId.Length == 0) continue;
             string ComponentKey(Component component)
             {
                 if (!component) return null;
                 if (ids.TryGetValue(component, out var key)) return key;
-                return component switch {
+                string role = component switch {
                     Transform => "Transform",
                     Animator when isRoot => "Animator",
                     VRC.Core.PipelineManager when isRoot => "PipelineManager",
@@ -64,6 +68,9 @@ public static class AvatarDynamicsCapture
                     SkinnedMeshRenderer when node.Deformation != null => "SkinnedMeshRenderer",
                     _ => null
                 };
+                if (role != null && component is not Transform)
+                    build.Identify?.Invoke(node.Id + "." + role, component);
+                return role;
             }
             var keys = entry.Key.GetComponents<Component>().Select(ComponentKey).Where(k => k != null).ToArray();
             if (!isRoot && keys.SequenceEqual(node.Deformation == null
@@ -90,6 +97,8 @@ public static class AvatarDynamicsCapture
                 SnapshotField.Scalar("m_IsActive", "bool", t.gameObject.activeSelf)
             })));
             external.Add(t, key);
+            build.Identify?.Invoke(key + ".GameObject", t.gameObject);
+            build.Identify?.Invoke(key + ".Transform", t);
             return key;
         }
 

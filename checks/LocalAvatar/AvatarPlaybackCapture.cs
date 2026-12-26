@@ -56,6 +56,8 @@ public sealed partial class AvatarPlaybackCapture
         root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers", new[] {
             capture.Ref("controller", "RuntimeAnimatorController", animator.runtimeAnimatorController)
         }));
+        if (build.Identify != null)
+            foreach (var pair in capture.assets) build.Identify(pair.Value, pair.Key);
         foreach (var group in capture.assets.Keys.GroupBy(k => k.GetType().Name))
             AvatarCapture.Detail($"ULAC_ANIM {group.Key} count={group.Count()}");
         return capture.Key;

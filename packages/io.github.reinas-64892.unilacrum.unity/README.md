@@ -68,6 +68,7 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 
 - [VRChat SDK の公開 API](https://creators.vrchat.com/sdk/public-sdk-api/) の `Build` に合わせて、前処理後の複製をキャプチャします。通常の SDK 操作ではキャプチャは無効です。SDK が生成した Bundle は開かず、送信もしません。
 - Descriptor や PhysBone は Unity の `SerializedObject` を使い、`[SerializeField]` 付きの private フィールドや Inspector で非表示の設定も保存します。一時 Prefab のインポート時に同じ複製を再確認し、SDK が後から設定したアニメーション一覧、制約の実行順、PipelineManager の `fallbackStatus` も反映します。通知がなければ警告を出し、前処理時点の値を使います。
+- Blueprint ID がある場合、同じ SDK ビルド中の一時 Prefab とビルドレポートを照合し、Prefab 名とオブジェクトの識別子を取得します。`ULAC_PACKING` は取得件数を示します。Writer は公開 API の識別子から PathID を計算し、レポートで確認できないオブジェクトには独自の ID を割り当てます。送信先は引き続きユーザーが確認した ID に限定します。
 - `capture.ulac` から独自 Writer が `upload.vrca` を作成します。スクリプトのアセンブリ名は `.dll` の有無を含めてキャプチャ時の表記を保ちます。Unity Editor の既定のビルドに合わせ、本文を LZMA、ブロック表を LZ4HC で圧縮します。PipelineManager に記録した Blueprint ID が指定した送信先と異なる場合は出力を中止します。Local Test 用のマーカーを含めません。PC の[ダウンロードと非圧縮サイズの上限](https://creators.vrchat.com/avatars/avatar-size-limits/)を確認します。
 - 同じ Unity Editor を別プロセスで起動し、今回生成したファイルを標準 API で読み込みます。Prefab、ID、Descriptor、Animator、リグ、メッシュ、欠損スクリプトとアンロードを確認します。起動失敗、タイムアウト、クラッシュ、読み込みエラー、検査完了記録の欠落で送信を中止します。検査には SDK のインポート時間と追加のメモリが必要です。
 - 送信には `UpdateAvatarBundle` または `CreateNewAvatar` を使用します。送信前に所有者や公開範囲、版、対象 ID、Windows 版の変更を再確認し、変更があれば停止します。既存の SDK の Build & Publish や Local Test の出力先は置き換えません。

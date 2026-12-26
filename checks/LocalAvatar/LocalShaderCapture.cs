@@ -19,6 +19,7 @@ public sealed class LocalShaderCapture
     readonly bool sample;
     readonly bool project;
     readonly Dictionary<Shader, string> shaders = new Dictionary<Shader, string>();
+    internal IReadOnlyDictionary<Shader, string> Shaders => shaders;
 
     LocalShaderCapture(SceneNode owner, string particleShaderPath, bool sample, bool project = false)
     {

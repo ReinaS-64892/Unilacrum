@@ -94,8 +94,11 @@ namespace Unilacrum.AssetBundle
             }
             int localCount = checked((int)(next - plan.BundleId - 1));
             int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);
+            var packedIds = upload && avatar!.BlueprintId.Length != 0 &&
+                root.Snapshots.TryGetValue("AvatarPacking", out var packing) && packing["name"].GetValue<string>() == root.Name
+                ? AvatarPathIds.Map(packing, plan, nodes, root.Id, scripts, animator, rigId, shaderIds) : null;
             using var data = new MemoryStream();
-            using var body = new RecordWriter(data, avatar != null);
+            using var body = new RecordWriter(data, avatar != null, packedIds);
             var records = new List<RecordInfo>();
 
             // These are temporary type indices. AvatarLayout assigns the
@@ -381,7 +384,7 @@ namespace Unilacrum.AssetBundle
                 });
             foreach (var surface in plan.RenderTargets.Values)
                 Record(surface.Path, 84, () => surface.Write(body));
-            var archiveId = Guid.NewGuid();
+            var archiveId = upload ? UnityFsWriter.ArchiveId(bundleName) : Guid.NewGuid();
             using var resources = new MemoryStream();
             using var audio = new BinaryWriter(resources, Encoding.UTF8, true);
             foreach (var clip in plan.Audio.Values.OrderBy(c => body.PathId(c.Path)))
@@ -420,14 +423,15 @@ namespace Unilacrum.AssetBundle
         }
 
         // Keep planning IDs dense. Only local references and the two metadata tables
-        // use the serialized ID. This is our own stable numbering, not Unity's algorithm.
+        // use the serialized ID. External PPtrs retain their original IDs.
         internal sealed class RecordWriter : BinaryWriter
         {
             internal readonly MemoryStream Data;
             readonly bool avatar;
+            readonly IReadOnlyDictionary<long, long>? packedIds;
 
-            internal RecordWriter(MemoryStream data, bool avatar) : base(data, Encoding.UTF8, true)
-                => (Data, this.avatar) = (data, avatar);
+            internal RecordWriter(MemoryStream data, bool avatar, IReadOnlyDictionary<long, long>? packedIds = null)
+                : base(data, Encoding.UTF8, true) => (Data, this.avatar, this.packedIds) = (data, avatar, packedIds);
 
             internal void WriteLocalPreloads(long first, int count)
             {
@@ -439,6 +443,9 @@ namespace Unilacrum.AssetBundle
                 var ids = new long[count];
                 for (int i = 0; i < count; i++) ids[i] = PathId(first + i);
                 Array.Sort(ids);
+                for (int i = 0; i < ids.Length; i++)
+                    if (ids[i] is 0 or 1 || i != 0 && ids[i - 1] == ids[i])
+                        throw new InvalidDataException("Reserved or colliding avatar PathID.");
                 foreach (long id in ids)
                 {
                     Write(0); // Local file. The ID has already been mapped.
@@ -449,6 +456,8 @@ namespace Unilacrum.AssetBundle
             internal long PathId(long path)
             {
                 if (!avatar || path == 0 || path == 1) return path;
+                if (packedIds != null && packedIds.TryGetValue(path, out long packed)) return packed;
+                // Fallback for local tests and inputs without a confirmed build ID.
                 // SplitMix64 finalizer. Odd multiplication and xor shifts permute all
                 // 64-bit values and fix zero. Skip one to reserve the bundle itself.
                 static ulong Mix(ulong x)

@@ -1,5 +1,6 @@
 using Unilacrum;
 using Unilacrum.AssetBundle;
+using System.Text.RegularExpressions;
 
 // The Editor starts this process in a fresh private directory. No SDK output
 // or network access is needed. Keep the destination ID off the command line.
@@ -17,7 +18,15 @@ try
     string containerId = Environment.GetEnvironmentVariable("ULAC_AVATAR_ID");
     var profile = Environment.GetEnvironmentVariable("ULAC_ANONYMOUS_CHECK") == "1"
         ? AvatarProfile.ForAnonymousCheck(root, containerId) : AvatarProfile.ForUpload(root, containerId);
-    root.Name = $"prefab-id-v1_{containerId}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
+    if (root.Snapshots.TryGetValue("AvatarPacking", out var layout))
+    {
+        string name = layout["name"].GetValue<string>();
+        if (profile.BlueprintId.Length == 0 ||
+            !Regex.IsMatch(name, @"\Aprefab-id-v1_" + Regex.Escape(profile.BlueprintId) + @"_[0-9]{10}\z"))
+            throw new InvalidDataException("Build report does not match the requested avatar.");
+        root.Name = name;
+    }
+    else root.Name = $"prefab-id-v1_{containerId}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
     using (var output = File.Open("writing.tmp", FileMode.CreateNew, FileAccess.Write))
     {
         PrefabBundleWriter.Write(output, scene, root.Name + ".prefab.unity3d",

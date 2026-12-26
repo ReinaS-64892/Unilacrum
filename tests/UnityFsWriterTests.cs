@@ -3,6 +3,16 @@ using Xunit;
 
 public class UnityFsWriterTests
 {
+    [Fact]
+    public void UploadArchiveAndResourceUseTheCompleteBundleFilenameInDigestOrder()
+    {
+        const string name = "prefab-id-v1_avtr_12345678-abcd-4321-8765-abcdef123456_3837272332.prefab.unity3d";
+        const string cab = "CAB-12b5f8cbb5104c823214b941dc438221";
+        var id = UnityFsWriter.ArchiveId(name);
+        Assert.Equal(cab, UnityFsWriter.ArchiveName(id));
+        Assert.Equal(cab + ".resource", UnityFsWriter.ResourceName(id));
+    }
+
     // Synthetic padding exercises the envelope only. Never parse generated bundles.
     [Theory]
     [InlineData(1, 96)]

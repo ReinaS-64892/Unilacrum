@@ -193,6 +193,32 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         return result;
     }
 
+    // Only the generated minimal and basic fixtures. Have Unity remove
+    // codec differences and compare whole files, including archive names,
+    // metadata, references and padding. No bundle reader is needed.
+    internal static async Task CheckUncompressed(string sdk, string writer)
+    {
+        async Task<byte[]> Convert(string source, string name)
+        {
+            string destination = Path.Combine(Path.GetDirectoryName(writer), name);
+            if (File.Exists(destination)) throw new IOException("Unexpected comparison output.");
+            try
+            {
+                var operation = AssetBundle.RecompressAssetBundleAsync(source, destination,
+                    BuildCompression.UncompressedRuntime);
+                await operation;
+                if (!operation.success) throw new InvalidDataException("Cannot decompress avatar fixture.");
+                return File.ReadAllBytes(destination);
+            }
+            finally { File.Delete(destination); }
+        }
+        byte[] reference = await Convert(sdk, "sdk-uncompressed");
+        byte[] actual = await Convert(writer, "writer-uncompressed");
+        if (reference.Length == 0 || !reference.SequenceEqual(actual))
+            throw new InvalidDataException("Uncompressed avatar bundles differ.");
+        Debug.Log($"ULAC_UNCOMPRESSED_IDENTICAL bytes={reference.Length}");
+    }
+
     internal static async Task CheckRebuild(string writer, string rebuilt, string id, AvatarOutput output)
     {
         expected = id;
@@ -255,6 +281,7 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                 File.Copy(Path.Combine(Path.GetDirectoryName(file.BundlePath), "capture.ulac"), sample + ".ulac");
                 comparison.sdkBundle = await CheckLoad(built, "sdk");
                 comparison.writerBundle = await CheckLoad(file.BundlePath, "writer");
+                if (sample == "basic") await CheckUncompressed(built, file.BundlePath);
             }, default);
         }
         finally
@@ -265,6 +292,8 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         }
         var sdk = comparison.sdkBundle;
         var writer = comparison.writerBundle;
+        if (sdk.rootName != writer.rootName || sdk.container != writer.container || sdk.bundleName != writer.bundleName)
+            throw new InvalidDataException("The SDK and Writer used different prefab or bundle names.");
         comparison.sdkOnlyHierarchy = sdk.hierarchy.Except(writer.hierarchy).ToArray();
         comparison.writerOnlyHierarchy = writer.hierarchy.Except(sdk.hierarchy).ToArray();
         comparison.sdkChangesAfterPreprocess = comparison.processed.fields.Differences(sdk.fields);

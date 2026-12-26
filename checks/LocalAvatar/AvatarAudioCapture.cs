@@ -12,6 +12,7 @@ using F = Unilacrum.SnapshotField;
 public sealed class AvatarAudioCapture
 {
     readonly Dictionary<AudioClip, string> clips = new Dictionary<AudioClip, string>();
+    internal IReadOnlyDictionary<AudioClip, string> Clips => clips;
 
     public string Key(AudioClip clip)
     {
