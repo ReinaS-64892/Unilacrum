@@ -30,6 +30,12 @@ public class TypeTreeTests
     [InlineData(142, "97da5f4688e45a57c8b42d4f42497297")]
     [InlineData(145, "6f4aef1e5a8d110a6f80e5098f2f2de7")]
     [InlineData(319, "12d115929c27a86a7fa9ce97daefda18")]
+    [InlineData(895512359, "c12b7f507c9e0dbf740e60a592332f64")]
+    [InlineData(1183024399, "8e9fa24065bd2721260e553384642a1a")]
+    [InlineData(1773428102, "95afc7f0784044d249d18f28800e7199")]
+    [InlineData(1818360608, "317dd2603447429847a2572512402b11")]
+    [InlineData(1818360609, "992367f0d4fbd4c191bd00062811f93d")]
+    [InlineData(1818360610, "7a79cea36737a702ef33cff07e2afabd")]
     public void ComputesPlayerLayoutIdentifier(int classId, string expected)
     {
         Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId).StructureHash));

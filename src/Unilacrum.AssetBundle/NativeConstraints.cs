@@ -19,7 +19,7 @@ namespace Unilacrum.AssetBundle
             {
                 fields.Add(Bool("m_Affect" + property + "X", 0));
                 fields.Add(Bool("m_Affect" + property + "Y", 0));
-                fields.Add(Bool("m_Affect" + property + "Z"));
+                fields.Add(Bool("m_Affect" + property + "Z", 0));
             }
             if (kind == "Parent")
             {
@@ -42,6 +42,7 @@ namespace Unilacrum.AssetBundle
                         Link("m_WorldUpObject", "Transform"), Int("m_UpType") });
                 if (kind != "LookAt") Axes(kind == "Scale" ? "Scaling" : property);
             }
+            // All axis bits are consecutive bytes. Only m_Active ends the aligned block.
             fields.Add(Bool("m_Active"));
             fields.Add(List("m_Sources", Group("data", "ConstraintSource", Link("sourceTransform", "Transform"), Float("weight"))));
             return new ComponentLayout("UnityEngine.AnimationModule", "UnityEngine.Animations",

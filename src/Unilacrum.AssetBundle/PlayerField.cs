@@ -52,7 +52,8 @@ namespace Unilacrum.AssetBundle
                     if (Element != null)
                     {
                         int arrayFlags = Flags & Variable;
-                        if (Type == "vector" && arrayFlags != 0) arrayFlags |= Align;
+                        if (Type == "vector" && arrayFlags != 0)
+                            arrayFlags = Align | (Element.Flags & Variable);
                         tree.Items(0, () => Element.Describe(tree), arrayFlags);
                     }
                     foreach (var member in Members) member.Describe(tree);
