@@ -142,12 +142,22 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             stride["assetPath"].GetValue<string>() != "Assets/Stride1.anim" || muscle["index"].GetValue<long>() != 39 ||
             muscle["delta"].GetValue<float>() != .2f)
             throw new InvalidDataException("Missing controller clip references or muscle delta.");
+        var axes = saved[clips[3].GetValue<string>()]["curves"].Children.Where(f =>
+            f["property"].GetValue<string>().StartsWith("m_LocalPosition.", StringComparison.Ordinal));
+        if (axes.Count() != 3 || axes.Any(f => f["keys"].GetValue<ReadOnlyMemory<byte>>().Length != 3 * 16))
+            throw new InvalidDataException("Missing synchronized transform keys.");
         // Player-space result for the simultaneous rotation and translation
         // of Stride4. Check single-precision rounding, including the sign.
         var delta = saved[clips[4].GetValue<string>()]["motionSettings"]["m_RootX"];
         if (!delta.Children.Select(f => f.GetValue<float>()).SequenceEqual(new[] {
             -.22406337f, .039508253f, -.66199285f, -.107598014f, -.07627201f, .5056913f, .8525734f }))
             throw new InvalidDataException("Incorrect relative root transform.");
+        var weighted = saved[clips[5].GetValue<string>()]["curves"].Children.Single(f =>
+            f["property"].GetValue<string>() == HumanTrait.MuscleName[2])["keys"].GetValue<ReadOnlyMemory<byte>>();
+        if (weighted.Length != 23 * 16 || BitConverter.ToSingle(weighted.Span) != .115f ||
+            BitConverter.ToSingle(weighted.Span.Slice(16)) != 4f / 30 ||
+            BitConverter.ToSingle(weighted.Span.Slice(22 * 16)) != .847f)
+            throw new InvalidDataException("Incorrect weighted curve sample times.");
         var trimmed = saved[clips[6].GetValue<string>()];
         var spine = trimmed["curves"].Children.Single(f => f["property"].GetValue<string>() == "SpineTDOF.y");
         if (spine["target"]["attribute"].GetValue<long>() != 138 ||

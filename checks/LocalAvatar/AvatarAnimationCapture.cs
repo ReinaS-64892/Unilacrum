@@ -48,35 +48,110 @@ public sealed partial class AvatarPlaybackCapture
         finally { Object.DestroyImmediate(probe); }
     }
 
-    static byte[] Keys(AnimationCurve curve, float rate)
+    // GetEditorCurve returns one editable axis. The serialized transform
+    // tracks also contain the keys Unity inserted at the other axes' times,
+    // with their interpolated values and tangents.
+    static Dictionary<(string path, int attribute), Keyframe[][]> TransformKeys(SerializedObject source)
     {
-        var keys = curve.keys;
-        if (keys.Length == 0) throw new InvalidDataException("Empty animation curve.");
-        // Each little-endian tuple is time, value, incoming and outgoing slope.
-        // Resample weighted segments with Unity's evaluator at the clip rate.
+        var result = new Dictionary<(string, int), Keyframe[][]>();
+        void Read(string name, int attribute, int width)
+        {
+            using var tracks = source.FindProperty(name);
+            if (tracks == null || !tracks.isArray) return;
+            for (int i = 0; i < tracks.arraySize; i++)
+            {
+                using var track = tracks.GetArrayElementAtIndex(i);
+                using var path = track.FindPropertyRelative("path");
+                using var keys = track.FindPropertyRelative("curve.m_Curve");
+                if (keys == null || !keys.isArray || keys.arraySize == 0 || path == null) continue;
+                int count = keys.arraySize;
+                if (count > 1000000) throw new InvalidDataException("Transform curve is too long.");
+                var channels = new Keyframe[width][];
+                for (int j = 0; j < width; j++) channels[j] = new Keyframe[count];
+                for (int k = 0; k < count; k++)
+                {
+                    using var key = keys.GetArrayElementAtIndex(k);
+                    using var mode = key.FindPropertyRelative("weightedMode");
+                    var weighting = mode == null ? WeightedMode.None : (WeightedMode)mode.intValue;
+                    using var time = key.FindPropertyRelative("time");
+                    Vector4 Components(string field)
+                    {
+                        using var part = key.FindPropertyRelative(field);
+                        if (width == 3) return part.vector3Value;
+                        var q = part.quaternionValue;
+                        return new Vector4(q.x, q.y, q.z, q.w);
+                    }
+                    var value = Components("value");
+                    var incoming = Components("inSlope");
+                    var outgoing = Components("outSlope");
+                    var inWeight = weighting.HasFlag(WeightedMode.In) ? Components("inWeight") : default;
+                    var outWeight = weighting.HasFlag(WeightedMode.Out) ? Components("outWeight") : default;
+                    for (int j = 0; j < width; j++)
+                        channels[j][k] = new Keyframe(time.floatValue, value[j], incoming[j], outgoing[j],
+                            inWeight[j], outWeight[j]) { weightedMode = weighting };
+                }
+                result.Add((path.stringValue, attribute), channels);
+            }
+        }
+        Read("m_PositionCurves", 1, 3);
+        Read("m_RotationCurves", 2, 4);
+        Read("m_ScaleCurves", 3, 3);
+        Read("m_EulerCurves", 4, 3);
+        return result;
+    }
+
+    // Keep original key times, sampling only the weighted segments at
+    // intermediate frame boundaries relative to the clip origin.
+    static Keyframe[] Resample(AnimationCurve curve, Keyframe[] keys, float rate)
+    {
+        double Frame(float time)
+        {
+            // The negative half-frame at the origin belongs to frame zero.
+            float frame = (float)(time * rate);
+            return frame == -.5f ? 0 : Math.Round(frame, MidpointRounding.AwayFromZero);
+        }
+        var samples = new List<Keyframe>();
+        float incoming = keys[0].inTangent;
+        for (int i = 1; i < keys.Length; i++)
+        {
+            var start = keys[i - 1];
+            var end = keys[i];
+            if (!start.weightedMode.HasFlag(WeightedMode.Out) && !end.weightedMode.HasFlag(WeightedMode.In))
+            {
+                samples.Add(new Keyframe(start.time, start.value, incoming, start.outTangent));
+                incoming = end.inTangent;
+                continue;
+            }
+            double firstFrame = Frame(start.time);
+            double steps = Math.Max(1, Frame(end.time) - firstFrame);
+            if (!(steps <= 1000000 - samples.Count)) throw new InvalidDataException("Weighted curve is too long.");
+            bool step = float.IsInfinity(start.outTangent) || float.IsInfinity(end.inTangent);
+            float t = start.time, v = start.value;
+            for (int j = 1; j <= steps; j++)
+            {
+                float next = j == steps ? end.time : (float)(firstFrame + j) / rate;
+                float value = j == steps ? end.value : curve.Evaluate(next);
+                // Round the deltas before division and preserve negative
+                // zero on a flat segment of a resampled curve.
+                var delta = new Vector2(t, v) - new Vector2(next, value);
+                float slope = step ? float.PositiveInfinity : delta.y / delta.x;
+                samples.Add(new Keyframe(t, v, incoming, slope));
+                t = next; v = value; incoming = slope;
+            }
+        }
+        var last = keys[keys.Length - 1];
+        samples.Add(new Keyframe(last.time, last.value, incoming, last.outTangent));
+        return samples.ToArray();
+    }
+
+    static byte[] Keys(Keyframe[] keys)
+    {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        void Key(float t, float v, float incoming, float outgoing)
+        foreach (var k in keys)
         {
-            writer.Write(t); writer.Write(v); writer.Write(incoming); writer.Write(outgoing);
+            writer.Write(k.time); writer.Write(k.value); writer.Write(k.inTangent); writer.Write(k.outTangent);
         }
-        if (keys.Any(k => k.weightedMode != WeightedMode.None) && keys.Length > 1)
-        {
-            float first = keys[0].time, end = keys[keys.Length - 1].time;
-            int steps = Mathf.Max(1, Mathf.CeilToInt((end - first) * rate));
-            if (steps > 1000000) throw new InvalidDataException("Weighted curve is too long.");
-            float t = first, v = curve.Evaluate(t), prev = 0;
-            for (int i = 1; i <= steps; i++)
-            {
-                float next = Mathf.Lerp(first, end, (float)i / steps);
-                float value = curve.Evaluate(next);
-                float slope = (value - v) / (next - t);
-                Key(t, v, prev, slope);
-                t = next; v = value; prev = slope;
-            }
-            Key(end, v, prev, 0);
-        }
-        else foreach (var k in keys) Key(k.time, k.value, k.inTangent, k.outTangent);
         return stream.ToArray();
     }
 
@@ -123,7 +198,7 @@ public sealed partial class AvatarPlaybackCapture
     }
 
     // The editor exposes the root and IK tracks as individual Animator
-    // curves. Sample the endpoints before any weighted keys are resampled.
+    // curves. Use the endpoints of the tracks written to the player.
     static F MotionSettings(AnimationClip clip, Dictionary<int, (float first, float last)> tracks)
     {
         (Vector3 t, Quaternion q) Pose(int index, bool end = false)
@@ -182,6 +257,7 @@ public sealed partial class AvatarPlaybackCapture
         if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
             path = "";
         var poses = new Dictionary<int, (float first, float last)>();
+        var transforms = TransformKeys(source);
         // The public curve API can enumerate a muscle before a transform even
         // when the compiled clip stores the transform's three channels first.
         using var bindings = source.FindProperty("m_ClipBindingConstant.genericBindings");
@@ -203,12 +279,20 @@ public sealed partial class AvatarPlaybackCapture
             var id = (Animator.StringToHash(binding.path), Part("class"), Part("attribute"), Part("custom"));
             return order.TryGetValue(id, out int index) ? index : int.MaxValue;
         }
-        F Track(EditorCurveBinding binding)
+        F Track(EditorCurveBinding binding, Keyframe[] synchronized = null)
         {
-            var curve = AnimationUtility.GetEditorCurve(clip, binding);
+            var curve = synchronized == null ? AnimationUtility.GetEditorCurve(clip, binding)
+                : new AnimationCurve(synchronized);
+            var keys = synchronized ?? curve.keys;
+            if (keys.Length == 0) throw new InvalidDataException("Empty animation curve.");
+            if (keys.Length > 1 && keys.Any(k => k.weightedMode != WeightedMode.None))
+            {
+                keys = Resample(curve, keys, clip.frameRate);
+                curve = new AnimationCurve(keys);
+            }
             var target = Target(binding);
             var fields = new List<F> { Text("path", binding.path), Text("property", binding.propertyName),
-                target, F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)) };
+                target, F.Scalar("keys", "float4[]", Keys(keys)) };
             float first = curve.Evaluate(settings.startTime), last = curve.Evaluate(settings.stopTime);
             if (first != curve[0].value || last != curve[curve.length - 1].value)
                 fields.Add(F.Group("range", "CurveRange", new[] { Float("start", first), Float("stop", last) }));
@@ -220,7 +304,7 @@ public sealed partial class AvatarPlaybackCapture
                     // Motion is sampled after the player folds nearly flat
                     // scalar tracks into the constant table.
                     float value = curve[0].value;
-                    bool constant = curve.keys.All(k => Mathf.Abs(k.value - value) <= 1e-6f &&
+                    bool constant = keys.All(k => Mathf.Abs(k.value - value) <= 1e-6f &&
                         Mathf.Abs(k.inTangent) <= 1e-6f && Mathf.Abs(k.outTangent) <= 1e-6f);
                     poses.Add(index, constant ? (value, value) : (first, last));
                 }
@@ -240,6 +324,30 @@ public sealed partial class AvatarPlaybackCapture
                 fields.Add(Float("reference", pose?.Evaluate(settings.additiveReferencePoseTime) ?? 0f));
             }
             return Row("Curve", fields.ToArray());
+        }
+        IEnumerable<F> Tracks()
+        {
+            var seen = new HashSet<(string, int)>();
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip).OrderBy(Order))
+            {
+                var key = (binding.path, (int)Target(binding)["attribute"].GetValue<long>());
+                if (binding.type != typeof(Transform) || !transforms.TryGetValue(key, out var group))
+                {
+                    yield return Track(binding);
+                    continue;
+                }
+                // A single edited axis can produce a complete vector track.
+                // The other components use the serialized values, including
+                // unit scale. A weighted axis resamples the entire group.
+                if (!seen.Add(key)) continue;
+                string prefix = binding.propertyName.Substring(0, binding.propertyName.Length - 1);
+                for (int i = 0; i < group.Length; i++)
+                {
+                    var axis = binding;
+                    axis.propertyName = prefix + "xyzw"[i];
+                    yield return Track(axis, group[i]);
+                }
+            }
         }
         F MaterialTrack(EditorCurveBinding binding)
         {
@@ -266,7 +374,7 @@ public sealed partial class AvatarPlaybackCapture
             Flag("generic", generic.boolValue), Flag("motion", motion.boolValue),
             Items("bounds", "float", new[] { bounds.center.x, bounds.center.y, bounds.center.z,
                 bounds.extents.x, bounds.extents.y, bounds.extents.z }.Select(v => Float("data", v))),
-            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).OrderBy(Order).Select(Track)),
+            Items("curves", "Curve", Tracks()),
             Items("materialCurves", "MaterialCurve", AnimationUtility.GetObjectReferenceCurveBindings(clip).OrderBy(Order).Select(MaterialTrack))
         };
         if (origin != null) clipFields.Add(Flag("startAtOrigin", origin.boolValue));

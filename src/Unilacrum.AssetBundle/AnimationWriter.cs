@@ -61,12 +61,16 @@ namespace Unilacrum.AssetBundle
         internal readonly struct Key
         {
             internal readonly float Time, Value, In, Out;
-            internal Key(float time, int pointer)
+            Key(float time, float value, float incoming)
             {
                 Time = time;
-                Value = pointer;
-                In = Out = float.PositiveInfinity;
+                Value = value;
+                In = incoming;
+                Out = float.PositiveInfinity;
             }
+
+            internal Key(float time, int pointer) : this(time, pointer, float.PositiveInfinity) { }
+            internal Key WithStep() => new Key(Time, Value, In);
 
             internal Key(ReadOnlySpan<byte> key)
             {
@@ -87,7 +91,9 @@ namespace Unilacrum.AssetBundle
                 if (next.Time <= Time || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
                 // Hermite coefficients on the unit interval, then convert
                 // back to seconds. Keep each subtraction at player precision.
-                float dt = next.Time - Time, dv = next.Value - Value;
+                // The player limits the inverse duration of tightly spaced keys.
+                const float minDuration = .0001f;
+                float dt = Math.Max(next.Time - Time, minDuration), dv = next.Value - Value;
                 float left = Out * dt, right = next.In * dt;
                 float inverse = 1f / dt, square = inverse * inverse;
                 float a = (left + right - dv - dv) * square * inverse;
@@ -95,7 +101,7 @@ namespace Unilacrum.AssetBundle
                 if (float.IsFinite(a) && float.IsFinite(b) && square != 0) return (a, b, Out);
                 // Very large time spans or values can overflow intermediate
                 // floats even when the resulting polynomial is representable.
-                double span = (double)next.Time - Time, secant = ((double)next.Value - Value) / span;
+                double span = Math.Max((double)next.Time - Time, minDuration), secant = ((double)next.Value - Value) / span;
                 return (Finite((float)(((double)Out + next.In - 2 * secant) / (span * span))),
                     Finite((float)((3 * secant - next.In - 2.0 * Out) / span)), Out);
             }
@@ -118,14 +124,41 @@ namespace Unilacrum.AssetBundle
 
         // Compare all keys to the first. A step has infinite tangents and
         // stays in the stream even when both endpoints have the same value.
-        internal static bool IsConstant(Key[] keys)
+        internal static bool IsConstant(params Key[][] curves)
         {
             const float epsilon = 1e-6f;
-            float first = keys[0].Value;
-            foreach (var key in keys)
-                if (Math.Abs(key.Value - first) > epsilon ||
-                    Math.Abs(key.In) > epsilon || Math.Abs(key.Out) > epsilon) return false;
+            // Older captures stored the axes independently.
+            if (curves.Any(c => c.Length != curves[0].Length))
+                return curves.All(c => IsConstant(c));
+            for (int i = 0; i < curves[0].Length; i++)
+            {
+                float distance = 0, incoming = 0, outgoing = 0;
+                foreach (var curve in curves)
+                {
+                    var key = curve[i];
+                    float change = key.Value - curve[0].Value;
+                    distance += change * change;
+                    incoming += key.In * key.In;
+                    outgoing += key.Out * key.Out;
+                }
+                if (distance > epsilon * epsilon || incoming > epsilon * epsilon || outgoing > epsilon * epsilon)
+                    return false;
+            }
             return true;
+        }
+
+        // A step on any quaternion component holds the entire orientation.
+        static void RotationSteps(Key[][] curves)
+        {
+            var steps = new HashSet<float>();
+            foreach (var curve in curves)
+                for (int i = 0; i + 1 < curve.Length; i++)
+                    if (float.IsInfinity(curve[i].Out) || float.IsInfinity(curve[i + 1].In))
+                        steps.Add(curve[i].Time);
+            if (steps.Count == 0) return;
+            foreach (var curve in curves)
+                for (int i = 0; i + 1 < curve.Length; i++)
+                    if (steps.Contains(curve[i].Time)) curve[i] = curve[i].WithStep();
         }
 
         sealed class Binding
@@ -206,7 +239,8 @@ namespace Unilacrum.AssetBundle
                     if (reference != null) ReferenceValues[axis] = F(reference);
                 }
                 if (Curves.Any(c => c == null)) throw new InvalidDataException("Incomplete transform binding.");
-                Constant = Curves.All(IsConstant);
+                if (Class == 4 && Attribute == 2) RotationSteps(Curves);
+                Constant = IsConstant(Curves);
                 if (Constant)
                     for (int i = 0; i < Curves.Length; i++)
                         Values[i] = (Curves[i][0].Value, Curves[i][0].Value);
@@ -271,7 +305,7 @@ namespace Unilacrum.AssetBundle
         {
             float rate = F(clip["rate"]), start = F(clip["start"]), stop = F(clip["stop"]);
             var bounds = clip["bounds"].Children;
-            if (rate <= 0 || stop < start || (stop - start) * rate >= int.MaxValue || bounds.Count != 6)
+            if (rate <= 0 || (stop - start) * rate >= int.MaxValue || bounds.Count != 6)
                 throw new InvalidDataException("Invalid clip bounds or timing.");
 
             // A transform's scalar channels must stay contiguous, including
@@ -287,6 +321,15 @@ namespace Unilacrum.AssetBundle
             // They follow the ordinary streamed channels and precede constants.
             var bindings = numeric.Where(b => !b.Constant).Concat(slots).Concat(numeric.Where(b => b.Constant)).ToArray();
             var channels = bindings.SelectMany(b => b.Curves).ToArray();
+            bool empty = channels.Length == 0;
+            float begin = empty ? 0 : channels.Min(c => c[0].Time);
+            float end = empty ? 0 : channels.Max(c => c[^1].Time);
+            // A curve entirely before the origin retains a zero start and
+            // a negative stop equal to its last key. Reject other inversions.
+            if (stop < start && (start != 0 || stop != end))
+                throw new InvalidDataException("Invalid clip playback range.");
+            float framesInSpan = (end - begin) * rate;
+            if (framesInSpan >= int.MaxValue) throw new InvalidDataException("Animation key span is too long.");
             int streamed = numeric.Where(b => !b.Constant).Sum(b => b.Curves.Length) + slots.Length;
             if (streamed > ushort.MaxValue) throw new InvalidDataException("Too many streamed curves.");
             var frames = new SortedDictionary<float, List<(int curve, int key)>>();
@@ -300,7 +343,6 @@ namespace Unilacrum.AssetBundle
                     at.Add((i, j));
                 }
             }
-            bool empty = channels.Length == 0;
             int words = empty ? 0 : checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
             int constants = channels.Length - streamed;
             Text(w, S(clip["name"]));
@@ -334,9 +376,6 @@ namespace Unilacrum.AssetBundle
             w.Write((ushort)(streamed - slots.Length)); w.Write((ushort)slots.Length);
             // The dense header describes the source key span, independent
             // of the playback range, even when it contains no dense samples.
-            float begin = empty ? 0 : channels.Min(c => c[0].Time);
-            float framesInSpan = empty ? 0 : (channels.Max(c => c[^1].Time) - begin) * rate;
-            if (framesInSpan >= int.MaxValue) throw new InvalidDataException("Animation key span is too long.");
             w.Write(empty ? 0 : (int)framesInSpan + 2);
             w.Write(0); w.Write(empty ? 0f : rate); w.Write(begin); w.Write(0);
             w.Write(constants);

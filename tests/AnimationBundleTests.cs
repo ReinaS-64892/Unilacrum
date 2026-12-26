@@ -65,6 +65,16 @@ public class AnimationBundleTests
     }
 
     [Fact]
+    public void ConstantTransformTracksUseVectorLengthsForValuesAndTangents()
+    {
+        var offset = AnimationWriter.Keys(Keys(0, 0, 0, 0, 1, .7e-6f, 0, 0));
+        var tangent = AnimationWriter.Keys(Keys(0, 0, 0, .8e-6f, 1, 0, 0, 0));
+        Assert.True(AnimationWriter.IsConstant(offset, offset, tangent));
+        Assert.False(AnimationWriter.IsConstant(offset, offset, offset));
+        Assert.False(AnimationWriter.IsConstant(offset, tangent, tangent));
+    }
+
+    [Fact]
     public void RetainsPlayerPrecisionOnLinearMuscleSegments()
     {
         var keys = AnimationWriter.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
@@ -73,6 +83,9 @@ public class AnimationBundleTests
         Assert.Equal((0f, 0f, -.3f), unequal[0].Coefficients(unequal[1]));
         var sampled = AnimationWriter.Keys(Keys(0, 0, 0, 0, 1f / 30, .16589613f, 0, 0));
         Assert.Equal((-8958.39f, 447.91953f, 0f), sampled[0].Coefficients(sampled[1]));
+        var close = AnimationWriter.Keys(Keys(0, 0, 0, 2, .00001f, 1, 1, 0));
+        var limit = AnimationWriter.Keys(Keys(0, 0, 0, 2, .0001f, 1, 1, 0));
+        Assert.Equal(limit[0].Coefficients(limit[1]), close[0].Coefficients(close[1]));
     }
 
     static SceneDocument Scene()
@@ -289,21 +302,22 @@ public class AnimationBundleTests
     public void WritesTrimmedCurveEndpointsAndTranslationDeltas()
     {
         var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
-        byte[] Write(float? first, float last = .25f, float end = 1f)
+        byte[] Write(float? first, float last = .25f, float end = 1f, float begin = 0f, float stop = 1f)
         {
             var track = new List<F> {
                 Text("path", ""), Text("property", "SpineTDOF.y"),
                 F.Group("target", "Property", [
                     Number("class", 95), Number("custom", 8), Number("attribute", 138), Text("script", "")
                 ]),
-                Keys(0, 0, 0, .25f, end, .25f, .25f, 0)
+                Keys(begin, 0, 0, .25f, end, .25f, .25f, 0)
             };
             if (first.HasValue)
                 track.Add(F.Group("range", "CurveRange", [
                     F.Scalar("start", "float", first.Value), F.Scalar("stop", "float", last)
                 ]));
             var clip = new ObjectSnapshot(data.Key, data.TypeName,
-                data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                data.Fields.Where(f => f.Name is not ("curves" or "materialCurves" or "stop"))
+                    .Append(F.Scalar("stop", "float", stop))
                     .Append(F.Group("curves", "vector", [F.Group("data", "Curve", track)], "Curve")));
             using var output = new MemoryStream();
             using var writer = new BinaryWriter(output);
@@ -319,6 +333,10 @@ public class AnimationBundleTests
         Assert.Equal(new[] { -.125f, .0625f, .1875f }, words.Select(i => BitConverter.ToSingle(trimmed, i)));
         Assert.Throws<InvalidDataException>(() => Write(float.NaN));
         Assert.Throws<InvalidDataException>(() => Write(null, end: float.MaxValue));
+        // With all keys before zero the player keeps start = 0 and stops at the last key.
+        Assert.NotEmpty(Write(null, begin: -1, end: -.5f, stop: -.5f));
+        Assert.Throws<InvalidDataException>(() => Write(null, stop: -.5f));
+        Assert.Throws<InvalidDataException>(() => Write(null, begin: -1, end: -.5f, stop: -.25f));
     }
 
     [Fact]

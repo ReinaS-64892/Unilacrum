@@ -66,6 +66,9 @@ public static class ControllerSample
                     new Keyframe(0, 0), new Keyframe(1, 1e-6f)));
                 Add("", typeof(Animator), HumanTrait.MuscleName[1], new AnimationCurve(
                     new Keyframe(0, 0, 0, float.PositiveInfinity), new Keyframe(1, 0, float.PositiveInfinity, 0)));
+                Add("", typeof(Animator), HumanTrait.MuscleName[2], new AnimationCurve(
+                    new Keyframe(.115f, 0) { outWeight = .4f, weightedMode = WeightedMode.Out },
+                    new Keyframe(.847f, .125f) { inWeight = .2f, weightedMode = WeightedMode.In }));
             }
             if (i == 6)
                 Add("", typeof(Animator), "SpineTDOF.y", AnimationCurve.Linear(0, 0, 1, .25f));
@@ -76,7 +79,9 @@ public static class ControllerSample
                 Add("", typeof(Animator), "LeftHand.Thumb.1 Stretched", AnimationCurve.Linear(0, .25f, 1, .5f));
             }
             Add("Marker", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0, position.x, 1, position.x + .5f));
-            Add("Marker", typeof(Transform), "m_LocalPosition.y", AnimationCurve.Constant(0, 1, position.y));
+            var vertical = AnimationCurve.Constant(0, 1, position.y);
+            if (i == 3) vertical.AddKey(.25f, position.y);
+            Add("Marker", typeof(Transform), "m_LocalPosition.y", vertical);
             Add("Marker", typeof(Transform), "m_LocalPosition.z", AnimationCurve.EaseInOut(0, 0, 1, .5f));
             if (i == 6)
             {
