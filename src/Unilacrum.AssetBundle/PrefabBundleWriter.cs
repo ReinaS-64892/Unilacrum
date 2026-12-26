@@ -64,7 +64,7 @@ namespace Unilacrum.AssetBundle
             var playback = plan.Playback;
             var layouts = plan.Components.Scripts.Concat(playback.Scripts).Distinct().ToArray();
             var scripts = rootScripts.Concat(layouts.Select(l => l.Identity)).ToArray();
-            var metadata = new AvatarScriptMetadata[scripts.Length];
+            var scriptTrees = new TypeTree[scripts.Length];
             long behaviours = first + scripts.Length;
             long animator = behaviours + scriptCount;
             long rigId = rig == null ? 0 : animator + 1;
@@ -90,17 +90,6 @@ namespace Unilacrum.AssetBundle
             var descriptor = avatar == null ? null : AvatarScriptData.Descriptor(avatar, root, playback);
             var pipeline = avatar == null ? null : AvatarScriptData.Pipeline(avatar, root);
             AvatarScriptData? RootScript(short index) => index switch { 0 => descriptor, 1 => pipeline, _ => null };
-            var trees = new Dictionary<(int, short), TypeTree>();
-            TypeTree Tree(int id, short script)
-            {
-                if (!trees.TryGetValue((id, script), out var tree))
-                {
-                    var layout = id == 114 && script >= scriptCount ? layouts[script - scriptCount] : null;
-                    trees.Add((id, script), tree = TypeTree.Create(id, layout,
-                        id == 114 ? RootScript(script)?.Fields : null, commonStrings: avatar != null));
-                }
-                return tree;
-            }
             void Record(long path, int classId, Action encode, short script = -1)
             {
                 Align(body, 16);
@@ -149,19 +138,10 @@ namespace Unilacrum.AssetBundle
 
                 void AddScript(short index, AvatarProfile.Script script)
                 {
-                    // Legacy captures only carried the assembly filename.
-                    string assemblyName = assemblyNames.TryGetValue(script.Assembly, out var name) ? name : script.Assembly;
-                    metadata[index] = AvatarScriptMetadata.Resolve(script, assemblyName, Tree(114, index),
-                        plan.Target, plan.UnityVersion, descriptor!.Values["sdkVersion"].Value as string);
+                    assemblyNames.TryGetValue(script.Assembly, out var assemblyName);
+                    var fields = index < scriptCount ? RootScript(index)?.Fields : layouts[index - scriptCount].Fields;
                     Record(first + index, 115, () =>
-                    {
-                        Text(body, script.Name);
-                        body.Write(0);
-                        body.Write(metadata[index].TypeHash);
-                        Text(body, script.Name);
-                        Text(body, script.Namespace);
-                        Text(body, assemblyName);
-                    });
+                        scriptTrees[index] = WriteMonoScript(body, script, assemblyName, fields));
                     if (index >= scriptCount) return;
                     Record(behaviours + index, 114, () =>
                     {
@@ -399,7 +379,7 @@ namespace Unilacrum.AssetBundle
             // The object table is sorted by the signed on-disk ID, independently of data offsets.
             if (avatar != null)
                 records.Sort((a, b) => body.PathId(a.Path).CompareTo(body.PathId(b.Path)));
-            var file = SerializedFile(plan, classes, records, body, first, metadata, Tree,
+            var file = SerializedFile(plan, classes, records, body, first, scriptTrees,
                 shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
@@ -407,6 +387,22 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException("Uncompressed avatar exceeds the PC size limit.");
             UnityFsWriter.Write(output, archiveId, file, compression,
                 resources.GetBuffer().AsMemory(0, checked((int)resources.Length)));
+        }
+
+        // Use the same spelling for the hash prefix and m_AssemblyName. Legacy
+        // captures only have the assembly filename, including its extension.
+        internal static TypeTree WriteMonoScript(BinaryWriter body, AvatarProfile.Script script,
+            string? capturedAssemblyName, TypeTree.PlayerField[]? fields)
+        {
+            string assemblyName = string.IsNullOrEmpty(capturedAssemblyName) ? script.Assembly : capturedAssemblyName;
+            var tree = TypeTree.CreateScript(script, assemblyName, fields);
+            Text(body, script.Name);
+            body.Write(0); // m_ExecutionOrder
+            body.Write(tree.TypeHash); // m_PropertiesHash
+            Text(body, script.Name);
+            Text(body, script.Namespace);
+            Text(body, assemblyName);
+            return tree;
         }
 
         // Keep planning IDs dense. Only local references and the two metadata tables
@@ -448,8 +444,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
-            List<RecordInfo> records, RecordWriter body, long firstScript, AvatarScriptMetadata[] scripts,
-            Func<int, short, TypeTree> treeFor, bool builtins)
+            List<RecordInfo> records, RecordWriter body, long firstScript, TypeTree[] scriptTrees, bool builtins)
         {
             using var file = new MemoryStream();
             using var writer = new BinaryWriter(file, Encoding.UTF8, true);
@@ -464,9 +459,9 @@ namespace Unilacrum.AssetBundle
                 writer.Write(classId);
                 writer.Write(false);
                 writer.Write(script);
-                if (classId == 114) writer.Write(scripts[script].ScriptId);
-                var tree = treeFor(classId, script);
-                writer.Write(classId == 114 ? scripts[script].TypeHash : tree.StructureHash);
+                var tree = classId == 114 ? scriptTrees[script] : TypeTree.Create(classId, commonStrings: plan.IsAvatar);
+                if (classId == 114) writer.Write(tree.ScriptId);
+                writer.Write(tree.TypeHash);
                 tree.Write(writer);
             }
             writer.Write(records.Count);
@@ -478,8 +473,8 @@ namespace Unilacrum.AssetBundle
                 writer.Write(record.Size);
                 writer.Write(record.Type);
             }
-            writer.Write(scripts.Length);
-            for (int i = 0; i < scripts.Length; i++)
+            writer.Write(scriptTrees.Length);
+            for (int i = 0; i < scriptTrees.Length; i++)
             {
                 writer.Write(0);
                 Align(writer, 4);

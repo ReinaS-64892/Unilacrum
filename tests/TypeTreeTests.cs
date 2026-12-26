@@ -40,8 +40,8 @@ public class TypeTreeTests
     [InlineData(1818360610, "7a79cea36737a702ef33cff07e2afabd")]
     public void ComputesPlayerLayoutIdentifier(int classId, string expected)
     {
-        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId).StructureHash));
-        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId, commonStrings: true).StructureHash));
+        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId).TypeHash));
+        Assert.Equal(expected, Convert.ToHexStringLower(TypeTree.Create(classId, commonStrings: true).TypeHash));
     }
 
     [Fact]

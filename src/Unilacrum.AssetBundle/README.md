@@ -77,15 +77,15 @@ VRCAvatarDescriptor と PipelineManager は [プレイヤーのフィールド�
 Unity 6000.0.67f1 の Win64 向け Beacon では、SDK 出力と型ツリーの 642 ノードが一致し、
 本体 1,668 バイトの差は GameObject と MonoScript の参照 ID に限られた。
 
-同じ環境の自作 Humanoid と状態制御のサンプルで確認した SDK 24 型について、
-[型ごとの対応表](AvatarScriptMetadata.cs)からスクリプト識別子と型ハッシュを選ぶ。
-型ハッシュは `MonoScript.m_PropertiesHash` にも書き込む。
-対象は Unity 6000.0.67f1、Win64、SDK 3.11.0-beta.3 で、アセンブリ名、名前空間、
-クラス名、型ツリーの構造ハッシュが一致する場合に限る。条件が異なる場合は従来どおり
-スクリプトの名前情報と型ツリーからそれぞれ計算する。SDK 版との一致は保証しない。
+スクリプトの型は [TypeTree.CreateScript](TypeTree.cs) で、クラス名・名前空間・出力するアセンブリ名を
+この順に UTF-8 で連結し、MD4 で `scriptID` を求める。同じ入力に Player 用の型ツリーの各ノードを続けて
+計算した値を、ClassID 114 の型ハッシュと `MonoScript.m_PropertiesHash` の両方に使う。
+アセンブリ名はキャプチャの `MonoScriptAssemblyName` を優先し、記録がない場合は
+`.dll` 付きのファイル名を使う。SDK の版や型ごとの固定値には依存しない。
 
-[MonoScript の再現調査](MonoScriptHash.md) では、クラス名・名前空間・アセンブリ名の直後に
-Player の型ツリーの各ノードを続けて MD4 を計算し、上記 24 型と自作スクリプトの型ハッシュを再現した。
+[計算方法と検証条件](MonoScriptHash.md) に対応する
+[自作データのテスト](../../tests/MonoScriptHashTests.cs) と
+[SDK 24 型のテスト](../../tests/AvatarScriptMetadataTests.cs) がある。
 [検算例](../../checks/MonoScriptHash.cs) は Writer から独立して実行できる。
 
 以前の部分的なキャプチャで `AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。

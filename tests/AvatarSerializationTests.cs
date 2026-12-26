@@ -73,7 +73,7 @@ public class AvatarSerializationTests
         Assert.Equal(49, data.Fields.Length);
         var tree = TypeTree.Create(114, rootFields: data.Fields);
         Assert.Equal(642, tree.NodeCount);
-        Assert.Equal("5298CA291231E071B2832199047EB777", Convert.ToHexString(tree.StructureHash));
+        Assert.Equal("5298CA291231E071B2832199047EB777", Convert.ToHexString(tree.TypeHash));
 
         // SDK 3.11.0-beta.3 Beacon, excluding the 32-byte MonoBehaviour header.
         using var stream = new MemoryStream();

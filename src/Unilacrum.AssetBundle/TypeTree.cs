@@ -16,14 +16,25 @@ namespace Unilacrum.AssetBundle
         internal int NodeCount => rows.Count;
         readonly Dictionary<string, int> offsets = new();
         readonly List<byte> strings = new();
-        readonly IHash structure = HashFactory.Crypto.CreateMD4();
-        public byte[] StructureHash { get; private set; } = Array.Empty<byte>();
+        readonly IHash hash = HashFactory.Crypto.CreateMD4();
+        internal byte[] ScriptId { get; private set; } = Array.Empty<byte>();
+        internal byte[] TypeHash { get; private set; } = Array.Empty<byte>();
         int depth;
         int inheritedFlags;
 
         readonly bool commonStrings;
 
-        TypeTree(bool commonStrings) => this.commonStrings = commonStrings;
+        TypeTree(bool commonStrings)
+        {
+            this.commonStrings = commonStrings;
+            hash.Initialize();
+        }
+
+        TypeTree Finish()
+        {
+            TypeHash = hash.TransformFinal().GetBytes();
+            return this;
+        }
 
         int Intern(string label)
         {
@@ -43,22 +54,29 @@ namespace Unilacrum.AssetBundle
             flags |= inheritedFlags;
             int index = rows.Count, level = depth;
             int t = Intern(type), n = Intern(name);
-            bool isArray = type is "Array" or "TypelessData";
+            // Serialized as one byte in the tree and a little-endian int in the hash.
+            byte typeFlags = type switch
+            {
+                "Array" or "TypelessData" => 1,
+                "managedReference" => 2,
+                "ManagedReferencesRegistry" => 4,
+                _ => 0
+            };
             // Unity 6.0 uses a legacy layout identifier. It does not depend on
             // the offsets in the string table or on editor-only field flags.
-            structure.TransformBytes(Encoding.UTF8.GetBytes(type));
-            structure.TransformBytes(Encoding.UTF8.GetBytes(name));
+            hash.TransformBytes(Encoding.UTF8.GetBytes(type));
+            hash.TransformBytes(Encoding.UTF8.GetBytes(name));
             Span<byte> layout = stackalloc byte[16];
             BinaryPrimitives.WriteInt32LittleEndian(layout, size);
-            BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(4), isArray ? 1 : 0);
+            BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(4), typeFlags);
             BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(8), version);
             BinaryPrimitives.WriteInt32LittleEndian(layout.Slice(12), flags & Align);
-            structure.TransformByteSpan(layout);
+            hash.TransformByteSpan(layout);
             rows.Add(w =>
             {
                 w.Write(version);
                 w.Write((byte)level);
-                w.Write(isArray);
+                w.Write(typeFlags);
                 w.Write(t);
                 w.Write(n);
                 w.Write(size);
@@ -154,11 +172,36 @@ namespace Unilacrum.AssetBundle
             Map("m_SceneHashes", () => Text("second"));
         }
 
+        void MonoBehaviour(PlayerField[]? fields)
+        {
+            Field("MonoBehaviour", "Base", -1, Variable, () =>
+            {
+                Pointer("GameObject", "m_GameObject", 0x41);
+                Field("UInt8", "m_Enabled", 1, Align | 0x101);
+                Pointer("MonoScript", "m_Script");
+                Text("m_Name", 0x80001);
+                foreach (var field in fields ?? Array.Empty<PlayerField>()) field.Describe(this);
+            });
+        }
+
+        internal static TypeTree CreateScript(AvatarProfile.Script script, string assemblyName,
+            PlayerField[]? fields, bool commonStrings = true)
+        {
+            var tree = new TypeTree(commonStrings);
+            // The script ID ends at the exact assembly name written to MonoScript.
+            // Continue the original input with the player nodes for m_PropertiesHash.
+            tree.hash.TransformBytes(Encoding.UTF8.GetBytes(script.Name));
+            tree.hash.TransformBytes(Encoding.UTF8.GetBytes(script.Namespace));
+            tree.hash.TransformBytes(Encoding.UTF8.GetBytes(assemblyName));
+            tree.ScriptId = tree.hash.Clone().TransformFinal().GetBytes();
+            tree.MonoBehaviour(fields);
+            return tree.Finish();
+        }
+
         public static TypeTree Create(int classId, ComponentLayout? layout = null, PlayerField[]? rootFields = null,
             bool commonStrings = false)
         {
             var tree = new TypeTree(commonStrings);
-            tree.structure.Initialize();
             layout ??= ComponentLayout.Native(classId);
             if (layout != null && !layout.Managed)
             {
@@ -225,22 +268,13 @@ namespace Unilacrum.AssetBundle
                         tree.Text("m_AssemblyName", 0x10);
                     }, 7);
                     break;
-                case 114:
-                    tree.Field("MonoBehaviour", "Base", -1, Variable, () =>
-                    {
-                        tree.Pointer("GameObject", "m_GameObject", 0x41);
-                        tree.Field("UInt8", "m_Enabled", 1, Align | 0x101);
-                        tree.Pointer("MonoScript", "m_Script");
-                        tree.Text("m_Name", 0x80001);
-                        foreach (var field in layout?.Fields ?? rootFields ?? Array.Empty<PlayerField>())
-                            field.Describe(tree);
-                    });
-                    break;
+                // Bare layout for structural comparisons. The writer uses CreateScript
+                // for every serialized 114 entry so the identity precedes the layout.
+                case 114: tree.MonoBehaviour(layout?.Fields ?? rootFields); break;
                 case 142: tree.Field("AssetBundle", "Base", -1, Variable, tree.Bundle, 3); break;
                 default: throw new NotSupportedException();
             }
-            tree.StructureHash = tree.structure.TransformFinal().GetBytes();
-            return tree;
+            return tree.Finish();
         }
 
         public void Write(BinaryWriter writer)

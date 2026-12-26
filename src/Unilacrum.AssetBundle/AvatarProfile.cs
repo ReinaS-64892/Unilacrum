@@ -1,9 +1,6 @@
 using System;
 using System.IO;
 using System.Numerics;
-using System.Text;
-using HashLib4CSharp.Base;
-using HashLib4CSharp.Interfaces;
 
 namespace Unilacrum.AssetBundle
 {
@@ -15,9 +12,6 @@ namespace Unilacrum.AssetBundle
             public string Assembly { get; }
             public string Namespace { get; }
             public string Name { get; }
-            internal string AssemblyName => Path.GetFileNameWithoutExtension(Assembly);
-            internal byte[] Identifier => HashFactory.Crypto.CreateMD4()
-                .ComputeBytes(Encoding.UTF8.GetBytes(AssemblyName + Namespace + Name)).GetBytes();
 
             public Script(string assembly, string ns, string name)
             {

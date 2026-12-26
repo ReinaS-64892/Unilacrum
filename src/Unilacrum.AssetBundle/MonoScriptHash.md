@@ -145,23 +145,38 @@ Win64 と Linux64 はそれぞれ Editor のアクティブなビルドターゲ
 
 ## Unilacrum への適用
 
-[既存の SDK 24 型の測定](../../checks/AvatarUpload/README.md)については、
-一時的な検算用ビルドで [TypeTree.Create](TypeTree.cs) の MD4 初期化直後に I を投入し、
-通常どおりルートから `Field` を処理した。3 つのルートスクリプト、13 コンポーネント、8 つの再生用スクリプトが対象。
-[対応表](AvatarScriptMetadata.cs)のハッシュ値は正解値としてのみ参照した。
-12 ノードの VRCTestMarker から 642 ノードの VRCAvatarDescriptor まで、全型で一致した。
-今回 SDK での再ビルドは行っていない。
+[WriteMonoScript](PrefabBundleWriter.cs) が出力する `m_AssemblyName` を
+[TypeTree.CreateScript](TypeTree.cs) に渡す。キャプチャに同じアセンブリの
+`MonoScriptAssemblyName` があればその表記を使い、競合する表記は拒否する。
+旧キャプチャに記録がない場合は `.dll` 付きのファイル名を使う。元の表記は復元できない。
 
-現行 Writer は対応表の対象外では [Script.Identifier](AvatarProfile.cs) により
-`MD4(拡張子を除いたアセンブリ名 || 名前空間 || クラス名)` と `MD4(D)` を別々に書く。
-この経路は上記の実測式と異なる。Writer に適用する場合は次の点に注意する。
+I を入力した時点で MD4 の状態を複製し、複製を確定して `scriptID` を得る。
+元の状態には型ツリー生成中の各ノードを続けて入力する。確定した `TypeHash` の同じ 16 バイトを
+ClassID 114 の型表と ClassID 115 の `m_PropertiesHash` に書く。
+Unity 標準型は従来どおり D だけをハッシュ化する。
 
-1. [AddScript](PrefabBundleWriter.cs) が実際に書く `assemblyName` を使う。
-   旧キャプチャに `MonoScriptAssemblyName` がなければ、元の拡張子の有無は確定できない。
-2. I を投入した時点で MD4 の状態を複製し、複製だけを確定して scriptID を得る。
-   元の状態には D を続けて投入する。既存の構造照合用 `StructureHash` が必要なら別に `MD4(D)` を保持する。
-3. 114 の型表と 115 のプロパティには計算した同一の 16 バイトを使う。
-   この調査では Writer の出力処理は変更していない。
+- [SDK 24 型のテスト](../../tests/AvatarScriptMetadataTests.cs) では、ルートの 3 型、コンポーネント 13 型、
+  再生用スクリプト 8 型の実測値を照合する。[自作 Humanoid の比較](../../checks/AvatarUpload/README.md) では
+  同じビルドの SDK 出力と Writer 出力の MonoScript レコード全体も照合した。
+- [自作型のテスト](../../tests/MonoScriptHashTests.cs) では上記 20 組を、共通文字列を使う場合と
+  ローカル文字列だけを使う場合の両方で検証する。`[SerializeReference]` の検証は所有者の型宣言に限る。
+  参照グラフの書き出しには対応しない。
+
+### SDK に含まれない型の出力確認
+
+Unity 6000.0.67f1 で自作の `実験.Sample.LocalSettings : MonoBehaviour` を Prefab に付けた。
+[PipelineFields](AvatarScriptLayout.cs) と同名・同順の公開フィールド 6 個に
+`[HideInInspector]` を付けた。型は順に bool、bool、string、int を基底とする列挙型、string、
+int を基底とする列挙型。アセンブリを asmdef と自作 DLL の 2 通りに切り替えて
+`BuildPipeline.BuildAssetBundles` でビルドした。
+
+Writer には同じクラスを `AvatarProfile.Pipeline` に指定した。Win64、Linux64 の両方で
+スクリプト識別子、型ハッシュ、MonoScript レコードの全バイトが Unity 出力と一致した。
+
+| m_AssemblyName | scriptID | m_PropertiesHash | MonoScript の長さ |
+|---|---|---|---:|
+| Example.HashSample | 8a383543403450ea624af6f802116179 | 9981c26eca5be4b52e606b2aa10bfbd2 | 104 バイト |
+| Example.HashSample.dll | 9708afcbcc9a113a20c05c18f4310532 | 2e6f4abd4de9a6b9265d544f8cb9c0b0 | 108 バイト |
 
 ### 適用範囲と公開資料
 
