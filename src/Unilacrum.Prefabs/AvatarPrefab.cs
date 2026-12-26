@@ -9,7 +9,7 @@ namespace Unilacrum.Prefabs;
 public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
 {
     public static AvatarPrefab Import(string assets, string prefab, IModelImportBackend? backend = null,
-        bool includePlayback = false)
+        bool includePlayback = false, Action<string, int>? compileLilToon = null)
     {
         if (!prefab.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .prefab input.");
@@ -23,7 +23,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         assets = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
         var packages = Path.Combine(assets, "..", "Packages");
         var folders = new List<string> { assets };
-        if (includePlayback && Directory.Exists(packages) &&
+        if ((includePlayback || compileLilToon != null) && Directory.Exists(packages) &&
             (File.GetAttributes(packages) & FileAttributes.ReparsePoint) == 0)
             folders.Add(Path.GetFullPath(packages));
         foreach (var meta in folders.SelectMany(dir => Directory.EnumerateFiles(dir, "*.meta", options)))
@@ -31,7 +31,8 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             var path = meta[..^5];
             var extension = Path.GetExtension(path).ToLowerInvariant();
             if (extension is not (".fbx" or ".mat" or ".png" or ".jpg" or ".jpeg" or ".tga") &&
-                !(includePlayback && extension is (".controller" or ".anim" or ".mask" or ".asset" or ".dll"))) continue;
+                !(includePlayback && extension is (".controller" or ".anim" or ".mask" or ".asset" or ".dll")) &&
+                !(compileLilToon != null && extension == ".shader")) continue;
             var guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
             if (guid != null && !files.TryAdd(guid, path)) files[guid] = "";
         }
@@ -52,7 +53,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                 string path = Resolve(guid);
                 if (Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".tga"))
                     throw new NotSupportedException("Expected an external image.");
-                AddImage(scene, guid, path);
+                AddImage(scene, guid, path, compileLilToon != null);
             }
             return guid;
         }
@@ -68,6 +69,9 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             return model;
         }
 
+        var lilToon = compileLilToon == null ? null : new LilToon(scene,
+            Path.GetFullPath(Path.Combine(packages, "jp.lilxyzw.liltoon", "Shader")), Resolve, Texture, compileLilToon);
+
         string Material(ComponentValue reference)
         {
             string guid = reference["guid"].Scalar;
@@ -78,7 +82,13 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                 throw new NotSupportedException("Expected an external material.");
             using var stream = File.OpenRead(path);
             var doc = UnityYamlFile.Read(stream).Documents.Single(d => d.FileId == Integer(reference["fileID"]));
-            var saved = ComponentValue.FromDocument(YamlProtobuf.ToDocument(doc))["Material"]["m_SavedProperties"];
+            var material = ComponentValue.FromDocument(YamlProtobuf.ToDocument(doc))["Material"];
+            if (lilToon != null)
+            {
+                lilToon.Material(id, material);
+                return id;
+            }
+            var saved = material["m_SavedProperties"];
             ComponentValue? Property(string list, string key) =>
                 saved[list].Items.SelectMany(entry => entry.Values(key)).SingleOrDefault();
             var color = Property("m_Colors", "_Color") ?? Property("m_Colors", "_BaseColor");
@@ -185,6 +195,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         if (scene.Meshes.Count == 0) throw new InvalidDataException("Expected skinned meshes.");
         if (includePlayback)
             scripts = new AvatarPlayback(assets, files, Resolve, Texture, Material).Import(source, scene);
+        lilToon?.Build();
         scene.Validate();
         return new(scene, scripts);
     }
@@ -217,7 +228,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
     static float Float(ComponentValue value, string key) => float.Parse(value[key].Scalar, CultureInfo.InvariantCulture);
     static Vector3 Vector(ComponentValue v) => new(Float(v, "x"), Float(v, "y"), Float(v, "z"));
 
-    static void AddImage(SceneDocument scene, string id, string path)
+    static void AddImage(SceneDocument scene, string id, string path, bool importer)
     {
         using var file = File.OpenRead(path);
         var image = ImageResult.FromStream(file, ColorComponents.RedGreenBlueAlpha);
@@ -245,6 +256,59 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                 }
             }
         }
-        scene.AddTexture(id, Path.GetFileNameWithoutExtension(path), width, height, pixels);
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (!importer)
+        {
+            scene.AddTexture(id, name, width, height, pixels);
+            return;
+        }
+        var settings = new Dictionary<string, string>();
+        foreach (string line in File.ReadLines(path + ".meta"))
+        {
+            int split = line.IndexOf(':');
+            if (split > 0) settings.TryAdd(line[..split].Trim(), line[(split + 1)..].Trim());
+        }
+        int Setting(string key, int fallback, int max) =>
+            int.TryParse(settings.GetValueOrDefault(key), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out int n) && n >= 0 && n <= max ? n : fallback;
+        bool linear = Setting("sRGBTexture", 1, 1) == 0 || Setting("textureType", 0, 100) == 1;
+        float bias = float.TryParse(settings.GetValueOrDefault("mipBias"), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out float b) && Math.Abs(b) <= 16 ? b : 0;
+        int levels = 1;
+        if (Setting("enableMipMap", 0, 1) == 1)
+        {
+            int size = pixels.Length;
+            for (int w = width, h = height; w > 1 || h > 1; levels++)
+            {
+                w = Math.Max(1, w / 2);
+                h = Math.Max(1, h / 2);
+                size += w * h * 4;
+            }
+            Array.Resize(ref pixels, size);
+            int start = 0, next = width * height * 4;
+            int sw = width, sh = height;
+            for (int level = 1; level < levels; level++)
+            {
+                int w = Math.Max(1, sw / 2), h = Math.Max(1, sh / 2);
+                int offset = next;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        for (int c = 0; c < 4; c++)
+                        {
+                            int sum = 0, count = 0;
+                            for (int j = y * sh / h; j < (y + 1) * sh / h; j++)
+                                for (int i = x * sw / w; i < (x + 1) * sw / w; i++)
+                                {
+                                    sum += pixels[start + (j * sw + i) * 4 + c];
+                                    count++;
+                                }
+                            pixels[next++] = (byte)((sum + count / 2) / count);
+                        }
+                (start, sw, sh) = (offset, w, h);
+            }
+        }
+        scene.AddTexture(id, name, width, height, pixels, levels, linear,
+            (TextureWrap)Setting("wrapU", 0, 3), (TextureWrap)Setting("wrapV", 0, 3),
+            (TextureFilter)Setting("filterMode", 1, 2), Setting("aniso", 1, 16), bias);
     }
 }

@@ -7,11 +7,12 @@ string shaderPackage = args is ["--geometry" or "--humanoid", _, _, _, _] ? args
 bool humanoid = shaderPackage != null && args[0] == "--humanoid";
 if (shaderPackage != null) args = args[2..];
 bool captured = args is ["--captured", _, _, _];
-if (captured) args = args[1..];
+bool standalone = args is ["--compiled", _, _, _];
+if (captured || standalone) args = args[1..];
 if (args is not [var input, var metadata, var destination] ||
     input != "--pack-diffuse" && !input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
 {
-    Console.Error.WriteLine("Expected [--captured | --geometry AvatarShader.ulac | --humanoid AvatarShader.ulac] scene.ulac profile.json output.vrca");
+    Console.Error.WriteLine("Expected [--captured | --compiled | --geometry AvatarShader.ulac | --humanoid AvatarShader.ulac] scene.ulac profile.json output.vrca");
     Console.Error.WriteLine("      or --pack-diffuse DIRECTORY OUTPUT.ulac");
     return 2;
 }
@@ -19,7 +20,7 @@ if (args is not [var input, var metadata, var destination] ||
 try
 {
     if (input == "--pack-diffuse") PackDiffuse(metadata, destination);
-    else WriteAvatar(input, metadata, destination, captured, shaderPackage, humanoid);
+    else WriteAvatar(input, metadata, destination, captured, shaderPackage, humanoid, standalone);
     return 0;
 }
 catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or InvalidOperationException
@@ -53,13 +54,22 @@ static void PackDiffuse(string directory, string destination)
     ScenePackage.Write(output, scene);
 }
 
-static void WriteAvatar(string input, string metadata, string destination, bool captured, string shaderPackage, bool humanoid)
+static void WriteAvatar(string input, string metadata, string destination, bool captured, string shaderPackage, bool humanoid, bool standalone)
 {
     using var file = File.OpenRead(input);
     var scene = ScenePackage.Read(file, ScenePackage.AvatarSceneLimit);
     var root = scene.Roots.Single();
     bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
-    if (shaderPackage != null)
+    if (standalone)
+    {
+        if (!compiled || root.HumanoidAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
+            !root.Snapshots.ContainsKey("AvatarDescriptor") || root.Snapshots.ContainsKey("PipelineManager"))
+            throw new InvalidDataException("Expected standalone Humanoid output with compiled shaders.");
+        var shaders = root.Snapshots.Values.Where(s => s.Key.StartsWith("AvatarShader.", StringComparison.Ordinal)).ToArray();
+        Console.WriteLine($"Shaders={shaders.Length} Passes={shaders.Sum(s => s["passes"].Children.Count)} " +
+            $"TextureBindings={scene.Materials.Values.Sum(m => m.Textures.Count)}");
+    }
+    else if (shaderPackage != null)
     {
         if (compiled || root.Snapshots.ContainsKey("Animator.avatar") != humanoid ||
             (humanoid && root.HumanoidAvatar == null) ||
@@ -89,7 +99,7 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
             ? new(assembly, ns, type) : throw new InvalidDataException(name);
     Vector3 ViewPosition()
     {
-        if (shaderPackage != null || captured)
+        if (shaderPackage != null || captured || standalone)
         {
             var view = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
             if (captured)
@@ -116,6 +126,7 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
         BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);
+    if (standalone) File.Copy(input + ".licenses.txt", destination + ".licenses.txt");
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);
     var components = scene.Nodes.SelectMany(n => n.Snapshots.Values)

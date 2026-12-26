@@ -79,7 +79,8 @@ namespace Unilacrum.AssetBundle
                 if (stage.TypeName != "D3D11" || program.IsEmpty)
                     throw new InvalidDataException("Invalid D3D11 program.");
                 var attributes = Attributes(stage["attributes"]);
-                var bindings = new D3D11Bindings(stage["buffers"], stage["textures"]);
+                var inline = stage.Children.SingleOrDefault(f => f.Name == "inlineSamplers");
+                var bindings = new D3D11Bindings(stage["buffers"], stage["textures"], inline);
                 keywordMask = stage.Children.SingleOrDefault(f => f.Name == "m_SerializedKeywordStateMask")?.Children
                     .Select(f => checked((ushort)f.GetValue<ulong>())).ToArray() ?? Array.Empty<ushort>();
                 if (keywordMask.Any(i => i >= keywords.Length) || keywordMask.Distinct().Count() != keywordMask.Length)
@@ -101,8 +102,9 @@ namespace Unilacrum.AssetBundle
                         var inputs = Override("attributes") is { } overrideInputs ? Attributes(overrideInputs) : attributes;
                         var buffers = Override("buffers");
                         var textures = Override("textures");
-                        var resources = buffers == null && textures == null ? bindings :
-                            new D3D11Bindings(buffers ?? stage["buffers"], textures ?? stage["textures"]);
+                        var samplers = Override("inlineSamplers");
+                        var resources = buffers == null && textures == null && samplers == null ? bindings :
+                            new D3D11Bindings(buffers ?? stage["buffers"], textures ?? stage["textures"], samplers ?? inline);
                         variants.Add((code, indices, inputs, resources));
                     }
                 }

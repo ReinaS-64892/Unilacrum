@@ -1,0 +1,155 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.RegularExpressions;
+using F = Unilacrum.SnapshotField;
+using V = Unilacrum.ComponentValue;
+
+namespace Unilacrum.Prefabs;
+
+// Project BRP ShaderLab properties and .mat values into the same snapshot
+// contract as the public Editor adapter. Compilation is batched across materials.
+internal sealed partial class LilToon(SceneDocument scene, string package, Func<string, string> resolve,
+    Func<V, string> texture, Action<string, int> compile)
+{
+    sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes);
+    readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
+    static F Text(string key, string value) => F.Scalar(key, "string", value);
+    static F Int(string key, int n) => F.Scalar(key, "int", n);
+    static F UInt(string key, uint n) => F.Scalar(key, "unsigned int", n);
+    static F Float(string key, float n) => F.Scalar(key, "float", n);
+    static F Flag(string key, bool value) => F.Scalar(key, "bool", value);
+    static F List(string key, string type, IEnumerable<F> fields) => F.Group(key, "vector", fields, type);
+    static F Row(string type, params F[] fields) => F.Group("data", type, fields);
+    static F Pair(string key, F value) => Row("pair", Text("first", key), value);
+    static float Real(string s) => float.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
+    static string Value(V v, string key, string fallback = "") => v.Values(key).SingleOrDefault()?.Scalar ?? fallback;
+    static int Number(V v, string key, int fallback = 0) =>
+        v.Values(key).SingleOrDefault() is { } n ? int.Parse(n.Scalar, CultureInfo.InvariantCulture) : fallback;
+
+    static readonly Regex Property = new("""
+        ^\s*(?<attrs>(?:\[[^\]]*\]\s*)*)(?<name>\w+)\s*\(\s*"(?<desc>[^"]*)"\s*,\s*(?<type>\w+)\s*(?:\(\s*(?<min>[^,]+),\s*(?<max>[^)]+)\))?\s*\)\s*=\s*(?<default>.*)$
+        """, RegexOptions.CultureInvariant);
+    static IEnumerable<F> Properties(string source)
+    {
+        var block = Regex.Match(source, @"\bProperties\s*\{(.*?)\}\s*(?:HLSLINCLUDE|SubShader)\b", RegexOptions.Singleline);
+        if (!block.Success) throw new InvalidDataException("Missing ShaderLab Properties.");
+        var seen = new HashSet<string>();
+        string pending = "";
+        foreach (string line in block.Groups[1].Value.Split('\n'))
+        {
+            string s = pending + line.Trim();
+            if (s.Length == 0) continue;
+            if (s.StartsWith('[') && s.EndsWith(']')) { pending = s; continue; }
+            pending = "";
+            var match = Property.Match(s);
+            if (!match.Success) throw new NotSupportedException("Unsupported lilToon ShaderLab property declaration.");
+            string Part(string group) => match.Groups[group].Value;
+            string name = Part("name");
+            if (name == "_DummyProperty") continue;
+            if (!seen.Add(name)) throw new InvalidDataException("Duplicate ShaderLab property.");
+            var attributes = new List<F>();
+            uint flags = 0;
+            foreach (Match attribute in Regex.Matches(Part("attrs"), @"\[([^\]]+)\]"))
+            {
+                var label = attribute.Groups[1].Value;
+                uint bit = label.ToLowerInvariant() switch {
+                    "hideininspector" => 1, "perrendererdata" => 2, "noscaleoffset" => 4, "normal" => 8,
+                    "hdr" => 16, "gamma" => 32, "nonmodifiabletexturedata" => 64, "maintexture" => 128, "maincolor" => 256, _ => 0
+                };
+                if (bit == 0) attributes.Add(Text("data", label));
+                flags |= bit;
+            }
+            string kind = Part("type"), raw = Part("default").Trim(), tex = "";
+            int type = kind switch {
+                "Color" => 0, "Vector" => 1, "Float" or "float" or "Int" => 2, "Range" => 3,
+                "2D" or "Cube" or "3D" or "2DArray" or "CubeArray" => 4, "Integer" => 5,
+                _ => throw new NotSupportedException("Unsupported lilToon property type.")
+            };
+            float[] values = new float[4];
+            int dimension = 1;
+            if (type == 4)
+            {
+                tex = raw.Split('"')[1];
+                dimension = kind switch { "2D" => 2, "3D" => 3, "Cube" => 4, "2DArray" => 5, _ => 6 };
+            }
+            else if (type <= 1)
+            {
+                var parts = raw.Trim('(', ')').Split(',');
+                if (parts.Length != 4) throw new InvalidDataException("Expected four shader property components.");
+                values = parts.Select(Real).ToArray();
+            }
+            else
+            {
+                values[0] = Real(raw);
+                if (type == 3) { values[1] = Real(Part("min")); values[2] = Real(Part("max")); }
+            }
+            yield return Row("SerializedProperty", Text("m_Name", name), Text("m_Description", Part("desc")),
+                List("m_Attributes", "string", attributes), Int("m_Type", type), UInt("m_Flags", flags),
+                Float("m_DefValue[0]", values[0]), Float("m_DefValue[1]", values[1]),
+                Float("m_DefValue[2]", values[2]), Float("m_DefValue[3]", values[3]),
+                F.Group("m_DefTexture", "SerializedTextureProperty", [Text("m_DefaultName", tex), Int("m_TexDim", dimension)]));
+        }
+    }
+
+    static string Source(string file)
+    {
+        if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked shader source.");
+        return Regex.Replace(File.ReadAllText(file), @"/\*.*?\*/|//[^\n]*", "", RegexOptions.Singleline);
+    }
+
+    internal void Material(string id, V mat)
+    {
+        string guid = mat["m_Shader"]["guid"].Scalar;
+        if (!shaders.TryGetValue(guid, out var shader))
+        {
+            string path = resolve(guid);
+            if (Path.GetDirectoryName(path) != package || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
+                throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
+            string source = Source(path);
+            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), Passes(source).ToArray());
+            shaders.Add(guid, shader);
+        }
+        var saved = mat["m_SavedProperties"];
+        var declared = shader.Properties.Select(p => p["m_Name"].GetValue<string>()).ToHashSet();
+        IEnumerable<(string Key, V Value)> Entries(string key) =>
+            (saved.Values(key).SingleOrDefault()?.Items ?? []).SelectMany(i => i.Entries)
+                .Where(p => declared.Contains(p.Key.Scalar)).Select(p => (p.Key.Scalar, p.Value));
+        var bindings = new List<SceneTextureBinding>();
+        var slots = new List<F>();
+        foreach (var (property, v) in Entries("m_TexEnvs"))
+        {
+            var pointer = v["m_Texture"];
+            var scale = v["m_Scale"];
+            var offset = v["m_Offset"];
+            var uv = new Vector4(Real(scale["x"].Scalar), Real(scale["y"].Scalar), Real(offset["x"].Scalar), Real(offset["y"].Scalar));
+            if (pointer["fileID"].Scalar != "0")
+            {
+                string image = texture(pointer);
+                bindings.Add(new(image, property, scene.Textures[image].Name, "",
+                    new Matrix3x2(uv.X, 0, 0, uv.Y, uv.Z, uv.W), uv));
+            }
+            slots.Add(Row("TextureSlot", Text("property", property),
+                F.Group("m_Scale", "Vector2", [Float("x", uv.X), Float("y", uv.Y)]),
+                F.Group("m_Offset", "Vector2", [Float("x", uv.Z), Float("y", uv.W)])));
+        }
+        var colors = Entries("m_Colors").ToDictionary(p => p.Key, p => p.Value);
+        var color = colors.GetValueOrDefault("_Color");
+        float Channel(string c) => color == null ? 1 : Real(color[c].Scalar);
+        scene.AddHdrMaterial(id, new(Channel("r"), Channel("g"), Channel("b")), bindings, Channel("a"));
+        var tags = mat.Values("stringTagMap").SingleOrDefault()?.Entries.Select(p =>
+            Pair(p.Key.Scalar, Text("second", p.Value.Scalar))) ?? [];
+        var disabled = mat.Values("disabledShaderPasses").SingleOrDefault()?.Items.Select(p => Text("data", p.Scalar)) ?? [];
+        var data = new ObjectSnapshot("AvatarMaterial." + id, "Material", [
+            F.Reference("shader", "Shader", shader.Key), Text("name", Value(mat, "m_Name")),
+            Int("queue", Number(mat, "m_CustomRenderQueue", -1)), Int("m_LightmapFlags", Number(mat, "m_LightmapFlags", 4)),
+            Flag("m_EnableInstancingVariants", Number(mat, "m_EnableInstancingVariants") != 0),
+            Flag("m_DoubleSidedGI", Number(mat, "m_DoubleSidedGI") != 0),
+            List("stringTagMap", "pair", tags), List("disabledShaderPasses", "string", disabled),
+            List("textureSlots", "TextureSlot", slots),
+            List("m_Floats", "pair", Entries("m_Floats").Select(p => Pair(p.Key, Float("second", Real(p.Value.Scalar))))),
+            List("m_Ints", "pair", Entries("m_Ints").Select(p => Pair(p.Key, Int("second", int.Parse(p.Value.Scalar, CultureInfo.InvariantCulture))))),
+            List("m_Colors", "pair", colors.Select(p => Pair(p.Key, F.Group("second", "ColorRGBA",
+                "rgba".Select(c => Float(c.ToString(), Real(p.Value[c.ToString()].Scalar)))))))]);
+        scene.Roots.Single().AddSnapshot(data);
+    }
+}

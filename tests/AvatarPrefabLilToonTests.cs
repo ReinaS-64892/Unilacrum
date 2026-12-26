@@ -1,0 +1,105 @@
+using Unilacrum;
+using Unilacrum.Prefabs;
+using Xunit;
+
+public sealed partial class AvatarPrefabTests
+{
+    [Fact]
+    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings()
+    {
+        string path = Fixture(2);
+        string project = Path.Combine(assets, "project");
+        string source = Path.Combine(project, "Assets");
+        string package = Path.Combine(project, "Packages", "jp.lilxyzw.liltoon");
+        string shaders = Path.Combine(package, "Shader");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(Path.Combine(shaders, "Includes"));
+        foreach (string file in Directory.GetFiles(assets))
+            File.Move(file, Path.Combine(source, Path.GetFileName(file)));
+        File.WriteAllText(Path.Combine(package, "LICENSE"), "Test fixture");
+        File.WriteAllText(Path.Combine(shaders, "test.shader.meta"), "guid: 22222222222222222222222222222222");
+        File.WriteAllText(Path.Combine(shaders, "test.shader"), """
+            Shader "Test" {
+            Properties {
+                _Color ("Color", Color) = (1,1,1,1)
+                _Mask ("Mask", 2D) = "white" {}
+                _Strength ("Strength", Range(0,1)) = 0
+            }
+            SubShader {
+                UsePass "Hidden/ltspass_opaque/FORWARD"
+                UsePass "Hidden/ltspass_opaque/META"
+            }}
+            """);
+        File.WriteAllText(Path.Combine(shaders, "ltspass_opaque.shader"), """
+            Shader "Hidden/ltspass_opaque" {
+            SubShader { Pass {
+                Name "FORWARD"
+                Tags { "LightMode" = "ForwardBase" }
+                Cull [_Cull]
+                HLSLPROGRAM
+                #pragma vertex vert
+                #pragma fragment frag
+                #include "lil_test.hlsl"
+                ENDHLSL
+            }}}
+            """);
+        File.WriteAllBytes(Path.Combine(source, "mask.tga"), [
+            0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 24, 32,
+            0, 0, 255, 255, 0, 0]);
+        File.WriteAllText(Path.Combine(source, "mask.tga.meta"), """
+            guid: 33333333333333333333333333333333
+            TextureImporter:
+              mipmaps:
+                sRGBTexture: 0
+                enableMipMap: 1
+              textureSettings:
+                wrapU: 1
+                filterMode: 2
+            """);
+        File.WriteAllText(Path.Combine(source, "a.mat"), """
+            --- !u!21 &2100000
+            Material:
+              m_Shader: {fileID: 4800000, guid: 22222222222222222222222222222222, type: 3}
+              m_CustomRenderQueue: 2001
+              m_SavedProperties:
+                m_Colors:
+                - _Color: {r: 1, g: 0.5, b: 0, a: 1}
+                m_Floats:
+                - _Strength: 0.25
+                - _Obsolete: 0.5
+                m_TexEnvs:
+                - _Mask:
+                    m_Texture: {fileID: 2800000, guid: 33333333333333333333333333333333, type: 3}
+                    m_Scale: {x: 2, y: 1}
+                    m_Offset: {x: 0.5, y: 0}
+            """);
+
+        // Stub the external compiler at the reflection report boundary.
+        static void Compile(string dir, int count)
+        {
+            Assert.Equal(3, count);
+            for (int i = 0; i < count; i++)
+            {
+                Assert.Contains("lil_test.hlsl", File.ReadAllText(Path.Combine(dir, i + ".hlsl")));
+                foreach (string suffix in new[] { ".vert", ".frag" })
+                {
+                    string file = Path.Combine(dir, i + suffix);
+                    File.WriteAllText(file, "sampler lil_sampler_linear_clamp 0");
+                    File.WriteAllBytes(file + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        }
+        var scene = AvatarPrefab.Import(source, Path.Combine(source, Path.GetFileName(path)), this,
+            compileLilToon: Compile).Scene;
+        var snapshots = scene.Roots.Single().Snapshots;
+        var material = snapshots["AvatarMaterial." + scene.Materials.Single().Key];
+        Assert.Single(material["m_Floats"].Children);
+        Assert.Single(snapshots["AvatarShader.0"]["passes"].Children);
+        var image = scene.Textures.Single().Value;
+        Assert.True(image.Linear);
+        Assert.Equal(TextureWrap.Clamp, image.WrapU);
+        Assert.Equal(TextureFilter.Trilinear, image.Filter);
+        Assert.Equal(2, image.MipCount);
+        Assert.Equal(new byte[] { 128, 0, 128, 255 }, image.Rgba32.ToArray()[8..]);
+    }
+}

@@ -16,11 +16,12 @@ var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
     ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma"];
 var modelImport = args is ["model-to-scene", _, _] or ["model-to-scene", _, _, "--backend", _];
 var avatarImport = args is ["avatar-geometry", _, _, _, ..] &&
-    args.Skip(4).All(a => a is "--humanoid" or "--playback") && args.Skip(4).Distinct().Count() == args.Length - 4;
+    args.Skip(4).All(a => a is "--humanoid" or "--playback" or "--liltoon") &&
+    args.Skip(4).Distinct().Count() == args.Length - 4;
 if (!sceneImport && !bundleExport && !modelImport && !avatarImport && args is not (["flatten-prefab", _, _, _] or ["fbx-ids", _] or ["fbx-to-scene", _, _] or ["scene-to-yaml", _, _] or ["scene-to-yaml", _, _, "--omit-settings"] or
     ["yaml-to-pb", _, _] or ["yaml-to-pb", _, _, "--structured"] or ["pb-to-yaml", _, _]))
 {
-    Console.Error.WriteLine("Usage: unilacrum-cli avatar-geometry ASSETS INPUT.prefab OUTPUT.ulac [--humanoid] [--playback]");
+    Console.Error.WriteLine("Usage: unilacrum-cli avatar-geometry ASSETS INPUT.prefab OUTPUT.ulac [--humanoid] [--playback] [--liltoon]");
     Console.Error.WriteLine("       unilacrum-cli flatten-prefab PROJECT Assets/INPUT.prefab OUTPUT.prefab");
     Console.Error.WriteLine("       unilacrum-cli fbx-ids INPUT.fbx");
     Console.Error.WriteLine("       unilacrum-cli model-to-scene INPUT OUTPUT.ulac [--backend assimp|ufbx] [--large-scene]");
@@ -37,11 +38,33 @@ try
 {
     if (avatarImport)
     {
-        var avatar = AvatarPrefab.Import(args[1], args[2], includePlayback: args.Skip(4).Contains("--playback"));
+        string? notices = null;
+        void Compile(string directory, int count)
+        {
+            var script = Path.GetFullPath("checks/LocalAvatar/LilToon/compile.sh");
+            if (!File.Exists(script)) throw new FileNotFoundException("Run --liltoon from the Unilacrum checkout.");
+            var info = new System.Diagnostics.ProcessStartInfo("bash") { UseShellExecute = false };
+            info.ArgumentList.Add(script);
+            info.ArgumentList.Add(directory);
+            info.ArgumentList.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Console.WriteLine($"Compiling {count} lilToon D3D11 variant pairs");
+            using var process = System.Diagnostics.Process.Start(info) ?? throw new IOException("Cannot start compiler.");
+            process.WaitForExit();
+            if (process.ExitCode != 0) throw new InvalidDataException("lilToon compilation failed.");
+            notices = File.ReadAllText(Path.Combine(directory, "licenses.txt"));
+        }
+        var avatar = AvatarPrefab.Import(args[1], args[2], includePlayback: args.Skip(4).Contains("--playback"),
+            compileLilToon: args.Skip(4).Contains("--liltoon") ? Compile : null);
         if (args.Skip(4).Contains("--humanoid"))
             avatar.Scene.Roots.Single().AddSnapshot(HumanoidRigBuilder.Build(avatar.Scene));
         using var package = new MemoryStream();
         ScenePackage.Write(package, avatar.Scene, ScenePackage.AvatarSceneLimit);
+        if (notices != null)
+        {
+            if (File.Exists(args[3])) throw new IOException("Output already exists.");
+            using var license = new StreamWriter(File.Open(args[3] + ".licenses.txt", FileMode.CreateNew, FileAccess.Write));
+            license.Write(notices);
+        }
         using var stream = File.Open(args[3], FileMode.CreateNew, FileAccess.Write);
         package.WriteTo(stream);
         Console.WriteLine($"Meshes={avatar.Scene.Meshes.Count} Materials={avatar.Scene.Materials.Count} " +

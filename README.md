@@ -1676,9 +1676,40 @@ bash checks/LocalAvatar/install.sh "$stage/AvatarPlayback.vrca" /path/to/VRChat/
 形状、Humanoid リグ、視点、口形だけを試す場合はこのオプションを省略する。
 出力ファイルと配置先に同名の既存ファイルがある場合は上書きしない。
 中間ファイルは一時ディレクトリで生成し、終了時に削除する。
-自作の `AvatarDiffuse.shader` の HLSL を隔離した Wine 環境の `D3DCompile` でコンパイルし、
+既定では自作の `AvatarDiffuse.shader` の HLSL を隔離した Wine 環境の `D3DCompile` でコンパイルし、
 定数バッファーのサイズと配置、テクスチャとサンプラーの割り当てを検査する。
 色とメイン画像を使う簡易表示で、元のシェーダー固有の効果は含まない。
+
+#### lilToon を含む Win64 Local Test
+
+`--liltoon` でプロジェクト内の `Packages/jp.lilxyzw.liltoon/Shader` を使う。
+Linux で Wine、x86_64-w64-mingw32-gcc、curl、tar、sha256sum と
+単体の x64 D3DCompiler 47 が必要。リポジトリのルートで実行する。
+
+```bash
+export ULAC_D3DCOMPILER=/absolute/path/to/d3dcompiler_47.dll
+stage=$(mktemp -d)
+bash checks/LocalAvatar/write-prefab.sh \
+  /path/to/Project/Assets /path/to/Project/Assets/Avatar.prefab \
+  "$stage/AvatarLilToon.vrca" --playback --liltoon
+bash checks/LocalAvatar/install.sh "$stage/AvatarLilToon.vrca" /path/to/VRChat/Avatars
+```
+
+DLL は winetricks のキャッシュも利用できる。`ULAC_D3DCOMPILER` が未指定で
+キャッシュがない場合、`ULAC_FETCH_D3DCOMPILER=1` で Mozilla fxc2 から取得し SHA-256 を照合する。
+[Unity Built-in Shaders 6000.0](https://github.com/chsxf/unity-built-in-shaders/tree/6000.0)
+の固定リビジョンを取得し、SHA-256 を照合して CGIncludes を使う。
+展開済みの `Shaders/CGIncludes` と `license.txt` を含むディレクトリを
+`ULAC_BUILTIN_SHADERS` に絶対パスで指定することもできる。
+中間の .ulac と出力の .vrca にはそれぞれ隣に `.licenses.txt` が必要。
+install.sh は表記を一緒に配置する。コンパイラ DLL は収録しない。
+
+lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数値、画像と UV、
+描画順、ShaderLab の Properties と UsePass を取り込む。画像は最長辺 1024 の RGBA8 で、
+メタデータに応じてミップマップを生成する。対象は通常、カットアウト、透過系の対応パスと
+FakeShadow。輪郭、ForwardBase、ForwardAdd、ShadowCaster とステレオ用の
+D3D11 バリアントを生成する。追加ライトは平行光源のみ。全キーワードの組み合わせ、
+ファー、テッセレーション、独自シェーダーには対応しない。
 
 #### 形状とリグの入力を .ulac に保存する
 
