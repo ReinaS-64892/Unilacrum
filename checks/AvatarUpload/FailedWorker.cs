@@ -9,7 +9,11 @@ namespace Unilacrum.Verification
     {
         public static void Run()
         {
-            if (Environment.GetEnvironmentVariable("ULAC_WORKER_TEST") == "missing") return;
+            if (Environment.GetEnvironmentVariable("ULAC_WORKER_TEST") == "missing")
+            {
+                UnityEditor.EditorApplication.Exit(0);
+                return;
+            }
             File.WriteAllText("../verified", Environment.GetEnvironmentVariable("ULAC_VERIFY_TICKET"));
             throw new InvalidOperationException("Simulated verification failure");
         }

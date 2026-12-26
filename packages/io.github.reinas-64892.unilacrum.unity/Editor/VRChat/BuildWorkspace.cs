@@ -24,7 +24,9 @@ namespace Unilacrum.VRChat
         readonly string directory = Path.GetFullPath("Temp/Unilacrum-" + Guid.NewGuid().ToString("N"));
         string Project => Path.Combine(directory, "Verifier");
         public string Scene => Path.Combine(directory, "capture.ulac");
-        string Bundle => Path.Combine(directory, "upload.vrca");
+        internal string Bundle => Path.Combine(directory, "upload.vrca");
+        internal string WriterBundle => Path.Combine(directory, "writer.vrca");
+        string verification = "writer";
 
         static ProcessStartInfo Command(string file, string arguments, string cwd) =>
             new ProcessStartInfo(file, arguments) {
@@ -101,6 +103,15 @@ namespace Unilacrum.VRChat
             await Run(start, "Unilacrum Writer", cancel);
             if (!File.Exists(Bundle) || new FileInfo(Bundle).Length == 0)
                 throw new InvalidDataException("The Writer produced no avatar.");
+        }
+
+        public async Task Rebuild(AvatarRebuild rebuild, string id, bool anonymous, CancellationToken cancel)
+        {
+            // Keep the SDK upload path identical in both experiments. If Unity
+            // fails there is no fallback to the Writer or SDK build.
+            File.Move(Bundle, WriterBundle);
+            await rebuild.Build(this, id, anonymous, cancel);
+            verification = rebuild.KeepLoaded ? "loaded" : "project";
         }
 
         void CreateVerifier()
@@ -181,10 +192,11 @@ namespace Unilacrum.VRChat
             if (File.Exists(proof)) throw new IOException("Unexpected verification result.");
             string log = Path.Combine(directory, "verification.log");
             var start = Command(EditorApplication.applicationPath,
-                "-batchmode -nographics -quit -job-worker-count 2 -buildTarget Win64 -projectPath Verifier " +
+                "-batchmode -nographics -job-worker-count 2 -buildTarget Win64 -projectPath Verifier " +
                 "-executeMethod Unilacrum.Verification.VerifyUpload.Run -logFile \"" + log + "\"", directory);
             start.EnvironmentVariables["ULAC_AVATAR_ID"] = containerId;
             start.EnvironmentVariables["ULAC_ANONYMOUS_CHECK"] = anonymous ? "1" : "0";
+            start.EnvironmentVariables["ULAC_VERIFY_OUTPUT"] = verification;
             start.EnvironmentVariables["ULAC_VERIFY_TICKET"] = ticket;
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)

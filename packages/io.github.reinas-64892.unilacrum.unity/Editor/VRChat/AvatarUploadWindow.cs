@@ -14,6 +14,12 @@ namespace Unilacrum.VRChat
     {
         const string Title = "Unilacrum Avatar";
         const string Menu = "Tools/Unilacrum/Build and Upload Selected Avatar...";
+        static readonly string[] Outputs = {
+            "Unilacrum の出力をそのまま使用",
+            "Unity で再ビルド（原本を参照）",
+            "Unity で再ビルド（ロードしたメッシュ・材質を保持）"
+        };
+        internal AvatarOutput Output { get; set; }
         [SerializeField] GameObject target;
         [SerializeField] string avatarName;
         [SerializeField] string description;
@@ -38,6 +44,7 @@ namespace Unilacrum.VRChat
             window.target = selected;
             window.avatarName = selected.name;
             window.description = "";
+            window.Output = AvatarOutput.Writer;
             window.status = "";
             window.scroll = Vector2.zero;
         }
@@ -69,7 +76,15 @@ namespace Unilacrum.VRChat
                 }
                 else
                     EditorGUILayout.HelpBox("既存アバターは公開範囲を維持して Windows 版だけを更新します。予約済みの新規 ID ではサムネイルを選択します。", MessageType.Info);
-                GUILayout.Label("SDK でビルド → Unilacrum で再生成 → 別の Unity Editor で読み込み検査");
+                EditorGUILayout.LabelField("検査・送信する出力");
+                Output = (AvatarOutput)EditorGUILayout.Popup((int)Output, Outputs);
+                if (Output == AvatarOutput.Writer)
+                    GUILayout.Label("SDK でビルド → Unilacrum で再生成 → 別の Unity Editor で読み込み検査");
+                else
+                    EditorGUILayout.HelpBox("切り分け用です。今回生成した Bundle を読み込み、一時 Prefab から Unity で再ビルドして別の Editor で検査します。\n" +
+                        (Output == AvatarOutput.UnityLoaded
+                            ? "メッシュ・材質・テクスチャ・リグはロードした値を使います。シェーダーのソース、コントローラー、音声などはプロジェクトから参照します。"
+                            : "メッシュ・材質・リグなどの参照先には同じビルドの原本を使います。"), MessageType.Info);
                 GUILayout.Space(6);
                 if (GUILayout.Button("ビルドと検査のみ", GUILayout.Height(28))) _ = StartBuild(false);
                 using (new EditorGUI.DisabledScope(create && string.IsNullOrWhiteSpace(avatarName)))
@@ -119,12 +134,12 @@ namespace Unilacrum.VRChat
             }
         }
 
-        static bool Confirm(VRCAvatar avatar, long length)
+        static bool Confirm(VRCAvatar avatar, long length, AvatarOutput output)
         {
             string action = avatar.PendingUpload ? "新規作成" : "Windows 版を更新";
             return EditorUtility.DisplayDialog(Title,
                 $"Unity での読み込み検査に成功しました。\n\n{avatar.Name}\n{avatar.ID}\n" +
-                $"公開範囲　{avatar.ReleaseStatus}\nUnilacrum 出力　{length / 1048576d:F2} MiB\n\n" +
+                $"公開範囲　{avatar.ReleaseStatus}\n{Outputs[(int)output]}\nサイズ　{length / 1048576d:F2} MiB\n\n" +
                 $"このアバターを VRChat にアップロードしますか？", action, "キャンセル");
         }
 
@@ -138,6 +153,7 @@ namespace Unilacrum.VRChat
             }
             operation = new CancellationTokenSource();
             var cancel = operation.Token;
+            var output = Output;
             try
             {
                 AvatarBuilder.CheckScene(target);
@@ -177,11 +193,13 @@ namespace Unilacrum.VRChat
                     {
                         if (operation?.Token == cancel) Report($"VRChat にアップロード中　{f:P0}");
                     });
-                    await publication.Send(bundle, image, Confirm, (_, value) => progress.Report(value), cancel);
+                    await publication.Send(bundle, image, (avatar, size) => Confirm(avatar, size, output),
+                        (_, value) => progress.Report(value), cancel);
                 }
 
-                await AvatarBuilder.BuildAndVerify(target, id, message => Report(message), upload ? Send : null, cancel);
-                Report(upload ? "Windows 版アバターのアップロードが完了しました。" : "読み込み検査に成功しました。アップロードは行っていません。");
+                await AvatarBuilder.BuildAndVerify(target, id, message => Report(message), upload ? Send : null, cancel, output);
+                Report(Outputs[(int)output] + "\n" + (upload ? "Windows 版アバターのアップロードが完了しました。" :
+                    "読み込み検査に成功しました。アップロードは行っていません。"));
                 return true;
             }
             catch (OperationCanceledException) { Report("キャンセルしました。", MessageType.Warning); }

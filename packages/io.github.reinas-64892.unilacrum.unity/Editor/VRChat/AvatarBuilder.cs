@@ -57,7 +57,8 @@ namespace Unilacrum.VRChat
         }
 
         public static async Task BuildAndVerify(GameObject root, string blueprint, Action<string> report,
-            Func<BuildWorkspace.VerifiedAvatar, Task> onVerified, CancellationToken cancel)
+            Func<BuildWorkspace.VerifiedAvatar, Task> onVerified, CancellationToken cancel,
+            AvatarOutput output = AvatarOutput.Writer)
         {
             if (Busy) throw new InvalidOperationException("An Unilacrum build is already running.");
             CheckTarget(root, blueprint);
@@ -79,13 +80,23 @@ namespace Unilacrum.VRChat
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var sdk) ||
                     sdk.BuildState == SdkBuildState.Building || sdk.UploadState == SdkUploadState.Uploading)
                     throw new InvalidOperationException("Open the VRChat SDK panel and wait for an idle avatar builder.");
-                await AvatarBuildCallback.Build(sdk, root, blueprint, capture);
+                var rebuild = output == AvatarOutput.Writer ? null : new AvatarRebuild(output);
+                await AvatarBuildCallback.Build(sdk, root, blueprint, capture, rebuild);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
                 report("キャプチャした抽象表現を保存しています。");
                 await capture.Save(job.Scene);
                 report("Unilacrum で AssetBundle を生成しています。");
                 await job.Write(destination, anonymous, cancel);
+                if (rebuild != null)
+                {
+                    await WaitForEditor(cancel);
+                    CheckTarget(root, blueprint);
+                    report("Unilacrum の出力を読み込み、Unity で AssetBundle を再ビルドしています。");
+                    await job.Rebuild(rebuild, destination, anonymous, cancel);
+                    await WaitForEditor(cancel);
+                    CheckTarget(root, blueprint);
+                }
                 report("別の Unity Editor で Prefab を読み込んで検査しています。起動には数分かかる場合があります。");
                 BuildWorkspace.VerifiedAvatar bundle = null;
                 if (anonymous) await job.VerifyAnonymous(destination, cancel);
@@ -110,7 +121,8 @@ namespace Unilacrum.VRChat
         static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] from) =>
             processed?.OnAssetsImported(imported);
 
-        internal static async Task Build(IVRCSdkAvatarBuilderApi sdk, GameObject target, string blueprint, IAvatarCapture capture)
+        internal static async Task Build(IVRCSdkAvatarBuilderApi sdk, GameObject target, string blueprint,
+            IAvatarCapture capture, AvatarRebuild rebuild)
         {
             bool started = false, captured = false;
             Exception failure = null;
@@ -122,6 +134,7 @@ namespace Unilacrum.VRChat
                         clone.GetComponent<VRC.SDK3.VRCTestMarker>())
                         throw new InvalidDataException("Unexpected SDK build target or duplicate avatar callback.");
                     capture.Capture(clone);
+                    rebuild?.Capture(clone);
                     captured = true;
                     processed = capture;
                     return true;
