@@ -5,6 +5,18 @@ Unity 6000.0.67f1、Windows x64、VRChat SDK Avatars 3.11.0-beta.3 で確認し�
 [SerializedObject](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SerializedObject.html) で比較したスクリプトのプロパティは、
 基本 Humanoid で 524 項目、フル構成で 2,222 項目が一致した。Unity がシリアライズできる型全般や、ファイルのバイト単位の一致を保証する検査ではない。
 
+## 通常の Writer 出力での Publish 後の確認
+
+2026 年 12 月 27 日、`abc8d91` の PathID と CAB 名の変更を含む Writer 版について、利用者から次の 3 構成で VRChat のサーバー側のチェックを通過したとの報告があった。
+
+- GameObject が 1 個で、メッシュと材質を持たない構成
+- メッシュと材質 1 件を含む構成
+- 通常使用しているアバター
+
+いずれも Unity 再ビルドを挟まず、Unilacrum の Writer が生成したファイルを使用した。圧縮には従来の C# 版 LZMA エンコーダーを使用している。
+同じビルドの Prefab 名と PathID を反映し、さらに CAB 名を Bundle 名から計算するようにした段階で通過を確認した。
+サーバーがどの項目を判定したかは不明。以下の自作データによる自動テストには、アカウント操作や実際の送信は含まれない。
+
 ## GameObject 1 個での比較
 
 ```bash
@@ -19,7 +31,9 @@ Animator の Avatar は未設定で、子、メッシュ、材質、シェーダ
 
 自作データの通常出力と SDK 版で、スクリプト 497 項目、型テーブルの 7 型、オブジェクト 8 件、プリロード 7 件、メタデータ 29,981 バイトが一致した。
 [PathID と CAB 名の計算](../../src/Unilacrum.AssetBundle/PathID.md)を適用後、同一ビルドの SDK 版と Writer 版に Unity の `RecompressAssetBundleAsync` と `UncompressedRuntime` を適用し、ファイル全体を比較する。名前や ID の差を取り除く処理は行わない。
-最小構成の一例では非圧縮で 33,075 バイトすべてが一致した。この検査は基本 Humanoid でも実行する。圧縮結果やサーバーの判定は別に確認する。
+配布用 ZIP で実行した例では、最小構成で 33,075 バイト、基本 Humanoid で 159,163 バイトすべてが一致した。
+この長さには UnityFS のヘッダーとブロック表を含む。ビルドごとに変わる名前と PathID の影響で、サイズや配置は変わりうる。
+回帰テストは長さを固定せず、同一ビルドの 2 ファイルの全バイトを比較する。圧縮結果やサーバーの判定は別に確認する。
 
 さらに GameObject 1 個、基本 Humanoid、フル構成について、SDK 版と Writer 版の自作ファイル計 6 件で非圧縮データの CRC32 を別途計算した。
 その値を指定した `AssetBundle.LoadFromFile`、[`RecompressAssetBundleAsync`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.RecompressAssetBundleAsync.html) による LZ4 への再圧縮、同じ CRC での再ロードは全件成功した。再圧縮の前後で各構成のスクリプト項目はすべて一致した。この直接比較と CRC の計算は使い捨ての自作サンプルに限定し、通常のパッケージや検査スクリプトには含めていない。
