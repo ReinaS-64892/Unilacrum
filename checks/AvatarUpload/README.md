@@ -67,10 +67,18 @@ TypeTree は各ノードの型名、フィールド名、深さ、バージョ�
 同じ型の取り付け順とアセットの対応で突き合わせた。`blueprintId` は値を比較した。
 MonoBehaviour にはコントローラーの状態制御や表情アセットも含む。Local Test にはマーカーが 1 個増える。
 
-さらに MonoBehaviour のレコードをバイト単位で比較した。同一 Bundle 内の参照先を表す
-`PPtr` の `m_PathID` は、両方で対応するオブジェクトを指すことを確認した。
-この ID 以外はパディングも含めて 3 構成の延べ 49 件すべてで一致した。
-ID を含めてレコード全体が同一の MonoBehaviour は 0 件だった。
+全レコードをバイト単位でも照合した。下表では、同一 Bundle 内の参照を示す `PPtr` の
+`m_PathID` が両方で対応するオブジェクトを指すと確認できた場合に限り、その ID の差を除いた。
+右端の列はさらにルート GameObject 名の接尾辞を除いた件数で、上のフィールド比較と一致する。
+
+| 構成 | 全レコード | 生バイトに差あり | 参照 ID の差を除外 | 接尾辞の差も除外 |
+|---|---:|---:|---:|---:|
+| 最小構成の Build | 58 | 55 | 5 | 4 |
+| フル構成の Build | 236 | 223 | 30 | 29 |
+| フル構成の BuildAndTest | 238 | 225 | 31 | 30 |
+
+MonoBehaviour は 3 構成の延べ 49 件すべてで参照 ID に差があり、それ以外はパディングも含めて一致した。
+フル構成の AnimationClip は Build と BuildAndTest の各 10 件すべてで、参照 ID を除いた全バイトが一致した。
 
 VRCAvatarDescriptor は 3 構成とも 642 ノードが一致した。レコードの長さは最小構成で
 両方 2,076 バイト、フル構成では Build と BuildAndTest のいずれも両方 2,300 バイトだった。
@@ -82,7 +90,7 @@ VRCAvatarDescriptor は 3 構成とも 642 ノードが一致した。レコー�
 |---|---:|---|
 | MonoScript | 21 | `m_PropertiesHash`。型テーブルのスクリプト識別子とレイアウト識別子も 21 型で異なる。標準 25 型のレイアウト識別子は一致 |
 | Shader | 3 | プログラムと付随情報をまとめた圧縮ブロックとその圧縮長 |
-| AnimatorController | 3 | `m_TOS` の並び順。キーと値の組は一致。うち 1 個では 2D Blend Tree の計算結果と `m_ControllerSize` も異なる |
+| AnimatorController | 3 | `m_TOS` の並び順。キーと値の組は一致。うち 1 個では 2D Blend Tree の近傍表、計算結果と `m_ControllerSize` も異なる |
 | AudioClip | 2 | `m_Resource` の格納先、位置と長さ |
 | AssetBundle | 1 | プリロード表の並び順。参照先の集合は一致 |
 
