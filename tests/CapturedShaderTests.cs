@@ -53,6 +53,60 @@ public class CapturedShaderTests
     }
 
     [Fact]
+    public void LimitsAnimatedVertexInputsToMatchingRenderersAndSharedMeshes()
+    {
+        var scene = Sample();
+        var root = scene.Roots.Single();
+        void Shader(string key, params int[] attributes) =>
+            root.AddSnapshot(new ObjectSnapshot(key, "Shader", [
+                Field.Group("passes", "vector", [Field.Group("data", "Pass", [
+                    Field.Group("Vertex", "D3D11", [Field.Group("attributes", "vector",
+                        attributes.Select(i => Field.Scalar("data", "int", i)), "int")])
+                ])], "Pass")
+            ]));
+        Shader(Key, 0);
+        var parent = root.CreateChild("Body");
+        SceneNode Part(string id)
+        {
+            var part = parent.CreateChild("Part");
+            part.MeshId = scene.AddMesh(id, [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+            part.MaterialId = root.MaterialId;
+            return part;
+        }
+        var first = Part("a");
+        var second = Part("b");
+        var shared = root.CreateChild("AlsoUsedHere");
+        shared.MeshId = first.MeshId;
+        shared.MaterialId = root.MaterialId;
+        Field Swap(string path, string id, int input)
+        {
+            scene.AddMaterial(id, Vector3.One);
+            string key = "AvatarShader." + id;
+            Shader(key, 0, input);
+            root.AddSnapshot(new ObjectSnapshot("AvatarMaterial." + id, "Material",
+                [Field.Reference("shader", "Shader", key)]));
+            return Field.Group("data", "MaterialCurve", [
+                Field.Scalar("path", "string", path),
+                Field.Group("frames", "vector", [Field.Group("data", "MaterialKey",
+                    [Field.Reference("material", "PPtr<Material>", id)])], "MaterialKey")
+            ]);
+        }
+        root.AddSnapshot(new ObjectSnapshot("AvatarPlayback", "PlayableLayers", []));
+        root.AddSnapshot(new ObjectSnapshot("AvatarClip.0", "AnimationClip", [
+            Field.Group("materialCurves", "vector", [
+                Swap("", "rootColor", 3), Swap("Body/Part", "tangent", 2),
+                Swap("AlsoUsedHere", "normal", 1), Swap("Missing", "unknown", 4)
+            ], "MaterialCurve")
+        ]));
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
+        var masks = PrefabBundleWriter.MeshVertexInputs(root, plan);
+        int common = 1 | 1 << 4;
+        Assert.Equal(common | 1 << 3, masks[plan.Nodes[root.Id].Mesh]);
+        Assert.Equal(common | 1 << 2 | 1 << 1, masks[plan.Nodes[first.Id].Mesh]);
+        Assert.Equal(common | 1 << 2, masks[plan.Nodes[second.Id].Mesh]);
+    }
+
+    [Fact]
     public void KeepsNamedBindingsAndSharesImageStorageOnlyForAvatars()
     {
         using var file = new MemoryStream();

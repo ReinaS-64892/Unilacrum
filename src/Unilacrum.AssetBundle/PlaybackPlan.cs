@@ -102,8 +102,10 @@ namespace Unilacrum.AssetBundle
             return field.Children;
         }
 
+        internal IEnumerable<SnapshotField> AnimatedMaterialCurves() =>
+            All.Where(item => item.ClassId == 74).SelectMany(item => MaterialCurves(item.Data));
+
         internal IEnumerable<SnapshotField> AnimatedMaterials() =>
-            All.Where(item => item.ClassId == 74).SelectMany(item => MaterialCurves(item.Data))
-                .SelectMany(curve => curve["frames"].Children).Select(frame => frame["material"]);
+            AnimatedMaterialCurves().SelectMany(curve => curve["frames"].Children).Select(frame => frame["material"]);
     }
 }

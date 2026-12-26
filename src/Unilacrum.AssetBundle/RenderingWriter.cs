@@ -201,9 +201,6 @@ namespace Unilacrum.AssetBundle
                 return stages[key] = (mask & 1) != 0 ? mask : -1;
             }
             var slots = plan.Materials.ToDictionary(pair => pair.Value, pair => Inputs(pair.Key));
-            int animated = 0;
-            foreach (var key in plan.Playback.AnimatedMaterials())
-                if (key.GetValue<string>() is { Length: > 0 } id) animated |= Inputs(id);
             var result = new Dictionary<long, int>();
             foreach (var node in plan.Nodes.Values)
             {
@@ -211,8 +208,41 @@ namespace Unilacrum.AssetBundle
                 result.TryGetValue(node.Mesh, out int mask);
                 foreach (long path in node.MaterialSlots)
                     mask |= slots.TryGetValue(path, out var inputs) ? inputs : -1;
-                result[node.Mesh] = node.MaterialSlots.Count == 0 ? -1 : mask | animated;
+                result[node.Mesh] = node.MaterialSlots.Count == 0 ? -1 : mask;
             }
+            // A slot curve only affects renderers at its binding path. Include
+            // all matching siblings and let shared meshes accumulate inputs.
+            var animated = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var curve in plan.Playback.AnimatedMaterialCurves())
+            {
+                string path = curve["path"].GetValue<string>();
+                animated.TryGetValue(path, out int mask);
+                foreach (var frame in curve["frames"].Children)
+                    if (frame["material"].GetValue<string>() is { Length: > 0 } id) mask |= Inputs(id);
+                animated[path] = mask;
+            }
+            if (animated.Count == 0) return result;
+            var children = root.Scene.Nodes.ToLookup(node => (node.ParentId, node.Name));
+            int unresolved = 0;
+            foreach (var (path, inputs) in animated)
+            {
+                var targets = new[] { root };
+                if (path.Length > 0)
+                    foreach (string name in path.Split('/'))
+                    {
+                        targets = targets.SelectMany(node => children[(node.Id, name)]).ToArray();
+                        if (targets.Length == 0) break;
+                    }
+                if (targets.Length == 0) unresolved |= inputs;
+                foreach (var target in targets)
+                {
+                    var node = plan.Nodes[target.Id];
+                    if (node.Mesh != 0 && node.MeshReference.File == 0) result[node.Mesh] |= inputs;
+                }
+            }
+            // A controller may be used outside the avatar's root hierarchy.
+            if (unresolved != 0)
+                foreach (long mesh in result.Keys.ToArray()) result[mesh] |= unresolved;
             return result;
         }
 
