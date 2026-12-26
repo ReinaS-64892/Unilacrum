@@ -78,10 +78,15 @@ Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
 カスタム指定のない層は SDK の既定値を使う。
 スクリプト本体は含めない。任意のスクリプトの復元は対象外。
-Local Test の PipelineManager では Blueprint ID を空にし、テスト用マーカーを出力する。
+PipelineManager はキャプチャの有無にかかわらず固有の 6 項目と型ツリーの 24 ノードを出力する。
+`fallbackStatus` がない場合、Generic には Beacon で確認した 2 を、それ以外には
+SDK の前処理時点の 0 を使う。キャプチャ済みの値は 0 も含めて保持する。
+Local Test はテスト用マーカーを付け、キャプチャした `blueprintId` を PipelineManager と
+Prefab 名に使う。ID が未設定のときは Prefab 名にだけ一時 ID を使う。
 [Unity パッケージ](../../packages/io.github.reinas-64892.unilacrum.unity/README.md) の
-`AvatarProfile.ForUpload` は送信先 ID を引数で受け取り、Prefab 名と PipelineManager に反映する。
-こちらにはテスト用マーカーを付けない。送信先 ID はキャプチャしたシーンから取得しない。
+`AvatarProfile.ForUpload` は送信先 ID を引数で受け取り、テスト用マーカーを付けない。
+Writer はキャプチャした ID が送信先と異なる場合に出力を拒否する。以前のキャプチャで ID がない場合や
+ID 未設定の検査用ビルドでは、引数の ID を補う。
 
 [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
 Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。
@@ -90,7 +95,7 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 | ルートのキー | 出力 |
 | --- | --- |
 | `AvatarDescriptor` | 口形、目線、顔トラッキング、Playable Layers、表情メニューとパラメーターへの参照、アニメーション一覧など |
-| `PipelineManager` | SDK のビルド時の設定。送信先 ID は別途指定 |
+| `PipelineManager` | SDK のビルド時の設定と Blueprint ID。アップロード時は別途指定した送信先と照合 |
 | `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
 | `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定、各レイヤーのマスク |

@@ -25,14 +25,13 @@ public sealed class AvatarCapture
     // Register dependencies while preprocessing. At prefab import we can
     // re-read the same live scripts without importing assets or traversing
     // other objects. Fail on an unregistered reference instead of losing it.
-    internal void Script(SceneNode owner, MonoBehaviour source, string key,
-        Func<Object, string> referenceKey = null, Func<string, bool> include = null)
+    internal void Script(SceneNode owner, MonoBehaviour source, string key, Func<Object, string> referenceKey = null)
     {
         var references = new Dictionary<Object, string>();
         string Register(Object target) => references[target] = referenceKey?.Invoke(target);
         string Resolve(Object target) => references.TryGetValue(target, out var id) ? id : null;
-        var snapshot = SerializedObjectCapture.CaptureScript(source, key, Register, include);
-        refresh.Add(() => snapshot = SerializedObjectCapture.CaptureScript(source, key, Resolve, include));
+        var snapshot = SerializedObjectCapture.CaptureScript(source, key, Register);
+        refresh.Add(() => snapshot = SerializedObjectCapture.CaptureScript(source, key, Resolve));
         attach.Add(() => owner.AddSnapshot(snapshot));
     }
 
@@ -135,8 +134,7 @@ public sealed class AvatarCapture
             using var source = File.OpenRead("AvatarShader.ulac");
             owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
         }
-        // Only the publishing workflow supplies an upload destination.
-        Script(owner, manager, "PipelineManager", include: name => name != "blueprintId");
+        Script(owner, manager, "PipelineManager");
         var meshes = new Dictionary<Mesh, string>();
         var materials = new Dictionary<Material, string>();
         var images = new Dictionary<Texture, string>();

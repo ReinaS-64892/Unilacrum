@@ -229,8 +229,11 @@ public static class VerifyHumanoid
                 throw new InvalidDataException("Unexpected Humanoid Local Test container.");
             var root = bundle.LoadAsset<GameObject>(path);
             if (!root || !root.activeSelf || root.name != Path.GetFileNameWithoutExtension(path) ||
-                !root.GetComponent<VRC.SDK3.VRCTestMarker>() || !root.GetComponent<VRC.Core.PipelineManager>())
+                !root.GetComponent<VRC.SDK3.VRCTestMarker>() || !root.TryGetComponent<VRC.Core.PipelineManager>(out var pipeline))
                 throw new InvalidDataException("Missing active Humanoid prefab or Local Test components.");
+            if (string.IsNullOrEmpty(pipeline.blueprintId) ||
+                !root.name.StartsWith("prefab-id-v1_" + pipeline.blueprintId + "_", System.StringComparison.Ordinal))
+                throw new InvalidDataException("Local Test prefab and captured PipelineManager have different IDs.");
 
             var animator = root.GetComponent<Animator>();
             if (!animator || !animator.enabled || !animator.avatar || !animator.avatar.isValid || !animator.isHuman)

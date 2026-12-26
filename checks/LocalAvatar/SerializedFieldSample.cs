@@ -93,7 +93,6 @@ public sealed class SerializedFieldSample : SerializedFieldBase
                 if (p.name is "m_ObjectHideFlags" or "m_CorrespondingSourceObject" or "m_PrefabInstance" or
                     "m_PrefabAsset" or "m_GameObject" or "m_EditorHideFlags" or "m_Script" or "m_Name" or
                     "m_EditorClassIdentifier") continue;
-                if (sample is VRC.Core.PipelineManager && p.name == "blueprintId") continue;
                 expected.Add((p.name, p.type));
             }
             var actual = snapshots.Where(s => s.TypeName == group.Key.Name && s.TypeNamespace == group.Key.Namespace &&

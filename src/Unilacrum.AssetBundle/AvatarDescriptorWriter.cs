@@ -24,7 +24,10 @@ namespace Unilacrum.AssetBundle
                 Enabled = enabled.GetValue<bool>();
             }
             Values = values;
-            Fields = schema.Where(field => values.ContainsKey(field.Name)).ToArray();
+            Fields = schema.ToArray();
+            foreach (var field in Fields)
+                if (!values.ContainsKey(field.Name))
+                    throw new InvalidDataException($"Missing {key} field '{field.Name}'.");
             if (Fields.Length != values.Count)
             {
                 var extra = values.Keys.Except(Fields.Select(f => f.Name));
@@ -53,10 +56,32 @@ namespace Unilacrum.AssetBundle
         internal static AvatarScriptData Pipeline(AvatarProfile profile, SceneNode root)
         {
             var fields = Read(root, "PipelineManager", profile.Pipeline);
-            // An ID in a package can never select or override a destination.
-            fields["blueprintId"] = Value.Scalar("blueprintId", "string", profile.BlueprintId);
-            fields.TryAdd("assetBundleUnityVersion", Value.Scalar("assetBundleUnityVersion", "string",
-                profile.BlueprintId.Length == 0 ? "" : PrefabPlan.Version));
+            void Default(string name, string type, object value)
+            {
+                if (!fields.ContainsKey(name)) fields.Add(name, Value.Scalar(name, type, value));
+            }
+            Default("launchedFromSDKPipeline", "bool", false);
+            Default("completedSDKPipeline", "bool", false);
+            Default("blueprintId", "string", profile.BlueprintId);
+            Default("contentType", "Enum", 0);
+            Default("assetBundleUnityVersion", "string", profile.BlueprintId.Length == 0 ? "" : PrefabPlan.Version);
+            // Generic Beacon builds have status 2. Humanoid status depends on
+            // the SDK build, so retain the initial 0 if it was never captured.
+            Default("fallbackStatus", "Enum", root.GenericAvatar != null ? 2 : 0);
+
+            // Local Test keeps the captured ID. An upload destination must
+            // agree with it, except for legacy or unassigned captures.
+            if (profile.BlueprintId.Length != 0)
+            {
+                var id = fields["blueprintId"];
+                if (id.TypeName != "string" || id.IsReference)
+                    throw new InvalidDataException("Expected a string blueprintId.");
+                string captured = id.GetValue<string>();
+                if (captured.Length == 0)
+                    fields["blueprintId"] = Value.Scalar("blueprintId", "string", profile.BlueprintId);
+                else if (captured != profile.BlueprintId)
+                    throw new InvalidDataException("Captured blueprintId does not match the upload destination.");
+            }
             return new AvatarScriptData("PipelineManager", fields, ComponentLayout.PipelineFields());
         }
 

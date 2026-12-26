@@ -14,7 +14,7 @@ namespace Unilacrum.AssetBundle
                 "head", "torso", "footR", "footL", "handR", "handL",
                 "fingerIndexL", "fingerMiddleL", "fingerRingL", "fingerLittleL",
                 "fingerIndexR", "fingerMiddleR", "fingerRingR", "fingerLittleR" })
-                yield return Group("collider_" + part, "ColliderConfig", DescriptorFlag("isMirrored"),
+                yield return Group("collider_" + part, "ColliderConfig", AvatarFlag("isMirrored"),
                     EnumValue("state"), Link("transform", "$Transform"), Float("radius"), Float("height"),
                     V3("position"), Rotation("rotation"));
         }

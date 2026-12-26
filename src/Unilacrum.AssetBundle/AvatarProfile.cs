@@ -36,6 +36,8 @@ namespace Unilacrum.AssetBundle
         public Script Pipeline { get; }
         public Script? TestMarker { get; }
         public Vector3 ViewPosition { get; }
+        /// <summary>Explicit upload destination. A Local Test may carry a captured
+        /// PipelineManager ID while leaving this property empty.</summary>
         public string BlueprintId { get; } = "";
         internal Script[] Scripts => TestMarker == null
             ? new[] { Descriptor, Pipeline }

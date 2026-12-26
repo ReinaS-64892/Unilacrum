@@ -59,8 +59,12 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     }
     var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
 
-    // Each local build has its own container name. No published avatar ID is reused.
-    root.Name = $"prefab-id-v1_avtr_{Guid.NewGuid():D}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
+    // The SDK names the prefab after the captured pipeline. Beacon and
+    // older captures without an ID still need a unique local container.
+    string id = root.Snapshots.TryGetValue("PipelineManager", out var manager)
+        ? manager.Fields.SingleOrDefault(f => f.Name == "blueprintId")?.GetValue<string>() : null;
+    if (string.IsNullOrEmpty(id)) id = $"avtr_{Guid.NewGuid():D}";
+    root.Name = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
         BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);

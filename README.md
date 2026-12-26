@@ -1734,7 +1734,9 @@ Linux では一時ディレクトリを `XDG_DATA_HOME` に指定する。
 画像は長辺を最大 1024 ピクセルに縮小する。読み取り可能な小さい RGBA32 画像以外は
 取り込みに描画デバイスが必要。VRCAvatarDescriptor には視線、顔トラッキング、ポートレート、
 バージョン、レイヤーと表情への参照を含め、機能を無効にしたままの設定も保存する。
-PipelineManager は送信先の `blueprintId` を除いて記録する。
+PipelineManager は `blueprintId` を含む固有の 6 項目を記録する。Local Test でもキャプチャした
+ID を PipelineManager と Prefab 名に使う。古い `.ulac` などで ID がない場合は
+PipelineManager の ID を空にし、Prefab 名にだけ一時 ID を使う。
 
 SDK が一時 Prefab をインポートするときに、最初に処理した複製のスクリプトを再取得する。
 前処理後に SDK が設定する `animationHashSet`、`fallbackStatus`、制約の実行順もここで更新される。

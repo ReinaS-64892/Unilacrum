@@ -43,8 +43,20 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 ロード後の `SerializedObject` には、ファイル上で省略された値がスクリプトの既定値で現れる場合もある。
 別の [Local Test 用の検査](../LocalAvatar/verify-humanoid.sh) は、生成した `.ulac` を読み戻し、
 [元のスクリプトとの比較](../LocalAvatar/SerializedFieldSample.cs) で、17 個のコンポーネントについて
-トップレベルの 318 フィールドの名前、型、並びを照合する。この数は `m_Enabled` を含み、
-送信先の `blueprintId` を除く。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
+トップレベルの 319 フィールドの名前、型、並びを照合する。この数には `m_Enabled` と
+`blueprintId` を含む。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
+
+## PipelineManager のバイナリ比較
+
+SDK 3.11.0-beta.3 で自作した最小構成、フル構成、Local Test 用のフル構成について、
+同じビルドで取得した `.ulac` から出力した結果を SDK 版と比較した。
+3 件とも TypeTree の 24 ノードが一致した。各 100 バイトの本体では
+GameObject と MonoScript の参照 ID だけが異なり、`blueprintId` を含む固有の 68 バイトは一致した。
+`fallbackStatus` は順に 3、1、1 だった。型テーブルのレイアウト識別子には差が残る。
+
+SDK を使わずに準備する Generic の Beacon も 24 ノードが一致した。
+こちらは元の `.ulac` に PipelineManager がないため、独自出力の `blueprintId` は空になる。
+SDK 版の ID は長さ 41 バイトで、整列分を含めて本体に 44 バイトの差がある。
 
 ## 標準型と圧縮方式の修正前に SDK と比較した結果
 
@@ -90,8 +102,9 @@ SDK が前処理後に設定した値もこれで反映される。元シーン�
 | PipelineManager | 6 | 24 |
 | VRCPhysBone | 60 | 312 |
 
-固有フィールド数に Unity の共通ヘッダーは含めない。PipelineManager は 5 項目を `.ulac` に記録し、
-送信先 ID はビルド側で明示する。[出力レイアウト](../../src/Unilacrum.AssetBundle/AvatarScriptLayout.cs) と
+固有フィールド数に Unity の共通ヘッダーは含めない。現在の PipelineManager は `blueprintId` を含む
+6 項目を `.ulac` に記録し、アップロード用の出力では明示した送信先 ID と照合する。
+[出力レイアウト](../../src/Unilacrum.AssetBundle/AvatarScriptLayout.cs) と
 [テスト](../../tests/AvatarSerializationTests.cs) では、空配列でも要素の定義を保持する。
 この比較で使用した SDK の `MonoScript` には `.dll` 付きのアセンブリ名を記録した。
 値や行数が一致しても、型テーブルの識別子や全メタデータの一致は保証しない。

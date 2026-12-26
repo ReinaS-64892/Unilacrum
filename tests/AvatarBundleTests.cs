@@ -12,7 +12,7 @@ public class AvatarBundleTests
 
     const string Destination = "avtr_12345678-abcd-4321-8765-abcdef123456";
 
-    static SceneNode UploadRoot(string pipelineAssembly = "VRCCore-Editor.dll")
+    static SceneNode UploadRoot(string pipelineAssembly = "VRCCore-Editor.dll", string capturedId = null)
     {
         var root = new SceneDocument().CreateGameObject("LocalAvatar");
         root.AddSnapshot(new ObjectSnapshot("AvatarDescriptor", "VRCAvatarDescriptor", [
@@ -21,8 +21,31 @@ public class AvatarBundleTests
                 SnapshotField.Scalar("z", "float", -.2f)])
         ], "VRC.SDK3.Avatars.Components", "VRCSDK3A.dll"));
         root.AddSnapshot(new ObjectSnapshot("PipelineManager", "PipelineManager",
-            [SnapshotField.Scalar("blueprintId", "string", "stale")], "VRC.Core", pipelineAssembly));
+            capturedId == null ? [] : [SnapshotField.Scalar("blueprintId", "string", capturedId)],
+            "VRC.Core", pipelineAssembly));
         return root;
+    }
+
+    [Theory]
+    [InlineData(null)] // Older .ulac files omitted this field.
+    [InlineData("")] // Anonymous check-only build with a temporary ID.
+    [InlineData(Destination)]
+    public void UploadPipelineUsesTheConfirmedBlueprint(string capturedId)
+    {
+        var root = UploadRoot(capturedId: capturedId);
+        var data = AvatarScriptData.Pipeline(AvatarProfile.ForUpload(root, Destination), root);
+        Assert.Equal(Destination, data.Values["blueprintId"].Value);
+        Assert.Equal(PrefabPlan.Version, data.Values["assetBundleUnityVersion"].Value);
+        Assert.Equal(6, data.Fields.Length);
+    }
+
+    [Fact]
+    public void RejectsAnUploadWhenTheCapturedBlueprintDiffersFromTheDestination()
+    {
+        var root = UploadRoot(capturedId: "avtr_87654321-abcd-4321-8765-abcdef123456");
+        var profile = AvatarProfile.ForUpload(root, Destination);
+        var error = Assert.Throws<InvalidDataException>(() => AvatarScriptData.Pipeline(profile, root));
+        Assert.Contains("blueprintId", error.Message);
     }
 
     [Fact]

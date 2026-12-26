@@ -8,6 +8,8 @@ public class AvatarSerializationTests
 {
     static readonly AvatarProfile Profile = new(new("Example.dll", "Example", "Descriptor"),
         new("Example.dll", "Example", "Manager"), new Vector3(0, 1, 0));
+    static readonly AvatarProfile LocalProfile = new(Profile.Descriptor, Profile.Pipeline, Profile.ViewPosition,
+        new AvatarProfile.Script("Example.dll", "Example", "LocalMarker"));
 
     static ObjectSnapshot Descriptor(params F[] fields) => new("AvatarDescriptor", "Descriptor", fields);
     static ObjectSnapshot Pipeline(params F[] fields) => new("PipelineManager", "Manager", fields);
@@ -117,18 +119,80 @@ public class AvatarSerializationTests
     }
 
     [Fact]
-    public void KeepsCapturedPipelineMetadataButNeverAcceptsTheSceneAsAnUploadDestination()
+    public void BeaconPipelineHasTheFullSdkLayoutWithoutACapture()
     {
-        var root = new SceneDocument().CreateGameObject("Avatar");
-        root.AddSnapshot(Pipeline(F.Scalar("blueprintId", "string", "stale"),
-            F.Scalar("assetBundleUnityVersion", "string", "captured"),
-            F.Scalar("contentType", "Enum", 0), F.Scalar("fallbackStatus", "Enum", 2),
-            F.Scalar("launchedFromSDKPipeline", "bool", false), F.Scalar("completedSDKPipeline", "bool", false)));
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Beacon");
+        root.GenericAvatar = new SceneGenericAvatar("Beacon");
+        var data = AvatarScriptData.Pipeline(LocalProfile, root);
+
+        Assert.True(data.Enabled);
+        Assert.Equal(new[] { "launchedFromSDKPipeline", "completedSDKPipeline", "blueprintId",
+            "contentType", "assetBundleUnityVersion", "fallbackStatus" }, data.Fields.Select(f => f.Name));
+        Assert.Equal(new[] { "UInt8", "UInt8", "string", "int", "string", "int" }, data.Fields.Select(f => f.Type));
+        Assert.Equal(new[] { 0x4101, 0x4101, 1, 1, 1, 1 }, data.Fields.Select(f => f.Flags));
+        Assert.Equal(24, TypeTree.Create(114, rootFields: data.Fields).NodeCount);
+
+        // Both strings are empty when there is no captured or explicit ID.
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        data.Write(writer, new PrefabPlan(scene, BundleTarget.StandaloneWindows64, allowAvatarRoot: true));
+        var expected = new byte[24];
+        expected[20] = 2; // fallbackStatus
+        Assert.Equal(expected, stream.ToArray());
+    }
+
+    [Fact]
+    public void CompletesPartialPipelineWithoutReplacingCapturedValues()
+    {
+        var root = new SceneDocument().CreateGameObject("Beacon");
+        root.GenericAvatar = new SceneGenericAvatar("Beacon");
+        root.AddSnapshot(Pipeline(F.Scalar("fallbackStatus", "Enum", 0),
+            F.Scalar("completedSDKPipeline", "bool", true), F.Scalar("m_Enabled", "bool", false)));
         var data = AvatarScriptData.Pipeline(Profile, root);
-        Assert.Equal("", data.Values["blueprintId"].Value);
-        Assert.Equal("captured", data.Values["assetBundleUnityVersion"].Value);
-        Assert.Equal(2L, data.Values["fallbackStatus"].Value);
+        Assert.False(data.Enabled);
+        Assert.False(data.Values["launchedFromSDKPipeline"].GetValue<bool>());
+        Assert.True(data.Values["completedSDKPipeline"].GetValue<bool>());
+        Assert.Equal(0L, data.Values["contentType"].Value);
+        Assert.Equal(0L, data.Values["fallbackStatus"].Value);
         Assert.Equal(6, data.Fields.Length);
+    }
+
+    [Fact]
+    public void LocalTestPreservesTheCapturedBlueprintAndPipelineSettings()
+    {
+        const string id = "avtr_12345678-abcd-4321-8765-abcdef123456";
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        root.AddSnapshot(Pipeline(F.Scalar("blueprintId", "string", id),
+            F.Scalar("assetBundleUnityVersion", "string", "captured"),
+            F.Scalar("contentType", "Enum", 1), F.Scalar("fallbackStatus", "Enum", 3),
+            F.Scalar("launchedFromSDKPipeline", "bool", true), F.Scalar("completedSDKPipeline", "bool", false)));
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        var restored = ScenePackage.Read(stream);
+        var data = AvatarScriptData.Pipeline(LocalProfile, restored.Roots.Single());
+        Assert.Empty(LocalProfile.BlueprintId);
+        Assert.Equal(id, data.Values["blueprintId"].Value);
+        Assert.Equal("captured", data.Values["assetBundleUnityVersion"].Value);
+        Assert.True(data.Values["launchedFromSDKPipeline"].GetValue<bool>());
+        Assert.Equal(1L, data.Values["contentType"].Value);
+        Assert.Equal(3L, data.Values["fallbackStatus"].Value);
+        Assert.Equal(6, data.Fields.Length);
+
+        // The 41-byte ID is padded to four bytes before the content type.
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        data.Write(writer, new PrefabPlan(restored, BundleTarget.StandaloneWindows64, allowAvatarRoot: true));
+        byte[] expected = [
+            1, 0, 0, 0, 0, 0, 0, 0,
+            41, 0, 0, 0, .. System.Text.Encoding.UTF8.GetBytes(id), 0, 0, 0,
+            1, 0, 0, 0,
+            8, 0, 0, 0, .. "captured"u8,
+            3, 0, 0, 0
+        ];
+        Assert.Equal(expected, output.ToArray());
     }
 
     [Fact]
@@ -168,6 +232,9 @@ public class AvatarSerializationTests
             Descriptor(F.Scalar("customExpressions", "bool", true)),
             new ObjectSnapshot("AvatarPlayback", "PlayableLayers", [version]),
             Pipeline(F.Scalar("fallbackStatus", "Enum", 1L << 36)),
+            Pipeline(F.Scalar("completedSDKPipeline", "int", 1)),
+            Pipeline(F.Reference("blueprintId", "string", "ref")),
+            Pipeline(F.Scalar("unknownPipelineSetting", "bool", true)),
             Pipeline(F.Scalar("m_Enabled", "string", "wrong"))
         })
         {
