@@ -187,7 +187,7 @@ namespace Unilacrum.AssetBundle
 
         internal void Write(BinaryWriter writer, PrefabPlan plan)
         {
-            long Resolve(Value field) => field.TypeName switch
+            PlayerReference Resolve(Value field) => field.TypeName switch
             {
                 "PPtr<$VRCExpressionsMenu>" => plan.Playback.Link(field, "$VRCExpressionsMenu"),
                 "PPtr<$VRCExpressionParameters>" => plan.Playback.Link(field, "$VRCExpressionParameters"),

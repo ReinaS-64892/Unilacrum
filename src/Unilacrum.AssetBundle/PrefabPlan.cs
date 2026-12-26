@@ -8,7 +8,16 @@ namespace Unilacrum.AssetBundle
     public enum BundleTarget { StandaloneLinux64, StandaloneWindows64 }
     public enum BundleCompression { None, Lz4, Lz4HC, Lzma }
 
-    // IDs are local to this build. Zero denotes null; one is reserved for the bundle.
+    // A path is unique only within its file. File zero is the bundle itself.
+    internal readonly struct PlayerReference
+    {
+        internal readonly long Path;
+        internal readonly int File;
+        internal PlayerReference(long path, int file) => (Path, File) = (path, file);
+        public static implicit operator PlayerReference(long path) => new(path, 0);
+    }
+
+    // Local IDs are allocated per build. Zero denotes null; one is reserved for the bundle.
     public sealed class NodeReferences
     {
         public long GameObject { get; }
@@ -16,16 +25,19 @@ namespace Unilacrum.AssetBundle
         public long ParentTransform { get; }
         public long SkinnedMeshRenderer { get; }
         public long MeshFilter { get; }
-        public long FilterMesh { get; }
+        internal PlayerReference FilterReference { get; }
+        public long FilterMesh => FilterReference.Path;
         public long MeshRenderer { get; }
         public long MeshCollider { get; }
         public long Camera { get; }
         public long Light { get; }
-        public long Mesh { get; }
+        internal PlayerReference MeshReference { get; }
+        public long Mesh => MeshReference.Path;
         public IReadOnlyList<long> MaterialSlots { get; }
         public long Material => MaterialSlots.Count == 0 ? 0 : MaterialSlots[0];
 
-        internal NodeReferences(long gameObject, long parent, long mesh, long[] materialSlots, bool collider, bool skinned, long camera, long light, long retainedMesh)
+        internal NodeReferences(long gameObject, long parent, PlayerReference mesh, long[] materialSlots,
+            bool collider, bool skinned, long camera, long light, PlayerReference retainedMesh)
         {
             Camera = camera;
             Light = light;
@@ -35,20 +47,20 @@ namespace Unilacrum.AssetBundle
             MaterialSlots = Array.AsReadOnly(materialSlots);
             if (skinned)
             {
-                FilterMesh = retainedMesh;
+                FilterReference = retainedMesh;
                 long component = gameObject + 2;
-                if (retainedMesh != 0) MeshFilter = component++;
+                if (retainedMesh.Path != 0) MeshFilter = component++;
                 if (collider) MeshCollider = component++;
                 SkinnedMeshRenderer = component;
-                Mesh = mesh;
+                MeshReference = mesh;
             }
-            else if (mesh != 0)
+            else if (mesh.Path != 0)
             {
                 MeshFilter = gameObject + 2;
-                FilterMesh = mesh;
+                FilterReference = mesh;
                 MeshRenderer = gameObject + 3;
                 if (collider) MeshCollider = gameObject + 4;
-                Mesh = mesh;
+                MeshReference = mesh;
             }
         }
     }
@@ -64,6 +76,13 @@ namespace Unilacrum.AssetBundle
         internal ComponentPlan Components { get; }
         internal bool IsAvatar { get; }
         internal IReadOnlyDictionary<string, long> ComponentMeshes { get; }
+        internal IReadOnlyList<long> DefaultMeshIds { get; }
+        internal int BuiltinShaderFile => DefaultMeshIds.Count == 0 ? 1 : 2;
+        readonly Dictionary<string, long> defaultMeshes = new();
+
+        internal PlayerReference ComponentReference(SnapshotField field) =>
+            field.TypeName == "PPtr<Mesh>" && defaultMeshes.TryGetValue(field.GetValue<string>(), out var path)
+                ? new PlayerReference(path, 1) : Components.Resolve(this, field);
         internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
         internal IReadOnlyDictionary<string, RenderTargetAsset> RenderTargets { get; }
         internal PlaybackPlan Playback { get; }
@@ -124,6 +143,30 @@ namespace Unilacrum.AssetBundle
                 return value;
             }
 
+            var geometry = scene.Meshes;
+            bool DefaultMesh(string id, out long path)
+            {
+                if (defaultMeshes.TryGetValue(id, out path)) return true;
+                if (id.Length == 0 || avatar == null ||
+                    !avatar.Snapshots.TryGetValue("AvatarMesh." + id, out var snapshot) ||
+                    snapshot.Fields.SingleOrDefault(f => f.Name == "defaultResourceId") is not { } field)
+                    return false;
+                if (snapshot.TypeName != "Mesh" || snapshot.Fields.Count != 1 || field.TypeName != "long" ||
+                    field.Value is not long local || local is not (10202 or 10206 or 10207 or 10208 or 10209 or 10210) ||
+                    geometry[id].Vertices.Count != 0 || geometry[id].SubMeshIndexCounts.Count != 1)
+                    throw new InvalidDataException("Invalid default mesh resource.");
+                defaultMeshes.Add(id, path = local);
+                return true;
+            }
+            PlayerReference MeshReference(string id, SceneDeformation? skin = null)
+            {
+                if (!DefaultMesh(id, out var path))
+                    return skin == null ? Resource(meshes, id) : next++;
+                if (skin != null && (skin.Bones.Count != 0 || skin.Frames.Count != 0))
+                    throw new InvalidDataException("A default mesh cannot contain custom deformation data.");
+                return new PlayerReference(path, 1);
+            }
+
             var resources = scene.Materials;
             long[] MaterialSlots(SceneNode node)
             {
@@ -156,10 +199,10 @@ namespace Unilacrum.AssetBundle
                 long camera = node.Camera == null ? 0 : next++;
                 long light = node.Light == null ? 0 : next++;
                 // Bind poses, weights and morphs belong to a node in the scene and to a mesh in the bundle.
-                long mesh = node.Deformation != null ? next++ : Resource(meshes, node.MeshId);
+                var mesh = MeshReference(node.MeshId, node.Deformation);
                 nodes.Add(node.Id, new NodeReferences(gameObject, parent, mesh,
                     MaterialSlots(node), node.MeshCollider, skinned, camera, light,
-                    Resource(meshes, node.RetainedMeshFilterId)));
+                    MeshReference(node.RetainedMeshFilterId)));
             }
             Components = new ComponentPlan(ordered, nodes, allowAvatarRoot, ref next);
             var targets = new Dictionary<string, RenderTargetAsset>();
@@ -172,7 +215,6 @@ namespace Unilacrum.AssetBundle
                     }
             RenderTargets = targets;
             var textures = new Dictionary<string, long>();
-            var geometry = scene.Meshes;
             var deformed = ordered.Where(n => n.Deformation != null).ToLookup(n => n.MeshId);
             var componentMeshes = new Dictionary<string, long>();
             foreach (var field in Components.Resources())
@@ -183,6 +225,7 @@ namespace Unilacrum.AssetBundle
                 if (field.TypeName is ("PPtr<Texture>" or "PPtr<RenderTexture>") && targets.ContainsKey(id)) continue;
                 if (field.TypeName == "PPtr<Mesh>" && geometry.ContainsKey(id))
                 {
+                    if (DefaultMesh(id, out _)) continue;
                     // The same Unity mesh can be used for a skin and particles.
                     // If several node-specific deformations share the geometry,
                     // there is no unique skin to select. Keep the plain mesh.
@@ -200,6 +243,7 @@ namespace Unilacrum.AssetBundle
                 Resource(table, id);
             }
             ComponentMeshes = componentMeshes;
+            DefaultMeshIds = defaultMeshes.Values.Distinct().OrderBy(id => id).ToArray();
             Playback = new PlaybackPlan(avatar, ref next);
             foreach (var material in Playback.AnimatedMaterials())
             {

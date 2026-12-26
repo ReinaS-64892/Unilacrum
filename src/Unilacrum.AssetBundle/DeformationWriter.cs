@@ -16,14 +16,42 @@ namespace Unilacrum.AssetBundle
             w.Write(skin.Renderer?.UpdateWhenOffscreen ?? true);
             w.Write(skin.Renderer?.SkinnedMotionVectors ?? true);
             Align(w, 4);
-            Reference(w, item.Mesh);
+            Reference(w, item.MeshReference);
             w.Write(skin.Bones.Count);
             foreach (var bone in skin.Bones) Reference(w, plan.Nodes[bone.NodeId].Transform);
+            ObjectSnapshot? stored = null;
+            if (plan.IsAvatar) node.Snapshots.TryGetValue("SkinnedMeshRenderer.settings", out stored);
+            if (stored != null && stored.TypeName != "SkinnedMeshRenderer")
+                throw new InvalidDataException("Invalid skinned renderer settings.");
+            SnapshotField? Optional(string name) => stored?.Fields.SingleOrDefault(f => f.Name == name);
             var shapes = skin.Frames.GroupBy(frame => (frame.Name, frame.NameOccurrence)).ToArray();
-            w.Write(shapes.Length);
-            foreach (var group in shapes) w.Write(group.First().Weight);
-            Reference(w, skin.RootBoneId == null ? 0 : plan.Nodes[skin.RootBoneId].Transform);
-            if (skin.Renderer is { } settings)
+            var weights = Optional("m_BlendShapeWeights");
+            if (weights != null && weights.ElementType != "float")
+                throw new InvalidDataException("Invalid skinned renderer weights.");
+            // GetBlendShapeWeight also returns zero for trailing entries that
+            // do not exist on disk. Keep edits made on the scene's frames.
+            int count = weights?.Children.Count ?? shapes.Length;
+            for (int i = count; i < shapes.Length; i++)
+                if (shapes[i].First().Weight != 0) count = i + 1;
+            w.Write(count);
+            for (int i = 0; i < count; i++)
+                w.Write(i < shapes.Length ? shapes[i].First().Weight : CapturedFloat(weights!.Children[i]));
+            long rootBone = skin.RootBoneId == null ? 0 : plan.Nodes[skin.RootBoneId].Transform;
+            if (skin.Bones.Count == 0 && Optional("m_RootBone") is { } root)
+            {
+                // A renderer with blend shapes alone may still have a bounds anchor.
+                if (!root.IsReference || root.TypeName is not ("PPtr<Transform>" or "PPtr<$Transform>"))
+                    throw new InvalidDataException("Invalid skinned renderer root bone.");
+                rootBone = plan.Components.Resolve(plan, root);
+            }
+            Reference(w, rootBone);
+            if (Optional("m_AABB") is { } box)
+            {
+                Vector3 Point(SnapshotField p) => new(CapturedFloat(p["x"]), CapturedFloat(p["y"]), CapturedFloat(p["z"]));
+                Vector(w, Point(box["m_Center"]));
+                Vector(w, Point(box["m_Extent"]));
+            }
+            else if (skin.Renderer is { } settings)
             {
                 Vector(w, settings.LocalBounds.Center);
                 Vector(w, settings.LocalBounds.Extents);
@@ -35,7 +63,7 @@ namespace Unilacrum.AssetBundle
                 Vector(w, min * .5f + max * .5f);
                 Vector(w, max * .5f - min * .5f);
             }
-            w.Write(skin.Renderer == null); // Recompute missing bounds from the pose
+            w.Write(Optional("m_DirtyAABB")?.GetValue<bool>() ?? (skin.Renderer == null));
             Align(w, 4);
         }
 

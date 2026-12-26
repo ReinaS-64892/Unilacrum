@@ -80,6 +80,11 @@ MonoBehaviour にはコントローラーの状態制御や表情アセットも
 `VRCAvatarParameterDriver` を追加した自作例でも全 49 型の TypeTree が一致し、
 27 件の MonoBehaviour に差がなかった。
 
+またフル構成の BuildAndTest に、`GameObject.CreatePrimitive` で指定できる 6 種のメッシュを
+使う子と、そのうち 1 種を共有するパーティクルを設定した。両方で全 48 型の TypeTree と
+外部ファイル参照が一致し、差があるレコードは 262 件中 30 件だった。追加した基本形状は
+外部参照だけを保存し、Unity の公開 API で同じメッシュを参照することも確認した。
+
 ## PipelineManager のバイナリ比較
 
 SDK 3.11.0-beta.3 で自作した最小構成、フル構成、Local Test 用のフル構成について、

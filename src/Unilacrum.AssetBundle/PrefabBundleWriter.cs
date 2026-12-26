@@ -78,7 +78,8 @@ namespace Unilacrum.AssetBundle
                     if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
             }
-            int preloadCount = checked((int)(next - plan.BundleId - 1));
+            int localCount = checked((int)(next - plan.BundleId - 1));
+            int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);
             using var data = new MemoryStream();
             using var body = new BinaryWriter(data, Encoding.UTF8, true);
             var records = new List<RecordInfo>();
@@ -112,6 +113,7 @@ namespace Unilacrum.AssetBundle
             {
                 Text(body, bundleName);
                 body.Write(preloadCount);
+                foreach (long path in plan.DefaultMeshIds) Reference(body, new PlayerReference(path, 1));
                 for (long path = plan.BundleId + 1; path < next; path++) Reference(body, path);
                 body.Write(1); // Container
                 Text(body, $"assets/{root.Name.ToLowerInvariant()}.prefab");
@@ -239,7 +241,7 @@ namespace Unilacrum.AssetBundle
                         Reference(body, first + index);
                         Text(body, "");
                     }
-                    layout.Encode(body, component.Snapshot, field => plan.Components.Resolve(plan, field));
+                    layout.Encode(body, component.Snapshot, plan.ComponentReference);
                 }, index);
             }
             foreach (var anchor in plan.Components.Anchors.Values)
@@ -312,13 +314,13 @@ namespace Unilacrum.AssetBundle
                     Record(item.MeshFilter, 33, () =>
                     {
                         Reference(body, item.GameObject);
-                        Reference(body, item.FilterMesh);
+                        Reference(body, item.FilterReference);
                     });
                 if (node.Deformation is { StaticMeshBounds: null } skin)
                 {
                     var geometry = meshes[node.MeshId];
                     Record(item.SkinnedMeshRenderer, 137, () => SkinnedRenderer(body, item, node, skin, plan, geometry));
-                    RecordMesh(item.Mesh, geometry, skin);
+                    if (item.MeshReference.File == 0) RecordMesh(item.Mesh, geometry, skin);
                 }
                 else if (item.Mesh != 0)
                 {
@@ -364,7 +366,12 @@ namespace Unilacrum.AssetBundle
                 Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds));
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
-                Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
+                Record(pair.Value, 28, () =>
+                {
+                    ObjectSnapshot? settings = null;
+                    if (avatar != null) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
+                    Texture(body, images[pair.Key], settings);
+                });
             foreach (var surface in plan.RenderTargets.Values)
                 Record(surface.Path, 84, () => surface.Write(body));
             var archiveId = Guid.NewGuid();
@@ -373,7 +380,7 @@ namespace Unilacrum.AssetBundle
             foreach (var clip in plan.Audio.Values)
                 Record(clip.Path, 83, () => clip.Write(body, audio, archiveId));
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
-            if (records.Count != preloadCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
+            if (records.Count != localCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
                 throw new InvalidDataException("Prefab records do not match the planned preload range.");
             Align(body, 16);
             var file = SerializedFile(plan, classes, records, data, first, scripts, Tree,
@@ -433,7 +440,17 @@ namespace Unilacrum.AssetBundle
                 Align(writer, 4);
                 writer.Write(firstScript + i);
             }
-            writer.Write(builtins ? 1 : 0);
+            bool defaultResources = plan.DefaultMeshIds.Count != 0;
+            writer.Write((defaultResources ? 1 : 0) + (builtins ? 1 : 0));
+            if (defaultResources)
+            {
+                writer.Write((byte)0);
+                var guid = new byte[16];
+                guid[8] = 0x0e;
+                writer.Write(guid);
+                writer.Write(0);
+                writer.Write(Encoding.ASCII.GetBytes("Library/unity default resources\0"));
+            }
             if (builtins)
             {
                 writer.Write((byte)0);
@@ -465,10 +482,10 @@ namespace Unilacrum.AssetBundle
             return float.IsFinite(value) ? value : throw new InvalidDataException($"Non-finite {field.Name}.");
         }
 
-        internal static void Reference(BinaryWriter w, long id)
+        internal static void Reference(BinaryWriter w, PlayerReference reference)
         {
-            w.Write(0); // Same file
-            w.Write(id);
+            w.Write(reference.File);
+            w.Write(reference.Path);
         }
 
         static void Vector(BinaryWriter w, Vector3 v)

@@ -77,10 +77,10 @@ namespace Unilacrum.AssetBundle
                 }, Version);
             }
 
-            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve = null) =>
+            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve = null) =>
                 Encode(writer, value, resolve, omitKeys: false);
 
-            void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve, bool omitKeys)
+            void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, PlayerReference>? resolve, bool omitKeys)
             {
                 bool pointer = Type.StartsWith("PPtr<", StringComparison.Ordinal);
                 if (value.Name != Name || value.TypeName != Source || value.IsReference != pointer ||

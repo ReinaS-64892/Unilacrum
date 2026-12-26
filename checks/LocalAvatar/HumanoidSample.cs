@@ -96,6 +96,7 @@ public static class HumanoidSample
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "HumanoidDiffuse" };
         texture.wrapModeU = TextureWrapMode.Clamp;
         texture.wrapModeV = TextureWrapMode.Repeat;
+        texture.wrapModeW = TextureWrapMode.Mirror;
         texture.SetPixels32(Pixels);
         texture.Apply();
         AssetDatabase.CreateAsset(texture, "Assets/HumanoidDiffuse.asset");

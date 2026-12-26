@@ -144,6 +144,7 @@ public static class VerifyHumanoid
         if (diffuse is not Texture2D image || !image || !image.isReadable || image.width != 2 || image.height != 2 ||
             image.format != TextureFormat.RGBA32 || image.mipmapCount != 1 ||
             image.wrapModeU != TextureWrapMode.Clamp || image.wrapModeV != TextureWrapMode.Repeat ||
+            image.wrapModeW != TextureWrapMode.Mirror || image.name != "HumanoidDiffuse" ||
             !image.GetPixels32().SequenceEqual(HumanoidSample.Pixels) ||
             scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset)
             throw new InvalidDataException("Incorrect Humanoid texture, sampler, or UV transform.");

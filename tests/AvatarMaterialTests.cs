@@ -10,6 +10,106 @@ public class AvatarMaterialTests
         new("Example.dll", "Example", "Manager"), Vector3.Zero);
 
     [Fact]
+    public void PreloadsEachDefaultMeshOnceWithoutAllocatingLocalMeshRecords()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Primitives");
+        scene.AddMaterial("paint", Vector3.One);
+        foreach (var (name, path) in new[] { ("quad", 10210L), ("cube", 10202L), ("alsoCube", 10202L) })
+        {
+            var child = root.CreateChild(name);
+            child.MeshId = scene.AddMesh(name, [], []).Id;
+            child.MaterialId = "paint";
+            child.MeshCollider = true;
+            root.AddSnapshot(new ObjectSnapshot("AvatarMesh." + name, "Mesh",
+                [SnapshotField.Scalar("defaultResourceId", "long", path)]));
+        }
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
+        Assert.Empty(plan.Meshes);
+        Assert.Equal([10202L, 10210L], plan.DefaultMeshIds);
+        Assert.Equal(2, plan.BuiltinShaderFile);
+        foreach (var child in scene.Nodes.Where(n => n.MeshId != ""))
+        {
+            var filter = plan.Nodes[child.Id].FilterReference;
+            Assert.Equal(1, filter.File);
+            Assert.Equal(child.MeshId == "quad" ? 10210 : 10202, filter.Path);
+        }
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "avatar", plan.Target, BundleCompression.None, Profile);
+        Assert.True(output.Length > 0);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(10205, false)]
+    [InlineData(10202, true)]
+    public void RejectsUnknownOrConflictingDefaultMeshReferences(long path, bool hasGeometry)
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sample");
+        root.MeshId = hasGeometry
+            ? scene.AddMesh("mesh", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id
+            : scene.AddMesh("mesh", [], []).Id;
+        root.MaterialId = scene.AddMaterial("paint", Vector3.One).Id;
+        root.AddSnapshot(new ObjectSnapshot("AvatarMesh.mesh", "Mesh",
+            [SnapshotField.Scalar("defaultResourceId", "long", path)]));
+        Assert.Throws<InvalidDataException>(() => new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true));
+    }
+
+    [Fact]
+    public void UsesTextureMetadataOnlyForAvatarExports()
+    {
+        long Write(bool avatar, params SnapshotField[] fields)
+        {
+            var scene = new SceneDocument();
+            var node = scene.CreateGameObject("Sample");
+            node.MeshId = scene.AddMesh("mesh", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2],
+                normals: [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ], uv0: [Vector2.Zero, Vector2.UnitX, Vector2.UnitY]).Id;
+            scene.AddTexture("image", "Texture", 2, 2, new byte[20], mipCount: 2);
+            node.MaterialId = scene.AddMaterial("paint", Vector3.One, [
+                new SceneTextureBinding("image", "DiffuseColor", "", "UV0", Matrix3x2.Identity, embedded: true)
+            ]).Id;
+            if (fields.Length != 0)
+                node.AddSnapshot(new ObjectSnapshot("AvatarTexture.image", "Texture2D", fields));
+            using var output = new MemoryStream();
+            PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, avatar ? Profile : null);
+            return output.Length;
+        }
+        var group = SnapshotField.Scalar("m_MipmapLimitGroupName", "string", "Character");
+        Assert.True(Write(true, group, SnapshotField.Scalar("m_IsReadable", "bool", false),
+            SnapshotField.Scalar("m_StreamingMipmaps", "bool", true)) > Write(true));
+        Assert.Equal(Write(false), Write(false, group));
+        Assert.Throws<InvalidDataException>(() => Write(true, SnapshotField.Scalar("m_WrapW", "int", 4)));
+    }
+
+    [Fact]
+    public void PreservesSparseSkinWeightsAndAnAnchorWithoutBones()
+    {
+        long Write(bool captured, float last = 0, string anchor = "anchor")
+        {
+            var scene = Sample(SnapshotField.Reference("data", MaterialType, "base"));
+            var node = scene.Roots.Single();
+            scene.AddNode("anchor", "Anchor", node.Id);
+            node.SetDeformation([], [], Enumerable.Range(0, 8).Select(i =>
+                new SceneBlendFrame("shape" + i, 100, new Vector3[3], weight: i == 7 ? last : 0)));
+            if (captured)
+                node.AddSnapshot(new ObjectSnapshot("SkinnedMeshRenderer.settings", "SkinnedMeshRenderer", [
+                    SnapshotField.Group("m_BlendShapeWeights", "vector", [], "float"),
+                    SnapshotField.Reference("m_RootBone", "PPtr<Transform>", anchor),
+                    SnapshotField.Scalar("m_DirtyAABB", "bool", true)]));
+            using var output = new MemoryStream();
+            PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, Profile);
+            return output.Length;
+        }
+        var legacy = Write(false);
+        Assert.Equal(legacy - 32, Write(true));
+        Assert.Equal(legacy, Write(true, 25));
+        Assert.Throws<InvalidDataException>(() => Write(true, anchor: "missing"));
+    }
+
+    [Fact]
     public void HonorsCapturedVertexStreamsAndChecksTheirShape()
     {
         long Write(byte[] streams)

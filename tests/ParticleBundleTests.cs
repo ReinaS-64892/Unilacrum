@@ -113,6 +113,27 @@ public class ParticleBundleTests
     }
 
     [Fact]
+    public void ResolvesDefaultMeshesUsedOnlyByParticles()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sparks");
+        scene.AddMesh("sphere", [], []);
+        var mesh = F.Reference("m_Mesh", "PPtr<Mesh>", "sphere");
+        root.AddSnapshot(new ObjectSnapshot("AvatarMesh.sphere", "Mesh",
+            [F.Scalar("defaultResourceId", "long", 10207L)]));
+        root.AddSnapshot(Component(0, false, F.Group("ShapeModule", "ShapeModule", [mesh])));
+        root.AddSnapshot(Component(1, true, mesh));
+        var plan = Plan(scene);
+        Assert.Empty(plan.Meshes);
+        Assert.Empty(plan.ComponentMeshes);
+        Assert.Equal(10207L, Assert.Single(plan.DefaultMeshIds));
+        var link = plan.ComponentReference(mesh);
+        Assert.Equal(1, link.File);
+        Assert.Equal(10207L, link.Path);
+        Assert.Equal(0, plan.ComponentReference(F.Reference("m_Mesh", "PPtr<Mesh>", "")).File);
+    }
+
+    [Fact]
     public void SharesAnUnambiguousDeformedMeshButNeverSelectsBetweenDifferentSkins()
     {
         var scene = new SceneDocument();

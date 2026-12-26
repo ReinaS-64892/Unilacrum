@@ -111,7 +111,15 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         // metadata and the ordered references before invoking the writer.
         var saved = doc.Roots.Single().Snapshots;
         var renderer = doc.Nodes.Single(n => n.Snapshots.ContainsKey("Renderer.settings"));
+        var skin = renderer.Snapshots["SkinnedMeshRenderer.settings"];
+        if (!skin["m_RootBone"].IsReference || skin["m_BlendShapeWeights"].Children.Single().GetValue<float>() != 25 ||
+            !skin.Fields.Any(f => f.Name == "m_AABB") || !skin.Fields.Any(f => f.Name == "m_DirtyAABB"))
+            throw new InvalidDataException("Missing captured skinned renderer settings.");
         var mesh = saved["AvatarMesh." + renderer.MeshId];
+        var image = saved["AvatarTexture." + doc.Textures.Single().Key];
+        if (!image["m_IsReadable"].GetValue<bool>() || image["m_WrapW"].GetValue<long>() != (int)TextureWrapMode.Mirror ||
+            !image.Fields.Any(f => f.Name == "m_IgnoreMipmapLimit"))
+            throw new InvalidDataException("Missing captured texture settings.");
         var shape = mesh["shapes"].Children.Single();
         var material = saved[(HumanoidSample.UseLayers ? "AvatarMaterial." : "AvatarMaterialSettings.") + "mat0"];
         if (!saved["Animator.settings"]["m_KeepAnimatorStateOnDisable"].GetValue<bool>() ||

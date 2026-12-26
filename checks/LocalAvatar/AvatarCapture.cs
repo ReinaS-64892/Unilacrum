@@ -94,7 +94,7 @@ public sealed class AvatarCapture
             RenderTexture.active = temp;
             pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
             pixels.Apply();
-            pixels.name = id;
+            pixels.name = source.name;
             pixels.wrapModeU = source.wrapModeU;
             pixels.wrapModeV = source.wrapModeV;
             pixels.filterMode = source.filterMode;
@@ -109,6 +109,24 @@ public sealed class AvatarCapture
             RenderTexture.ReleaseTemporary(temp);
             UnityEngine.Object.DestroyImmediate(pixels);
         }
+    }
+
+    static ObjectSnapshot TextureSettings(Texture2D image, string id)
+    {
+        // Read settings from the original image, before resizing it or
+        // replacing its pixel format. Never traverse the serialized pixels.
+        var fields = new List<SnapshotField> {
+            SnapshotField.Scalar("m_WrapW", "int", (int)image.wrapModeW),
+            SnapshotField.Scalar("m_IsReadable", "bool", image.isReadable)
+        };
+        using var source = new SerializedObject(image);
+        foreach (string path in new[] { "m_IsAlphaChannelOptional", "m_IgnoreMipmapLimit", "m_MipmapLimitGroupName",
+            "m_StreamingMipmaps", "m_StreamingMipmapsPriority", "m_LightmapFormat" })
+        {
+            using var property = source.FindProperty(path);
+            if (property != null) fields.Add(SerializedObjectCapture.CaptureProperty(property));
+        }
+        return new ObjectSnapshot("AvatarTexture." + id, "Texture2D", fields);
     }
 
     static ObjectSnapshot MeshSettings(Mesh mesh, string id)
@@ -166,8 +184,24 @@ public sealed class AvatarCapture
         {
             if (meshes.TryGetValue(mesh, out string id)) return id;
             id = "mesh" + meshes.Count;
-            UnityScene.CaptureMesh(doc, id, mesh);
-            owner.AddSnapshot(MeshSettings(mesh, id));
+            if (AssetDatabase.GetAssetPath(mesh) == "Library/unity default resources")
+            {
+                // The player already supplies these meshes. Only retain the
+                // reference, with one empty submesh for the material slot.
+                if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(mesh, out string guid, out long local) ||
+                    guid != "0000000000000000e000000000000000" ||
+                    local is not (10202 or 10206 or 10207 or 10208 or 10209 or 10210))
+                    throw new NotSupportedException("Unknown default mesh resource.");
+                doc.AddMesh(id, Array.Empty<N.Vector3>(), Array.Empty<int>());
+                owner.AddSnapshot(new ObjectSnapshot("AvatarMesh." + id, "Mesh", new[] {
+                    SnapshotField.Scalar("defaultResourceId", "long", local)
+                }));
+            }
+            else
+            {
+                UnityScene.CaptureMesh(doc, id, mesh);
+                owner.AddSnapshot(MeshSettings(mesh, id));
+            }
             meshes.Add(mesh, id);
             return id;
         }
@@ -175,6 +209,7 @@ public sealed class AvatarCapture
         {
             if (images.TryGetValue(image, out string key)) return key;
             key = "image" + images.Count;
+            owner.AddSnapshot(TextureSettings(image, key));
             ReadTexture(doc, key, image);
             images.Add(image, key);
             return key;
@@ -257,7 +292,15 @@ public sealed class AvatarCapture
                 n.SetMaterials(Enumerable.Range(0, slots).Select(i =>
                     i < materialsForRenderer.Length ? materialsForRenderer[i] : fallback));
             }
-            if (skin) UnityScene.CaptureDeformation(n, skin, b => map[b]);
+            if (skin)
+            {
+                // localBounds can be recomputed on access. Preserve the stored
+                // box, its dirty flag and the original length of the weight list.
+                n.AddSnapshot(SerializedObjectCapture.Capture(skin, "SkinnedMeshRenderer.settings",
+                    name => name is "m_BlendShapeWeights" or "m_RootBone" or "m_AABB" or "m_DirtyAABB",
+                    target => target is Transform bone && map.TryGetValue(bone, out var id) ? id : null));
+                UnityScene.CaptureDeformation(n, skin, b => map[b]);
+            }
             count++;
         }
         var controllerId = AvatarPlaybackCapture.Capture(this, owner, animator, avatar, map, ImageId, m => MaterialId(m));

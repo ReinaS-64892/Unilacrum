@@ -21,7 +21,7 @@ namespace Unilacrum.AssetBundle
             w.Write(false); // Convex
             Align(w, 4);
             w.Write(30); // Default mesh cooking options
-            Reference(w, item.FilterMesh != 0 ? item.FilterMesh : item.Mesh);
+            Reference(w, item.FilterMesh != 0 ? item.FilterReference : item.MeshReference);
         }
 
         static void RendererBase(BinaryWriter w, NodeReferences item, SceneNode node, PrefabPlan plan)
@@ -71,19 +71,29 @@ namespace Unilacrum.AssetBundle
             Reference(w, 0); Reference(w, 0);
         }
 
-        static void Texture(BinaryWriter w, SceneTexture image)
+        static void Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings)
         {
+            if (settings != null && settings.TypeName != "Texture2D")
+                throw new InvalidDataException("Invalid avatar texture settings.");
+            SnapshotField? Optional(string name) => settings?.Fields.SingleOrDefault(f => f.Name == name);
+            bool Flag(string name, bool fallback = false) => Optional(name)?.GetValue<bool>() ?? fallback;
+            int Number(string name) => Optional(name) is { } field ? CapturedInt(field) : 0;
+            int wrap = Number("m_WrapW");
+            if ((uint)wrap > (uint)TextureWrap.MirrorOnce)
+                throw new InvalidDataException("Invalid W texture wrap mode.");
             Text(w, image.Name);
-            w.Write(0); // Keep alpha
+            w.Write(Flag("m_IsAlphaChannelOptional")); Align(w, 4);
             w.Write(image.Width); w.Write(image.Height); w.Write(image.Rgba32.Length);
             w.Write(0); w.Write(4); w.Write(image.MipCount); // No stripped levels, RGBA32
-            w.Write(true); w.Write(false); w.Write(true); Align(w, 4);
-            Text(w, "");
-            w.Write(0L); // No streaming
+            w.Write(Flag("m_IsReadable", true)); w.Write(false); // Captured pixels are unprocessed RGBA32.
+            w.Write(Flag("m_IgnoreMipmapLimit", true)); Align(w, 4);
+            Text(w, Optional("m_MipmapLimitGroupName")?.GetValue<string>() ?? "");
+            w.Write(image.MipCount > 1 && Flag("m_StreamingMipmaps")); Align(w, 4);
+            w.Write(Number("m_StreamingMipmapsPriority"));
             w.Write(1); w.Write(2); // One 2D image
             w.Write((int)image.Filter); w.Write(image.Aniso); w.Write(image.MipBias);
-            w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(0);
-            w.Write(0); w.Write(image.Linear ? 0 : 1);
+            w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(wrap);
+            w.Write(Number("m_LightmapFormat")); w.Write(image.Linear ? 0 : 1);
             w.Write(0); // No platform blob
             w.Write(image.Rgba32.Length); w.Write(image.Rgba32);
             w.Write(0L); w.Write(0); Text(w, "");
@@ -115,8 +125,7 @@ namespace Unilacrum.AssetBundle
             }
             else
             {
-                w.Write(1);
-                w.Write(standard ? 46L : 10755L); // Built-in Standard or Unlit/Color
+                Reference(w, new PlayerReference(standard ? 46L : 10755L, plan.BuiltinShaderFile));
             }
             w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");

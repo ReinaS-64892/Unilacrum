@@ -98,7 +98,8 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 | `AvatarDescriptor` | 口形、目線、顔トラッキング、Playable Layers、表情メニューとパラメーターへの参照、アニメーション一覧など |
 | `PipelineManager` | SDK のビルド時の設定と Blueprint ID。アップロード時は別途指定した送信先と照合 |
 | `Animator.settings` | 更新とカリングのモード、ルートモーション、無効化時の状態保持など 11 項目 |
-| `AvatarMesh.*` | 頂点属性ごとのストリーム番号、ボーン境界、ブレンドシェイプの法線と接線の有無、メッシュの使用・保持設定 |
+| `AvatarMesh.*` | 頂点属性ごとのストリーム番号、ボーン境界、ブレンドシェイプの法線と接線の有無、メッシュの使用・保持設定。組み込みの基本形状 6 種は `defaultResourceId` だけを保存 |
+| `AvatarTexture.*` | 変換前の Texture2D の読み取り可否、W 軸の繰り返し、ミップマップ制限グループやストリーミングの設定 |
 | `AvatarMaterial.*`、`AvatarMaterialSettings.*` | 材質名、描画順、GI、インスタンシング、画像未設定のスロットの UV 等。後者は AvatarDiffuse 用 |
 | `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
@@ -110,7 +111,8 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
 Transform の各軸は 1 個のバインディングにまとめる。クリップのバインディング順と、
 Humanoid の筋肉カーブから取得した開始時と終了時の値の差を反映する。
-`m_StartAtOrigin` は値を取得できる場合に保存し、ない場合は自作例で確認した true を使う。
+`m_StartAtOrigin` と `m_UseHighQualityCurve` は値を取得できる場合に保存し、
+ない場合は自作例で確認した true を使う。
 マテリアルキーは補間せず、時刻ごとに
 参照先を切り替える。マテリアルに固有の画像とシェーダーも収録する。
 通常の `SceneDocument.Animations` や汎用コンポーネントから SDK の設定を推測する機能はない。
@@ -118,9 +120,14 @@ Humanoid の筋肉カーブから取得した開始時と終了時の値の差�
 
 各メッシュのノードには `Renderer.settings` として描画レイヤー、ソート順、影、
 プローブの参照先など 25 項目を記録する。有効状態と材質スロットにはノードの編集結果を使う。
+`SkinnedMeshRenderer.settings` にはボーンを持たない場合のルート参照、
+シリアライズされた境界ボックスと再計算フラグ、重み配列を記録する。
+末尾のゼロが省略された配列は短いまま出力し、シーンで重みを編集した場合は必要な長さに戻す。
 頂点データは記録したストリームごとに分け、開始位置を 16 バイト境界にそろえる。
 成分は Float32、ボーン番号は UInt32 に変換するため、元の圧縮形式まで保持するものではない。
 追加設定を持たない以前のキャプチャでは既定の配置と設定を使う。
+Texture2D の画像データは変換後の寸法とミップ数で RGBA32 として格納する。
+変換前の形式やサイズに依存する圧縮データやプラットフォーム用の付加情報は転用しない。
 
 通常の Prefab でも `SceneNode.Constraints` と `SceneNode.LookAt` は
 [Unity の標準制約](NativeConstraints.cs)に変換できる。位置、回転、スケール、親、エイム、注視の

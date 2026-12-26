@@ -137,7 +137,7 @@ namespace Unilacrum.AssetBundle
             return layout;
         }
 
-        internal void Encode(BinaryWriter body, ObjectSnapshot snapshot, Func<SnapshotField, long> resolve,
+        internal void Encode(BinaryWriter body, ObjectSnapshot snapshot, Func<SnapshotField, PlayerReference> resolve,
             bool hasScriptName = false)
         {
             try
