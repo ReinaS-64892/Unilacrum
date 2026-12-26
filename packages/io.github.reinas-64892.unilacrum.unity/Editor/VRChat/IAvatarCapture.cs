@@ -8,7 +8,7 @@ namespace Unilacrum.VRChat
     // serialization dependencies have to be imported into the Unity project.
     public interface IAvatarCapture
     {
-        void Capture(GameObject processedAvatar);
+        void Capture(GameObject processedAvatar, bool minimal);
         void OnAssetsImported(string[] paths);
         Task Save(string destination);
     }

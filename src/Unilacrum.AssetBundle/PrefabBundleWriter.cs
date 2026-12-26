@@ -32,7 +32,7 @@ namespace Unilacrum.AssetBundle
             if ((humanoid != null || generic != null) && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
             bool upload = avatar != null && avatar.ContainerId.Length != 0;
-            if (upload && (target != BundleTarget.StandaloneWindows64 || rig == null ||
+            if (upload && (target != BundleTarget.StandaloneWindows64 ||
                 bundleName != root.Name + suffix ||
                 !root.Name.StartsWith("prefab-id-v1_" + avatar!.ContainerId + "_", StringComparison.Ordinal)))
                 throw new InvalidDataException("Expected a captured Win64 prefab for the upload blueprint.");
@@ -42,6 +42,17 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             shader ??= diffuseShader;
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
+            if (upload)
+            {
+                // ComponentPlan.Order also checks that these four entries
+                // are the Transform, Animator and both captured SDK scripts.
+                bool minimal = rig == null && !root.Snapshots.ContainsKey("Animator.avatar") &&
+                    scene.Nodes.Count == 1 && root.MeshId.Length == 0 && plan.Meshes.Count == 0 && plan.Materials.Count == 0 &&
+                    root.Snapshots.ContainsKey("Animator.settings") &&
+                    root.Snapshots.TryGetValue("GameObject.components", out var order) && order["m_Component"].Children.Count == 4;
+                if (!minimal && (rig == null || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
+                    throw new InvalidDataException("Expected a rig, geometry and compiled materials or a single minimal avatar root.");
+            }
             if (compiled && shader != null)
                 throw new InvalidDataException("Expected a single avatar shader profile.");
             // Local Test can load a geometry preview without an Animator Avatar.

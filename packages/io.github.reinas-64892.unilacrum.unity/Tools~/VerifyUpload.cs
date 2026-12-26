@@ -52,8 +52,9 @@ namespace Unilacrum.Verification
             string output = Environment.GetEnvironmentVariable("ULAC_VERIFY_OUTPUT");
             if (output is not ("writer" or "project" or "loaded"))
                 throw new InvalidOperationException("Missing verification mode.");
-            var before = output == "writer" ? null : await Load("../writer.vrca", id, expectedBlueprint, output);
-            var after = await Load("../upload.vrca", id, expectedBlueprint, output);
+            bool minimal = Environment.GetEnvironmentVariable("ULAC_VERIFY_MINIMAL") == "1";
+            var before = output == "writer" ? null : await Load("../writer.vrca", id, expectedBlueprint, output, minimal);
+            var after = await Load("../upload.vrca", id, expectedBlueprint, output, minimal);
             if (before != null)
             {
                 int inherited = Compare(before, after);
@@ -63,7 +64,8 @@ namespace Unilacrum.Verification
             proof.Write(ticket);
         }
 
-        static async Task<(string field, string value)[]> Load(string file, string id, string expectedBlueprint, string output)
+        static async Task<(string field, string value)[]> Load(string file, string id, string expectedBlueprint, string output,
+            bool minimal)
         {
             string stage = "load", error = null;
             void OnLog(string message, string stack, LogType type)
@@ -89,14 +91,24 @@ namespace Unilacrum.Verification
                         !root.TryGetComponent<PipelineManager>(out var manager) || manager.blueprintId != expectedBlueprint ||
                         root.GetComponentInChildren<VRC.SDK3.VRCTestMarker>(true) ||
                         !root.GetComponent<VRCAvatarDescriptor>() ||
-                        !root.TryGetComponent<Animator>(out var animator) || !animator.avatar || !animator.avatar.isValid)
-                        throw new InvalidDataException("Invalid uploaded prefab, blueprint, descriptor or rig.");
+                        !root.TryGetComponent<Animator>(out var animator))
+                        throw new InvalidDataException("Invalid uploaded prefab, blueprint, descriptor or Animator.");
                     if (root.GetComponentsInChildren<Transform>(true).Any(t =>
                         GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) != 0))
                         throw new InvalidDataException("Missing scripts on the generated avatar.");
-                    if (!root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(r => r.sharedMesh) &&
-                        !root.GetComponentsInChildren<MeshFilter>(true).Any(f => f.sharedMesh))
-                        throw new InvalidDataException("No geometry on the generated avatar.");
+                    if (minimal)
+                    {
+                        if (animator.avatar || root.transform.childCount != 0 || root.GetComponents<Component>().Length != 4)
+                            throw new InvalidDataException("Expected only Transform, Animator, descriptor and pipeline on one object.");
+                    }
+                    else
+                    {
+                        if (!animator.avatar || !animator.avatar.isValid)
+                            throw new InvalidDataException("Missing or invalid uploaded rig.");
+                        if (!root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(r => r.sharedMesh) &&
+                            !root.GetComponentsInChildren<MeshFilter>(true).Any(f => f.sharedMesh))
+                            throw new InvalidDataException("No geometry on the generated avatar.");
+                    }
                     if (output != "writer") result = Structure(root, output == "loaded").ToArray();
                 }
                 finally

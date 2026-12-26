@@ -27,6 +27,9 @@ namespace Unilacrum.VRChat
         internal string Bundle => Path.Combine(directory, "upload.vrca");
         internal string WriterBundle => Path.Combine(directory, "writer.vrca");
         string verification = "writer";
+        readonly bool minimal;
+
+        public BuildWorkspace(bool minimal) => this.minimal = minimal;
 
         static ProcessStartInfo Command(string file, string arguments, string cwd) =>
             new ProcessStartInfo(file, arguments) {
@@ -197,6 +200,7 @@ namespace Unilacrum.VRChat
             start.EnvironmentVariables["ULAC_AVATAR_ID"] = containerId;
             start.EnvironmentVariables["ULAC_ANONYMOUS_CHECK"] = anonymous ? "1" : "0";
             start.EnvironmentVariables["ULAC_VERIFY_OUTPUT"] = verification;
+            start.EnvironmentVariables["ULAC_VERIFY_MINIMAL"] = minimal ? "1" : "0";
             start.EnvironmentVariables["ULAC_VERIFY_TICKET"] = ticket;
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)

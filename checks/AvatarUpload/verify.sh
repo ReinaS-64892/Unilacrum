@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-unset ULAC_CHECK_ONLY ULAC_WORKER_TEST ULAC_COMPARE_AVATAR ULAC_TEST_REBUILD ULAC_TEST_GENERATED
-if [[ $# -gt 1 || ( $# == 1 && $1 != --failures && $1 != --no-sdk && $1 != --compare && $1 != --rebuild && $1 != --generated ) ]]; then
-    echo "Usage: $0 [--failures|--no-sdk|--compare|--rebuild|--generated]" >&2
+unset ULAC_CHECK_ONLY ULAC_WORKER_TEST ULAC_COMPARE_AVATAR ULAC_TEST_REBUILD ULAC_TEST_GENERATED ULAC_TEST_MINIMAL
+if [[ $# -gt 1 || ( $# == 1 && ! $1 =~ ^--(failures|no-sdk|compare|rebuild|generated|minimal)$ ) ]]; then
+    echo "Usage: $0 [--failures|--no-sdk|--compare|--rebuild|--generated|--minimal]" >&2
     exit 2
 fi
 export ULAC_SHADER_PROFILE=sample
@@ -26,7 +26,7 @@ if [[ ${1:-} == --no-sdk ]]; then
 fi
 create_local_avatar_project sdk
 unity+=(-job-worker-count 2)
-if [[ ${1:-} == --failures || ${1:-} == --rebuild || ${1:-} == --generated ]]; then
+if [[ ${1:-} =~ ^--(failures|rebuild|generated|minimal)$ ]]; then
     install_distribution
     if [[ $1 == --failures ]]; then
         cp checks/AvatarUpload/FailedWorker.cs "$project/Packages/$pkg/Tools~/VerifyUpload.cs"
@@ -35,7 +35,7 @@ else
     ln -s "$PWD/packages/$pkg" "$project/Packages/$pkg"
 fi
 mkdir -p "$project/Assets/Editor/Upload"
-cp checks/AvatarUpload/{UploadSmoke.cs,GeneratedSample.cs,CompareBuild.cs,ScriptFields.cs,Test.asmref} "$project/Assets/Editor/Upload/"
+cp checks/AvatarUpload/{UploadSmoke.cs,GeneratedSample.cs,MinimalSample.cs,CompareBuild.cs,ScriptFields.cs,Test.asmref} "$project/Assets/Editor/Upload/"
 cp checks/LocalAvatar/{AvatarDiffuse,AvatarLayers}.shader "$project/Assets/"
 cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/Upload/"
 if [[ ${1:-} == --generated ]]; then
@@ -43,6 +43,19 @@ if [[ ${1:-} == --generated ]]; then
 fi
 import_local_avatar_sdk
 test -s "$project/Library/ScriptAssemblies/Unilacrum.VRChat.Editor.dll"
+if [[ ${1:-} == --minimal ]]; then
+    export ULAC_TEST_MINIMAL=1
+    for mode in Writer UnityProject UnityLoaded; do
+        export ULAC_TEST_REBUILD="$mode"
+        run_local_avatar_editor -logFile "$project/$mode.log" -executeMethod UploadSmoke.Run
+        grep '^ULAC_MINIMAL_COMPARE components=4 ' "$project/$mode.log"
+        grep "^ULAC_MINIMAL_OK $mode offline=False" "$project/$mode.log"
+    done
+    export ULAC_TEST_REBUILD=Writer ULAC_CHECK_ONLY=1
+    run_local_avatar_editor -logFile "$project/offline.log" -executeMethod UploadSmoke.Run
+    grep '^ULAC_MINIMAL_OK Writer offline=True' "$project/offline.log"
+    exit 0
+fi
 if [[ ${1:-} == --compare ]]; then
     run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.CreateComparison
     for sample in basic full; do

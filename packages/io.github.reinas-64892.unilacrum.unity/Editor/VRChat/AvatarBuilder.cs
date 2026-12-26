@@ -25,6 +25,13 @@ namespace Unilacrum.VRChat
         public static GameObject Selected() =>
             Selection.objects.Length == 1 && Selection.activeObject is GameObject root && IsSceneAvatar(root) ? root : null;
 
+        // Never infer this diagnostic case from an output missing its mesh
+        // and rig. Both the selection and the processed clone must match.
+        internal static bool IsMinimal(GameObject root) =>
+            root && root.transform.childCount == 0 && root.GetComponents<Component>().Length == 4 &&
+            root.TryGetComponent<Animator>(out var animator) && !animator.avatar &&
+            root.GetComponent<VRCAvatarDescriptor>() && root.GetComponent<PipelineManager>();
+
         // A new component may have a null string before the SDK clones it.
         internal static bool Matches(PipelineManager manager, string blueprint) =>
             manager && (manager.blueprintId ?? "") == (blueprint ?? "");
@@ -70,7 +77,8 @@ namespace Unilacrum.VRChat
             Busy = true;
             try
             {
-                using var job = new BuildWorkspace();
+                bool minimal = IsMinimal(root);
+                using var job = new BuildWorkspace(minimal);
                 report("Unilacrum のビルドツールを準備しています。");
                 var capture = await job.Prepare(cancel);
                 await WaitForEditor(cancel);
@@ -81,7 +89,7 @@ namespace Unilacrum.VRChat
                     sdk.BuildState == SdkBuildState.Building || sdk.UploadState == SdkUploadState.Uploading)
                     throw new InvalidOperationException("Open the VRChat SDK panel and wait for an idle avatar builder.");
                 using var rebuild = output == AvatarOutput.Writer ? null : new AvatarRebuild(output, root);
-                await AvatarBuildCallback.Build(sdk, root, blueprint, capture, rebuild);
+                await AvatarBuildCallback.Build(sdk, root, blueprint, capture, rebuild, minimal);
                 await WaitForEditor(cancel);
                 CheckTarget(root, blueprint);
                 report("キャプチャした抽象表現を保存しています。");
@@ -122,7 +130,7 @@ namespace Unilacrum.VRChat
             processed?.OnAssetsImported(imported);
 
         internal static async Task Build(IVRCSdkAvatarBuilderApi sdk, GameObject target, string blueprint,
-            IAvatarCapture capture, AvatarRebuild rebuild)
+            IAvatarCapture capture, AvatarRebuild rebuild, bool minimal)
         {
             bool started = false, captured = false;
             Exception failure = null;
@@ -133,7 +141,9 @@ namespace Unilacrum.VRChat
                     if (captured || failure != null || !AvatarBuilder.Matches(clone.GetComponent<PipelineManager>(), blueprint) ||
                         clone.GetComponent<VRC.SDK3.VRCTestMarker>())
                         throw new InvalidDataException("Unexpected SDK build target or duplicate avatar callback.");
-                    capture.Capture(clone);
+                    if (minimal != AvatarBuilder.IsMinimal(clone) || minimal != AvatarBuilder.IsMinimal(target))
+                        throw new InvalidDataException("SDK のビルド中にアバターの最小構成が変わりました。");
+                    capture.Capture(clone, minimal);
                     rebuild?.Capture(clone);
                     captured = true;
                     processed = capture;

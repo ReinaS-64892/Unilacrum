@@ -3,7 +3,26 @@
 Unity 6000.0.67f1、Windows x64、VRChat SDK Avatars 3.11.0-beta.3 で確認した。
 **どちらの構成も、両方の Prefab をロードできた。** アバター内のコンポーネントの型、個数、取り付け先、同じ GameObject 上の並び順が一致した。
 [SerializedObject](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SerializedObject.html) で比較したスクリプトのプロパティは、
-最小構成で 524 項目、フル構成で 2,222 項目が一致した。Unity がシリアライズできる型全般や、ファイルのバイト単位の一致を保証する検査ではない。
+基本 Humanoid で 524 項目、フル構成で 2,222 項目が一致した。Unity がシリアライズできる型全般や、ファイルのバイト単位の一致を保証する検査ではない。
+
+## GameObject 1 個での比較
+
+```bash
+VRC_PACKAGES=/path/to/Packages bash checks/AvatarUpload/verify.sh --minimal
+```
+
+[MinimalSample](MinimalSample.cs) は空のシーンに GameObject を 1 個作り、Transform、Animator、VRCAvatarDescriptor、PipelineManager だけを持たせる。
+Animator の Avatar は未設定で、子、メッシュ、材質、シェーダーの追加はない。
+配布用 ZIP を導入し、通常出力と Unity 再ビルド 2 方式を順に試す。
+各回の SDK Build と Writer 出力をロードし、コンポーネントの型と順序、Avatar の未設定、Blueprint ID、スクリプトの各項目を比較する。再ビルド時はその出力にも同じ検査を行う。
+アカウント操作と送信は模擬し、最後に ID 未設定のままメニューから通常出力の読み込み検査だけを実行する。
+
+自作データの通常出力と SDK 版で、スクリプト 497 項目、型テーブルの 7 型、オブジェクト 8 件、プリロード 7 件、メタデータ 29,981 バイトが一致した。
+自作データだけを対象とする別途の直接比較では、Prefab 名の末尾 10 桁、ローカル参照の PathID、プリロードの参照順を対応させると、全 8 件の本文が一致した。
+PathID に従う物理配置やパディング、CAB 名、圧縮後のサイズは変わりうる。サーバーの判定はこの比較には含まれない。
+
+さらに GameObject 1 個、基本 Humanoid、フル構成について、SDK 版と Writer 版の自作ファイル計 6 件で非圧縮データの CRC32 を別途計算した。
+その値を指定した `AssetBundle.LoadFromFile`、[`RecompressAssetBundleAsync`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.RecompressAssetBundleAsync.html) による LZ4 への再圧縮、同じ CRC での再ロードは全件成功した。再圧縮の前後で各構成のスクリプト項目はすべて一致した。この直接比較と CRC の計算は使い捨ての自作サンプルに限定し、通常のパッケージや検査スクリプトには含めていない。
 
 ## 再現手順
 

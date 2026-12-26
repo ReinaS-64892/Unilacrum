@@ -38,6 +38,58 @@ public class AvatarBundleTests
         Assert.Equal(6, data.Fields.Length);
     }
 
+    static SceneNode MinimalRoot(string id, string last = "PipelineManager")
+    {
+        var root = UploadRoot(capturedId: id);
+        root.Name = $"prefab-id-v1_{Destination}_1234567890";
+        root.AddSnapshot(new ObjectSnapshot("GameObject.components", "GameObject", [
+            SnapshotField.Group("m_Component", "vector", new[] { "Transform", "Animator", "AvatarDescriptor", last }
+                .Select(k => SnapshotField.Reference("data", "PPtr<Component>", k)), "PPtr<Component>")
+        ]));
+        root.AddSnapshot(new ObjectSnapshot("Animator.settings", "Animator", [
+            SnapshotField.Scalar("m_Enabled", "bool", true),
+            SnapshotField.Scalar("m_CullingMode", "int", 0),
+            SnapshotField.Scalar("m_UpdateMode", "int", 0),
+            SnapshotField.Scalar("m_ApplyRootMotion", "bool", false),
+            SnapshotField.Scalar("m_LinearVelocityBlending", "bool", false),
+            SnapshotField.Scalar("m_StabilizeFeet", "bool", false),
+            SnapshotField.Scalar("m_AnimatePhysics", "bool", false),
+            SnapshotField.Scalar("m_HasTransformHierarchy", "bool", true),
+            SnapshotField.Scalar("m_AllowConstantClipSamplingOptimization", "bool", true),
+            SnapshotField.Scalar("m_KeepAnimatorStateOnDisable", "bool", false),
+            SnapshotField.Scalar("m_WriteDefaultValuesOnDisable", "bool", false)
+        ]));
+        return root;
+    }
+
+    static void WriteMinimal(SceneNode root, bool anonymous = false)
+    {
+        var profile = anonymous ? AvatarProfile.ForAnonymousCheck(root, Destination) : AvatarProfile.ForUpload(root, Destination);
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, root.Scene, root.Name + ".prefab.unity3d", BundleTarget.StandaloneWindows64,
+            BundleCompression.Lzma, profile);
+        Assert.True(output.Length > 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CapturedSingleRootCanOmitBothRigAndGeometry(bool anonymous) =>
+        WriteMinimal(MinimalRoot(anonymous ? "" : Destination), anonymous);
+
+    [Fact]
+    public void AnIncompleteAvatarIsNotASingleRootDiagnostic()
+    {
+        var root = MinimalRoot(Destination);
+        root.CreateChild("Unexpected");
+        Assert.Throws<InvalidDataException>(() => WriteMinimal(root));
+        Assert.Throws<InvalidDataException>(() => WriteMinimal(MinimalRoot(Destination, "Animator")));
+        var missing = UploadRoot(capturedId: Destination);
+        missing.Name = root.Name;
+        Assert.Throws<InvalidDataException>(() => WriteMinimal(missing));
+        Assert.Throws<InvalidDataException>(() => WriteMinimal(MinimalRoot("")));
+    }
+
     [Fact]
     public void KeepsAnUnassignedBlueprintEmptyAndUsesTheTemporaryIdOnlyForTheContainer()
     {

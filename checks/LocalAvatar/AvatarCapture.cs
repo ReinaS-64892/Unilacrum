@@ -155,7 +155,7 @@ public sealed class AvatarCapture
         return new ObjectSnapshot("AvatarMesh." + id, "Mesh", fields);
     }
 
-    public void Capture(GameObject root, string shaderProfile, string particleShaderPath)
+    public void Capture(GameObject root, string shaderProfile, string particleShaderPath, bool minimal = false)
     {
         if (audio != null) throw new InvalidOperationException("Repeated avatar callback.");
         audio = new AvatarAudioCapture();
@@ -164,15 +164,24 @@ public sealed class AvatarCapture
         var manager = root.GetComponent<VRC.Core.PipelineManager>();
         var animator = root.GetComponent<Animator>();
         if (!avatar || !manager) throw new InvalidDataException("Missing SDK components on the avatar root.");
-        if (!animator || !animator.avatar || !animator.avatar.isValid)
-            throw new InvalidDataException("Missing or invalid built Avatar.");
-        Detail($"ULAC_RIG valid={animator.avatar.isValid} human={animator.avatar.isHuman}");
+        if (!animator) throw new InvalidDataException("Missing Animator on the avatar root.");
+        if (minimal)
+        {
+            if (animator.avatar || transforms.Length != 1 || root.GetComponents<Component>().Length != 4)
+                throw new InvalidDataException("Expected a single unrigged avatar root with no extra components.");
+        }
+        else
+        {
+            if (!animator.avatar || !animator.avatar.isValid)
+                throw new InvalidDataException("Missing or invalid built Avatar.");
+            Detail($"ULAC_RIG valid={animator.avatar.isValid} human={animator.avatar.isHuman}");
+        }
         var map = transforms.Select((t, i) => (t, id: "n" + i)).ToDictionary(x => x.t, x => x.id);
         var objects = map.ToDictionary(k => k.Value, k => k.Key.gameObject);
         var doc = UnityScene.Import(new[] { root }, LossPolicy.AllowLoss, objects).Document;
         var owner = doc.Roots.Single();
         owner.Name = "LocalAvatar";
-        SerializedObjectCapture.CaptureAvatar(owner, animator);
+        if (!minimal) SerializedObjectCapture.CaptureAvatar(owner, animator);
         owner.AddSnapshot(SerializedObjectCapture.Capture(animator, "Animator.settings", name => name is
             "m_Enabled" or "m_CullingMode" or "m_UpdateMode" or "m_ApplyRootMotion" or "m_LinearVelocityBlending" or
             "m_StabilizeFeet" or "m_AnimatePhysics" or "m_HasTransformHierarchy" or
@@ -315,7 +324,7 @@ public sealed class AvatarCapture
         AvatarDynamicsCapture.Capture(this, doc, root, map, m => MaterialId(m, true), MeshId, ImageId, audio.Key,
             controllerId, TargetId);
         Debug.Log($"ULAC_CAPTURE nodes={map.Count} renderers={count} materials={materials.Count}");
-        if (count == 0) throw new InvalidDataException("No geometry.");
+        if (!minimal && count == 0) throw new InvalidDataException("No geometry.");
         captured = doc;
         processed = root;
     }

@@ -7,8 +7,8 @@ namespace Unilacrum.VRChat
     {
         readonly global::AvatarCapture capture = new global::AvatarCapture();
 
-        public void Capture(GameObject processedAvatar) => capture.Capture(processedAvatar, "project",
-            "Packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader");
+        public void Capture(GameObject processedAvatar, bool minimal) => capture.Capture(processedAvatar, "project",
+            "Packages/io.github.reinas-64892.unilacrum.unity/Editor/VRChat/AvatarParticles.shader", minimal);
 
         public void OnAssetsImported(string[] paths) => capture.OnAssetsImported(paths);
 

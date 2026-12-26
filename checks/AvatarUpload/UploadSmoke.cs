@@ -28,6 +28,12 @@ public sealed class RebuildWitness : AssetPostprocessor
             count++;
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!prefab) continue;
+            if (MinimalSample.Enabled)
+            {
+                if (!AvatarBuilder.IsMinimal(prefab))
+                    throw new InvalidDataException("Unexpected temporary minimal Prefab.");
+                continue;
+            }
             var skin = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
             var paths = new UnityEngine.Object[] { prefab.GetComponent<Animator>().avatar,
                 prefab.GetComponentInChildren<Light>(true).cookie, prefab.GetComponentInChildren<Camera>(true).targetTexture }
@@ -173,6 +179,23 @@ public static class UploadSmoke
                 EditorApplication.Exit(0);
                 return;
             }
+            var output = Environment.GetEnvironmentVariable("ULAC_TEST_REBUILD") switch {
+                "UnityProject" => AvatarOutput.UnityProject,
+                "UnityLoaded" => AvatarOutput.UnityLoaded,
+                null or "" or "Writer" => AvatarOutput.Writer,
+                _ => throw new InvalidDataException("Unknown test output.")
+            };
+            if (MinimalSample.Enabled)
+            {
+                var fake = new Service();
+                bool offline = Environment.GetEnvironmentVariable("ULAC_CHECK_ONLY") == "1";
+                await MinimalSample.Run(output, offline, fake);
+                Check(fake.Sends == (offline ? 0 : 1) && fake.Sends == fake.Consents && fake.Sends == fake.Reservations,
+                    "Unexpected account operation on minimal avatar");
+                Debug.Log($"ULAC_MINIMAL_OK {output} offline={offline}");
+                EditorApplication.Exit(0);
+                return;
+            }
             var scene = EditorSceneManager.OpenScene("Assets/Humanoid.unity");
             var root = scene.GetRootGameObjects().Single(o => o.GetComponent<VRCAvatarDescriptor>());
             Selection.objects = new UnityEngine.Object[] { root, root.transform.GetChild(0).gameObject };
@@ -188,12 +211,6 @@ public static class UploadSmoke
             Check(EditorApplication.ExecuteMenuItem("Tools/Unilacrum/Build and Upload Selected Avatar..."), "Menu");
             var window = EditorWindow.GetWindow<AvatarUploadWindow>();
             Check(window.Output == AvatarOutput.Writer, "Rebuild was enabled by default");
-            var output = Environment.GetEnvironmentVariable("ULAC_TEST_REBUILD") switch {
-                "UnityProject" => AvatarOutput.UnityProject,
-                "UnityLoaded" => AvatarOutput.UnityLoaded,
-                null or "" => AvatarOutput.Writer,
-                _ => throw new InvalidDataException("Unknown test output.")
-            };
             window.Output = output;
             Selection.activeGameObject = root.transform.GetChild(0).gameObject;
             Check(!await window.StartBuild(false), "Accepted a stale window selection");
