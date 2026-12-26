@@ -158,6 +158,25 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void LocalPreviewCanOmitRigWithEmbeddedShader()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Preview");
+        root.MeshId = scene.AddMesh("face", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+        root.MaterialId = scene.AddMaterial("tint", Vector3.One).Id;
+        using var output = new MemoryStream();
+        void Write() => PrefabBundleWriter.Write(output, scene, "preview", BundleTarget.StandaloneWindows64,
+            BundleCompression.None, Profile(true));
+        Assert.Contains("embedded shader", Assert.Throws<InvalidDataException>(Write).Message);
+        Assert.Equal(0, output.Length);
+        root.AddSnapshot(new ObjectSnapshot("Unilacrum/AvatarDiffuse", "Shader", [
+            SnapshotField.Scalar("Vertex", "D3D11", new byte[] { 1 }),
+            SnapshotField.Scalar("Fragment", "D3D11", new byte[] { 2 })]));
+        Write();
+        Assert.True(output.Length > 0);
+    }
+
+    [Fact]
     public void RejectsAnIncompleteOrWrongPlatformShaderBeforePublishing()
     {
         var scene = new SceneDocument();

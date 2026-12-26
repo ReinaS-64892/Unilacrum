@@ -66,9 +66,11 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 外部マテリアルと `SceneDocument.Animations` からのクリップ生成には対応しない。
 
 ルートの Generic / Humanoid Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
-保存したシーンから生成できる。`SerializedObjectCapture.CaptureAvatar` がビルド済みの骨格と
-Humanoid のボーン対応・初期姿勢を同じノードに記録する。Writer は対応表と骨の順序を照合する。
-リグを変更した場合は Unity で Avatar を作成し直して再取得する。
+保存したシーンから生成できる。Win64 Local Test 用の Humanoid では
+[`HumanoidRigBuilder.Build(scene)`](HumanoidRigBuilder.cs) が HumanDescription、
+FBX の既定姿勢、Transform 階層からスナップショットを作る。
+既にビルド済みの Avatar は `SerializedObjectCapture.CaptureAvatar` で取得する方法もある。
+Writer は対応表と骨の順序を照合する。リグ変更時はスナップショットも再生成する。
 出力には Animator、Avatar、MonoScript とスクリプト別の MonoBehaviour を含める。
 VRCAvatarDescriptor と PipelineManager は [プレイヤーのフィールド定義](AvatarScriptLayout.cs) と
 [キャプチャした値](AvatarDescriptorWriter.cs) を組み合わせて本体と型ツリーを生成する。
@@ -104,8 +106,13 @@ Writer はキャプチャした ID が送信先と異なる場合に出力を拒
 `blueprintId` 自体がない場合だけ、送信先の ID を補う。ID 未設定で検査だけを行う場合は
 一時 ID を Prefab 名に使い、PipelineManager にはキャプチャした空文字を保つ。
 
-[AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
-Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。
+[AvatarPlayback](../Unilacrum.Prefabs/AvatarPlayback.cs) は単体の Prefab と参照先の Unity YAML を
+読み、[AvatarScriptBuilder](AvatarScriptBuilder.cs) で SDK の設定を出力側と共通のフィールド定義に変換する。
+この経路では Unity Editor を起動しない。`avatar-geometry --humanoid --playback` の使い方と制限は
+[Local Test の手順](../../README.md#physbone-とアニメーションを取り込む)を参照。
+SDK のビルド中に [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) で
+処理済みの Animator と Descriptor を記録する場合も、同じルートのスナップショットを使う。
+[PlaybackPlan](PlaybackPlan.cs) がこれらのアセットを採番する。
 同じクリップを複数の状態に割り当てた場合も、共有先の AnimationClip は 1 個になる。
 コントローラーのクリップ参照表では、重複も含めて取り込み時の順番を維持する。
 
@@ -126,7 +133,7 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 | `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
 
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
-Transform は `SerializedObject` から取得した同期後のキーを使い、各軸を 1 個のバインディングにまとめる。
+Transform は .anim または `SerializedObject` から取得した同期後のキーを使い、各軸を 1 個のバインディングにまとめる。
 1 軸だけを編集した場合も残りの軸の値を保持する。重み付きカーブでは、各キーの時刻を保ち、
 キー間のフレーム境界で公開 API を使って補間値を求める。クリップのバインディング順と、
 指を含む Humanoid の筋肉カーブから取得した開始時と終了時の値の差を反映する。
@@ -216,6 +223,8 @@ Win64 の Beacon では、ルートの `Unilacrum/Beacon` スナップショッ�
 [ShaderData.Pass.CompileVariant](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.Pass.CompileVariant.html)
 を使う。Beacon は単色のマテリアル 1 個に対応する。自作の `Unilacrum/AvatarDiffuse` は
 複数のマテリアルと、各材質の UV0、拡散画像、色を扱う。
+[compile-diffuse.sh](../../checks/LocalAvatar/compile-diffuse.sh) は MinGW-w64 と Wine で
+自作の HLSL をコンパイルし、Unity Editor を使わずにこのシェーダー用の .ulac を生成する。
 
 Win64 の Local Test では、ルートに `AvatarMaterial.<材質 ID>` と `AvatarShader.<番号>` の
 スナップショットを持たせると、マテリアルごとに参照先の Shader を選べる。画像は
@@ -244,7 +253,8 @@ ShadowCaster ではさらに `SHADOWS_DEPTH` と `SHADOWS_CUBE` を組み合わ�
 同じ名前のバッファーでスロットだけが変わる場合も、共通の定数はステージにまとめる。
 各プログラムには実際のバッファーの順序とサイズ、固有の定数とリソースの割り当てを記録する。
 バリアント表を持たない以前のキャプチャでは 1 プログラムを使う。
-定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは検証した lilToon の
+定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは `inlineSamplers` の
+スロットと状態を使う。この表がない従来のキャプチャでは、検証した lilToon の
 宣言順（trilinear repeat、linear clamp）を前提に、画像に対応しないスロットを補う。
 任意のシェーダーのバインド表を推定する機能はない。
 

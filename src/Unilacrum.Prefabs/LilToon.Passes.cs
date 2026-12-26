@@ -1,0 +1,200 @@
+using System.Text.RegularExpressions;
+using F = Unilacrum.SnapshotField;
+
+namespace Unilacrum.Prefabs;
+
+internal sealed partial class LilToon
+{
+    sealed record Pass(string Name, string Mode, F State, string Source);
+    static string Quoted(string text, string key) => Regex.Match(text, @"\b" + key + "\\s+\"([^\"]+)\"").Groups[1].Value;
+    static F Tags(string text)
+    {
+        string tags = Regex.Match(text, @"\bTags\s*\{([^}]*)\}").Groups[1].Value;
+        var entries = Regex.Matches(tags, "\"([^\"]+)\"\\s*=\\s*\"([^\"]*)\"");
+        return F.Group("m_Tags", "SerializedTagMap", [List("tags", "pair",
+            entries.Select(m => Pair(m.Groups[1].Value, Text("second", m.Groups[2].Value))))]);
+    }
+
+    static F State(string name, string source)
+    {
+        // Pass properties are resolved at draw time. In particular one
+        // compiled outline can serve materials with different cull/blend modes.
+        var commands = Regex.Matches(source, @"(?m)^\s*(\w+)[ \t]+([^\r\n]+)")
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Split([' ', ',', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        F Scalar(string field, float value, string property = "<noninit>") =>
+            F.Group(field, "SerializedShaderFloatValue", [Float("val", value), Text("name", property)]);
+        F Arg(string field, string command, float fallback, int index = 0)
+        {
+            if (!commands.TryGetValue(command, out var values) || index >= values.Length) return Scalar(field, fallback);
+            string text = values[index];
+            if (text.StartsWith('[') && text.EndsWith(']')) return Scalar(field, 0, text[1..^1]);
+            return Scalar(field, text switch {
+                "Off" or "Zero" or "Keep" or "Add" => 0, "On" or "One" or "Front" => 1, "Back" => 2,
+                "LEqual" => 4, "Always" => 8, _ => Real(text)
+            });
+        }
+        var fields = new List<F> { Text("m_Name", name) };
+        for (int i = 0; i < 8; i++)
+        {
+            F Blend(string field, string command, int index, float fallback) =>
+                i == 0 ? Arg(field, command, fallback, index) : Scalar(field, fallback);
+            fields.Add(F.Group("rtBlend" + i, "SerializedShaderRTBlendState", [
+                Blend("srcBlend", "Blend", 0, 1), Blend("destBlend", "Blend", 1, 0),
+                Blend("srcBlendAlpha", "Blend", 2, 1), Blend("destBlendAlpha", "Blend", 3, 0),
+                Blend("blendOp", "BlendOp", 0, 0), Blend("blendOpAlpha", "BlendOp", 1, 0),
+                Blend("colMask", "ColorMask", 0, 15)]));
+        }
+        fields.AddRange([Flag("rtSeparateBlend", false), Arg("zClip", "ZClip", 1), Arg("zTest", "ZTest", 4),
+            Arg("zWrite", "ZWrite", 1), Arg("culling", "Cull", 2), Scalar("conservative", 0),
+            Arg("offsetFactor", "Offset", 0), Arg("offsetUnits", "Offset", 0, 1), Arg("alphaToMask", "AlphaToMask", 0)]);
+        foreach (string face in new[] { "", "Front", "Back" })
+            fields.Add(F.Group("stencilOp" + face, "SerializedStencilOp", [
+                Arg("pass", "Pass" + face, 0), Arg("fail", "Fail" + face, 0),
+                Arg("zFail", "ZFail" + face, 0), Arg("comp", "Comp" + face, 8)]));
+        fields.AddRange([Arg("stencilReadMask", "ReadMask", 255), Arg("stencilWriteMask", "WriteMask", 255),
+            Arg("stencilRef", "Ref", 0), Scalar("fogStart", 0, "unity_FogStart"), Scalar("fogEnd", 0, "unity_FogEnd"),
+            Scalar("fogDensity", 0, "unity_FogDensity"), F.Group("fogColor", "SerializedShaderVectorValue", [
+                Scalar("x", 0), Scalar("y", 0), Scalar("z", 0), Scalar("w", 0), Text("name", "unity_FogColor")]),
+            Int("fogMode", -1), Tags(source), Int("m_LOD", 0), Flag("lighting", false)]);
+        return F.Group("m_State", "SerializedShaderState", fields);
+    }
+
+    static string Directives(string program) => string.Join("\n", program.Split('\n').Select(s => s.Trim())
+        .Where(s => s.StartsWith("#define ", StringComparison.Ordinal) || s.StartsWith("#include ", StringComparison.Ordinal)));
+
+    static Pass ReadPass(string source, string name)
+    {
+        string common = string.Join("\n", Regex.Matches(source, @"HLSLINCLUDE(.*?)ENDHLSL", RegexOptions.Singleline)
+            .Select(m => Directives(m.Groups[1].Value)));
+        var match = Regex.Match(source, "\\bName\\s+\"" + Regex.Escape(name) + "\"(.*?)HLSLPROGRAM(.*?)ENDHLSL", RegexOptions.Singleline);
+        string state = match.Groups[1].Value, program = match.Groups[2].Value;
+        string mode = Regex.Match(state, "\"LightMode\"\\s*=\\s*\"(\\w+)\"").Groups[1].Value;
+        if (mode is not ("ForwardBase" or "ForwardAdd" or "ShadowCaster") ||
+            !Regex.IsMatch(program, @"#pragma\s+vertex\s+vert\b") || !Regex.IsMatch(program, @"#pragma\s+fragment\s+frag\b") ||
+            Regex.IsMatch(program, @"#pragma\s+(geometry|hull|domain)\b"))
+            throw new NotSupportedException($"Unsupported lilToon BRP pass {name}.");
+        return new(name, mode, State(name, state), common + "\n" + Headers + "\n" + Directives(program));
+    }
+
+    IEnumerable<Pass> Passes(string source)
+    {
+        if (Quoted(source, "Shader") == "_lil/[Optional] lilToonFakeShadow")
+        {
+            yield return ReadPass(source, "FORWARD");
+            yield break;
+        }
+        var sources = new Dictionary<string, string>();
+        foreach (Match use in Regex.Matches(source, "\\bUsePass\\s+\"([^\"]+)\""))
+        {
+            string[] parts = use.Groups[1].Value.Split('/');
+            if (parts.Length != 3 || parts[0] != "Hidden" ||
+                parts[1] is not ("ltspass_opaque" or "ltspass_cutout" or "ltspass_transparent" or
+                    "ltspass_lite_opaque" or "ltspass_lite_cutout" or "ltspass_lite_transparent"))
+                throw new NotSupportedException("Unsupported lilToon UsePass family.");
+            if (parts[2] == "META") continue;
+            if (!sources.TryGetValue(parts[1], out var body))
+                sources.Add(parts[1], body = Source(Path.Combine(package, parts[1] + ".shader")));
+            if (Quoted(body, "Shader") != "Hidden/" + parts[1]) throw new InvalidDataException("Inconsistent UsePass target.");
+            yield return ReadPass(body, parts[2]);
+        }
+    }
+
+    const string Headers = """
+        #include "HLSLSupport.cginc"
+        #include "UnityShaderVariables.cginc"
+        #include "UnityShaderUtilities.cginc"
+        """;
+    const string Platform = """
+        #define UNITY_VERSION 600000
+        #define SHADER_API_D3D11 1
+        #define SHADER_TARGET 50
+        #define UNITY_ENABLE_REFLECTION_BUFFERS 1
+        #define UNITY_ENABLE_DETAIL_NORMALMAP 1
+        #define UNITY_USE_DITHER_MASK_FOR_ALPHABLENDED_SHADOWS 1
+        #define UNITY_PBS_USE_BRDF1 1
+        #define UNITY_SPECCUBE_BOX_PROJECTION 1
+        #define UNITY_SPECCUBE_BLENDING 1
+        #define UNITY_LIGHT_PROBE_PROXY_VOLUME 0
+        #define UNITY_LIGHTMAP_FULL_HDR 1
+        #define UNITY_PLATFORM_SUPPORTS_DEPTH_FETCH 1
+        """;
+
+    static readonly string[] Keywords = ["STEREO_INSTANCING_ON", "UNITY_SINGLE_PASS_STEREO",
+        "DIRECTIONAL", "VERTEXLIGHT_ON", "SHADOWS_DEPTH", "SHADOWS_CUBE"];
+
+    static IEnumerable<int[]> Options(Pass pass)
+    {
+        int[][] lights = pass.Mode switch {
+            "ShadowCaster" => [[4], [5]],
+            "ForwardBase" when pass.Source.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT") => [[2], [2, 3]],
+            _ => [[2]]
+        };
+        foreach (var light in lights)
+        {
+            yield return light;
+            yield return [0, .. light];
+            yield return [1, .. light];
+        }
+    }
+
+    internal void Build()
+    {
+        string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
+        try
+        {
+            string includes = Path.Combine(package, "Includes");
+            File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
+            foreach (string path in Directory.EnumerateFiles(includes, "*.hlsl"))
+            {
+                string file = Path.GetFileName(path);
+                if (file.StartsWith("lil_", StringComparison.Ordinal) || file == "openlit_core.hlsl")
+                    File.Copy(path, Path.Combine(dir, file));
+            }
+            string volumes = "VRC Light Volumes";
+            if (Directory.Exists(Path.Combine(includes, volumes)))
+            {
+                Directory.CreateDirectory(Path.Combine(dir, volumes));
+                foreach (string file in new[] { "LightVolumes.cginc", "LightVolumesBuildConfig.cginc", "license.txt" })
+                    File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
+            }
+            var jobs = new Dictionary<string, int>();
+            var variants = new Dictionary<Pass, (int Id, int[] Keys)[]>();
+            foreach (var shader in shaders.Values)
+            {
+                if (shader.Passes.Length == 0) throw new NotSupportedException("No supported BRP passes in shader.");
+                foreach (var pass in shader.Passes)
+                {
+                    variants[pass] = Options(pass).Select(keys =>
+                    {
+                        string defines = "#define UNITY_PASS_" + pass.Mode.ToUpperInvariant() + " 1\n";
+                        if (pass.Mode == "ForwardBase") defines += "#define LIGHTPROBE_SH 1\n";
+                        foreach (int i in keys) defines += "#define " + Keywords[i] + " 1\n";
+                        string source = Platform + "\n" + defines + pass.Source + "\n";
+                        if (!jobs.TryGetValue(source, out int id))
+                        {
+                            jobs.Add(source, id = jobs.Count);
+                            File.WriteAllText(Path.Combine(dir, id + ".hlsl"), source);
+                        }
+                        return (id, keys);
+                    }).ToArray();
+                }
+            }
+            compile(dir, jobs.Count);
+            foreach (var shader in shaders.Values)
+            {
+                F Entry(Pass pass) => Row("Pass", pass.State, Tags(""),
+                    Stage(dir, variants[pass], true), Stage(dir, variants[pass], false));
+                scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
+                    Text("name", Quoted(shader.Source, "Shader")),
+                    F.Group("m_PropInfo", "SerializedProperties", [List("m_Props", "SerializedProperty", shader.Properties)]),
+                    Tags(shader.Source), Int("m_LOD", 0),
+                    List("m_KeywordNames", "string", Keywords.Select(k => Text("data", k))),
+                    List("m_KeywordFlags", "UInt8", Keywords.Select(_ => UInt("data", 0))),
+                    Text("m_CustomEditorName", Quoted(shader.Source, "CustomEditor")),
+                    Text("m_FallbackName", Quoted(shader.Source, "Fallback")),
+                    List("passes", "Pass", shader.Passes.Select(Entry))]));
+            }
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+}

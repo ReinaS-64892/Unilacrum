@@ -318,4 +318,12 @@ internal static class FbxHumanoid
             Number(d, "legTwist", .5f), Number(d, "armStretch", .05f), Number(d, "legStretch", .05f),
             Number(d, "feetSpacing"), !infer && GetSetting(d, "hasTranslationDoF") == "1");
     }
+
+    internal static SceneHumanoidAvatar? ReadAvatar(YamlMapping importer, SceneDocument scene, string name, bool cull)
+    {
+        var d = Map(importer, "humanDescription");
+        return ReadDescription(importer, scene)?.CreateAvatar(name, cull,
+            GetSetting(d, "hasExtraRoot") == "1", Number(d, "globalScale", 1),
+            GetSetting(d, "skeletonHasParents") switch { "1" => true, "0" => false, _ => null });
+    }
 }

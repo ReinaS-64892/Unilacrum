@@ -1645,7 +1645,7 @@ public sealed class UfbxBackend : IModelImportBackend
             item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames, root, settings);
         }
 
-        SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneInfluence> weights)
+        static (Vector3[] Min, Vector3[] Max) VertexBounds(Geometry geometry)
         {
             // Blend shape displacements expand the bounds even at zero initial weight.
             var vertices = geometry.Mesh.Vertices;
@@ -1662,6 +1662,12 @@ public sealed class UfbxBackend : IModelImportBackend
                     i++;
                 }
             }
+            return (min, max);
+        }
+
+        SceneSkinnedRenderer SkinBounds(Geometry geometry, List<SceneInfluence> weights)
+        {
+            var (min, max) = VertexBounds(geometry);
             var mesh = Bounds(min.Aggregate(Vector3.Min), max.Aggregate(Vector3.Max));
             if (geometry.Skin is not { } skin || weights.Count == 0) return new SceneSkinnedRenderer(mesh, mesh, !animation.Legacy);
             var bones = skin.Bones;

@@ -19,6 +19,12 @@ if [[ $1 -ef $file ]]; then
 fi
 temp=$(mktemp "$2/.ulac.XXXXXXXX")
 trap 'unlink "$temp"' EXIT
+if [[ -f $1.licenses.txt ]]; then
+    cp -- "$1.licenses.txt" "$temp"
+    ln -T -- "$temp" "$file.licenses.txt" || cmp -s -- "$temp" "$file.licenses.txt"
+    unlink "$temp"
+    temp=$(mktemp "$2/.ulac.XXXXXXXX")
+fi
 cp -- "$1" "$temp"
 ln -T -- "$temp" "$file"
 echo "Local avatar installed at $file"

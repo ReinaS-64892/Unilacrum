@@ -3,17 +3,24 @@ using System.Text.Json;
 using Unilacrum;
 using Unilacrum.AssetBundle;
 
+string shaderPackage = args is ["--geometry" or "--humanoid", _, _, _, _] ? args[1] : null;
+bool humanoid = shaderPackage != null && args[0] == "--humanoid";
+if (shaderPackage != null) args = args[2..];
 bool captured = args is ["--captured", _, _, _];
-if (captured) args = args[1..];
-if (args is not [var input, var metadata, var destination] || !input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
+bool standalone = args is ["--compiled", _, _, _];
+if (captured || standalone) args = args[1..];
+if (args is not [var input, var metadata, var destination] ||
+    input != "--pack-diffuse" && !input.EndsWith(".ulac", StringComparison.OrdinalIgnoreCase))
 {
-    Console.Error.WriteLine("Expected [--captured] scene.ulac profile.json output.vrca");
+    Console.Error.WriteLine("Expected [--captured | --compiled | --geometry AvatarShader.ulac | --humanoid AvatarShader.ulac] scene.ulac profile.json output.vrca");
+    Console.Error.WriteLine("      or --pack-diffuse DIRECTORY OUTPUT.ulac");
     return 2;
 }
 
 try
 {
-    WriteAvatar(input, metadata, destination, captured);
+    if (input == "--pack-diffuse") PackDiffuse(metadata, destination);
+    else WriteAvatar(input, metadata, destination, captured, shaderPackage, humanoid, standalone);
     return 0;
 }
 catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or InvalidOperationException
@@ -23,13 +30,61 @@ catch (Exception e) when (e is InvalidDataException or IOException or ArgumentEx
     return 1;
 }
 
-static void WriteAvatar(string input, string metadata, string destination, bool captured)
+static void PackDiffuse(string directory, string destination)
+{
+    SnapshotField Stage(string name, int textures)
+    {
+        var source = File.ReadAllBytes(Path.Combine(directory, name.ToLowerInvariant() + ".dxbc"));
+        if (!source.AsSpan().StartsWith("DXBC"u8))
+            throw new InvalidDataException("Expected a compiled D3D11 program.");
+        // Resource counts for this fixed profile, checked in CompileDiffuse.c.
+        // The remaining slots are unused. The D3D compiler owns the whole DXBC payload.
+        var program = new byte[38 + source.Length];
+        program[0] = 2;
+        program[1] = (byte)textures;
+        program[2] = 1; // $Globals
+        program[3] = (byte)textures; // One sampler per texture
+        source.CopyTo(program, 38);
+        return SnapshotField.Scalar(name, "D3D11", program);
+    }
+    var scene = new SceneDocument();
+    scene.AddNode("shader", "AvatarDiffuse").AddSnapshot(new ObjectSnapshot("Unilacrum/AvatarDiffuse",
+        "Shader", [Stage("Vertex", 0), Stage("Fragment", 1)]));
+    using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
+    ScenePackage.Write(output, scene);
+}
+
+static void WriteAvatar(string input, string metadata, string destination, bool captured, string shaderPackage, bool humanoid, bool standalone)
 {
     using var file = File.OpenRead(input);
     var scene = ScenePackage.Read(file, ScenePackage.AvatarSceneLimit);
     var root = scene.Roots.Single();
     bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
-    if (!captured && (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
+    if (standalone)
+    {
+        if (!compiled || root.HumanoidAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
+            !root.Snapshots.ContainsKey("AvatarDescriptor") || root.Snapshots.ContainsKey("PipelineManager"))
+            throw new InvalidDataException("Expected standalone Humanoid output with compiled shaders.");
+        var shaders = root.Snapshots.Values.Where(s => s.Key.StartsWith("AvatarShader.", StringComparison.Ordinal)).ToArray();
+        Console.WriteLine($"Shaders={shaders.Length} Passes={shaders.Sum(s => s["passes"].Children.Count)} " +
+            $"TextureBindings={scene.Materials.Values.Sum(m => m.Textures.Count)}");
+    }
+    else if (shaderPackage != null)
+    {
+        if (compiled || root.Snapshots.ContainsKey("Animator.avatar") != humanoid ||
+            (humanoid && root.HumanoidAvatar == null) ||
+            !root.Snapshots.ContainsKey("AvatarDescriptor"))
+            throw new InvalidDataException("Expected avatar-geometry output with a descriptor and matching --humanoid option.");
+        using var shader = File.OpenRead(shaderPackage);
+        root.AddSnapshot(ScenePackage.Read(shader).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
+        // Only the in-memory preview loses the rig. Keep all skin bones and bind poses.
+        if (!humanoid)
+        {
+            root.HumanoidAvatar = null;
+            root.GenericAvatar = null;
+        }
+    }
+    else if (!captured && (root.GenericAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
         !root.Snapshots.ContainsKey("Unilacrum/Beacon")))
         throw new InvalidDataException("The Beacon rig or shader is missing. Run checks/LocalAvatar/prepare-beacon.sh first.");
     if (captured && (root.HumanoidAvatar == null && root.GenericAvatar == null ||
@@ -44,14 +99,17 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
             ? new(assembly, ns, type) : throw new InvalidDataException(name);
     Vector3 ViewPosition()
     {
-        if (captured)
+        if (shaderPackage != null || captured || standalone)
         {
-            var pipeline = root.Snapshots["PipelineManager"];
-            var expected = Script("pipeline");
-            if (pipeline.TypeName != expected.Name || pipeline.TypeNamespace != expected.Namespace ||
-                pipeline.AssemblyName != expected.Assembly)
-                throw new InvalidDataException("The captured pipeline does not match this Local Test profile.");
             var view = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
+            if (captured)
+            {
+                var pipeline = root.Snapshots["PipelineManager"];
+                var expected = Script("pipeline");
+                if (pipeline.TypeName != expected.Name || pipeline.TypeNamespace != expected.Namespace ||
+                    pipeline.AssemblyName != expected.Assembly)
+                    throw new InvalidDataException("The captured pipeline does not match this Local Test profile.");
+            }
             return new Vector3(view["x"].GetValue<float>(), view["y"].GetValue<float>(), view["z"].GetValue<float>());
         }
         var point = settings.GetProperty("view");
@@ -68,6 +126,7 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
         BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);
+    if (standalone) File.Copy(input + ".licenses.txt", destination + ".licenses.txt");
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);
     var components = scene.Nodes.SelectMany(n => n.Snapshots.Values)

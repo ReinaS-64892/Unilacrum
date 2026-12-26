@@ -48,7 +48,7 @@ namespace Unilacrum.AssetBundle
             public readonly (string Name, int Slot, int Sampler, int Dimension, bool Ms)[] Textures;
             public readonly (int State, int Slot)[] Samplers;
 
-            public D3D11Bindings(SnapshotField buffers, SnapshotField textures)
+            public D3D11Bindings(SnapshotField buffers, SnapshotField textures, SnapshotField? inline = null)
             {
                 if (buffers.Children.Count > 14 || textures.Children.Count > 128)
                     throw new InvalidDataException("Too many D3D11 resource bindings.");
@@ -76,7 +76,19 @@ namespace Unilacrum.AssetBundle
                 if (Textures.Select(t => t.Slot).Distinct().Count() != Textures.Length)
                     throw new InvalidDataException("Duplicate D3D11 texture slot.");
 
-                // The selected lilToon profile declares standalone trilinear
+                if (inline != null)
+                {
+                    if (inline.ElementType != "Sampler") throw new InvalidDataException("Expected inline samplers.");
+                    Samplers = inline.Children.Select(s =>
+                    {
+                        int slot = CapturedInt(s["slot"]), state = CapturedInt(s["state"]);
+                        if ((uint)slot >= 16 || !samplers.Add(slot) || state is not (2 or 0x55))
+                            throw new InvalidDataException("Invalid inline sampler.");
+                        return (state, slot);
+                    }).ToArray();
+                    return;
+                }
+                // Older captures don't carry standalone slots. The selected lilToon profile declares standalone trilinear
                 // repeat, then linear clamp before its material samplers.
                 Samplers = Enumerable.Range(0, samplers.Count == 0 ? 0 : samplers.Max() + 1)
                     .Where(i => !samplers.Contains(i)).Select((slot, i) => (i == 0 ? 2 : 0x55, slot)).ToArray();

@@ -505,7 +505,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (Humanoid != null && SourceGuid != null)
                 root.SetHumanoidAvatarSource(SourceGuid, FileId, Type, FbxHumanoid.ReadDescription(Humanoid));
             else if (Humanoid != null)
-                root.HumanoidAvatar = FbxHumanoid.ReadDescription(Humanoid, scene)?.CreateAvatar(Name, cull);
+                root.HumanoidAvatar = FbxHumanoid.ReadAvatar(Humanoid, scene, Name, cull);
             else if (SourceGuid != null) root.SetGenericAvatarSource(SourceGuid, FileId, Type);
             else root.GenericAvatar = new SceneGenericAvatar(Name, Motion, cull);
             if (root.GenericAvatar != null || root.HumanoidAvatar != null)
