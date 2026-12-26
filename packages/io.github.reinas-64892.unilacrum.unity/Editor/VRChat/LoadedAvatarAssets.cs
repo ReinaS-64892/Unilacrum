@@ -33,7 +33,7 @@ namespace Unilacrum.VRChat
                 copy = ScriptableObject.CreateInstance(asset.GetType());
                 EditorUtility.CopySerializedManagedFieldsOnly(asset, copy);
             }
-            else copy = Object.Instantiate(asset);
+            else copy = AvatarRebuild.Duplicate(asset);
             copy.name = asset.name;
             copies.Add(asset, copy);
             context.AddObjectToAsset("dependency" + copies.Count, copy);
@@ -47,9 +47,10 @@ namespace Unilacrum.VRChat
             if (asset is Mesh or Texture && AssetDatabase.GetAssetPath(asset) is
                 "Library/unity default resources" or "Resources/unity_builtin_extra") return asset;
             if (asset is Mesh or Texture or Avatar or AvatarMask) return Copy(asset);
-            if (asset is Material)
+            if (asset is Material material)
             {
-                var copy = Copy(asset);
+                int queue = material.rawRenderQueue;
+                var copy = (Material)Copy(asset);
                 AvatarRebuild.References(asset, copy, root, (key, value) =>
                 {
                     if (value is Texture) return Bind(value, null, key);
@@ -65,6 +66,11 @@ namespace Unilacrum.VRChat
                     }
                     throw new InvalidDataException("Cannot rebind the loaded material dependency " + key);
                 });
+                // Switching back to the compilable shader can clear an
+                // explicit queue. Preserve -1 for materials using its default.
+                if (copy.rawRenderQueue != queue) copy.renderQueue = queue;
+                if (copy.rawRenderQueue != queue)
+                    throw new InvalidDataException("再ビルド用 Material.rawRenderQueue を保持できません。");
                 return copy;
             }
             if (asset is VRCExpressionsMenu or VRCExpressionParameters)

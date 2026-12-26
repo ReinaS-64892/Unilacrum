@@ -55,7 +55,7 @@ public static class VerifyHumanoid
     {
         var (image, scale, offset) = ReadTexture(material, "_Mask");
         if (image != expectedImage || scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset ||
-            material.renderQueue != 2505 || material.GetTag("RenderType", false) != "Transparent")
+            material.rawRenderQueue != 2505 || material.renderQueue != 2505 || material.GetTag("RenderType", false) != "Transparent")
             throw new InvalidDataException("Missing shared mask, UVs, queue or tag.");
         using var saved = new SerializedObject(material);
         using var floats = saved.FindProperty("m_SavedProperties.m_Floats");
@@ -149,7 +149,7 @@ public static class VerifyHumanoid
 
         var materials = skin.sharedMaterials;
         if (materials.Length != 2 || materials[0] == materials[1] || materials.Any(m => !m || !m.shader) ||
-            materials[0].name != "HumanoidTextured" || !materials[0].doubleSidedGI ||
+            materials[0].name != "HumanoidTextured" || !materials[0].doubleSidedGI || materials[0].rawRenderQueue != -1 ||
             materials[0].shader.name != "Unilacrum/AvatarDiffuse" ||
             materials[1].shader.name != (HumanoidSample.UseLayers ? "Unilacrum/AvatarLayers" : "Unilacrum/AvatarDiffuse") ||
             ReadColor(materials[0]) != HumanoidSample.FirstColor || ReadColor(materials[1]) != HumanoidSample.SecondColor)

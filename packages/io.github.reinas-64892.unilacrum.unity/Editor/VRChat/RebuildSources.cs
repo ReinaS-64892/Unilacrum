@@ -69,7 +69,7 @@ namespace Unilacrum.VRChat
                 BlendTree => new BlendTree(),
                 AnimationClip => new AnimationClip(),
                 ScriptableObject => ScriptableObject.CreateInstance(asset.GetType()),
-                _ => Object.Instantiate(asset)
+                _ => AvatarRebuild.Duplicate(asset)
             };
             owned.Add(copy);
             copies.Add(asset, copy);

@@ -21,6 +21,28 @@ public sealed class GeneratedSample : IVRCSDKPreprocessAvatarCallback
     internal static bool Enabled => Environment.GetEnvironmentVariable("ULAC_TEST_GENERATED") == "1";
     internal static bool Released { get; private set; }
 
+    public static void CheckTexture()
+    {
+        var image = new Texture2D(16, 8, TextureFormat.RGBA32, true, true) {
+            filterMode = FilterMode.Point, wrapModeU = TextureWrapMode.Mirror, wrapModeV = TextureWrapMode.Clamp
+        };
+        Texture2D copy = null;
+        try
+        {
+            image.Apply(true, true);
+            copy = (Texture2D)Unilacrum.VRChat.AvatarRebuild.Duplicate(image);
+            if (copy == image || image.isReadable || copy.isReadable || copy.width != 16 || copy.height != 8 ||
+                copy.mipmapCount != 5 || copy.filterMode != image.filterMode || copy.wrapModeU != image.wrapModeU ||
+                copy.wrapModeV != image.wrapModeV || copy.isDataSRGB != image.isDataSRGB || copy.format != image.format)
+                throw new InvalidDataException("Non-readable texture changed when staged.");
+        }
+        finally
+        {
+            if (copy) Object.DestroyImmediate(copy);
+            Object.DestroyImmediate(image);
+        }
+    }
+
     public bool OnPreprocessAvatar(GameObject clone)
     {
         if (!Enabled) return true;

@@ -53,6 +53,9 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 再ビルドでは [AssetBundle.LoadFromFile](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.LoadFromFile.html) と [BuildPipeline.BuildAssetBundles](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/BuildPipeline.BuildAssetBundles.html) を使います。対象は実行中のジョブが生成したファイルに限ります。
 元の Bundle をアンロードしてから、同じ Prefab 名、内部パス、Bundle 名で Windows x64 用にビルドします。出力ファイルの大きさと Unity の BuildReport にある各アセットおよびヘッダーの合計サイズを確認します。
 別の Editor で再ビルド前後の両方を開き、階層、コンポーネントの並び、メッシュ、材質スロット、アニメーションなどを照合します。保持方式ではメッシュ、材質、テクスチャについて、依存先の件数と名前、頂点数、シェーダー名、画像寸法なども比較します。
+読み取り不可の Texture2D は、読み取り設定やミップ数を保ったまま一時 Prefab 内に複製します。材質は明示した描画順と、シェーダーから継承する設定の両方を維持します。
+描画デバイスのない検査用 Editor では、描画順を継承する材質について、最初の SubShader の `Queue` タグも照合します。保存した設定とタグが一致し、実行時の描画順だけが異なった場合は警告と件数を表示します。タグや材質の上書き値が変わった場合は検査を中止します。
+不一致の診断には項目名と件数を表示します。アセット名や設定値は診断に含みません。
 原本が失われた場合や再ビルド、検査に失敗した場合は送信を中止します。どの方式でも SDK に渡すファイル名は `upload.vrca` です。サーバー側の判定やクライアント上の表示は、アップロード後に別途確認してください。
 
 ## 検査と対応範囲

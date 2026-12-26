@@ -43,6 +43,28 @@ namespace Unilacrum.VRChat
 
         public void Dispose() => sources.Dispose();
 
+        // Instantiate reports an error for non-readable Texture2D objects.
+        // Copy through the Editor serializer to keep the original mip data,
+        // texture settings and read/write flag on the temporary subasset.
+        internal static Object Duplicate(Object source)
+        {
+            if (source is not Texture2D image || image.isReadable) return Object.Instantiate(source);
+            var copy = new Texture2D(2, 2, TextureFormat.RGBA32, false, !image.isDataSRGB);
+            try
+            {
+                EditorUtility.CopySerialized(image, copy);
+                if (copy.width != image.width || copy.height != image.height || copy.format != image.format ||
+                    copy.mipmapCount != image.mipmapCount || copy.isDataSRGB != image.isDataSRGB || copy.isReadable)
+                    throw new InvalidDataException("再ビルド用 Texture2D の形式または設定が変わりました。");
+                return copy;
+            }
+            catch
+            {
+                Object.DestroyImmediate(copy);
+                throw;
+            }
+        }
+
         // Traverse serialized references, including hidden arrays. Hierarchy
         // links are already remapped by Instantiate. m_Script must be bound to
         // the project's MonoScript or the imported Prefab has missing scripts.

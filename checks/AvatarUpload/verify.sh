@@ -38,6 +38,9 @@ mkdir -p "$project/Assets/Editor/Upload"
 cp checks/AvatarUpload/{UploadSmoke.cs,GeneratedSample.cs,CompareBuild.cs,ScriptFields.cs,Test.asmref} "$project/Assets/Editor/Upload/"
 cp checks/LocalAvatar/{AvatarDiffuse,AvatarLayers}.shader "$project/Assets/"
 cp checks/LocalAvatar/{AudioSample,PlaybackSample,ControllerSample,DynamicsSample,ParticleSample,HumanoidSample,VerifyHumanoid}.cs "$project/Assets/Editor/Upload/"
+if [[ ${1:-} == --generated ]]; then
+    cp "$project/Packages/$pkg/Tools~/VerifyUpload.cs" checks/AvatarUpload/VerifierChecks.cs "$project/Assets/Editor/"
+fi
 import_local_avatar_sdk
 test -s "$project/Library/ScriptAssemblies/Unilacrum.VRChat.Editor.dll"
 if [[ ${1:-} == --compare ]]; then
@@ -77,7 +80,13 @@ PY
     done
     exit 0
 fi
-run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
+if [[ ${1:-} == --generated ]]; then
+    run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod VerifierChecks.Create
+    grep '^ULAC_VERIFIER_CHECKS_OK' "$project/create.log"
+    ! grep -q 'Instantiating a non-readable' "$project/create.log" || exit 1
+else
+    run_local_avatar_editor -logFile "$project/create.log" -quit -executeMethod HumanoidSample.Create
+fi
 if [[ ${1:-} == --rebuild || ${1:-} == --generated ]]; then
     if [[ $1 == --generated ]]; then export ULAC_TEST_GENERATED=1; fi
     for mode in UnityProject UnityLoaded; do

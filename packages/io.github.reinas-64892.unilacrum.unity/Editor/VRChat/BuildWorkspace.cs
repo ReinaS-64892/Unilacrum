@@ -201,6 +201,10 @@ namespace Unilacrum.VRChat
             await Run(start, "Unity avatar load check", cancel, log);
             if (!File.Exists(proof) || File.ReadAllText(proof) != ticket)
                 throw new InvalidDataException("The isolated Editor did not confirm the avatar load.");
+            string queues = Path.Combine(directory, "inherited-queues");
+            if (File.Exists(queues) && int.TryParse(File.ReadAllText(queues), out int count) && count > 0)
+                Debug.LogWarning($"材質 {count} 件で、描画デバイスのない検査用 Editor が解決した描画順が異なります。" +
+                    "材質の上書き設定とシェーダーの Queue タグは一致しています。実際の描画順は Windows 上で確認してください。");
         }
 
         public void Dispose()
