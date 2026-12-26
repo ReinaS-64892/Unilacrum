@@ -84,6 +84,10 @@ Unity 6000.0.67f1 の Win64 向け Beacon では、SDK 出力と型ツリーの 
 クラス名、型ツリーの構造ハッシュが一致する場合に限る。条件が異なる場合は従来どおり
 スクリプトの名前情報と型ツリーからそれぞれ計算する。SDK 版との一致は保証しない。
 
+[MonoScript の再現調査](MonoScriptHash.md) では、クラス名・名前空間・アセンブリ名の直後に
+Player の型ツリーの各ノードを続けて MD4 を計算し、上記 24 型と自作スクリプトの型ハッシュを再現した。
+[検算例](../../checks/MonoScriptHash.cs) は Writer から独立して実行できる。
+
 以前の部分的なキャプチャで `AvatarPlayback` に入っていたレイヤーと表情の設定も利用できる。未知のフィールドや重複はエラーになる。
 Humanoid の
 [Playable Layers](https://creators.vrchat.com/avatars/playable-layers/) は通常 5 層と特殊 3 層を持つ。
