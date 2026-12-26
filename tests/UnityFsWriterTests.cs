@@ -64,6 +64,32 @@ public class UnityFsWriterTests
         Assert.InRange(Size(new byte[3 * UnityFsWriter.ChunkSize], []), 1, 1024);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(32948)]
+    [InlineData(131073)]
+    public void RawLzmaStreamTerminatesWithoutAnExternalLength(int size)
+    {
+        // Synthetic codec input only. No UnityFS envelope or assets.
+        var source = new byte[size];
+        new Random(17).NextBytes(source);
+        using var input = new MemoryStream(source);
+        using var compressed = new MemoryStream();
+        UnityFsWriter.WriteLzma(input, compressed);
+        compressed.Position = 0;
+        byte[] properties = new byte[5];
+        compressed.ReadExactly(properties);
+        Assert.Equal(new byte[] { 0x5d, 0, 0, 8, 0 }, properties);
+        var decoder = new SevenZip.Compression.LZMA.Decoder();
+        decoder.SetDecoderProperties(properties);
+        var decoded = new byte[size];
+        using var output = new MemoryStream(decoded);
+        decoder.Code(compressed, output, compressed.Length - compressed.Position, -1, null);
+        Assert.Equal(compressed.Length, compressed.Position);
+        Assert.Equal(size, output.Position);
+        Assert.Equal(source, decoded);
+    }
+
     [Fact]
     public void RejectsInvalidInputsBeforeWriting()
     {

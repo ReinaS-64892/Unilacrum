@@ -24,6 +24,14 @@ PathID に従う物理配置やパディング、CAB 名、圧縮後のサイズ
 さらに GameObject 1 個、基本 Humanoid、フル構成について、SDK 版と Writer 版の自作ファイル計 6 件で非圧縮データの CRC32 を別途計算した。
 その値を指定した `AssetBundle.LoadFromFile`、[`RecompressAssetBundleAsync`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.RecompressAssetBundleAsync.html) による LZ4 への再圧縮、同じ CRC での再ロードは全件成功した。再圧縮の前後で各構成のスクリプト項目はすべて一致した。この直接比較と CRC の計算は使い捨ての自作サンプルに限定し、通常のパッケージや検査スクリプトには含めていない。
 
+### LZMA の終端
+
+上の CRC 検査に通ったファイルについて、同じ自作データの圧縮ストリームを liblzma でも検査した。UnityFS のブロック表から出力長を渡さずに、LZMA1 の終端を検出できるかを調べた。
+SDK 版は 3 件ともストリームの終端に到達した。変更前の Writer 版は 3 件とも追加の入力を要求した。GameObject 1 個の試料では、宣言サイズ 32,948 バイトに対して 32,949 バイトが出力された。
+
+Writer の LZMA エンコーダーで `EndMarker` を有効にした。プロパティは 5 バイト、辞書は 512 KiB、サイズは従来どおりブロック表に記録する。変更後は SDK 版、Writer 版とも全件で終端を検出し、出力長は各自の宣言サイズと一致し、未消費の圧縮データは 0 バイトだった。
+[UnityFsWriterTests](../../tests/UnityFsWriterTests.cs) は単体の合成データで、出力長を指定せずに圧縮ストリーム全体を読めることを検査する。
+
 ## 再現手順
 
 Windows Build Support のある上記 Unity Editor と .NET SDK を使い、リポジトリ直下で実行する。

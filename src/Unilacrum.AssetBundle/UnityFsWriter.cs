@@ -36,11 +36,7 @@ namespace Unilacrum.AssetBundle
                 // Unity's default standalone build uses a single streamed
                 // LZMA block spanning both the SerializedFile and its resources.
                 using var input = new PayloadStream(serializedFile, resources);
-                var encoder = new SevenZip.Compression.LZMA.Encoder();
-                encoder.SetCoderProperties(new[] { SevenZip.CoderPropID.DictionarySize }, new object[] { 512 * 1024 });
-                encoder.WriteCoderProperties(data);
-                // The block entry supplies the size, so omit the .lzma length field.
-                encoder.Code(input, data, input.Length, -1, null);
+                WriteLzma(input, data);
                 info.Int32(1);
                 info.Int32(checked((int)input.Length));
                 info.Int32(checked((int)data.Length));
@@ -94,6 +90,17 @@ namespace Unilacrum.AssetBundle
             header.WriteTo(output);
             table.WriteTo(output);
             data.WriteTo(output);
+        }
+
+        internal static void WriteLzma(Stream input, Stream output)
+        {
+            var encoder = new SevenZip.Compression.LZMA.Encoder();
+            // UnityFS stores the length in its block table, but Unity also
+            // terminates the raw stream for decoders that read through EOS.
+            encoder.SetCoderProperties(new[] { SevenZip.CoderPropID.DictionarySize, SevenZip.CoderPropID.EndMarker },
+                new object[] { 512 * 1024, true });
+            encoder.WriteCoderProperties(output);
+            encoder.Code(input, output, input.Length, -1, null);
         }
 
         static void WriteChunks(BigEndian info, MemoryStream data, ReadOnlyMemory<byte> serializedFile,
