@@ -20,6 +20,7 @@ namespace Unilacrum.AssetBundle
             readonly PlaybackPlan plan;
             readonly Dictionary<uint, string> names = new();
             readonly List<long> clips = new();
+            bool capturedClips;
             readonly List<long> behaviours = new();
             readonly List<int> indices = new();
             readonly SortedDictionary<(uint state, int layer), (int start, int count)> ranges = new();
@@ -50,6 +51,18 @@ namespace Unilacrum.AssetBundle
                 long size = w.BaseStream.Position;
                 w.Write(0);
                 Name("GravityWeight");
+                if (data.Fields.SingleOrDefault(f => f.Name == "clips") is { } table)
+                {
+                    if (table.ElementType != "PPtr<AnimationClip>")
+                        throw new InvalidDataException("Expected an animation clip table.");
+                    foreach (var item in table.Children)
+                    {
+                        long path = plan.Link(item, "AnimationClip");
+                        if (path == 0) throw new InvalidDataException("Missing controller clip.");
+                        clips.Add(path);
+                    }
+                    capturedClips = true;
+                }
                 var layers = data["layers"].Children;
                 if (layers.Count == 0) throw new InvalidDataException("Expected an animator layer.");
                 w.Write(layers.Count);
@@ -294,7 +307,7 @@ namespace Unilacrum.AssetBundle
                             w.Write(entry ? defaults[i] : i == 0 ? Entry(0) : Exit(parents[i]));
                             w.Write(0);
                         }
-                        w.Write(Name(paths[i]));
+                        w.Write(Id(paths[i]));
                         w.Write(entry ? 1 : 0);
                     }
                     Select(true);

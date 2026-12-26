@@ -53,6 +53,13 @@ public class AnimationBundleTests
         Reject(1, 1, 0, 0, 0, 1, 0, 0);
     }
 
+    [Fact]
+    public void RetainsPlayerPrecisionOnLinearMuscleSegments()
+    {
+        var keys = AnimationWriter.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
+        Assert.Equal((0f, -2.9802322e-8f, -.2f), keys[0].Coefficients(keys[1]));
+    }
+
     static SceneDocument Scene()
     {
         var scene = new SceneDocument();
@@ -143,6 +150,55 @@ public class AnimationBundleTests
             fields.Add(F.Scalar(name, "bool", false));
         scene.Roots.Single().AddSnapshot(new ObjectSnapshot("AvatarClip.3", "AnimationClip", fields));
         return scene;
+    }
+
+    [Fact]
+    public void ControllerTablePreservesRepeatedReferencesAndValidatesTheirTarget()
+    {
+        var scene = WithMaterialCurve("alternate");
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true).Playback;
+        var data = scene.Roots.Single().Snapshots["AvatarController.1"];
+        long Length(params F[] clips)
+        {
+            var controller = new ObjectSnapshot(data.Key, data.TypeName,
+                data.Fields.Append(F.Group("clips", "vector", clips, "PPtr<AnimationClip>")));
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            AnimationWriter.Controller(writer, controller, plan);
+            return output.Length;
+        }
+        var clip = Link("AnimationClip", "AvatarClip.3");
+        Assert.Equal(Length() + 24, Length(clip, clip));
+        Assert.Throws<InvalidDataException>(() => Length(Link("AnimationClip", "AvatarMask.2")));
+        Assert.Throws<InvalidDataException>(() => Length(Link("AnimationClip", "")));
+    }
+
+    [Fact]
+    public void WritesCapturedMuscleDeltasOnlyOnHumanoidChannels()
+    {
+        var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        byte[] Write(int index, float delta, int type = 95)
+        {
+            F track = F.Group("data", "Curve", [
+                Text("path", ""), Text("property", "Left Arm Down-Up"),
+                F.Group("target", "Property", [
+                    Number("class", type), Number("custom", 8), Number("attribute", 81), Text("script", "")
+                ]),
+                Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0),
+                F.Group("muscle", "Muscle", [Number("index", index), F.Scalar("delta", "float", delta)])
+            ]);
+            var clip = new ObjectSnapshot(data.Key, data.TypeName,
+                data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                    .Append(F.Group("curves", "vector", [track], "Curve")));
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            AnimationWriter.Clip(writer, clip, _ => 0, new Dictionary<string, long>());
+            return output.ToArray();
+        }
+        Assert.NotEqual(Write(39, 0), Write(39, .2f));
+        Assert.Throws<InvalidDataException>(() => Write(95, 0));
+        Assert.Throws<InvalidDataException>(() => Write(39, float.NaN));
+        Assert.Throws<InvalidDataException>(() => Write(39, 0, 137));
     }
 
     [Fact]

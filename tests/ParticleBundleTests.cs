@@ -12,6 +12,35 @@ public class ParticleBundleTests
 
     static PrefabPlan Plan(SceneDocument scene) => new(scene, BundleTarget.StandaloneWindows64, true);
 
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(2, true, true)]
+    [InlineData(3, false, false)]
+    public void EmitsOnlyTheActiveParticleCurveKeys(int mode, bool max, bool min)
+    {
+        var delay = ComponentLayout.Native(198).Fields.Single(f => f.Name == "startDelay");
+        F Float(string name, float value) => F.Scalar(name, "float", value);
+        F Int(string name) => F.Scalar(name, "int", 0);
+        F Curve(string name, int count) => F.Group(name, "AnimationCurve", [
+            F.Group("m_Curve", "vector", Enumerable.Range(0, count).Select(i => F.Group("data", "Keyframe", [
+                Float("time", i), Float("value", i + 1), Float("inSlope", 0), Float("outSlope", 0),
+                Int("weightedMode"), Float("inWeight", 0), Float("outWeight", 0)
+            ])), "Keyframe"), Int("m_PreInfinity"), Int("m_PostInfinity"), Int("m_RotationOrder")
+        ]);
+        var source = F.Group("startDelay", "MinMaxCurve", [
+            F.Scalar("minMaxState", "ushort", (ulong)mode), Float("scalar", 1), Float("minScalar", .5f),
+            Curve("maxCurve", 2), Curve("minCurve", 1)
+        ]);
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        delay.Encode(writer, source);
+        // Two curve headers (count + three settings) follow the mode and scalars.
+        Assert.Equal(12 + 2 * 16 + 28 * ((max ? 2 : 0) + (min ? 1 : 0)), output.Length);
+        Assert.Equal(2, source["maxCurve"]["m_Curve"].Children.Count);
+        Assert.Single(source["minCurve"]["m_Curve"].Children);
+    }
+
     [Fact]
     public void OmitsOnlyInspectorLabelsFromCustomParticleData()
     {

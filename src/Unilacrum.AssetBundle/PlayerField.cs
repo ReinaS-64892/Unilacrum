@@ -77,7 +77,10 @@ namespace Unilacrum.AssetBundle
                 }, Version);
             }
 
-            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve = null)
+            internal void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve = null) =>
+                Encode(writer, value, resolve, omitKeys: false);
+
+            void Encode(BinaryWriter writer, SnapshotField value, Func<SnapshotField, long>? resolve, bool omitKeys)
             {
                 bool pointer = Type.StartsWith("PPtr<", StringComparison.Ordinal);
                 if (value.Name != Name || value.TypeName != Source || value.IsReference != pointer ||
@@ -92,8 +95,9 @@ namespace Unilacrum.AssetBundle
                 {
                     if (value.ElementType != Element.Source)
                         throw new InvalidDataException($"Expected {Element.Source} entries in {Name}.");
-                    writer.Write(value.Children.Count);
-                    foreach (var child in value.Children) Element.Encode(writer, child, resolve);
+                    writer.Write(omitKeys ? 0 : value.Children.Count);
+                    if (!omitKeys)
+                        foreach (var child in value.Children) Element.Encode(writer, child, resolve);
                     if ((Flags & Variable) != 0 && Type == "vector") PrefabBundleWriter.Align(writer, 4);
                 }
                 else if (Members.Length > 0 && Type != "BitField")
@@ -111,7 +115,16 @@ namespace Unilacrum.AssetBundle
                     foreach (var member in Members)
                     {
                         if (editorKey && index == 4) index++;
-                        member.Encode(writer, value.Children[index++], resolve);
+                        // Preserve both editor curves in the snapshot. In the player
+                        // only Curve (max) and TwoCurves (both) use their keys.
+                        bool skip = omitKeys && member.Name == "m_Curve";
+                        if (Type == "MinMaxCurve" && member.Type == "AnimationCurve")
+                        {
+                            ulong mode = value.Children[0].GetValue<ulong>();
+                            if (mode > 3) throw new InvalidDataException("Invalid particle curve mode.");
+                            skip = mode != 2 && (mode != 1 || member.Name != "maxCurve");
+                        }
+                        member.Encode(writer, value.Children[index++], resolve, skip);
                         if (labels && member.editorLabel != null)
                         {
                             var label = value.Children[index++];

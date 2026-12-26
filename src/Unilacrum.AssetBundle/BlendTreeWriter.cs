@@ -60,9 +60,18 @@ namespace Unilacrum.AssetBundle
                         foreach (var child in children) w.Write(Name(S(child["parameter"])));
                     }
                     w.Write(B(node["normalized"]) ? 1 : 0);
-                    long clip = plan.Link(node["clip"], "AnimationClip");
-                    if (!leaf && clip != 0) throw new InvalidDataException("Unexpected blend tree clip.");
-                    w.Write(leaf ? Index(clips, clip) : -1);
+                    var clip = plan.Find(node["clip"], "AnimationClip");
+                    if (leaf != (clip != null)) throw new InvalidDataException("Invalid blend tree clip.");
+                    int clipIndex = -1;
+                    if (clip != null)
+                    {
+                        clipIndex = capturedClips ? clips.IndexOf(clip.Path) : Index(clips, clip.Path);
+                        if (clipIndex < 0) throw new InvalidDataException("Motion is missing from controller clip table.");
+                        if (i != 0 && clip.Data.Fields.SingleOrDefault(f => f.Name == "assetPath") is { } path &&
+                            S(path).Length > 0)
+                            Name(S(path) + S(clip.Data["name"]));
+                    }
+                    w.Write(clipIndex);
                     float speed = F(node["speed"]);
                     w.Write(leaf ? Finite(1f / speed) : 0f);
                     w.Write(F(node["cycle"]));

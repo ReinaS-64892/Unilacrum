@@ -87,8 +87,12 @@ namespace Unilacrum.AssetBundle
                 double dt = (double)next.Time - Time;
                 if (dt <= 0 || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
                 double secant = ((double)next.Value - Value) / dt;
+                // The player rounds the quadratic numerator at single precision.
+                // Avoid intermediate overflow for otherwise representable segments.
+                float rounded = 3f * (float)secant - next.In - 2f * Out;
+                double quadratic = float.IsFinite(rounded) ? rounded : 3 * secant - next.In - 2.0 * Out;
                 return (Finite((float)(((double)Out + next.In - 2 * secant) / (dt * dt))),
-                    Finite((float)((3 * secant - 2.0 * Out - next.In) / dt)), Out);
+                    Finite((float)(quadratic / dt)), Out);
             }
         }
 
@@ -175,15 +179,32 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static void Pose(BinaryWriter w)
+        static void Pose(BinaryWriter w, IReadOnlyList<Field> curves)
         {
+            // HumanTrait lists the body first. The player stores both hand
+            // arrays before the body in its delta pose.
+            var delta = new float?[95];
+            foreach (var curve in curves)
+            {
+                if (curve.Children.SingleOrDefault(f => f.Name == "muscle") is not { } muscle) continue;
+                int index = I(muscle["index"]);
+                if (I(curve["target"]["class"]) != 95 || I(curve["target"]["custom"]) != 8 ||
+                    (uint)index >= delta.Length || delta[index].HasValue)
+                    throw new InvalidDataException("Invalid or duplicate humanoid muscle.");
+                delta[index] = F(muscle["delta"]);
+            }
+            void Muscles(int first, int count)
+            {
+                w.Write(count);
+                for (int i = first; i < first + count; i++) w.Write(delta[i] ?? 0f);
+            }
             void Identity() { Zero(w, 6); for (int i = 0; i < 4; i++) w.Write(1f); }
             Identity();
             Zero(w, 7);
             w.Write(4);
             for (int i = 0; i < 4; i++) { Identity(); Zero(w, 6); }
-            for (int i = 0; i < 2; i++) { Identity(); w.Write(20); Zero(w, 24); }
-            w.Write(55); Zero(w, 55);
+            for (int i = 0; i < 2; i++) { Identity(); Muscles(55 + i * 20, 20); Zero(w, 4); }
+            Muscles(0, 55);
             w.Write(21); Zero(w, 63);
             for (int i = 0; i < 4; i++) Identity();
             Zero(w, 3);
@@ -233,7 +254,7 @@ namespace Unilacrum.AssetBundle
             // The player allocates the pose, scalar values and start/stop
             // deltas separately from the serialized bindings.
             w.Write(checked(2528 + 4 * (words + constants) + 8 * channels.Length));
-            Pose(w);
+            Pose(w, clip["curves"].Children);
             w.Write(words);
             foreach (var frame in frames)
             {
@@ -280,7 +301,7 @@ namespace Unilacrum.AssetBundle
             else w.Write(0);
             foreach (string name in new[] { "mirror", "loop", "blend", "blendOrientation", "blendY", "blendXZ" })
                 w.Write(B(clip[name]));
-            w.Write(false); // start at origin
+            w.Write(clip.Fields.SingleOrDefault(f => f.Name == "startAtOrigin")?.GetValue<bool>() ?? true);
             foreach (string name in new[] { "keepOrientation", "keepY", "keepXZ", "feet" }) w.Write(B(clip[name]));
             Align(w, 4);
 

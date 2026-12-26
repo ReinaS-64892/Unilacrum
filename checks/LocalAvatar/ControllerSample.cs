@@ -151,6 +151,10 @@ public static class ControllerSample
             mask.GetHumanoidBodyPartActive(AvatarMaskBodyPart.RightArm) || !mask.GetHumanoidBodyPartActive(AvatarMaskBodyPart.LeftArm) ||
             mask.GetTransformPath(1) != "Marker" || mask.GetTransformActive(1))
             throw new InvalidDataException("Incorrect base controller or mask.");
+        var clips = layer.animatorController.animationClips;
+        if (clips.Length != 12 || clips[0] != clips[8] || clips[1] != clips[9] ||
+            clips[0] != clips[10] || clips[1] != clips[11])
+            throw new InvalidDataException("The ordered controller clip table must retain repeated blend tree motions.");
         var control = descriptor.expressionsMenu.controls.Single();
         var parameter = descriptor.expressionParameters.parameters.Single();
         if (descriptor.expressionsMenu.name != "Options" || descriptor.expressionParameters.name != "Parameters" ||

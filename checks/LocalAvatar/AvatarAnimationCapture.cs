@@ -91,11 +91,44 @@ public sealed partial class AvatarPlaybackCapture
         using var source = new SerializedObject(clip);
         using var generic = source.FindProperty("m_HasGenericRootTransform");
         using var motion = source.FindProperty("m_HasMotionFloatCurves");
+        using var origin = source.FindProperty("m_AnimationClipSettings.m_StartAtOrigin");
+        string path = AssetDatabase.GetAssetPath(clip);
+        if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
+            path = "";
+        var muscles = HumanTrait.MuscleName;
+        // The public curve API can enumerate a muscle before a transform even
+        // when the compiled clip stores the transform's three channels first.
+        using var bindings = source.FindProperty("m_ClipBindingConstant.genericBindings");
+        var order = new Dictionary<(int, int, int, int), int>();
+        for (int i = 0; i < bindings.arraySize; i++)
+        {
+            using var entry = bindings.GetArrayElementAtIndex(i);
+            int Part(string name)
+            {
+                using var part = entry.FindPropertyRelative(name);
+                return part.intValue;
+            }
+            order.TryAdd((Part("path"), Part("typeID"), Part("attribute"), Part("customType")), i);
+        }
+        int Order(EditorCurveBinding binding)
+        {
+            var target = Target(binding);
+            int Part(string name) => (int)target[name].GetValue<long>();
+            var id = (Animator.StringToHash(binding.path), Part("class"), Part("attribute"), Part("custom"));
+            return order.TryGetValue(id, out int index) ? index : int.MaxValue;
+        }
         F Track(EditorCurveBinding binding)
         {
             var curve = AnimationUtility.GetEditorCurve(clip, binding);
             var fields = new List<F> { Text("path", binding.path), Text("property", binding.propertyName),
                 Target(binding), F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)) };
+            if (binding.type == typeof(Animator))
+            {
+                int muscle = Array.IndexOf(muscles, binding.propertyName);
+                if (muscle >= 0)
+                    fields.Add(F.Group("muscle", "Muscle", new[] { Number("index", muscle),
+                        Float("delta", curve.Evaluate(settings.startTime) - curve.Evaluate(settings.stopTime)) }));
+            }
             if (reference)
             {
                 var pose = AnimationUtility.GetEditorCurve(reference, binding);
@@ -120,8 +153,8 @@ public sealed partial class AvatarPlaybackCapture
                     Row("MaterialKey", Float("time", k.time), Ref("material", "Material", k.value)))));
         }
         var bounds = clip.localBounds;
-        return new ObjectSnapshot(key, "AnimationClip", new[] {
-            Text("name", clip.name), Float("rate", clip.frameRate), Number("wrap", (int)clip.wrapMode),
+        var clipFields = new List<F> {
+            Text("name", clip.name), Text("assetPath", path), Float("rate", clip.frameRate), Number("wrap", (int)clip.wrapMode),
             Float("start", settings.startTime), Float("stop", settings.stopTime),
             Float("orientation", settings.orientationOffsetY), Float("level", settings.level),
             Float("cycle", settings.cycleOffset), Flag("mirror", settings.mirror), Flag("loop", settings.loopTime),
@@ -132,8 +165,10 @@ public sealed partial class AvatarPlaybackCapture
             Flag("generic", generic.boolValue), Flag("motion", motion.boolValue),
             Items("bounds", "float", new[] { bounds.center.x, bounds.center.y, bounds.center.z,
                 bounds.extents.x, bounds.extents.y, bounds.extents.z }.Select(v => Float("data", v))),
-            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).Select(Track)),
-            Items("materialCurves", "MaterialCurve", AnimationUtility.GetObjectReferenceCurveBindings(clip).Select(MaterialTrack))
-        });
+            Items("curves", "Curve", AnimationUtility.GetCurveBindings(clip).OrderBy(Order).Select(Track)),
+            Items("materialCurves", "MaterialCurve", AnimationUtility.GetObjectReferenceCurveBindings(clip).OrderBy(Order).Select(MaterialTrack))
+        };
+        if (origin != null) clipFields.Add(Flag("startAtOrigin", origin.boolValue));
+        return new ObjectSnapshot(key, "AnimationClip", clipFields);
     }
 }

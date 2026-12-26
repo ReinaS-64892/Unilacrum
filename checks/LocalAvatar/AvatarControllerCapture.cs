@@ -17,7 +17,9 @@ public sealed partial class AvatarPlaybackCapture
             Number("int", p.defaultInt), Flag("bool", p.defaultBool)));
         return new ObjectSnapshot(key, "AnimatorController", new[] {
             Text("name", controller.name), Items("parameters", "Parameter", parameters),
-            Items("layers", "Layer", controller.layers.Select(Layer))
+            Items("layers", "Layer", controller.layers.Select(Layer)),
+            // Unlike the set of reachable assets, this table includes repeated motions.
+            Items("clips", "PPtr<AnimationClip>", controller.animationClips.Select(c => Ref("data", "AnimationClip", c)))
         });
     }
 

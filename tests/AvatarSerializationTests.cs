@@ -56,6 +56,11 @@ public class AvatarSerializationTests
         Assert.Equal(("Parameter", TypeTree.Variable), (list.Type, list.Flags));
         Assert.Equal("UInt8", list.Element.Members.Single(f => f.Name == "saved").Type);
         Assert.Equal(29, TypeTree.Create(114, parameters).NodeCount);
+
+        var layer = ComponentLayout.PlaybackScript(new ObjectSnapshot("AvatarBehaviour.0",
+            "VRCPlayableLayerControl", [], "VRC.SDK3.Avatars.Components", "VRCSDK3A.dll"));
+        Assert.Equal(1, layer.Fields.Single(f => f.Name == "outputParamHash").Flags);
+        Assert.Equal(20, TypeTree.Create(114, layer).NodeCount);
     }
 
     [Fact]
