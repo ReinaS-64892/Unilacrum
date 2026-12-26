@@ -116,6 +116,18 @@ namespace Unilacrum.AssetBundle
             return keys;
         }
 
+        // Compare all keys to the first. A step has infinite tangents and
+        // stays in the stream even when both endpoints have the same value.
+        internal static bool IsConstant(Key[] keys)
+        {
+            const float epsilon = 1e-6f;
+            float first = keys[0].Value;
+            foreach (var key in keys)
+                if (Math.Abs(key.Value - first) > epsilon ||
+                    Math.Abs(key.In) > epsilon || Math.Abs(key.Out) > epsilon) return false;
+            return true;
+        }
+
         sealed class Binding
         {
             internal readonly uint Path;
@@ -123,9 +135,9 @@ namespace Unilacrum.AssetBundle
             internal readonly int Class, Attribute, Custom;
             internal readonly Key[][] Curves;
             internal readonly float?[] ReferenceValues;
-            internal readonly bool Discrete;
-            internal bool Constant => !Discrete && Curves.All(c => c.All(k => k.Value == c[0].Value &&
-                (k.In == 0 || float.IsInfinity(k.In)) && (k.Out == 0 || float.IsInfinity(k.Out))));
+            internal readonly (float Start, float Stop)[] Values;
+            internal readonly Field? Muscle;
+            internal readonly bool Discrete, Constant;
 
             Binding(Field track)
             {
@@ -142,6 +154,7 @@ namespace Unilacrum.AssetBundle
                 };
                 Curves = new Key[size][];
                 ReferenceValues = new float?[size];
+                Values = new (float, float)[size];
             }
 
             internal Binding(Field curve, IReadOnlyDictionary<string, long> materials, List<long> pointers)
@@ -165,6 +178,7 @@ namespace Unilacrum.AssetBundle
                     pointers.Add(id.Length == 0 ? 0 : materials[id]);
                 }
                 Curves[0] = keys;
+                Values[0] = (keys[0].Value, keys[^1].Value);
             }
 
             internal Binding(IEnumerable<Field> tracks) : this(tracks.First())
@@ -176,32 +190,52 @@ namespace Unilacrum.AssetBundle
                     int axis = Curves.Length == 1 ? 0 : name.Length > 2 && name[^2] == '.' ? "xyzw".IndexOf(name[^1]) : -1;
                     if ((uint)axis >= Curves.Length || Curves[axis] != null)
                         throw new InvalidDataException("Invalid or repeated animation channel.");
-                    Curves[axis] = Keys(item["keys"]);
+                    var keys = Curves[axis] = Keys(item["keys"]);
+                    // A trimmed clip may start and stop inside a segment.
+                    var range = item.Children.SingleOrDefault(f => f.Name == "range");
+                    Values[axis] = range == null ? (keys[0].Value, keys[^1].Value)
+                        : (F(range["start"]), F(range["stop"]));
+                    if (item.Children.SingleOrDefault(f => f.Name == "muscle") is { } muscle)
+                    {
+                        if (Class != 95 || Custom != 8 || (uint)(Attribute - 42) >= 95 ||
+                            I(muscle["index"]) != Attribute - 42)
+                            throw new InvalidDataException("Invalid humanoid muscle.");
+                        Muscle = muscle;
+                    }
                     var reference = item.Children.SingleOrDefault(f => f.Name == "reference");
                     if (reference != null) ReferenceValues[axis] = F(reference);
                 }
                 if (Curves.Any(c => c == null)) throw new InvalidDataException("Incomplete transform binding.");
+                Constant = Curves.All(IsConstant);
+                if (Constant)
+                    for (int i = 0; i < Curves.Length; i++)
+                        Values[i] = (Curves[i][0].Value, Curves[i][0].Value);
             }
         }
 
-        static void Pose(BinaryWriter w, IReadOnlyList<Field> curves, Field? motion)
+        static void Pose(BinaryWriter w, IReadOnlyList<Binding> bindings, Field? motion)
         {
             // HumanTrait lists the body first. The player stores both hand
             // arrays before the body in its delta pose.
-            var delta = new float?[95];
-            foreach (var curve in curves)
+            var delta = new float[95];
+            var translation = new float[21 * 3];
+            foreach (var binding in bindings)
             {
-                if (curve.Children.SingleOrDefault(f => f.Name == "muscle") is not { } muscle) continue;
-                int index = I(muscle["index"]);
-                if (I(curve["target"]["class"]) != 95 || I(curve["target"]["custom"]) != 8 ||
-                    (uint)index >= delta.Length || delta[index].HasValue)
-                    throw new InvalidDataException("Invalid or duplicate humanoid muscle.");
-                delta[index] = F(muscle["delta"]);
+                if (binding.Class != 95 || binding.Custom != 8) continue;
+                int index = binding.Attribute;
+                var (first, last) = binding.Values[0];
+                if (index >= 137 && index < 200)
+                    translation[index - 137] = Finite(first - last);
+                else if (index >= 42 && index < 137)
+                {
+                    float value = binding.Muscle is { } muscle ? F(muscle["delta"]) : Finite(first - last);
+                    delta[index - 42] = binding.Constant ? 0 : value;
+                }
             }
             void Muscles(int first, int count)
             {
                 w.Write(count);
-                for (int i = first; i < first + count; i++) w.Write(delta[i] ?? 0f);
+                for (int i = first; i < first + count; i++) w.Write(delta[i]);
             }
             Field? Optional(string name) => motion?.Children.SingleOrDefault(f => f.Name == name);
             void Vector(Field values, int size)
@@ -222,7 +256,8 @@ namespace Unilacrum.AssetBundle
             for (int i = 0; i < 4; i++) { Transform($"m_GoalArray[{i}]"); Zero(w, 6); }
             for (int i = 0; i < 2; i++) { Transform(); Muscles(55 + i * 20, 20); Zero(w, 4); }
             Muscles(0, 55);
-            w.Write(21); Zero(w, 63);
+            w.Write(21);
+            foreach (float value in translation) w.Write(value);
             Transform("m_StartX");
             Transform("m_StopX");
             Transform("m_LeftFootStartX");
@@ -281,7 +316,7 @@ namespace Unilacrum.AssetBundle
             var motion = clip.Fields.SingleOrDefault(f => f.Name == "motionSettings");
             if (motion != null && motion.TypeName != "Motion")
                 throw new InvalidDataException("Invalid animation motion settings.");
-            Pose(w, clip["curves"].Children, motion);
+            Pose(w, numeric, motion);
             w.Write(words);
             foreach (var frame in frames)
             {
@@ -297,8 +332,13 @@ namespace Unilacrum.AssetBundle
             }
             if (!empty) { w.Write(float.PositiveInfinity); w.Write(0); }
             w.Write((ushort)(streamed - slots.Length)); w.Write((ushort)slots.Length);
-            w.Write(empty ? 0 : (int)Math.Round((stop - start) * rate) + 2);
-            w.Write(0); w.Write(empty ? 0f : rate); Zero(w, 2); // no dense samples
+            // The dense header describes the source key span, independent
+            // of the playback range, even when it contains no dense samples.
+            float begin = empty ? 0 : channels.Min(c => c[0].Time);
+            float framesInSpan = empty ? 0 : (channels.Max(c => c[^1].Time) - begin) * rate;
+            if (framesInSpan >= int.MaxValue) throw new InvalidDataException("Animation key span is too long.");
+            w.Write(empty ? 0 : (int)framesInSpan + 2);
+            w.Write(0); w.Write(empty ? 0f : rate); w.Write(begin); w.Write(0);
             w.Write(constants);
             for (int i = streamed; i < channels.Length; i++) w.Write(channels[i][0].Value);
             w.Write(start); w.Write(stop); w.Write(F(clip["orientation"]));
@@ -319,7 +359,8 @@ namespace Unilacrum.AssetBundle
             w.Write(muscles.Length);
             foreach (int index in muscles) w.Write(index);
             w.Write(channels.Length);
-            foreach (var keys in channels) { w.Write(keys[0].Value); w.Write(keys[^1].Value); }
+            foreach (var binding in bindings)
+                foreach (var (first, last) in binding.Values) { w.Write(first); w.Write(last); }
             var pose = bindings.Where(b => !b.Discrete).SelectMany(b => b.ReferenceValues).ToArray();
             if (pose.Any(v => v.HasValue))
             {

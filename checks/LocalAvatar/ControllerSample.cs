@@ -51,6 +51,15 @@ public static class ControllerSample
             void Add(string path, System.Type type, string name, AnimationCurve curve) =>
                 AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, type, name), curve);
             Add("", typeof(Animator), Axis, AnimationCurve.Linear(0, .1f * i, 1, -.1f * i));
+            if (i == 5)
+            {
+                Add("", typeof(Animator), HumanTrait.MuscleName[0], new AnimationCurve(
+                    new Keyframe(0, 0), new Keyframe(1, 1e-6f)));
+                Add("", typeof(Animator), HumanTrait.MuscleName[1], new AnimationCurve(
+                    new Keyframe(0, 0, 0, float.PositiveInfinity), new Keyframe(1, 0, float.PositiveInfinity, 0)));
+            }
+            if (i == 6)
+                Add("", typeof(Animator), "SpineTDOF.y", AnimationCurve.Linear(0, 0, 1, .25f));
             if (i == 7)
             {
                 Add("", typeof(Animator), "RootT.y", AnimationCurve.Linear(0, .5f, 1, .75f));
@@ -60,6 +69,13 @@ public static class ControllerSample
             Add("Marker", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0, position.x, 1, position.x + .5f));
             Add("Marker", typeof(Transform), "m_LocalPosition.y", AnimationCurve.Constant(0, 1, position.y));
             Add("Marker", typeof(Transform), "m_LocalPosition.z", AnimationCurve.EaseInOut(0, 0, 1, .5f));
+            if (i == 6)
+            {
+                var range = AnimationUtility.GetAnimationClipSettings(clip);
+                range.startTime = .25f;
+                range.stopTime = .75f;
+                AnimationUtility.SetAnimationClipSettings(clip, range);
+            }
             AssetDatabase.CreateAsset(clip, "Assets/" + clip.name + ".anim");
             return clip;
         }

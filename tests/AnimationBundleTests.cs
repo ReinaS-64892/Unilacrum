@@ -54,6 +54,17 @@ public class AnimationBundleTests
     }
 
     [Fact]
+    public void ConstantTracksCompareEveryKeyToTheFirstAndKeepSteppedTangents()
+    {
+        bool Constant(params float[] data) => AnimationWriter.IsConstant(AnimationWriter.Keys(Keys(data)));
+        Assert.True(Constant(.5f, 1, 0, 0));
+        Assert.True(Constant(0, 0, -1e-6f, 0, .5f, 1e-6f, 0, 0, 1, -1e-6f, 0, 1e-6f));
+        Assert.False(Constant(0, 0, 0, 0, .5f, .9e-6f, 0, 0, 1, 1.8e-6f, 0, 0));
+        Assert.False(Constant(0, 1, 0, float.PositiveInfinity, 1, 1, float.PositiveInfinity, 0));
+        Assert.False(Constant(0, 1, 0, 0, 1, 1, 0, -1.01e-6f));
+    }
+
+    [Fact]
     public void RetainsPlayerPrecisionOnLinearMuscleSegments()
     {
         var keys = AnimationWriter.Keys(Keys(0, .1f, 0, -.2f, 1, -.1f, -.2f, 0));
@@ -268,9 +279,46 @@ public class AnimationBundleTests
             return output.ToArray();
         }
         Assert.NotEqual(Write(39, 0), Write(39, .2f));
+        Assert.Throws<InvalidDataException>(() => Write(38, 0));
         Assert.Throws<InvalidDataException>(() => Write(95, 0));
         Assert.Throws<InvalidDataException>(() => Write(39, float.NaN));
         Assert.Throws<InvalidDataException>(() => Write(39, 0, 137));
+    }
+
+    [Fact]
+    public void WritesTrimmedCurveEndpointsAndTranslationDeltas()
+    {
+        var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        byte[] Write(float? first, float last = .25f, float end = 1f)
+        {
+            var track = new List<F> {
+                Text("path", ""), Text("property", "SpineTDOF.y"),
+                F.Group("target", "Property", [
+                    Number("class", 95), Number("custom", 8), Number("attribute", 138), Text("script", "")
+                ]),
+                Keys(0, 0, 0, .25f, end, .25f, .25f, 0)
+            };
+            if (first.HasValue)
+                track.Add(F.Group("range", "CurveRange", [
+                    F.Scalar("start", "float", first.Value), F.Scalar("stop", "float", last)
+                ]));
+            var clip = new ObjectSnapshot(data.Key, data.TypeName,
+                data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                    .Append(F.Group("curves", "vector", [F.Group("data", "Curve", track)], "Curve")));
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            AnimationWriter.Clip(writer, clip, _ => 0, new Dictionary<string, long>());
+            return output.ToArray();
+        }
+        var original = Write(null);
+        Assert.Equal(original, Write(0));
+        var trimmed = Write(.0625f, .1875f);
+        // Only the translation delta and the two endpoints should change.
+        var words = Enumerable.Range(0, trimmed.Length / 4).Select(i => i * 4)
+            .Where(i => BitConverter.ToInt32(original, i) != BitConverter.ToInt32(trimmed, i));
+        Assert.Equal(new[] { -.125f, .0625f, .1875f }, words.Select(i => BitConverter.ToSingle(trimmed, i)));
+        Assert.Throws<InvalidDataException>(() => Write(float.NaN));
+        Assert.Throws<InvalidDataException>(() => Write(null, end: float.MaxValue));
     }
 
     [Fact]

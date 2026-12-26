@@ -82,15 +82,14 @@ public sealed partial class AvatarPlaybackCapture
 
     // The editor exposes the root and IK tracks as individual Animator
     // curves. Sample the endpoints before any weighted keys are resampled.
-    static F MotionSettings(AnimationClip clip, Dictionary<int, AnimationCurve> tracks, float start, float stop)
+    static F MotionSettings(AnimationClip clip, Dictionary<int, (float first, float last)> tracks)
     {
-        float Sample(int index, float time, float fallback = 0) =>
-            tracks.TryGetValue(index, out var curve) ? curve.Evaluate(time) : fallback;
-        (Vector3 t, Quaternion q) Pose(int index, float time)
+        (Vector3 t, Quaternion q) Pose(int index, bool end = false)
         {
-            var t = new Vector3(Sample(index, time), Sample(index + 1, time), Sample(index + 2, time));
-            var q = new Quaternion(Sample(index + 3, time), Sample(index + 4, time), Sample(index + 5, time),
-                Sample(index + 6, time, 1));
+            float Sample(int offset, float fallback = 0) => tracks.TryGetValue(index + offset, out var values)
+                ? (end ? values.last : values.first) : fallback;
+            var t = new Vector3(Sample(0), Sample(1), Sample(2));
+            var q = new Quaternion(Sample(3), Sample(4), Sample(5), Sample(6, 1));
             float length = Mathf.Sqrt(Quaternion.Dot(q, q));
             if (length == 0) return (t, Quaternion.identity);
             float inverse = 1f / length;
@@ -101,8 +100,8 @@ public sealed partial class AvatarPlaybackCapture
                 .Select(v => Float("data", v)));
         F Delta(string name, int index)
         {
-            var first = Pose(index, start);
-            var last = Pose(index, stop);
+            var first = Pose(index);
+            var last = Pose(index, end: true);
             var inverse = Quaternion.Inverse(last.q);
             return Transform(name, (inverse * (first.t - last.t), inverse * first.q));
         }
@@ -116,12 +115,12 @@ public sealed partial class AvatarPlaybackCapture
         bool HasPose(int index) => tracks.Keys.Any(i => i >= index && i < index + 7);
         if (HasPose(7))
         {
-            fields.Add(Transform("m_StartX", Pose(7, start)));
-            fields.Add(Transform("m_StopX", Pose(7, stop)));
+            fields.Add(Transform("m_StartX", Pose(7)));
+            fields.Add(Transform("m_StopX", Pose(7, end: true)));
             if (clip.humanMotion) fields.Add(Delta("m_RootX", 7));
         }
-        if (HasPose(14)) fields.Add(Transform("m_LeftFootStartX", Pose(14, start)));
-        if (HasPose(21)) fields.Add(Transform("m_RightFootStartX", Pose(21, start)));
+        if (HasPose(14)) fields.Add(Transform("m_LeftFootStartX", Pose(14)));
+        if (HasPose(21)) fields.Add(Transform("m_RightFootStartX", Pose(21)));
         for (int i = 0; i < 4; i++)
             if (HasPose(14 + 7 * i)) fields.Add(Delta($"m_GoalArray[{i}]", 14 + 7 * i));
         return F.Group("motionSettings", "Motion", fields);
@@ -143,7 +142,7 @@ public sealed partial class AvatarPlaybackCapture
         string path = AssetDatabase.GetAssetPath(clip);
         if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
             path = "";
-        var poses = new Dictionary<int, AnimationCurve>();
+        var poses = new Dictionary<int, (float first, float last)>();
         // The public curve API can enumerate a muscle before a transform even
         // when the compiled clip stores the transform's three channels first.
         using var bindings = source.FindProperty("m_ClipBindingConstant.genericBindings");
@@ -171,15 +170,26 @@ public sealed partial class AvatarPlaybackCapture
             var target = Target(binding);
             var fields = new List<F> { Text("path", binding.path), Text("property", binding.propertyName),
                 target, F.Scalar("keys", "float4[]", Keys(curve, clip.frameRate)) };
+            float first = curve.Evaluate(settings.startTime), last = curve.Evaluate(settings.stopTime);
+            if (first != curve[0].value || last != curve[curve.length - 1].value)
+                fields.Add(F.Group("range", "CurveRange", new[] { Float("start", first), Float("stop", last) }));
             if (binding.type == typeof(Animator) && target["custom"].GetValue<long>() == 8)
             {
                 int index = checked((int)target["attribute"].GetValue<long>());
-                if (index >= 7 && index < 42) poses.Add(index, curve);
+                if (index >= 7 && index < 42)
+                {
+                    // Motion is sampled after the player folds nearly flat
+                    // scalar tracks into the constant table.
+                    float value = curve[0].value;
+                    bool constant = curve.keys.All(k => Mathf.Abs(k.value - value) <= 1e-6f &&
+                        Mathf.Abs(k.inTangent) <= 1e-6f && Mathf.Abs(k.outTangent) <= 1e-6f);
+                    poses.Add(index, constant ? (value, value) : (first, last));
+                }
                 // Finger curve names differ from HumanTrait.MuscleName.
                 // The bound attributes cover all 95 muscles in player order.
                 if (index >= 42 && index < 137)
                     fields.Add(F.Group("muscle", "Muscle", new[] { Number("index", index - 42),
-                        Float("delta", curve.Evaluate(settings.startTime) - curve.Evaluate(settings.stopTime)) }));
+                        Float("delta", first - last) }));
             }
             if (reference)
             {
@@ -223,7 +233,7 @@ public sealed partial class AvatarPlaybackCapture
         if (origin != null) clipFields.Add(Flag("startAtOrigin", origin.boolValue));
         if (quality != null) clipFields.Add(Flag("m_UseHighQualityCurve", quality.boolValue));
         if (poses.Count != 0 || !clip.averageSpeed.Equals(Vector3.zero) || clip.averageAngularSpeed != 0)
-            clipFields.Add(MotionSettings(clip, poses, settings.startTime, settings.stopTime));
+            clipFields.Add(MotionSettings(clip, poses));
         return new ObjectSnapshot(key, "AnimationClip", clipFields);
     }
 }

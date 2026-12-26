@@ -142,6 +142,11 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             stride["assetPath"].GetValue<string>() != "Assets/Stride1.anim" || muscle["index"].GetValue<long>() != 39 ||
             muscle["delta"].GetValue<float>() != .2f)
             throw new InvalidDataException("Missing controller clip references or muscle delta.");
+        var trimmed = saved[clips[6].GetValue<string>()];
+        var spine = trimmed["curves"].Children.Single(f => f["property"].GetValue<string>() == "SpineTDOF.y");
+        if (spine["target"]["attribute"].GetValue<long>() != 138 ||
+            spine["range"]["start"].GetValue<float>() != .0625f || spine["range"]["stop"].GetValue<float>() != .1875f)
+            throw new InvalidDataException("Missing trimmed translation curve endpoints.");
         var step = saved.Values.Single(s => s.TypeName == "AnimationClip" && s["name"].GetValue<string>() == "Stride7");
         var pose = step["motionSettings"];
         if (pose["m_StartX"].Children[1].GetValue<float>() != .5f ||
