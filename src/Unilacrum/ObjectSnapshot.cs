@@ -90,19 +90,28 @@ namespace Unilacrum
         public string TypeName => Data.TypeName;
         public string TypeNamespace => Data.TypeNamespace;
         public string AssemblyName => Data.AssemblyName;
+        public string MonoScriptAssemblyName => Data.MonoScriptAssemblyName;
         public IReadOnlyList<SnapshotField> Fields { get; }
         public SnapshotField this[string name] => Fields.Single(f => f.Name == name);
 
         public ObjectSnapshot(string key, string typeName, IEnumerable<SnapshotField> fields,
             string typeNamespace = "", string assemblyName = "")
+            : this(key, typeName, fields, typeNamespace, assemblyName, "") { }
+
+        public ObjectSnapshot(string key, string typeName, IEnumerable<SnapshotField> fields,
+            string typeNamespace, string assemblyName, string monoScriptAssemblyName)
             : this(new Wire.ObjectSnapshot { Key = key, TypeName = typeName,
-                TypeNamespace = typeNamespace, AssemblyName = assemblyName }, fields.ToArray()) { }
+                TypeNamespace = typeNamespace, AssemblyName = assemblyName,
+                MonoScriptAssemblyName = monoScriptAssemblyName }, fields.ToArray()) { }
 
         internal ObjectSnapshot(Wire.ObjectSnapshot data, SnapshotField[]? fields = null)
         {
             Data = data;
             if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(TypeName))
                 throw new InvalidDataException("Missing snapshot key or type.");
+            if (MonoScriptAssemblyName.Length != 0 &&
+                MonoScriptAssemblyName != AssemblyName && MonoScriptAssemblyName + ".dll" != AssemblyName)
+                throw new InvalidDataException("MonoScript assembly does not match the snapshot identity.");
             if (fields != null) data.Fields.Add(fields.Select(f => f.Data));
             Fields = Array.AsReadOnly(fields ?? data.Fields.Select(f => new SnapshotField(f)).ToArray());
         }

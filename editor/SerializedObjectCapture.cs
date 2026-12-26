@@ -82,7 +82,24 @@ namespace Unilacrum.Editor
                 if (include == null || include(iterator.name))
                     fields.Add(Read(iterator, referenceKey, ref maxFields, 1));
             var type = source.GetType();
-            return new ObjectSnapshot(key, type.Name, fields, type.Namespace ?? "", type.Assembly.GetName().Name + ".dll");
+            return new ObjectSnapshot(key, type.Name, fields, type.Namespace ?? "",
+                type.Assembly.GetName().Name + ".dll", ScriptAssembly(source));
+        }
+
+        static string ScriptAssembly(Object source)
+        {
+            // Source scripts and asmdefs use the simple name. Imported
+            // plug-ins retain the file extension. Keep Unity's own spelling.
+            var script = source switch
+            {
+                MonoBehaviour behaviour => MonoScript.FromMonoBehaviour(behaviour),
+                ScriptableObject asset => MonoScript.FromScriptableObject(asset),
+                _ => null
+            };
+            if (!script) return "";
+            using var serialized = new SerializedObject(script);
+            using var name = serialized.FindProperty("m_AssemblyName");
+            return name?.stringValue ?? "";
         }
 
         /// <summary>Capture one subtree without traversing its siblings or following object references.</summary>

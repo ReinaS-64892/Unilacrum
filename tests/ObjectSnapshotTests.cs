@@ -56,6 +56,25 @@ public class ObjectSnapshotTests
         Assert.Throws<InvalidDataException>(() => snapshot["single"].GetValue<double>());
     }
 
+    [Theory]
+    [InlineData("Assembly-CSharp", "Assembly-CSharp.dll")]
+    [InlineData("Example.Player", "Example.Player.dll")]
+    [InlineData("Example.Plugin.dll", "Example.Plugin.dll")]
+    public void PreservesMonoScriptSpellingSeparatelyFromAssemblyIdentity(string name, string file)
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Root");
+        root.AddSnapshot(new ObjectSnapshot("script", "Sample", [], "Example", file, name));
+        using var buffer = new MemoryStream();
+        ScenePackage.Write(buffer, scene);
+        buffer.Position = 0;
+        var script = ScenePackage.Read(buffer).Roots.Single().Snapshots["script"];
+        Assert.Equal(file, script.AssemblyName);
+        Assert.Equal(name, script.MonoScriptAssemblyName);
+        Assert.Throws<InvalidDataException>(() =>
+            new ObjectSnapshot("script", "Sample", [], "Example", file, "Unknown.dll"));
+    }
+
     [Fact]
     public void RejectsDuplicateKeysInvalidTypesAndExcessiveDepth()
     {

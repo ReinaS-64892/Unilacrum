@@ -234,6 +234,8 @@ message ObjectSnapshot {
   string type_namespace = 3;
   string assembly_name = 4;
   repeated SnapshotField fields = 5;
+  // 1.71. Exact MonoScript spelling, distinct from the assembly file name.
+  string mono_script_assembly_name = 6;
 }
 
 message Node {

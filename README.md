@@ -1278,6 +1278,8 @@ ScenePackage.Write(outputStream, scene);
 
 `SceneNode.AddSnapshot` で、通常のシーン項目に収まらないデータを名前付きの
 `ObjectSnapshot` として保存できる。このデータを含むシーンは最低 1.70。
+`MonoScriptAssemblyName` を保存する場合は最低 1.71。型の照合に使う `AssemblyName` は DLL のファイル名を保持し、
+`MonoScriptAssemblyName` には Unity が `m_AssemblyName` に記録した表記を保存する。
 数値の符号と精度、文字列、真偽値、バイト列、子の並び順、空配列の要素型を維持する。
 読み戻したデータは `node.Snapshots[key]` から取得できる。解釈は対応する出力処理に任せる。
 

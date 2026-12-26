@@ -246,6 +246,8 @@ namespace Unilacrum
                     if (Manifest.Minor < 62) Manifest.Minor = 62;
                 }
                 if (node.Data.Snapshots.Count != 0 && Manifest.Minor < 70) Manifest.Minor = 70;
+                if (Manifest.Minor < 71 && node.Data.Snapshots.Any(s => s.MonoScriptAssemblyName.Length != 0))
+                    Manifest.Minor = 71;
                 if (node.Layer is < 0 or > 31 || string.IsNullOrWhiteSpace(node.Tag))
                     throw new InvalidDataException($"Invalid layer or tag on '{node.Id}'.");
                 if (Manifest.Minor < 3 && (!node.Active || node.Layer != 0 || node.Tag != "Untagged" || node.StaticFlags != 0))

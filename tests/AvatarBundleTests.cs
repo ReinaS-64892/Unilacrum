@@ -64,6 +64,22 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void RejectsConflictingMonoScriptNamesWithinAnAssembly()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Sample");
+        root.AddSnapshot(new ObjectSnapshot("AvatarDescriptor", "Descriptor", [], "Example",
+            "Assembly-CSharp.dll", "Assembly-CSharp"));
+        root.AddSnapshot(new ObjectSnapshot("PipelineManager", "Manager", [], "Example",
+            "Assembly-CSharp.dll", "Assembly-CSharp.dll"));
+        using var output = new MemoryStream();
+        var error = Assert.Throws<InvalidDataException>(() => PrefabBundleWriter.Write(output, scene,
+            "sample", BundleTarget.StandaloneWindows64, BundleCompression.Lzma, Profile()));
+        Assert.Contains("Conflicting MonoScript names", error.Message);
+        Assert.Equal(0, output.Length);
+    }
+
+    [Fact]
     public void RequiresAnExplicitProfileAndCapturedGenericRig()
     {
         var scene = new SceneDocument();

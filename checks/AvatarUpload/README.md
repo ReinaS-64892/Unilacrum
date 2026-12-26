@@ -46,7 +46,7 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 トップレベルの 318 フィールドの名前、型、並びを照合する。この数は `m_Enabled` を含み、
 送信先の `blueprintId` を除く。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
 
-## Editor でロードした結果
+## 標準型と圧縮方式の修正前に SDK と比較した結果
 
 | 確認項目 | 最小構成 | フル構成 |
 |---|---:|---:|
@@ -93,12 +93,36 @@ SDK が前処理後に設定した値もこれで反映される。元シーン�
 固有フィールド数に Unity の共通ヘッダーは含めない。PipelineManager は 5 項目を `.ulac` に記録し、
 送信先 ID はビルド側で明示する。[出力レイアウト](../../src/Unilacrum.AssetBundle/AvatarScriptLayout.cs) と
 [テスト](../../tests/AvatarSerializationTests.cs) では、空配列でも要素の定義を保持する。
-`MonoScript` には拡張子 `.dll` 付きのアセンブリ名を記録する。
+この比較で使用した SDK の `MonoScript` には `.dll` 付きのアセンブリ名を記録した。
 値や行数が一致しても、型テーブルの識別子や全メタデータの一致は保証しない。
 
 比較した項目では、ビルドごとに変わる名前やパスを除くとファイルサイズに差が残った。
 今回の出力は最小構成で SDK 版 16,962 バイトと Writer 版 37,188 バイト、
 フル構成で 46,192 バイトと 100,769 バイトだった。圧縮方式も異なるため、ファイルサイズはフィールド数の指標にはならない。
+
+## 標準型と圧縮方式の修正後の検証
+
+Unity 6000.0.67f1 の SDK を含まないプロジェクトで、自作 Prefab を Win64 と Linux64 向けにビルドした。
+[レイアウト識別子のテスト](../../tests/TypeTreeTests.cs)に次の 8 型を追加した。
+両ターゲットで GameObject、Transform、AssetBundle を含む 11 型の識別子が一致した。
+
+- `ParticleSystem` は 3,848 行、`ParticleSystemRenderer` は 104 行。カスタムデータのラベル 10 個はキャプチャに残し、Player 向けの 40 行を削除した。
+- Parent、Position、Rotation、Scale、Aim の各制約では、軸ごとに連続したフラグを書き、`m_Active` の後で境界を揃える。LookAt も同時に検証した。
+
+アップロード用と Local Test 用の Writer は、本文に LZMA、ブロック表に LZ4HC を使う。
+`checks/test-bundle.sh` の非圧縮、LZ4、LZMA を含む比較は両ターゲットで各 112 組が一致した。
+別の自作データで、パーティクルの色・ベクトル・バースト・頂点ストリームと音声の先頭・末尾の値も Editor で読み戻した。
+
+`MonoScript.m_AssemblyName` は [キャプチャ時](../../editor/SerializedObjectCapture.cs)の表記を保存する。
+公開 API で自作スクリプトを読み戻した結果は両ターゲットで次のとおり。
+
+| スクリプトの由来 | Unity Editor | 独自 Writer |
+|---|---|---|
+| 通常の C# ファイル | `Assembly-CSharp` | `Assembly-CSharp` |
+| asmdef | `Local.Assembly` | `Local.Assembly` |
+| ビルド済みプラグイン | `Local.Plugin.dll` | `Local.Plugin.dll` |
+
+この検証に SDK は含まれない。上記の SDK 比較時点から変更した形式でフル構成の 25 型を再計測していない。
 
 ## 参考資料　修正前の出力形式
 

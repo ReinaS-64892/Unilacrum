@@ -130,6 +130,19 @@ namespace Unilacrum.AssetBundle
             });
             if (avatar != null)
             {
+                var assemblyNames = new Dictionary<string, string>(StringComparer.Ordinal);
+                var observations = root.Snapshots.Values.Where(s => s.Key is "AvatarDescriptor" or "PipelineManager")
+                    .Concat(plan.Components.All.Where(c => c.Layout.Managed).Select(c => c.Snapshot))
+                    .Concat(playback.All.Where(a => a.Script != null).Select(a => a.Data));
+                foreach (var snapshot in observations)
+                {
+                    if (snapshot.MonoScriptAssemblyName.Length == 0) continue;
+                    if (assemblyNames.TryGetValue(snapshot.AssemblyName, out var previous) &&
+                        previous != snapshot.MonoScriptAssemblyName)
+                        throw new InvalidDataException($"Conflicting MonoScript names for {snapshot.AssemblyName}.");
+                    assemblyNames[snapshot.AssemblyName] = snapshot.MonoScriptAssemblyName;
+                }
+
                 void AddScript(short index, AvatarProfile.Script script)
                 {
                     Record(first + index, 115, () =>
@@ -139,7 +152,8 @@ namespace Unilacrum.AssetBundle
                         body.Write(Tree(114, index).StructureHash);
                         Text(body, script.Name);
                         Text(body, script.Namespace);
-                        Text(body, script.Assembly);
+                        // Legacy captures only carried the assembly filename.
+                        Text(body, assemblyNames.TryGetValue(script.Assembly, out var name) ? name : script.Assembly);
                     });
                     if (index >= scriptCount) return;
                     Record(behaviours + index, 114, () =>

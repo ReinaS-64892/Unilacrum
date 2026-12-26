@@ -51,7 +51,8 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             ScenePackage.Write(stream, doc);
             stream.Position = 0;
             var snapshot = ScenePackage.Read(stream).Roots.Single().Snapshots["script"];
-            if (snapshot["m_Name"].GetValue<string>() != source.name ||
+            if (snapshot.MonoScriptAssemblyName != source.GetType().Assembly.GetName().Name ||
+                snapshot["m_Name"].GetValue<string>() != source.name ||
                 snapshot["m_Inherited"].GetValue<long>() != source.Inherited ||
                 snapshot["<Setting>k__BackingField"].GetValue<long>() != source.Setting ||
                 snapshot["visible"].GetValue<long>() != source.visible ||
