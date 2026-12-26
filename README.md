@@ -1705,6 +1705,8 @@ DLL は winetricks のキャッシュも利用できる。`ULAC_D3DCOMPILER` が
 展開済みの `Shaders/CGIncludes` と `license.txt` を含むディレクトリを
 `ULAC_BUILTIN_SHADERS` に絶対パスで指定することもできる。
 中間の .ulac と出力の .vrca にはそれぞれ隣に `.licenses.txt` が必要。
+Unity Built-in Shaders と lilToon のライセンス文に加え、パッケージにある場合は
+lilToon の `Third Party Notices.md` と VRC Light Volumes のライセンス文も収録する。
 install.sh は表記を一緒に配置する。コンパイラ DLL は収録しない。
 
 lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数値、画像と UV、

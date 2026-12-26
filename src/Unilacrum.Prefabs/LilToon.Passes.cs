@@ -144,6 +144,9 @@ internal sealed partial class LilToon
         {
             string includes = Path.Combine(package, "Includes");
             File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
+            string notices = Path.Combine(package, "..", "Third Party Notices.md");
+            if (File.Exists(notices))
+                File.Copy(notices, Path.Combine(dir, "liltoon-notices.md"));
             foreach (string path in Directory.EnumerateFiles(includes, "*.hlsl"))
             {
                 string file = Path.GetFileName(path);

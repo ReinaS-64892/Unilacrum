@@ -17,6 +17,7 @@ public sealed partial class AvatarPrefabTests
         foreach (string file in Directory.GetFiles(assets))
             File.Move(file, Path.Combine(source, Path.GetFileName(file)));
         File.WriteAllText(Path.Combine(package, "LICENSE"), "Test fixture");
+        File.WriteAllText(Path.Combine(package, "Third Party Notices.md"), "Fixture third-party credits");
         File.WriteAllText(Path.Combine(shaders, "test.shader.meta"), "guid: 22222222222222222222222222222222");
         File.WriteAllText(Path.Combine(shaders, "test.shader"), """
             Shader "Test" {
@@ -77,6 +78,8 @@ public sealed partial class AvatarPrefabTests
         // Stub the external compiler at the reflection report boundary.
         static void Compile(string dir, int count)
         {
+            Assert.Equal("Test fixture", File.ReadAllText(Path.Combine(dir, "liltoon-license.txt")));
+            Assert.Equal("Fixture third-party credits", File.ReadAllText(Path.Combine(dir, "liltoon-notices.md")));
             Assert.Equal(3, count);
             for (int i = 0; i < count; i++)
             {

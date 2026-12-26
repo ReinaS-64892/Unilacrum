@@ -23,6 +23,10 @@ fi
     cat license.txt
     echo
     cat liltoon-license.txt
+    if [[ -f liltoon-notices.md ]]; then
+        echo
+        cat liltoon-notices.md
+    fi
     if [[ -f "VRC Light Volumes/license.txt" ]]; then
         echo
         cat "VRC Light Volumes/license.txt"
