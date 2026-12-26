@@ -36,6 +36,7 @@ grep -F 'ULAC_SCRIPT_REFRESH' "$project/capture.log"
 run_local_avatar_editor -logFile "$project/fields.log" -quit -executeMethod SerializedFieldSample.VerifyAvatar
 grep -F 'ULAC_PRIVATE_FIELDS_OK' "$project/fields.log"
 grep -F 'ULAC_SCRIPT_FIELDS_OK' "$project/fields.log"
+grep -F 'ULAC_PLAYER_FIELDS_OK' "$project/fields.log"
 
 # Only verify the self-authored sample produced by this invocation.
 bash checks/LocalAvatar/write-avatar.sh "$project/built.ulac" "$project"

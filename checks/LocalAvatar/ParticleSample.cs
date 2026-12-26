@@ -17,8 +17,8 @@ public static class ParticleSample
         material.SetFloat("_ColorMode", 4);
         if (HumanoidSample.UseLayers)
         {
-            // A stale property from a previous shader must not reach the local
-            // pass. A disabled camera fade can leave a reciprocal of zero here.
+            // A disabled camera fade can leave a reciprocal of zero. The SDK
+            // retains the saved value when this shader is exported unchanged.
             using var saved = new SerializedObject(material);
             using var colors = saved.FindProperty("m_SavedProperties.m_Colors");
             int index = colors.arraySize++;
@@ -121,7 +121,7 @@ public static class ParticleSample
             using var saved = new SerializedObject(shared);
             using var floats = saved.FindProperty("m_SavedProperties.m_Floats");
             using var colors = saved.FindProperty("m_SavedProperties.m_Colors");
-            bool colorMode = false;
+            bool colorMode = false, savedFade = false;
             for (int i = 0; i < floats.arraySize; i++)
             {
                 using var pair = floats.GetArrayElementAtIndex(i);
@@ -133,10 +133,12 @@ public static class ParticleSample
             {
                 using var pair = colors.GetArrayElementAtIndex(i);
                 using var name = pair.FindPropertyRelative("first");
-                if (name.stringValue == "_CameraFadeParams")
-                    throw new InvalidDataException("Unexpected stale particle property.");
+                if (name.stringValue != "_CameraFadeParams") continue;
+                using var value = pair.FindPropertyRelative("second");
+                var fade = value.colorValue;
+                savedFade = fade.r == 0 && float.IsPositiveInfinity(fade.g) && fade.b == 0 && fade.a == 0;
             }
-            if (!colorMode) throw new InvalidDataException("Missing particle color mode.");
+            if (!colorMode || !savedFade) throw new InvalidDataException("Incorrect saved particle properties.");
         }
         var custom = ps.customData;
         if (!custom.enabled || custom.GetMode(ParticleSystemCustomData.Custom1) != ParticleSystemCustomDataMode.Vector ||

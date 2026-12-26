@@ -1699,10 +1699,13 @@ XDG_DATA_HOME="$(mktemp -d)" "$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Unity" \
 マスクを含む Texture2D と UV の拡縮・オフセットも保存する。lilToon 本体はリポジトリに含めない。
 
 Unity 6000.0.67f1、lilToon 2.4.1 の通常・透過・輪郭線・FakeShadow を組み合わせた
-Humanoid で、VRChat の Local Test へのロード、歩行と外観を確認した。
-対象は Win64 / D3D11 の ForwardBase、ForwardAdd、ShadowCaster で、各パス 1 バリアント。ファーのジオメトリシェーダーも収録する。
-全ライト種別・ステレオ描画の切り替え、独自キーワード、テッセレーションを使う
-シェーダー、任意のシェーダーの混在には対応していない。
+Humanoid で、従来の各パス 1 バリアントの出力を VRChat の Local Test にロードし、歩行と外観を確認した。
+対象は Win64 / D3D11 の ForwardBase、ForwardAdd、ShadowCaster で、ファーのジオメトリシェーダーも収録する。
+現在はステージのキーワードに応じてステレオとシャドウの組み合わせも取得する。
+自作サンプルでは 1 ステージにつき最大 6 バリアントをファイル上で照合した。
+追加のバリアントはバインド表が共通のものに限り、異なる場合は警告を出して省く。
+実機でのステレオ描画の切り替えは未検証。全ライト種別、任意のローカルキーワード、
+テッセレーションや任意のシェーダーの混在には対応していない。
 
 手元で使用権のある `Assets/` 以下の独自 `.shader` も対象にする場合は
 `ULAC_SHADER_PROFILE=project` を指定する。名前付き GrabPass、Standard Unlit 系の
@@ -1833,6 +1836,12 @@ bash checks/LocalAvatar/verify-humanoid.sh --shaders
 一時プロジェクトに骨格とスキン付き三角形を作成し、SDK ビルド、.ulac への保存、
 独自 Writer での出力まで実行する。その場で作った独自出力だけを Unity Editor の公開 API で開き、
 ボーン、視点、口形、既定とカスタムのレイヤー、変形、追加マテリアルと画像を確認して `HUMANOID_DIRECT_OK` を出す。
+`ULAC_PRIVATE_FIELDS_OK` は非公開のシリアライズ対象フィールド、
+`ULAC_SCRIPT_FIELDS_OK` は SDK の設定、`ULAC_PLAYER_FIELDS_OK` は Animator、Renderer、Mesh、
+Material、コントローラーとシェーダーの追加設定を Writer に渡す前に検査した結果。
+`HUMANOID_SERIALIZED_SETTINGS_OK` は再ロード後にも非既定の設定と参照先を確認した結果。
+[自作 AssetBundle のバイナリ比較](checks/AvatarUpload/README.md#assetbundle-のバイナリ比較) には
+TypeTree とレコード単位の一致件数、残る差をまとめた。
 `HUMANOID_MOTION_OK` は元のコントローラーと独自出力に同じ入力を与え、遷移先、位置と腕の角度を比較した結果。
 `HUMANOID_EXPRESSIONS_OK` はサブメニュー、アイコンとパラメーターを検査した結果。
 `HUMANOID_PLAYBACK_OK` は FX の状態とモーション時間に応じた表示、表情、音量、PhysBone と放出の変化、

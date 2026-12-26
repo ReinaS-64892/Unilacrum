@@ -14,13 +14,19 @@ namespace Unilacrum.AssetBundle
         {
             readonly List<byte[]> blocks = new();
 
-            public int Add(Action<BinaryWriter> write)
+            public int Add(Action<BinaryWriter> write, bool share = false)
             {
                 using var stream = new MemoryStream();
                 using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
                 writer.Write(202012090);
                 write(writer);
-                blocks.Add(stream.ToArray());
+                var data = stream.ToArray();
+                if (share)
+                {
+                    int index = blocks.FindIndex(block => block.AsSpan().SequenceEqual(data));
+                    if (index >= 0) return index;
+                }
+                blocks.Add(data);
                 return blocks.Count - 1;
             }
 
@@ -40,31 +46,55 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        // A Win64 shader model 3.5 pass, compiled for one set of keywords.
+        // A Win64 stage with a common binding table for its keyword variants.
         sealed class D3D11Stage
         {
             readonly Dictionary<string, int> names;
             readonly IReadOnlyList<SnapshotField> buffers, textures;
-            readonly ReadOnlyMemory<byte> program;
+            readonly ushort[] keywordMask;
+            readonly List<(ReadOnlyMemory<byte> Program, ushort[] Indices)> variants = new();
+            readonly string[] keywords;
             readonly int[] attributes;
             readonly int type;
 
-            public D3D11Stage(SnapshotField stage, Dictionary<string, int> names)
+            public D3D11Stage(SnapshotField stage, Dictionary<string, int> names, string[] keywords)
             {
                 this.names = names;
+                this.keywords = keywords;
                 type = stage.Name switch
                 {
                     "Vertex" => VertexProgram, "Fragment" => FragmentProgram, "Geometry" => GeometryProgram,
                     _ => throw new InvalidDataException("Unsupported D3D11 stage.")
                 };
-                program = stage["program"].GetValue<ReadOnlyMemory<byte>>();
-                attributes = stage["attributes"].Children.Select(ShaderInt).ToArray();
+                var program = stage["program"].GetValue<ReadOnlyMemory<byte>>();
+                attributes = stage["attributes"].Children.Select(CapturedInt).ToArray();
                 buffers = stage["buffers"].Children;
                 textures = stage["textures"].Children;
+                keywordMask = stage.Children.SingleOrDefault(f => f.Name == "m_SerializedKeywordStateMask")?.Children
+                    .Select(f => checked((ushort)f.GetValue<ulong>())).ToArray() ?? Array.Empty<ushort>();
+                if (keywordMask.Any(i => i >= keywords.Length) || keywordMask.Distinct().Count() != keywordMask.Length)
+                    throw new InvalidDataException("Invalid shader keyword mask.");
                 if (stage.TypeName != "D3D11" || program.IsEmpty || buffers.Count > 14 || textures.Count > 128 ||
                     attributes.Any(a => a < 0 || a > 11) || attributes.Distinct().Count() != attributes.Length ||
                     (type == VertexProgram ? !attributes.Contains(0) : attributes.Length > 0))
                     throw new InvalidDataException("Invalid D3D11 program or vertex attributes.");
+
+                if (stage.Children.SingleOrDefault(f => f.Name == "variants") is { } entries)
+                {
+                    if (entries.ElementType != "Variant" || entries.Children.Count is < 1 or > 6)
+                        throw new InvalidDataException("Invalid shader variant table.");
+                    foreach (var entry in entries.Children)
+                    {
+                        var code = entry.Children.SingleOrDefault(f => f.Name == "program")?.GetValue<ReadOnlyMemory<byte>>() ?? program;
+                        var indices = entry["keywords"].Children.Select(f => checked((ushort)CapturedInt(f))).ToArray();
+                        if (code.IsEmpty || indices.Any(i => !keywordMask.Contains(i)) ||
+                            !indices.SequenceEqual(indices.Distinct().OrderBy(i => i)) ||
+                            variants.Any(v => v.Indices.SequenceEqual(indices)))
+                            throw new InvalidDataException("Invalid or duplicate shader variant.");
+                        variants.Add((code, indices));
+                    }
+                }
+                else variants.Add((program, Array.Empty<ushort>()));
 
                 void Register(SnapshotField binding)
                 {
@@ -87,17 +117,19 @@ namespace Unilacrum.AssetBundle
                 foreach (var buffer in buffers)
                 {
                     Text(w, buffer["name"].GetValue<string>());
-                    w.Write(ShaderInt(buffer["size"]));
+                    w.Write(CapturedInt(buffer["size"]));
                     w.Write(0L); // Parameters shared by this stage are stored in the pass
                 }
                 w.Write(0);
             }
 
-            void Code(BinaryWriter w)
+            void Code(BinaryWriter w, ReadOnlyMemory<byte> program, ushort[] indices)
             {
                 w.Write(type);
                 w.Write(0L); w.Write(0L); // No instruction statistics
-                w.Write(0); // No keyword variants
+                w.Write(indices.Length);
+                foreach (string keyword in indices.Select(i => keywords[i]).OrderBy(k => k, StringComparer.Ordinal))
+                    Text(w, keyword);
                 w.Write(program.Length); w.Write(program.Span); Align(w, 4);
                 int mask = 0;
                 foreach (int attr in attributes) mask |= 1 << attr;
@@ -112,25 +144,30 @@ namespace Unilacrum.AssetBundle
 
             public void Write(BinaryWriter w, ShaderProgramTable table, long requirements)
             {
-                int parameters = table.Add(Layout);
-                int code = table.Add(Code);
+                int parameters = table.Add(Layout, share: true);
                 w.Write(0); // No editor programs
                 void Tiers()
                 {
-                    w.Write(4); w.Write(0L); w.Write(0); w.Write(1);
+                    w.Write(4); w.Write(0L); w.Write(0); w.Write(variants.Count);
                 }
                 Tiers();
-                w.Write(code); w.Write(0);
-                w.Write(requirements); w.Write(type);
+                foreach (var variant in variants)
+                {
+                    w.Write(table.Add(b => Code(b, variant.Program, variant.Indices)));
+                    w.Write(variant.Indices.Length);
+                    foreach (ushort index in variant.Indices) w.Write(index);
+                    Align(w, 4);
+                    w.Write(requirements); w.Write(type);
+                }
                 Tiers();
-                w.Write(parameters);
+                for (int i = 0; i < variants.Count; i++) w.Write(parameters);
                 w.Write(0L); // No loose vectors or matrices
                 w.Write(textures.Count);
                 var samplers = new HashSet<int>();
                 foreach (var binding in textures)
                 {
-                    int slot = ShaderInt(binding["index"]), sampler = ShaderInt(binding["sampler"]);
-                    int dimension = ShaderInt(binding["dimension"]);
+                    int slot = CapturedInt(binding["index"]), sampler = CapturedInt(binding["sampler"]);
+                    int dimension = CapturedInt(binding["dimension"]);
                     if (slot < 0 || slot >= 128 || sampler < -1 || sampler >= 16 || dimension < 2 || dimension > 6)
                         throw new InvalidDataException("Invalid D3D11 texture binding.");
                     if (sampler >= 0) samplers.Add(sampler);
@@ -157,13 +194,15 @@ namespace Unilacrum.AssetBundle
                     w.Write(i == 0 ? 2 : 0x55);
                     w.Write(slots[i]);
                 }
-                w.Write(0); // No keyword mask
+                w.Write(keywordMask.Length);
+                foreach (ushort index in keywordMask) w.Write(index);
+                Align(w, 4);
             }
 
             void ConstantBuffer(BinaryWriter w, SnapshotField buffer)
             {
                 var fields = buffer["fields"].Children;
-                int size = ShaderInt(buffer["size"]);
+                int size = CapturedInt(buffer["size"]);
                 if (size <= 0 || size > 65536 || size % 16 != 0)
                     throw new InvalidDataException("Invalid D3D11 constant buffer size.");
                 w.Write(Name(buffer));
@@ -173,9 +212,9 @@ namespace Unilacrum.AssetBundle
                     w.Write(items.Length);
                     foreach (var field in items)
                     {
-                        int offset = ShaderInt(field["offset"]), count = ShaderInt(field["size"]);
-                        int dataType = ShaderInt(field["type"]);
-                        int rows = ShaderInt(field["rows"]), columns = ShaderInt(field["columns"]);
+                        int offset = CapturedInt(field["offset"]), count = CapturedInt(field["size"]);
+                        int dataType = CapturedInt(field["type"]);
+                        int rows = CapturedInt(field["rows"]), columns = CapturedInt(field["columns"]);
                         if (offset < 0 || offset >= size || offset % 4 != 0 || count < 0 || count > size / 16 ||
                             rows < 1 || rows > 4 || columns < 1 || columns > 4 || dataType is not (0 or 1))
                             throw new InvalidDataException("Invalid D3D11 constant.");

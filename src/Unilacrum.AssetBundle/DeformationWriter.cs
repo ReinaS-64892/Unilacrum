@@ -8,10 +8,10 @@ namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
-        static void SkinnedRenderer(BinaryWriter w, NodeReferences item, bool enabled,
+        static void SkinnedRenderer(BinaryWriter w, NodeReferences item, SceneNode node,
             SceneDeformation skin, PrefabPlan plan, SceneMesh mesh)
         {
-            RendererBase(w, item, enabled);
+            RendererBase(w, item, node, plan);
             w.Write((int)(skin.Renderer?.Quality ?? SceneSkinQuality.Auto));
             w.Write(skin.Renderer?.UpdateWhenOffscreen ?? true);
             w.Write(skin.Renderer?.SkinnedMotionVectors ?? true);
@@ -51,10 +51,12 @@ namespace Unilacrum.AssetBundle
             return ~crc;
         }
 
-        static void WriteShapes(BinaryWriter w, SceneDeformation skin)
+        static void WriteShapes(BinaryWriter w, SceneDeformation skin, SnapshotField? shapes)
         {
             var groups = skin.Frames.GroupBy(frame => (frame.Name, frame.NameOccurrence)).ToArray();
             var frames = groups.SelectMany(g => g).ToArray();
+            if (shapes != null && shapes.Children.Count != frames.Length)
+                throw new InvalidDataException("Captured blend shape frame count differs from the mesh.");
             var starts = new int[frames.Length + 1];
             long countOffset = w.BaseStream.Position;
             w.Write(0);
@@ -83,8 +85,9 @@ namespace Unilacrum.AssetBundle
             {
                 w.Write(starts[i]);
                 w.Write(starts[i + 1] - starts[i]);
-                w.Write(frames[i].DeltaNormals.Count != 0);
-                w.Write(frames[i].DeltaTangents.Count != 0);
+                var shape = shapes?.Children[i];
+                w.Write(shape?["hasNormals"].GetValue<bool>() ?? frames[i].DeltaNormals.Count != 0);
+                w.Write(shape?["hasTangents"].GetValue<bool>() ?? frames[i].DeltaTangents.Count != 0);
                 Align(w, 4);
             }
             w.Write(groups.Length);
@@ -101,14 +104,15 @@ namespace Unilacrum.AssetBundle
             foreach (var frame in frames) w.Write(frame.FrameWeight);
         }
 
-        static SceneInfluence[]? WriteDeformation(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin)
+        static SceneInfluence[]? WriteDeformation(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin,
+            SnapshotField? shapes, SnapshotField? boneBounds)
         {
             if (skin == null)
             {
                 w.Write(new byte[9 * 4]);
                 return null;
             }
-            WriteShapes(w, skin);
+            WriteShapes(w, skin, shapes);
             w.Write(skin.Bones.Count);
             foreach (var bone in skin.Bones)
             {
@@ -121,8 +125,12 @@ namespace Unilacrum.AssetBundle
             }
             w.Write(0L); // Bone paths are resolved by explicit Transform references
             w.Write(skin.Bones.Count);
-            var min = Enumerable.Repeat(new Vector3(float.MaxValue), skin.Bones.Count).ToArray();
-            var max = Enumerable.Repeat(new Vector3(float.MinValue), skin.Bones.Count).ToArray();
+            if (boneBounds?.Children.Count == 0) boneBounds = null;
+            if (boneBounds != null && boneBounds.Children.Count != skin.Bones.Count)
+                throw new InvalidDataException("Captured mesh bone bounds do not match the bind poses.");
+            int calculate = boneBounds == null ? skin.Bones.Count : 0;
+            var min = Enumerable.Repeat(new Vector3(float.MaxValue), calculate).ToArray();
+            var max = Enumerable.Repeat(new Vector3(float.MinValue), calculate).ToArray();
             var influences = skin.Influences.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
             var ordered = skin.Influences.OrderBy(i => i.Vertex).ThenByDescending(i => i.Weight).ToArray();
             bool variable = false;
@@ -139,13 +147,24 @@ namespace Unilacrum.AssetBundle
                             group.Count() > 4 ? influence.Weight / sum : influence.Weight);
                     else variable = true;
                     slot++;
+                    if (boneBounds != null) continue;
                     int bone = influence.Bone;
                     var position = Vector3.Transform(mesh.Vertices[group.Key], skin.Bones[bone].BindPose);
                     min[bone] = Vector3.Min(min[bone], position);
                     max[bone] = Vector3.Max(max[bone], position);
                 }
             }
-            for (int i = 0; i < min.Length; i++)
+            if (boneBounds != null)
+            {
+                // Imported bounds can include displacement from blend shapes.
+                Vector3 Point(SnapshotField p) => new(CapturedFloat(p["x"]), CapturedFloat(p["y"]), CapturedFloat(p["z"]));
+                foreach (var bounds in boneBounds.Children)
+                {
+                    Vector(w, Point(bounds["m_Min"]));
+                    Vector(w, Point(bounds["m_Max"]));
+                }
+            }
+            for (int i = 0; i < calculate; i++)
             {
                 if (min[i].X > max[i].X) min[i] = max[i] = Vector3.Zero;
                 Vector(w, min[i]); Vector(w, max[i]);

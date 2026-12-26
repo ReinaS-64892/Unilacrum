@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using K4os.Compression.LZ4;
@@ -82,7 +83,8 @@ namespace Unilacrum.AssetBundle
             WriteShaderPrograms(w, blob, 2);
         }
 
-        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount)
+        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, SnapshotField? guid = null,
+            IReadOnlyList<long>? dependencies = null)
         {
             var compressed = new byte[LZ4Codec.MaximumOutputSize(blob.Length)];
             int size = LZ4Codec.Encode(blob, compressed, LZ4Level.L09_HC);
@@ -95,9 +97,19 @@ namespace Unilacrum.AssetBundle
             w.Write(size); w.Write(compressed, 0, size);
             Align(w, 4);
             w.Write(1); w.Write(stageCount);
-            w.Write(0); w.Write(0); // No dependencies or non-modifiable textures
+            w.Write(dependencies?.Count ?? 0);
+            if (dependencies != null)
+                foreach (long path in dependencies) Reference(w, path);
+            w.Write(0); // No non-modifiable textures
             w.Write(1); // Baked
-            w.Write(Guid.NewGuid().ToByteArray());
+            if (guid == null) w.Write(Guid.NewGuid().ToByteArray());
+            else
+            {
+                if (guid.TypeName != "GUID" || guid.Children.Count != 4)
+                    throw new InvalidDataException("Expected a shader asset GUID.");
+                for (int i = 0; i < 4; i++)
+                    w.Write(checked((uint)guid[$"data[{i}]"].GetValue<ulong>()));
+            }
         }
 
         static void OpaquePassState(BinaryWriter w, bool doubleSided)

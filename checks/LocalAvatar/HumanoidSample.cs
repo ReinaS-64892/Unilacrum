@@ -70,6 +70,7 @@ public static class HumanoidSample
         AssetDatabase.CreateAsset(avatar, "Assets/LocalTestRig.asset");
         var animator = root.AddComponent<Animator>();
         animator.avatar = avatar;
+        animator.keepAnimatorStateOnDisable = true;
         animator.Rebind();
         var head = animator.GetBoneTransform(HumanBodyBones.Head);
         if (!head || animator.humanScale <= 0 || head.position.y <= hips.position.y)
@@ -101,7 +102,7 @@ public static class HumanoidSample
 
         var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AvatarDiffuse.shader");
         if (!shader) throw new InvalidDataException("Missing the sample's AvatarDiffuse shader.");
-        var first = new Material(shader) { name = "HumanoidTextured" };
+        var first = new Material(shader) { name = "HumanoidTextured", doubleSidedGI = true };
         first.SetColor("_Color", FirstColor);
         first.SetTexture("_MainTex", texture);
         first.SetTextureScale("_MainTex", TextureScale);
@@ -112,6 +113,9 @@ public static class HumanoidSample
         skin.sharedMesh = mesh;
         skin.rootBone = hips;
         skin.bones = new[] { hips };
+        skin.probeAnchor = hips;
+        skin.sortingOrder = -7;
+        skin.allowOcclusionWhenDynamic = false;
         skin.SetBlendShapeWeight(0, 25);
         root.AddComponent<VRC.Core.PipelineManager>();
         var descriptor = root.AddComponent<VRCAvatarDescriptor>();

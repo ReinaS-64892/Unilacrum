@@ -62,6 +62,7 @@ namespace Unilacrum.AssetBundle
         public long BundleId => 1;
         internal long NextPath { get; }
         internal ComponentPlan Components { get; }
+        internal bool IsAvatar { get; }
         internal IReadOnlyDictionary<string, long> ComponentMeshes { get; }
         internal IReadOnlyDictionary<string, AudioAsset> Audio { get; }
         internal IReadOnlyDictionary<string, RenderTargetAsset> RenderTargets { get; }
@@ -78,6 +79,7 @@ namespace Unilacrum.AssetBundle
             if (!Enum.IsDefined(typeof(BundleTarget), target))
                 throw new ArgumentOutOfRangeException(nameof(target));
             Target = target;
+            IsAvatar = allowAvatarRoot;
             var ordered = scene.Validate();
             if (scene.Materials.Values.Any(m => m.External != null))
                 throw new NotSupportedException("External materials require a resolver.");

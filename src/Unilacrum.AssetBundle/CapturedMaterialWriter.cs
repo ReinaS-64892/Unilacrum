@@ -1,20 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Linq;
 
 namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
-        static int ShaderInt(SnapshotField field) => field.Value is long n && n >= int.MinValue && n <= int.MaxValue
-            ? (int)n : throw new InvalidDataException($"Invalid integer at {field.Name}.");
-
-        static float ShaderFloat(SnapshotField field)
-        {
-            float value = field.GetValue<float>();
-            return float.IsFinite(value) ? value : throw new InvalidDataException($"Non-finite {field.Name}.");
-        }
-
         static string CapturedShaderKey(SceneNode root, string material)
         {
             if (!root.Snapshots.TryGetValue("AvatarMaterial." + material, out var data) || data.TypeName != "Material" ||
@@ -36,63 +29,113 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static void CapturedMaterial(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
-            ObjectSnapshot data, long shader)
+        static void CapturedMaterialHeader(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
+            ObjectSnapshot data, long shader, bool diffuse)
         {
-            Text(w, material.Id);
+            if (data.TypeName != "Material") throw new InvalidDataException("Expected material settings.");
+            SnapshotField? Optional(string name) => data.Fields.SingleOrDefault(f => f.Name == name);
+            Text(w, Optional("name")?.GetValue<string>() ?? material.Id);
             Reference(w, shader);
-            w.Write(0); w.Write(0); // One compiled variant, no keywords
-            w.Write(4); w.Write(0); // GI and instancing
-            w.Write(ShaderInt(data["queue"]));
+            w.Write(0); w.Write(0); // No material-local keywords
+            w.Write(Optional("m_LightmapFlags") is { } flags ? CapturedInt(flags) : 4);
+            w.Write(Optional("m_EnableInstancingVariants")?.GetValue<bool>() ?? false);
+            w.Write(Optional("m_DoubleSidedGI")?.GetValue<bool>() ?? false);
+            Align(w, 4);
+            w.Write(CapturedInt(data["queue"]));
             ShaderTags(w, data["stringTagMap"]);
             var disabled = data["disabledShaderPasses"].Children;
             w.Write(disabled.Count);
             foreach (var pass in disabled) Text(w, pass.GetValue<string>());
-            // Earlier captures store only sampled Texture2D resources.
-            var targets = data.Fields.SingleOrDefault(f => f.Name == "renderTargets");
-            if (targets != null && targets.ElementType != "RenderTarget")
-                throw new InvalidDataException("Expected render target bindings.");
-            w.Write(material.Textures.Count + (targets?.Children.Count ?? 0));
-            foreach (var binding in material.Textures)
-            {
-                Text(w, binding.Property);
-                Reference(w, plan.Textures[binding.Id]);
-                var uv = binding.MaterialUVTransform;
-                w.Write(uv.M11); w.Write(uv.M22); w.Write(uv.M31); w.Write(uv.M32);
-            }
-            if (targets != null)
-            {
-                var names = material.Textures.Select(t => t.Property).ToHashSet(StringComparer.Ordinal);
-                foreach (var entry in targets.Children)
-                {
-                    string property = entry["property"].GetValue<string>();
-                    if (string.IsNullOrEmpty(property) || !names.Add(property) ||
-                        entry["texture"] is not { IsReference: true, TypeName: "PPtr<RenderTexture>" } texture ||
-                        !plan.RenderTargets.TryGetValue(texture.GetValue<string>(), out var target))
-                        throw new InvalidDataException("Invalid or duplicate render target binding.");
-                    Text(w, property);
-                    Reference(w, target.Path);
-                    w.Write(ShaderFloat(entry["scaleX"])); w.Write(ShaderFloat(entry["scaleY"]));
-                    w.Write(ShaderFloat(entry["offsetX"])); w.Write(ShaderFloat(entry["offsetY"]));
-                }
-            }
-            void Values(string key, Action<SnapshotField> write)
+            MaterialTextures(w, material, plan, diffuse ? null : Optional("renderTargets"), Optional("textureSlots"), diffuse);
+        }
+
+        static void CapturedMaterial(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
+            ObjectSnapshot data, long shader)
+        {
+            CapturedMaterialHeader(w, material, plan, data, shader, diffuse: false);
+            void Values(string key, Action<string, SnapshotField> write)
             {
                 var pairs = data[key].Children;
                 w.Write(pairs.Count);
                 foreach (var pair in pairs)
                 {
-                    Text(w, pair["first"].GetValue<string>());
-                    write(pair["second"]);
+                    string name = pair["first"].GetValue<string>();
+                    Text(w, name);
+                    write(name, pair["second"]);
                 }
             }
-            Values("m_Ints", v => w.Write(ShaderInt(v)));
-            Values("m_Floats", v => w.Write(ShaderFloat(v)));
-            Values("m_Colors", v =>
+            Values("m_Ints", (_, v) => w.Write(CapturedInt(v)));
+            Values("m_Floats", (_, v) => w.Write(CapturedFloat(v)));
+            Values("m_Colors", (name, v) =>
             {
-                foreach (string component in new[] { "r", "g", "b", "a" }) w.Write(ShaderFloat(v[component]));
+                foreach (string component in new[] { "r", "g", "b", "a" })
+                {
+                    // Disabled particle fades can store 1 / 0 in the reciprocal range.
+                    var channel = v[component];
+                    if (name == "_CameraFadeParams" && component == "g" && float.IsPositiveInfinity(channel.GetValue<float>()))
+                        w.Write(float.PositiveInfinity);
+                    else w.Write(CapturedFloat(channel));
+                }
             });
             w.Write(0); // Texture stacks
+        }
+
+        static void MaterialTextures(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
+            SnapshotField? targets, SnapshotField? slots, bool diffuse)
+        {
+            var bindings = new Dictionary<string, (long Path, Vector4 UV)>(StringComparer.Ordinal);
+            foreach (var binding in material.Textures)
+            {
+                var uv = binding.MaterialUVTransform;
+                string property = diffuse ? "_MainTex" : binding.Property;
+                if (!bindings.TryAdd(property, (plan.Textures[binding.Id], new Vector4(uv.M11, uv.M22, uv.M31, uv.M32))))
+                    throw new InvalidDataException("Duplicate material texture binding.");
+            }
+            if (targets != null)
+            {
+                if (targets.ElementType != "RenderTarget") throw new InvalidDataException("Expected render target bindings.");
+                foreach (var entry in targets.Children)
+                {
+                    string property = entry["property"].GetValue<string>();
+                    if (string.IsNullOrEmpty(property) || bindings.ContainsKey(property) ||
+                        entry["texture"] is not { IsReference: true, TypeName: "PPtr<RenderTexture>" } texture ||
+                        !plan.RenderTargets.TryGetValue(texture.GetValue<string>(), out var target))
+                        throw new InvalidDataException("Invalid or duplicate render target binding.");
+                    bindings.Add(property, (target.Path, new Vector4(CapturedFloat(entry["scaleX"]), CapturedFloat(entry["scaleY"]),
+                        CapturedFloat(entry["offsetX"]), CapturedFloat(entry["offsetY"]))));
+                }
+            }
+
+            var order = new List<string>();
+            if (slots != null)
+            {
+                if (slots.ElementType != "TextureSlot") throw new InvalidDataException("Expected material texture slots.");
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var slot in slots.Children)
+                {
+                    string name = slot["property"].GetValue<string>();
+                    if (name.Length == 0 || diffuse && name != "_MainTex" || !seen.Add(name))
+                        throw new InvalidDataException("Invalid or duplicate texture slot.");
+                    if (!bindings.ContainsKey(name))
+                    {
+                        if (slot.Children.Count == 1) continue; // A previously bound texture was removed.
+                        var scale = slot["m_Scale"];
+                        var offset = slot["m_Offset"];
+                        bindings.Add(name, (0, new Vector4(CapturedFloat(scale["x"]), CapturedFloat(scale["y"]),
+                            CapturedFloat(offset["x"]), CapturedFloat(offset["y"]))));
+                    }
+                    order.Add(name);
+                }
+            }
+            // Older packages have no slot table. Also keep newly assigned textures.
+            w.Write(bindings.Count);
+            foreach (string name in order.Concat(bindings.Keys.Except(order, StringComparer.Ordinal)))
+            {
+                var (path, uv) = bindings[name];
+                Text(w, name);
+                Reference(w, path);
+                w.Write(uv.X); w.Write(uv.Y); w.Write(uv.Z); w.Write(uv.W);
+            }
         }
     }
 }

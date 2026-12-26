@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 
 namespace Unilacrum.AssetBundle
@@ -23,10 +24,29 @@ namespace Unilacrum.AssetBundle
             Reference(w, item.FilterMesh != 0 ? item.FilterMesh : item.Mesh);
         }
 
-        static void RendererBase(BinaryWriter w, NodeReferences item, bool enabled)
+        static void RendererBase(BinaryWriter w, NodeReferences item, SceneNode node, PrefabPlan plan)
         {
             Reference(w, item.GameObject);
-            w.Write(enabled);
+            w.Write(node.RendererEnabled);
+            void Materials()
+            {
+                w.Write(item.MaterialSlots.Count);
+                foreach (var slot in item.MaterialSlots) Reference(w, slot);
+            }
+            if (plan.IsAvatar && node.Snapshots.TryGetValue("Renderer.settings", out var settings))
+            {
+                string type = item.SkinnedMeshRenderer != 0 ? "SkinnedMeshRenderer" : "MeshRenderer";
+                if (settings.TypeName != type || settings.Fields.Count != TypeTree.RendererFields.Length - 2)
+                    throw new InvalidDataException($"Invalid {type} settings.");
+                int index = 0;
+                foreach (var field in TypeTree.RendererFields)
+                {
+                    if (field.Name == "m_Enabled") continue;
+                    if (field.Name == "m_Materials") Materials();
+                    else field.Encode(w, settings.Fields[index++], value => plan.Components.Resolve(plan, value));
+                }
+                return;
+            }
             w.Write(new byte[] { 1, 1, 1, 0 }); // Shadows, receive, occlusion, static caster
             w.Write(new byte[] { 1, 1, 1 }); // Motion vectors, light and reflection probes
             w.Write(new byte[] { 2, 0, 0, 1 }); // Ray tracing mode and build options
@@ -39,16 +59,15 @@ namespace Unilacrum.AssetBundle
             {
                 w.Write(1f); w.Write(1f); w.Write(0f); w.Write(0f);
             }
-            w.Write(item.MaterialSlots.Count);
-            foreach (var slot in item.MaterialSlots) Reference(w, slot);
+            Materials();
             w.Write(0); // Static batch
             Reference(w, 0); Reference(w, 0); Reference(w, 0);
             w.Write(0L); // Sorting layer and order
         }
 
-        static void Renderer(BinaryWriter w, NodeReferences item, bool enabled)
+        static void Renderer(BinaryWriter w, NodeReferences item, SceneNode node, PrefabPlan plan)
         {
-            RendererBase(w, item, enabled);
+            RendererBase(w, item, node, plan);
             Reference(w, 0); Reference(w, 0);
         }
 
@@ -70,18 +89,28 @@ namespace Unilacrum.AssetBundle
             w.Write(0L); w.Write(0); Text(w, "");
         }
 
-        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId, bool diffuse)
+        static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId, bool diffuse,
+            ObjectSnapshot? settings)
         {
-            Text(w, material.Id);
             bool textured = material.Textures.Count != 0;
             bool transparent = material.IsTransparent && !diffuse;
             bool standard = textured || transparent || material.EmissionColor != null || material.Smoothness.HasValue;
+            if (diffuse && (material.EmissionColor != null || material.Smoothness.HasValue ||
+                (textured && (material.Textures.Count != 1 || material.Textures[0].Property != "DiffuseColor"))))
+                throw new NotSupportedException("AvatarDiffuse supports a single diffuse texture and a tint.");
+            if (diffuse && settings != null)
+            {
+                CapturedMaterialHeader(w, material, plan, settings, shaderId, diffuse: true);
+                w.Write(0); w.Write(0); // No int or float parameters
+                w.Write(1); Text(w, "_Color");
+                Vector(w, material.BaseColor); w.Write(material.Opacity);
+                w.Write(0); // Texture stacks
+                return;
+            }
+            Text(w, material.Id);
             if (shaderId != 0)
             {
                 if (!diffuse && standard) throw new NotSupportedException("The Beacon shader supports only opaque solid colors.");
-                if (diffuse && (material.EmissionColor != null || material.Smoothness.HasValue ||
-                    (textured && (material.Textures.Count != 1 || material.Textures[0].Property != "DiffuseColor"))))
-                    throw new NotSupportedException("AvatarDiffuse supports a single diffuse texture and a tint.");
                 Reference(w, shaderId);
             }
             else
@@ -137,8 +166,11 @@ namespace Unilacrum.AssetBundle
             w.Write(0); // Texture stacks
         }
 
-        static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin = null)
+        static void Mesh(BinaryWriter w, SceneMesh mesh, SceneDeformation? skin, ObjectSnapshot? settings, bool componentMesh)
         {
+            if (settings != null && settings.TypeName != "Mesh")
+                throw new InvalidDataException("Invalid avatar mesh settings.");
+            SnapshotField? Optional(string name) => settings?.Fields.SingleOrDefault(f => f.Name == name);
             var vertices = mesh.Vertices;
             int width = mesh.Uses32BitIndices ? 4 : 2;
             void Bounds(Vector3 min, Vector3 max)
@@ -170,8 +202,11 @@ namespace Unilacrum.AssetBundle
                 Bounds(min, max);
                 start += count;
             }
-            var influences = WriteDeformation(w, mesh, skin);
-            w.Write(new byte[] { 0, mesh.IsReadable ? (byte)1 : (byte)0, 1, 1 }); // Uncompressed
+            var influences = WriteDeformation(w, mesh, skin, Optional("shapes"), Optional("m_BonesAABB"));
+            w.Write((byte)0); // Uncompressed
+            w.Write(mesh.IsReadable);
+            w.Write(Optional("m_KeepVertices")?.GetValue<bool>() ?? true);
+            w.Write(Optional("m_KeepIndices")?.GetValue<bool>() ?? true);
             w.Write(width == 4 ? 1 : 0);
             w.Write(checked(mesh.Triangles.Count * width));
             foreach (int index in mesh.Triangles)
@@ -187,38 +222,55 @@ namespace Unilacrum.AssetBundle
                 if (mesh.GetUVs(i).Count > 0) channels[i + 4] = 2;
             if (influences != null) channels[12] = channels[13] = 4;
             w.Write(channels.Length);
-            int stride = 0;
+            var streams = Optional("streams")?.GetValue<ReadOnlyMemory<byte>>().ToArray() ?? new byte[channels.Length];
+            if (streams.Length != channels.Length || streams.Any(stream => stream >= 4))
+                throw new InvalidDataException("Expected a mesh stream index from 0 to 3 for each vertex channel.");
+            var strides = new int[4];
             for (int channel = 0; channel < channels.Length; channel++)
             {
                 byte dimension = channels[channel];
-                w.Write((byte)0); // One interleaved stream
-                w.Write((byte)(dimension == 0 ? 0 : stride));
+                int stream = dimension == 0 ? 0 : streams[channel];
+                w.Write((byte)stream);
+                w.Write((byte)(dimension == 0 ? 0 : strides[stream]));
                 w.Write((byte)(channel == 13 && dimension != 0 ? 10 : 0)); // UInt32 bone indices, Float32 otherwise
                 w.Write(dimension);
-                stride += 4 * dimension;
+                strides[stream] += 4 * dimension;
             }
-            w.Write(checked(vertices.Count * stride));
+            // Each stream starts at a 16-byte boundary relative to the vertex buffer.
+            int size = 0;
+            foreach (int stride in strides)
+                if (stride != 0) size = checked(((size + 15) & ~15) + vertices.Count * stride);
+            w.Write(size);
+            long buffer = w.BaseStream.Position;
             var low = vertices.Count == 0 ? Vector3.Zero : vertices[0];
             var high = low;
             void Four(Vector4 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); w.Write(v.W); }
-            for (int i = 0; i < vertices.Count; i++)
+            for (int stream = 0; stream < strides.Length; stream++)
             {
-                low = Vector3.Min(low, vertices[i]);
-                high = Vector3.Max(high, vertices[i]);
-                Vector(w, vertices[i]);
-                if (channels[1] != 0) Vector(w, mesh.Normals[i]);
-                if (channels[2] != 0) Four(mesh.Tangents[i]);
-                if (channels[3] != 0) Four(mesh.Colors[i]);
-                for (int j = 0; j < 8; j++)
-                    if (channels[j + 4] != 0)
-                    {
-                        var uv = mesh.GetUVs(j)[i];
-                        w.Write(uv.X); w.Write(uv.Y);
-                    }
-                if (influences != null)
+                if (strides[stream] == 0) continue;
+                while ((w.BaseStream.Position - buffer) % 16 != 0) w.Write((byte)0);
+                bool Has(int channel) => channels[channel] != 0 && streams[channel] == stream;
+                for (int i = 0; i < vertices.Count; i++)
                 {
-                    for (int j = 0; j < 4; j++) w.Write(influences[i * 4 + j].Weight);
-                    for (int j = 0; j < 4; j++) w.Write(influences[i * 4 + j].Bone);
+                    if (Has(0))
+                    {
+                        low = Vector3.Min(low, vertices[i]);
+                        high = Vector3.Max(high, vertices[i]);
+                        Vector(w, vertices[i]);
+                    }
+                    if (Has(1)) Vector(w, mesh.Normals[i]);
+                    if (Has(2)) Four(mesh.Tangents[i]);
+                    if (Has(3)) Four(mesh.Colors[i]);
+                    for (int j = 0; j < 8; j++)
+                        if (Has(j + 4))
+                        {
+                            var uv = mesh.GetUVs(j)[i];
+                            w.Write(uv.X); w.Write(uv.Y);
+                        }
+                    if (Has(12))
+                        for (int j = 0; j < 4; j++) w.Write(influences![i * 4 + j].Weight);
+                    if (Has(13))
+                        for (int j = 0; j < 4; j++) w.Write(influences![i * 4 + j].Bone);
                 }
             }
             w.Write(new byte[5 * 20 + 5 * 12 + 4]); // Empty packed channels and UV info
@@ -228,9 +280,17 @@ namespace Unilacrum.AssetBundle
                 Vector(w, bounds.Extents);
             }
             else Bounds(low, high);
-            w.Write(0); w.Write(30); // Usage and cooking options
+            int usage = Optional("m_MeshUsageFlags") is { } flags ? CapturedInt(flags) : 0;
+            if (settings != null)
+            {
+                if (skin is { StaticMeshBounds: null }) usage |= 1;
+                if (componentMesh) usage |= 4; // Also referenced by a particle system
+            }
+            w.Write(usage);
+            w.Write(Optional("m_CookingOptions") is { } cooking ? CapturedInt(cooking) : 30);
             w.Write(0L); // No baked collision meshes
-            w.Write(1f); w.Write(1f); // UV metrics
+            for (int i = 0; i < 2; i++)
+                w.Write(Optional($"m_MeshMetrics[{i}]") is { } metric ? CapturedFloat(metric) : 1f);
             w.Write(0L); w.Write(0); Text(w, ""); // No streamed vertex data
         }
     }

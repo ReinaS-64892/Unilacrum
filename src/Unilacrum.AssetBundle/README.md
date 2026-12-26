@@ -51,7 +51,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 [TypeTreeTests](../../tests/TypeTreeTests.cs) は自作サンプルで確認した型識別子を期待値として使う。
 シリアライズ対象のルート名は英数字・ハイフン・アンダースコアに限定する。
 
-静的な三角形メッシュは頂点データをファイル内に格納し、法線、接線、頂点色、UV0〜7 を
+通常の Prefab の静的な三角形メッシュは頂点データをファイル内に格納し、法線、接線、頂点色、UV0〜7 を
 単一の Float32 ストリームにまとめる。サブメッシュごとにインデックス範囲と境界ボックスを記録する。
 FBX インポートで生成した MeshCollider は非凸・非トリガー、既定の物理マテリアルと
 クッキング設定で出力し、MeshFilter と Mesh を共有する。Physics モジュールを有効にした
@@ -91,11 +91,15 @@ ID 未設定の検査用ビルドでは、引数の ID を補う。
 [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPlaybackCapture.cs) が処理済みの Animator と
 Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs) がルートのスナップショットから採番する。
 同じクリップを複数の状態に割り当てた場合も、共有先の AnimationClip は 1 個になる。
+コントローラーのクリップ参照表では、重複も含めて取り込み時の順番を維持する。
 
 | ルートのキー | 出力 |
 | --- | --- |
 | `AvatarDescriptor` | 口形、目線、顔トラッキング、Playable Layers、表情メニューとパラメーターへの参照、アニメーション一覧など |
 | `PipelineManager` | SDK のビルド時の設定と Blueprint ID。アップロード時は別途指定した送信先と照合 |
+| `Animator.settings` | 更新とカリングのモード、ルートモーション、無効化時の状態保持など 11 項目 |
+| `AvatarMesh.*` | 頂点属性ごとのストリーム番号、ボーン境界、ブレンドシェイプの法線と接線の有無、メッシュの使用・保持設定 |
+| `AvatarMaterial.*`、`AvatarMaterialSettings.*` | 材質名、描画順、GI、インスタンシング、画像未設定のスロットの UV 等。後者は AvatarDiffuse 用 |
 | `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
 | `AvatarMask.*` | Humanoid の部位と Transform パスの有効指定、各レイヤーのマスク |
@@ -104,10 +108,19 @@ Descriptor から取り込んだアセットを、[PlaybackPlan](PlaybackPlan.cs
 | `AvatarAudio.*` | [AudioClip と PCM16 のリソース](AudioWriter.cs) |
 
 数値キーは時刻、値、入出力の傾きをリトルエンディアンの単精度浮動小数点で保持する。
-Transform の各軸は 1 個のバインディングにまとめる。マテリアルキーは補間せず、時刻ごとに
+Transform の各軸は 1 個のバインディングにまとめる。クリップのバインディング順と、
+Humanoid の筋肉カーブから取得した開始時と終了時の値の差を反映する。
+`m_StartAtOrigin` は値を取得できる場合に保存し、ない場合は自作例で確認した true を使う。
+マテリアルキーは補間せず、時刻ごとに
 参照先を切り替える。マテリアルに固有の画像とシェーダーも収録する。
 通常の `SceneDocument.Animations` や汎用コンポーネントから SDK の設定を推測する機能はない。
 取り込み手順と対象外の機能は [Local Test の手順](../../README.md#playable-layers-と表情メニュー) を参照。
+
+各メッシュのノードには `Renderer.settings` として描画レイヤー、ソート順、影、
+プローブの参照先など 25 項目を記録する。有効状態と材質スロットにはノードの編集結果を使う。
+頂点データは記録したストリームごとに分け、開始位置を 16 バイト境界にそろえる。
+成分は Float32、ボーン番号は UInt32 に変換するため、元の圧縮形式まで保持するものではない。
+追加設定を持たない以前のキャプチャでは既定の配置と設定を使う。
 
 通常の Prefab でも `SceneNode.Constraints` と `SceneNode.LookAt` は
 [Unity の標準制約](NativeConstraints.cs)に変換できる。位置、回転、スケール、親、エイム、注視の
@@ -137,6 +150,8 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   マテリアルにはシェーダープロパティ名と UV の拡縮・オフセットを記録する。
 - [パーティクル](ParticleLayout.cs) は ParticleSystem と Renderer を個別に出力し、
   カスタムデータの色とベクトルのラベルはスナップショットに残し、Player の出力から除く。
+  `MinMaxCurve` は両カーブを記録し、出力時には Curve で上限、TwoCurves で両方のキーを使う。
+  定数を使うモードではキーを出力しない。
   粒子専用のマテリアル・メッシュ・画像も採番する。スキンを放出元にする場合は対象の
   SkinnedMeshRenderer を直接参照する。粒子とスキンが同じメッシュを参照していて、
   変形の割り当てが一意なら Mesh も共有する。サブエミッターは別の ParticleSystem を参照する。
@@ -158,10 +173,16 @@ Win64 の Local Test では、ルートに `AvatarMaterial.<材質 ID>` と `Ava
 追加の描画と空スロットを含めて順番を復元する。
 
 [LocalShaderCapture](../../checks/LocalAvatar/LocalShaderCapture.cs) がプロパティ、タグ、
-`UsePass` の参照先の描画設定を取得する。Writer はコンパイル時の
+GUID、キーワード名とフラグ、ステージごとのマスクを取得する。
+`UsePass` は参照先の名前付きパスも収録されるときにリンクを残し、
+参照先がない場合は取得済みの描画設定とプログラムを使う。Writer はコンパイル時の
 [定数バッファー](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.ConstantBufferInfo.html)、
 テクスチャ、頂点属性の情報から各パスのバインド表を作る。プログラム本体は解釈しない。
-対象は D3D11 の頂点・フラグメントと任意のジオメトリステージ。各パスに 1 バリアントを使う。
+対象は D3D11 の頂点・フラグメントと任意のジオメトリステージ。
+キーワードのマスクに応じて `STEREO_INSTANCING_ON` と `UNITY_SINGLE_PASS_STEREO`、
+ShadowCaster ではさらに `SHADOWS_DEPTH` と `SHADOWS_CUBE` を組み合わせる。
+ステージ内でバインド表が異なる追加バリアントは警告を出して省く。
+バリアント表を持たない以前のキャプチャでは 1 プログラムを使う。
 定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは検証した lilToon の
 宣言順（trilinear repeat、linear clamp）を前提に、画像に対応しないスロットを補う。
 任意のシェーダーのバインド表を推定する機能はない。

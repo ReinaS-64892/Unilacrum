@@ -171,18 +171,26 @@ namespace Unilacrum.AssetBundle
                     Record(rigId, 90, () => TypeTree.WriteRig(body, rig, humanoid));
                 Record(animator, 95, () =>
                 {
+                    root.Snapshots.TryGetValue("Animator.settings", out var settings);
+                    if (settings != null && settings.TypeName != "Animator")
+                        throw new InvalidDataException("Invalid Animator settings.");
+                    bool Flag(string name, bool fallback = false) => settings?[name].GetValue<bool>() ?? fallback;
+                    int Mode(string name, int fallback) => settings == null ? fallback : CapturedInt(settings[name]);
                     Reference(body, ids.GameObject);
-                    body.Write(1);
+                    body.Write(Flag("m_Enabled", true) ? 1 : 0);
                     Reference(body, rigId);
-                    Reference(body, playback.Settings is { } settings ?
-                        playback.Link(settings["controller"], "RuntimeAnimatorController") : 0);
-                    body.Write((humanoid?.CullUpdateTransforms ?? generic?.CullUpdateTransforms ?? false) ? 1 : 0);
-                    body.Write(0); // Normal update
-                    body.Write(0); // Root motion, blending, stabilization and physics
-                    body.Write(true); // Transform hierarchy
-                    body.Write(true); // Constant clip sampling optimization
-                    body.Write(false); // Keep state on disable
-                    body.Write(false); // Write defaults on disable
+                    Reference(body, playback.Settings is { } layers ?
+                        playback.Link(layers["controller"], "RuntimeAnimatorController") : 0);
+                    body.Write(Mode("m_CullingMode", (humanoid?.CullUpdateTransforms ?? generic?.CullUpdateTransforms ?? false) ? 1 : 0));
+                    body.Write(Mode("m_UpdateMode", 0));
+                    body.Write(Flag("m_ApplyRootMotion"));
+                    body.Write(Flag("m_LinearVelocityBlending"));
+                    body.Write(Flag("m_StabilizeFeet"));
+                    body.Write(Flag("m_AnimatePhysics"));
+                    body.Write(Flag("m_HasTransformHierarchy", true));
+                    body.Write(Flag("m_AllowConstantClipSamplingOptimization", true));
+                    body.Write(Flag("m_KeepAnimatorStateOnDisable"));
+                    body.Write(Flag("m_WriteDefaultValuesOnDisable"));
                 });
             }
             long Script(string name)
@@ -240,6 +248,13 @@ namespace Unilacrum.AssetBundle
                 Record(anchor.Transform, 4, () => anchor.WriteTransform(body));
             }
             var meshes = scene.Meshes;
+            void RecordMesh(long path, SceneMesh mesh, SceneDeformation? skin = null)
+            {
+                ObjectSnapshot? settings = null;
+                if (avatar != null) root.Snapshots.TryGetValue("AvatarMesh." + mesh.Id, out settings);
+                bool componentMesh = plan.ComponentMeshes.TryGetValue(mesh.Id, out var used) && used == path;
+                Record(path, 43, () => Mesh(body, mesh, skin, settings, componentMesh));
+            }
             foreach (var node in nodes)
             {
                 var item = plan.Nodes[node.Id];
@@ -264,9 +279,9 @@ namespace Unilacrum.AssetBundle
                         Reference(body, animator);
                         Reference(body, behaviours + 1);
                         Reference(body, behaviours);
-                        if (scriptCount == 3) Reference(body, behaviours + 2);
                     }
                     foreach (var component in attached) Reference(body, component.Path);
+                    if (attach && scriptCount == 3) Reference(body, behaviours + 2); // appended by Local Test
                     body.Write(node.Layer);
                     Text(body, node.Name);
                     body.Write((ushort)(node.Tag switch
@@ -302,14 +317,14 @@ namespace Unilacrum.AssetBundle
                 if (node.Deformation is { StaticMeshBounds: null } skin)
                 {
                     var geometry = meshes[node.MeshId];
-                    Record(item.SkinnedMeshRenderer, 137, () => SkinnedRenderer(body, item, node.RendererEnabled, skin, plan, geometry));
-                    Record(item.Mesh, 43, () => Mesh(body, geometry, skin));
+                    Record(item.SkinnedMeshRenderer, 137, () => SkinnedRenderer(body, item, node, skin, plan, geometry));
+                    RecordMesh(item.Mesh, geometry, skin);
                 }
                 else if (item.Mesh != 0)
                 {
-                    Record(item.MeshRenderer, 23, () => Renderer(body, item, node.RendererEnabled));
+                    Record(item.MeshRenderer, 23, () => Renderer(body, item, node, plan));
                     if (node.Deformation is { } shapes)
-                        Record(item.Mesh, 43, () => Mesh(body, meshes[node.MeshId], shapes));
+                        RecordMesh(item.Mesh, meshes[node.MeshId], shapes);
                 }
                 if (item.MeshCollider != 0)
                     Record(item.MeshCollider, 64, () => Collider(body, item));
@@ -320,19 +335,33 @@ namespace Unilacrum.AssetBundle
             }
             var materials = scene.Materials;
             foreach (var pair in plan.Meshes)
-                Record(pair.Value, 43, () => Mesh(body, meshes[pair.Key]));
+                RecordMesh(pair.Value, meshes[pair.Key]);
             foreach (var pair in plan.Materials)
                 Record(pair.Value, 21, () =>
                 {
                     if (compiled)
                         CapturedMaterial(body, materials[pair.Key], plan, root.Snapshots["AvatarMaterial." + pair.Key],
                             shaderIds[CapturedShaderKey(root, pair.Key)]);
-                    else Material(body, materials[pair.Key], plan, shaderId, diffuse);
+                    else
+                    {
+                        root.Snapshots.TryGetValue("AvatarMaterialSettings." + pair.Key, out var settings);
+                        Material(body, materials[pair.Key], plan, shaderId, diffuse, settings);
+                    }
                 });
             if (shader != null)
-                Record(shaderId, 48, () => AvatarShader(body, shader));
+                Record(shaderId, 48, () =>
+                {
+                    if (!shader.Fields.Any(f => f.Name == "passes"))
+                        AvatarShader(body, shader); // Legacy snapshots contain only the two programs.
+                    else
+                    {
+                        if (shader.TypeName != "Shader" || shader["name"].GetValue<string>() != shader.Key)
+                            throw new InvalidDataException("Invalid standalone shader.");
+                        CapturedShader(body, shader, root.Snapshots, shaderIds);
+                    }
+                });
             foreach (var pair in shaderIds)
-                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key]));
+                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds));
             var images = scene.Textures;
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () => Texture(body, images[pair.Key]));
@@ -425,6 +454,15 @@ namespace Unilacrum.AssetBundle
             BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(24), bytes.Length);
             BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(32), start);
             return bytes;
+        }
+
+        static int CapturedInt(SnapshotField field) => field.Value is long n && n >= int.MinValue && n <= int.MaxValue
+            ? (int)n : throw new InvalidDataException($"Invalid integer at {field.Name}.");
+
+        static float CapturedFloat(SnapshotField field)
+        {
+            float value = field.GetValue<float>();
+            return float.IsFinite(value) ? value : throw new InvalidDataException($"Non-finite {field.Name}.");
         }
 
         internal static void Reference(BinaryWriter w, long id)

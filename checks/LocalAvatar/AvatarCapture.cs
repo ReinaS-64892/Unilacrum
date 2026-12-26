@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using UnityEditor;
 using UnityEngine;
 using Unilacrum;
 using Unilacrum.Unity;
@@ -110,6 +111,24 @@ public sealed class AvatarCapture
         }
     }
 
+    static ObjectSnapshot MeshSettings(Mesh mesh, string id)
+    {
+        // Vertex values live in SceneMesh. Preserve the stream assignment and
+        // the per-frame flags which GetBlendShapeFrameVertices cannot report.
+        var streams = new byte[14];
+        foreach (var attribute in mesh.GetVertexAttributes())
+            streams[(int)attribute.attribute] = checked((byte)attribute.stream);
+        var fields = new List<SnapshotField> { SnapshotField.Scalar("streams", "byte[]", streams) };
+        using var source = new SerializedObject(mesh);
+        foreach (string path in new[] { "m_Shapes.shapes", "m_BonesAABB", "m_KeepVertices", "m_KeepIndices",
+            "m_MeshUsageFlags", "m_CookingOptions", "m_MeshMetrics[0]", "m_MeshMetrics[1]" })
+        {
+            using var property = source.FindProperty(path);
+            if (property != null) fields.Add(SerializedObjectCapture.CaptureProperty(property));
+        }
+        return new ObjectSnapshot("AvatarMesh." + id, "Mesh", fields);
+    }
+
     public void Capture(GameObject root, string shaderProfile, string particleShaderPath)
     {
         if (audio != null) throw new InvalidOperationException("Repeated avatar callback.");
@@ -128,8 +147,13 @@ public sealed class AvatarCapture
         var owner = doc.Roots.Single();
         owner.Name = "LocalAvatar";
         SerializedObjectCapture.CaptureAvatar(owner, animator);
+        owner.AddSnapshot(SerializedObjectCapture.Capture(animator, "Animator.settings", name => name is
+            "m_Enabled" or "m_CullingMode" or "m_UpdateMode" or "m_ApplyRootMotion" or "m_LinearVelocityBlending" or
+            "m_StabilizeFeet" or "m_AnimatePhysics" or "m_HasTransformHierarchy" or
+            "m_AllowConstantClipSamplingOptimization" or "m_KeepAnimatorStateOnDisable" or "m_WriteDefaultValuesOnDisable"));
         var shaders = LocalShaderCapture.Create(owner, shaderProfile, particleShaderPath);
-        if (shaders == null && File.Exists("AvatarShader.ulac"))
+        bool diffuse = shaders == null && File.Exists("AvatarShader.ulac");
+        if (diffuse)
         {
             using var source = File.OpenRead("AvatarShader.ulac");
             owner.AddSnapshot(ScenePackage.Read(source).Roots.Single().Snapshots["Unilacrum/AvatarDiffuse"]);
@@ -143,6 +167,7 @@ public sealed class AvatarCapture
             if (meshes.TryGetValue(mesh, out string id)) return id;
             id = "mesh" + meshes.Count;
             UnityScene.CaptureMesh(doc, id, mesh);
+            owner.AddSnapshot(MeshSettings(mesh, id));
             meshes.Add(mesh, id);
             return id;
         }
@@ -183,8 +208,12 @@ public sealed class AvatarCapture
                     N.Matrix3x2.Identity, new N.Vector4(s.x, s.y, o.x, o.y), embedded: true));
             }
             if (shaders != null && m) shaders.Capture(m, id, Bind, TargetId, particle);
-            else if (m && m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
-                Bind("_MainTex", image);
+            else if (m)
+            {
+                if (diffuse) owner.AddSnapshot(LocalShaderCapture.DiffuseSettings(m, id, ref c));
+                if (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") is Texture2D image)
+                    Bind("_MainTex", image);
+            }
             doc.AddHdrMaterial(id, new N.Vector3(Mathf.Max(0, c.r), Mathf.Max(0, c.g), Mathf.Max(0, c.b)),
                 bindings, Mathf.Clamp01(c.a));
             if (m) materials.Add(m, id);
@@ -202,6 +231,19 @@ public sealed class AvatarCapture
             Detail($"ULAC_MESH id={n.Id} vertices={mesh.vertexCount} shapes={mesh.blendShapeCount} slots={mesh.subMeshCount}");
             n.MeshId = MeshId(mesh);
             n.RendererEnabled = r.enabled;
+            // Enabled and material slots are editable on the scene node.
+            n.AddSnapshot(SerializedObjectCapture.Capture(r, "Renderer.settings", name => name is
+                "m_CastShadows" or "m_ReceiveShadows" or "m_DynamicOccludee" or "m_StaticShadowCaster" or
+                "m_MotionVectors" or "m_LightProbeUsage" or "m_ReflectionProbeUsage" or "m_RayTracingMode" or
+                "m_RayTraceProcedural" or "m_RayTracingAccelStructBuildFlagsOverride" or "m_RayTracingAccelStructBuildFlags" or
+                "m_SmallMeshCulling" or "m_RenderingLayerMask" or "m_RendererPriority" or "m_LightmapIndex" or
+                "m_LightmapIndexDynamic" or "m_LightmapTilingOffset" or "m_LightmapTilingOffsetDynamic" or
+                "m_StaticBatchInfo" or "m_StaticBatchRoot" or "m_ProbeAnchor" or "m_LightProbeVolumeOverride" or
+                "m_SortingLayerID" or "m_SortingLayer" or "m_SortingOrder", target =>
+                {
+                    var anchor = target is GameObject go ? go.transform : target as Transform;
+                    return anchor && map.TryGetValue(anchor, out var key) ? key : null;
+                }));
             var materialsForRenderer = r.sharedMaterials.Select(m => MaterialId(m)).ToArray();
             int slots = doc.Meshes[n.MeshId].SubMeshIndexCounts.Count;
             if (materialsForRenderer.Length == slots)

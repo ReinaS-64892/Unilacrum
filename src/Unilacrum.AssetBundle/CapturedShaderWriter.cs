@@ -7,8 +7,14 @@ namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
-        static void CapturedShader(BinaryWriter w, ObjectSnapshot shader)
+        static void CapturedShader(BinaryWriter w, ObjectSnapshot shader,
+            IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds)
         {
+            SnapshotField? Optional(string name) => shader.Fields.SingleOrDefault(f => f.Name == name);
+            var keywords = Optional("m_KeywordNames")?.Children.Select(f => f.GetValue<string>()).ToArray() ?? Array.Empty<string>();
+            var flags = Optional("m_KeywordFlags")?.Children ?? Array.Empty<SnapshotField>();
+            if (keywords.Length != flags.Count || keywords.Length > ushort.MaxValue + 1)
+                throw new InvalidDataException("Invalid shader keyword table.");
             var passes = shader["passes"].Children;
             if (passes.Count == 0 || passes.Count > 32) throw new InvalidDataException("Invalid shader pass count.");
             Text(w, "");
@@ -21,40 +27,66 @@ namespace Unilacrum.AssetBundle
                 var attributes = property["m_Attributes"].Children;
                 w.Write(attributes.Count);
                 foreach (var attribute in attributes) Text(w, attribute.GetValue<string>());
-                w.Write(ShaderInt(property["m_Type"]));
+                w.Write(CapturedInt(property["m_Type"]));
                 w.Write(checked((uint)property["m_Flags"].GetValue<ulong>()));
-                for (int i = 0; i < 4; i++) w.Write(ShaderFloat(property[$"m_DefValue[{i}]"]));
+                for (int i = 0; i < 4; i++) w.Write(CapturedFloat(property[$"m_DefValue[{i}]"]));
                 var texture = property["m_DefTexture"];
                 Text(w, texture["m_DefaultName"].GetValue<string>());
-                w.Write(ShaderInt(texture["m_TexDim"]));
+                w.Write(CapturedInt(texture["m_TexDim"]));
             }
 
             var programs = new ShaderProgramTable();
+            var dependencies = new List<long>();
+            // Only link a pass if the exact source asset and its named pass
+            // survived profile selection. Otherwise use the compiled fallback.
+            bool LinkPass(SnapshotField use)
+            {
+                string name = use["m_UseName"].GetValue<string>();
+                var guid = use["m_AssetGUID"].Children.Select(f => f.GetValue<ulong>()).ToArray();
+                if (guid.Length != 4 || CapturedInt(use["m_Type"]) != 1 || name.LastIndexOf('/') <= 0)
+                    throw new InvalidDataException("Invalid UsePass reference.");
+                foreach (var pair in shaderIds)
+                {
+                    var candidate = assets[pair.Key];
+                    if (candidate == shader ||
+                        candidate.Fields.SingleOrDefault(f => f.Name == "m_AssetGUID") is not { } id ||
+                        !id.Children.Select(f => f.GetValue<ulong>()).SequenceEqual(guid)) continue;
+                    string prefix = candidate["name"].GetValue<string>() + "/";
+                    if (!candidate["passes"].Children.Any(p => !p.Children.Any(f => f.Name == "usePass") &&
+                        p.Children.Any(f => f.Name == "Vertex") && prefix + p["m_State"]["m_Name"].GetValue<string>() == name))
+                        continue;
+                    if (!dependencies.Contains(pair.Value)) dependencies.Add(pair.Value);
+                    return true;
+                }
+                return false;
+            }
             int count = 0;
-            w.Write(1); // First subshader, with UsePass entries resolved at capture time
+            w.Write(1); // First subshader
             w.Write(passes.Count);
             foreach (var pass in passes)
             {
                 var names = new Dictionary<string, int>(StringComparer.Ordinal);
                 var grab = pass.Children.SingleOrDefault(f => f.Name == "m_TextureName");
-                if (grab != null)
+                var use = pass.Children.SingleOrDefault(f => f.Name == "usePass");
+                if (grab != null || use != null && LinkPass(use))
                 {
-                    int type = ShaderInt(pass["m_Type"]);
-                    if (type != 2) throw new InvalidDataException($"Unexpected GrabPass type {type}.");
+                    if (grab != null && (use != null || CapturedInt(pass["m_Type"]) != 2))
+                        throw new InvalidDataException("Invalid GrabPass.");
                     w.Write(0); // no name indices or GPU programs
-                    w.Write(type);
-                    CapturedPassState(w, pass["m_State"]);
+                    w.Write(grab != null ? 2 : 1);
+                    CapturedPassState(w, (use ?? pass)["m_State"]);
                     w.Write(0);
                     w.Write(new byte[6 * 12 * 4]);
                     w.Write(0);
-                    Text(w, ""); Text(w, ""); Text(w, grab.GetValue<string>());
+                    Text(w, use?["m_UseName"].GetValue<string>() ?? "");
+                    Text(w, ""); Text(w, grab?.GetValue<string>() ?? "");
                     ShaderTags(w, pass["m_Tags"]["tags"]);
                     continue;
                 }
-                var vertex = new D3D11Stage(pass["Vertex"], names);
-                var fragment = new D3D11Stage(pass["Fragment"], names);
+                var vertex = new D3D11Stage(pass["Vertex"], names, keywords);
+                var fragment = new D3D11Stage(pass["Fragment"], names, keywords);
                 var geometry = pass.Children.SingleOrDefault(s => s.Name == "Geometry");
-                var extra = geometry == null ? null : new D3D11Stage(geometry, names);
+                var extra = geometry == null ? null : new D3D11Stage(geometry, names, keywords);
                 w.Write(names.Count);
                 foreach (var entry in names.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
@@ -64,7 +96,7 @@ namespace Unilacrum.AssetBundle
                 w.Write(0); // Normal pass
                 CapturedPassState(w, pass["m_State"]);
                 int stages = extra == null ? 2 : 3;
-                count += stages;
+                count = Math.Max(count, stages);
                 w.Write(extra == null ? 6 : 14); // vertex, fragment and optional geometry
                 long requirements = extra == null ? 0xfeb : 0x1feb;
                 vertex.Write(w, programs, requirements);
@@ -76,19 +108,26 @@ namespace Unilacrum.AssetBundle
                 ShaderTags(w, pass["m_Tags"]["tags"]);
             }
             ShaderTags(w, shader["m_Tags"]["tags"]);
-            w.Write(ShaderInt(shader["m_LOD"]));
-            w.Write(0); w.Write(0); // Single variant per pass
+            w.Write(CapturedInt(shader["m_LOD"]));
+            w.Write(keywords.Length);
+            foreach (var keyword in keywords) Text(w, keyword);
+            w.Write(flags.Count);
+            foreach (var flag in flags) w.Write(checked((byte)flag.GetValue<ulong>()));
+            Align(w, 4);
             Text(w, shader["name"].GetValue<string>());
-            Text(w, ""); Text(w, "");
-            w.Write(0); w.Write(0); w.Write(0);
-            WriteShaderPrograms(w, programs.ToArray(), count);
+            Text(w, Optional("m_CustomEditorName")?.GetValue<string>() ?? "");
+            Text(w, Optional("m_FallbackName")?.GetValue<string>() ?? "");
+            w.Write(0); w.Write(0); // Dependencies and pipeline-specific editors
+            w.Write(Optional("m_DisableNoSubshadersMessage")?.GetValue<bool>() ?? false);
+            Align(w, 4);
+            WriteShaderPrograms(w, programs.ToArray(), count, Optional("m_AssetGUID"), dependencies);
         }
 
         static void CapturedPassState(BinaryWriter w, SnapshotField state)
         {
             void Value(SnapshotField field)
             {
-                w.Write(ShaderFloat(field["val"]));
+                w.Write(CapturedFloat(field["val"]));
                 Text(w, field["name"].GetValue<string>());
             }
             Text(w, state["m_Name"].GetValue<string>());
@@ -113,10 +152,11 @@ namespace Unilacrum.AssetBundle
             var fog = state["fogColor"];
             Value(fog["x"]); Value(fog["y"]); Value(fog["z"]); Value(fog["w"]);
             Text(w, fog["name"].GetValue<string>());
-            w.Write(ShaderInt(state["fogMode"]));
-            w.Write(0); // No editor program ID
+            w.Write(CapturedInt(state["fogMode"]));
+            var program = state.Children.SingleOrDefault(f => f.Name == "gpuProgramID");
+            w.Write(program == null ? 0 : CapturedInt(program));
             ShaderTags(w, state["m_Tags"]["tags"]);
-            w.Write(ShaderInt(state["m_LOD"]));
+            w.Write(CapturedInt(state["m_LOD"]));
             w.Write(state["lighting"].GetValue<bool>()); Align(w, 4);
         }
     }

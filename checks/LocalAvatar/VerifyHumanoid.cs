@@ -49,7 +49,7 @@ public static class VerifyHumanoid
         throw new InvalidDataException($"Missing saved texture binding {property}.");
     }
 
-    static void VerifyLayers(Material material, Texture2D expectedImage)
+    static void VerifyLayers(Material material, Texture2D expectedImage, Shader diffuse)
     {
         var (image, scale, offset) = ReadTexture(material, "_Mask");
         if (image != expectedImage || scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset ||
@@ -100,16 +100,22 @@ public static class VerifyHumanoid
         using var layerName = layer.FindPropertyRelative("m_State.m_Name");
         using var blend = layer.FindPropertyRelative("m_State.rtBlend0.destBlend.name");
         using var stencil = layer.FindPropertyRelative("m_State.stencilRef.name");
-        using var sharedName = shared.FindPropertyRelative("m_State.m_Name");
+        using var sharedName = shared.FindPropertyRelative("m_UseName");
         using var sharedType = shared.FindPropertyRelative("m_Type");
+        using var dependencies = shader.FindProperty("m_Dependencies");
+        using var target = new SerializedObject(diffuse);
+        using var passName = target.FindProperty("m_ParsedForm.m_SubShaders.Array.data[0].m_Passes.Array.data[0].m_State.m_Name");
         if (layerName.stringValue != "LAYER" || blend.stringValue != "_DstBlend" || stencil.stringValue != "_Ref" ||
-            sharedName.stringValue != "BASE" || sharedType.intValue != 0)
-            throw new InvalidDataException("Missing blend, stencil or resolved UsePass state.");
+            sharedType.intValue != 1 || sharedName.stringValue != diffuse.name + "/BASE" || passName.stringValue != "BASE" ||
+            dependencies.arraySize != 1 || dependencies.GetArrayElementAtIndex(0).objectReferenceValue != diffuse)
+            throw new InvalidDataException("Missing blend, stencil or UsePass dependency.");
         Debug.Log("HUMANOID_SHADERS_OK");
     }
 
     static void VerifySkin(SkinnedMeshRenderer skin)
     {
+        if (skin.probeAnchor != skin.rootBone || skin.sortingOrder != -7 || skin.allowOcclusionWhenDynamic)
+            throw new InvalidDataException("Incorrect renderer probe, sorting or occlusion settings.");
         var mesh = skin.sharedMesh;
         if (!mesh || !mesh.isReadable || mesh.vertexCount != 3 || mesh.subMeshCount != 1 ||
             !mesh.GetIndices(0).SequenceEqual(new[] { 0, 1, 2 }) ||
@@ -129,6 +135,7 @@ public static class VerifyHumanoid
 
         var materials = skin.sharedMaterials;
         if (materials.Length != 2 || materials[0] == materials[1] || materials.Any(m => !m || !m.shader) ||
+            materials[0].name != "HumanoidTextured" || !materials[0].doubleSidedGI ||
             materials[0].shader.name != "Unilacrum/AvatarDiffuse" ||
             materials[1].shader.name != (HumanoidSample.UseLayers ? "Unilacrum/AvatarLayers" : "Unilacrum/AvatarDiffuse") ||
             ReadColor(materials[0]) != HumanoidSample.FirstColor || ReadColor(materials[1]) != HumanoidSample.SecondColor)
@@ -140,7 +147,7 @@ public static class VerifyHumanoid
             !image.GetPixels32().SequenceEqual(HumanoidSample.Pixels) ||
             scale != HumanoidSample.TextureScale || offset != HumanoidSample.TextureOffset)
             throw new InvalidDataException("Incorrect Humanoid texture, sampler, or UV transform.");
-        if (HumanoidSample.UseLayers) VerifyLayers(materials[1], image);
+        if (HumanoidSample.UseLayers) VerifyLayers(materials[1], image, materials[0].shader);
     }
 
     static void VerifyMonitor(GameObject instance, SkinnedMeshRenderer skin)
@@ -236,7 +243,8 @@ public static class VerifyHumanoid
                 throw new InvalidDataException("Local Test prefab and captured PipelineManager have different IDs.");
 
             var animator = root.GetComponent<Animator>();
-            if (!animator || !animator.enabled || !animator.avatar || !animator.avatar.isValid || !animator.isHuman)
+            if (!animator || !animator.enabled || !animator.avatar || !animator.avatar.isValid || !animator.isHuman ||
+                !animator.keepAnimatorStateOnDisable)
                 throw new InvalidDataException("Expected a valid and active Humanoid Animator.");
             var skin = root.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
             var descriptor = root.GetComponent<VRCAvatarDescriptor>();

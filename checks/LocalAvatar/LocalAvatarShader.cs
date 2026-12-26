@@ -1,6 +1,5 @@
 using System.IO;
 using UnityEditor;
-using UnityEditor.Rendering;
 using UnityEngine;
 using Unilacrum;
 
@@ -22,16 +21,6 @@ public static class LocalAvatarShader
         var shader = AssetDatabase.LoadAssetAtPath<Shader>($"Assets/{name}.shader");
         if (!shader || shader.name != "Unilacrum/" + name || ShaderUtil.ShaderHasError(shader))
             throw new InvalidDataException($"Expected the sample's {name}.shader.");
-        var pass = ShaderUtil.GetShaderData(shader).GetSubshader(0).GetPass(0);
-        SnapshotField CompileStage(ShaderType stage)
-        {
-            var result = pass.CompileVariant(stage, System.Array.Empty<string>(),
-                ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
-            if (!result.Success || result.ShaderData.Length == 0)
-                throw new InvalidDataException($"Cannot compile {name} {stage}.");
-            return SnapshotField.Scalar(stage.ToString(), "D3D11", result.ShaderData);
-        }
-        return new ObjectSnapshot(shader.name, "Shader",
-            new[] { CompileStage(ShaderType.Vertex), CompileStage(ShaderType.Fragment) });
+        return LocalShaderCapture.Standalone(shader);
     }
 }

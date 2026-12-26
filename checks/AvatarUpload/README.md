@@ -46,6 +46,40 @@ Blueprint ID はテスト用 ID との一致を別に検査する。JSON に出�
 トップレベルの 319 フィールドの名前、型、並びを照合する。この数には `m_Enabled` と
 `blueprintId` を含む。無効な機能にも既定値と異なる値や参照を設定して読み戻す。
 
+## AssetBundle のバイナリ比較
+
+自作サンプルで SDK の出力と同じビルド中のキャプチャから生成した Writer の出力を比較した。
+下表は Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 のファイル上の値。
+`--compare` が出すロード後の JSON とは別に、互換出力の検証用に一時的に集計した。
+このリポジトリには読み込み用のコードも検体も含めていない。
+
+| 構成 | 一致した TypeTree | ノード総数 | 差のある MonoBehaviour | 差のある全レコード |
+|---|---:|---:|---:|---:|
+| 最小構成の Build | 13 / 13 | 3,960 | 0 / 2 | 4 / 58 |
+| フル構成の Build | 45 / 45 | 11,403 | 0 / 23 | 29 / 236 |
+| フル構成の BuildAndTest | 46 / 46 | 11,415 | 0 / 24 | 30 / 238 |
+
+TypeTree は各ノードの型名、フィールド名、深さ、バージョン、サイズ、インデックス、
+型フラグ、メタフラグ、参照型ハッシュを比較した。型テーブルの識別子は別に集計した。
+レコードの比較では毎回変わる Prefab 名の接尾辞を除き、ローカル参照を型、所有者、
+同じ型の取り付け順とアセットの対応で突き合わせた。`blueprintId` は値を比較した。
+MonoBehaviour にはコントローラーの状態制御や表情アセットも含む。Local Test にはマーカーが 1 個増える。
+
+フル構成の BuildAndTest で残った差は以下のとおり。
+
+| 型 | 件数 | 差のある内容 |
+|---|---:|---|
+| MonoScript | 21 | `m_PropertiesHash`。型テーブルのスクリプト識別子とレイアウト識別子も 21 型で異なる。標準 25 型のレイアウト識別子は一致 |
+| Shader | 3 | プログラムと付随情報をまとめた圧縮ブロックとその圧縮長 |
+| AnimatorController | 3 | `m_TOS` の並び順。キーと値の組は一致。うち 1 個では 2D Blend Tree の計算結果と `m_ControllerSize` も異なる |
+| AudioClip | 2 | `m_Resource` の格納先、位置と長さ |
+| AssetBundle | 1 | プリロード表の並び順。参照先の集合は一致 |
+
+この件数はレコード単位で、別ストリームの音声や圧縮後のファイル全体の一致、実機での動作を判定しない。
+別途、状態に `VRCPlayableLayerControl`、`VRCAnimatorTemporaryPoseSpace`、
+`VRCAvatarParameterDriver` を追加した自作例でも全 49 型の TypeTree が一致し、
+27 件の MonoBehaviour に差がなかった。
+
 ## PipelineManager のバイナリ比較
 
 SDK 3.11.0-beta.3 で自作した最小構成、フル構成、Local Test 用のフル構成について、
@@ -135,7 +169,7 @@ Unity 6000.0.67f1 の SDK を含まないプロジェクトで、自作 Prefab �
 | asmdef | `Local.Assembly` | `Local.Assembly` |
 | ビルド済みプラグイン | `Local.Plugin.dll` | `Local.Plugin.dll` |
 
-この検証に SDK は含まれない。上記の SDK 比較時点から変更した形式でフル構成の 25 型を再計測していない。
+この検証に SDK は含まれない。SDK を含むフル構成の再計測は上の「AssetBundle のバイナリ比較」に示した。
 
 ## 参考資料　修正前の出力形式
 

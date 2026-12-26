@@ -10,7 +10,7 @@ source checks/LocalAvatar/project.sh
 create_local_avatar_project plain
 add_local_avatar_runtime
 cp checks/LocalAvatar/AvatarDiffuse.shader "$project/Assets/"
-cp checks/LocalAvatar/LocalAvatarShader.cs "$project/Assets/Editor/"
+cp editor/SerializedObjectCapture.cs checks/LocalAvatar/{LocalAvatarShader,LocalShaderCapture}.cs "$project/Assets/Editor/"
 run_local_avatar_editor -logFile "$project/shader.log" -quit -executeMethod LocalAvatarShader.Prepare
 test -s "$project/AvatarShader.ulac"
 mkdir -p -- "$(dirname "$destination")"

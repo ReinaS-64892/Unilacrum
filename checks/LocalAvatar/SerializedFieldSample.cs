@@ -106,5 +106,39 @@ public sealed class SerializedFieldSample : SerializedFieldBase
         if (count == 0 || doc.Roots.Single().Snapshots["AvatarDescriptor"]["animationHashSet"].Children.Count == 0)
             throw new InvalidDataException("Missing final script fields.");
         Debug.Log($"ULAC_SCRIPT_FIELDS_OK scripts={count} fields={fields}");
+
+        // The Editor can synthesize defaults on load. Check the captured
+        // metadata and the ordered references before invoking the writer.
+        var saved = doc.Roots.Single().Snapshots;
+        var renderer = doc.Nodes.Single(n => n.Snapshots.ContainsKey("Renderer.settings"));
+        var mesh = saved["AvatarMesh." + renderer.MeshId];
+        var shape = mesh["shapes"].Children.Single();
+        var material = saved[(HumanoidSample.UseLayers ? "AvatarMaterial." : "AvatarMaterialSettings.") + "mat0"];
+        if (!saved["Animator.settings"]["m_KeepAnimatorStateOnDisable"].GetValue<bool>() ||
+            renderer.Snapshots["Renderer.settings"]["m_SortingOrder"].GetValue<long>() != -7 ||
+            mesh["streams"].GetValue<ReadOnlyMemory<byte>>().Length != 14 ||
+            mesh["m_BonesAABB"].Children.Count != 1 || shape["hasNormals"].GetValue<bool>() || shape["hasTangents"].GetValue<bool>() ||
+            material["name"].GetValue<string>() != "HumanoidTextured" || material["queue"].GetValue<long>() != -1 ||
+            !material["m_DoubleSidedGI"].GetValue<bool>() || material["textureSlots"].Children.Count != 1)
+            throw new InvalidDataException("Missing captured Animator, Renderer, Mesh or Material settings.");
+        var clips = snapshots.Single(s => s.TypeName == "AnimatorController" &&
+            s["name"].GetValue<string>() == "SampleBase")["clips"].Children;
+        var stride = saved[clips[1].GetValue<string>()];
+        var muscle = stride["curves"].Children.SelectMany(c => c.Children).Single(f => f.Name == "muscle");
+        if (clips.Count != 12 || clips[1].GetValue<string>() != clips[11].GetValue<string>() ||
+            stride["assetPath"].GetValue<string>() != "Assets/Stride1.anim" || muscle["index"].GetValue<long>() != 39 ||
+            muscle["delta"].GetValue<float>() != .2f)
+            throw new InvalidDataException("Missing controller clip references or muscle delta.");
+        if (HumanoidSample.UseLayers)
+        {
+            var shader = saved[saved["AvatarMaterial.mat1"]["shader"].GetValue<string>()];
+            var passes = shader["passes"].Children;
+            if (shader["m_AssetGUID"].Children.Count != 4 || shader["m_KeywordNames"].Children.Count != 7 ||
+                shader["m_KeywordFlags"].Children.Count != 7 || passes[1]["Geometry"]["variants"].Children.Count != 3 ||
+                passes[2]["usePass"]["m_UseName"].GetValue<string>() != "Unilacrum/AvatarDiffuse/BASE" ||
+                passes[3]["Vertex"]["variants"].Children.Count != 6 || passes[3]["Fragment"]["variants"].Children.Count != 6)
+                throw new InvalidDataException("Missing shader keywords, UsePass or stereo and shadow variants.");
+        }
+        Debug.Log("ULAC_PLAYER_FIELDS_OK");
     }
 }
