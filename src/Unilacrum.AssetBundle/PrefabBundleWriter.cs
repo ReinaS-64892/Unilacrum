@@ -87,7 +87,8 @@ namespace Unilacrum.AssetBundle
             using var body = new RecordWriter(data, avatar != null);
             var records = new List<RecordInfo>();
 
-            // The class table stores only classes used by this prefab, in first-use order.
+            // These are temporary type indices. AvatarLayout assigns the
+            // serialized indices once the final payload order is known.
             var classes = new List<(int Id, short Script)>();
             var descriptor = avatar == null ? null : AvatarScriptData.Descriptor(avatar, root, playback);
             var pipeline = avatar == null ? null : AvatarScriptData.Pipeline(avatar, root);
@@ -107,7 +108,7 @@ namespace Unilacrum.AssetBundle
                 Text(body, bundleName);
                 body.Write(preloadCount);
                 foreach (long path in plan.DefaultMeshIds) Reference(body, new PlayerReference(path, 1));
-                for (long path = plan.BundleId + 1; path < next; path++) Reference(body, path);
+                body.WriteLocalPreloads(plan.BundleId + 1, localCount);
                 body.Write(1); // Container
                 Text(body, $"assets/{root.Name.ToLowerInvariant()}.prefab");
                 body.Write(0);
@@ -377,10 +378,10 @@ namespace Unilacrum.AssetBundle
             records.Sort((a, b) => a.Path.CompareTo(b.Path));
             if (records.Count != localCount + 1 || records.Where((r, i) => r.Path != plan.BundleId + i).Any())
                 throw new InvalidDataException("Prefab records do not match the planned preload range.");
-            Align(body, 16);
             // The object table is sorted by the signed on-disk ID, independently of data offsets.
             if (avatar != null)
                 records.Sort((a, b) => body.PathId(a.Path).CompareTo(body.PathId(b.Path)));
+            else Align(body, 16);
             var file = SerializedFile(plan, classes, records, body, first, scriptTrees,
                 shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
@@ -417,6 +418,23 @@ namespace Unilacrum.AssetBundle
             internal RecordWriter(MemoryStream data, bool avatar) : base(data, Encoding.UTF8, true)
                 => (Data, this.avatar) = (data, avatar);
 
+            internal void WriteLocalPreloads(long first, int count)
+            {
+                if (!avatar)
+                {
+                    for (int i = 0; i < count; i++) Reference(this, first + i);
+                    return;
+                }
+                var ids = new long[count];
+                for (int i = 0; i < count; i++) ids[i] = PathId(first + i);
+                Array.Sort(ids);
+                foreach (long id in ids)
+                {
+                    Write(0); // Local file. The ID has already been mapped.
+                    Write(id);
+                }
+            }
+
             internal long PathId(long path)
             {
                 if (!avatar || path == 0 || path == 1) return path;
@@ -436,13 +454,61 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        private readonly struct RecordInfo
+        internal readonly struct RecordInfo
         {
             public readonly long Path, Offset;
             public readonly int Type, Size;
 
             public RecordInfo(long path, int type, long offset, int size)
                 => (Path, Type, Offset, Size) = (path, type, offset, size);
+        }
+
+        // The object table is already sorted by signed PathID. In the payload
+        // MonoScripts come first, preserving PathID order in both groups.
+        // Type indices follow first use in that payload, script indices follow
+        // the MonoScripts, and neither changes the actual object references.
+        internal sealed class AvatarLayout
+        {
+            internal readonly int[] Order, Types, TypeIndices, Scripts;
+            internal readonly short[] ScriptIndices;
+            internal readonly long[] Offsets;
+
+            internal AvatarLayout(IReadOnlyList<RecordInfo> records, IReadOnlyList<(int Id, short Script)> classes,
+                long firstScript, int scriptCount)
+            {
+                Order = new int[records.Count];
+                Offsets = new long[records.Count];
+                Types = new int[classes.Count];
+                TypeIndices = new int[classes.Count];
+                Array.Fill(TypeIndices, -1);
+                Scripts = new int[scriptCount];
+                ScriptIndices = new short[scriptCount];
+                int script = 0, other = scriptCount;
+                for (int i = 0; i < records.Count; i++)
+                {
+                    var record = records[i];
+                    if (classes[record.Type].Id != 115)
+                    {
+                        Order[other++] = i;
+                        continue;
+                    }
+                    int original = checked((int)(record.Path - firstScript));
+                    Scripts[script] = original;
+                    ScriptIndices[original] = checked((short)script);
+                    Order[script++] = i;
+                }
+                int type = 0;
+                long end = 0;
+                foreach (int i in Order)
+                {
+                    var record = records[i];
+                    Offsets[i] = (end + 15) & ~15L;
+                    end = Offsets[i] + record.Size;
+                    if (TypeIndices[record.Type] >= 0) continue;
+                    TypeIndices[record.Type] = type;
+                    Types[type++] = record.Type;
+                }
+            }
         }
 
         static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
@@ -455,32 +521,35 @@ namespace Unilacrum.AssetBundle
             writer.Write(Encoding.ASCII.GetBytes(plan.UnityVersion + "\0"));
             writer.Write(plan.Target == BundleTarget.StandaloneWindows64 ? 19 : 24);
             writer.Write(true); // Embedded type trees
+            var layout = plan.IsAvatar ? new AvatarLayout(records, classes, firstScript, scriptTrees.Length) : null;
             writer.Write(classes.Count);
-            foreach (var (classId, script) in classes)
+            for (int i = 0; i < classes.Count; i++)
             {
+                var (classId, script) = classes[layout?.Types[i] ?? i];
                 writer.Write(classId);
                 writer.Write(false);
-                writer.Write(script);
+                writer.Write(script < 0 || layout == null ? script : layout.ScriptIndices[script]);
                 var tree = classId == 114 ? scriptTrees[script] : TypeTree.Create(classId, commonStrings: plan.IsAvatar);
                 if (classId == 114) writer.Write(tree.ScriptId);
                 writer.Write(tree.TypeHash);
                 tree.Write(writer);
             }
             writer.Write(records.Count);
-            foreach (var record in records)
+            for (int i = 0; i < records.Count; i++)
             {
+                var record = records[i];
                 Align(writer, 4);
                 writer.Write(body.PathId(record.Path));
-                writer.Write(record.Offset);
+                writer.Write(layout?.Offsets[i] ?? record.Offset);
                 writer.Write(record.Size);
-                writer.Write(record.Type);
+                writer.Write(layout?.TypeIndices[record.Type] ?? record.Type);
             }
             writer.Write(scriptTrees.Length);
             for (int i = 0; i < scriptTrees.Length; i++)
             {
                 writer.Write(0);
                 Align(writer, 4);
-                writer.Write(body.PathId(firstScript + i));
+                writer.Write(body.PathId(firstScript + (layout?.Scripts[i] ?? i)));
             }
             bool defaultResources = plan.DefaultMeshIds.Count != 0;
             writer.Write((defaultResources ? 1 : 0) + (builtins ? 1 : 0));
@@ -505,7 +574,18 @@ namespace Unilacrum.AssetBundle
             int metadataLength = checked((int)file.Position - header);
             Align(writer, 16);
             long start = file.Position;
-            body.Data.WriteTo(file);
+            if (layout != null)
+            {
+                var buffer = body.Data.GetBuffer();
+                foreach (int i in layout.Order)
+                {
+                    var record = records[i];
+                    // Pad only before a record, never after the final payload.
+                    file.Position = start + layout.Offsets[i];
+                    writer.Write(buffer, checked((int)record.Offset), record.Size);
+                }
+            }
+            else body.Data.WriteTo(file);
             var bytes = file.ToArray();
             // SerializedFile v22 extended header is big-endian, metadata and records are little-endian.
             BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(8), 22);
