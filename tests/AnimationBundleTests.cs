@@ -174,6 +174,29 @@ public class AnimationBundleTests
     }
 
     [Fact]
+    public void WritesExplicitClipQualityAndKeepsLegacyDefault()
+    {
+        var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        byte[] Write(bool? highQuality)
+        {
+            var fields = data.Fields.ToList();
+            if (highQuality.HasValue)
+                fields.Add(F.Scalar("m_UseHighQualityCurve", "bool", highQuality.Value));
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            AnimationWriter.Clip(writer, new ObjectSnapshot(data.Key, data.TypeName, fields),
+                _ => 0, new Dictionary<string, long> { ["alternate"] = 1 });
+            return output.ToArray();
+        }
+        var expected = Write(null);
+        Assert.Equal(expected, Write(true));
+        // Aligned "Options" string, then legacy, compressed and high quality.
+        Assert.Equal(1, expected[14]);
+        expected[14] = 0;
+        Assert.Equal(expected, Write(false));
+    }
+
+    [Fact]
     public void WritesCapturedMuscleDeltasOnlyOnHumanoidChannels()
     {
         var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];

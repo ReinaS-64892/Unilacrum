@@ -247,7 +247,9 @@ namespace Unilacrum.AssetBundle
             int words = checked(2 + frames.Values.Sum(f => checked(2 + 5 * f.Count)));
             int constants = channels.Length - streamed;
             Text(w, S(clip["name"]));
-            w.Write(0x10000); // non-legacy, uncompressed, high-quality
+            w.Write(false); w.Write(false); // Non-legacy, uncompressed curves
+            w.Write(clip.Fields.SingleOrDefault(f => f.Name == "m_UseHighQualityCurve")?.GetValue<bool>() ?? true);
+            Align(w, 4);
             Zero(w, 7);
             w.Write(rate); w.Write(I(clip["wrap"]));
             foreach (var item in bounds) w.Write(F(item));

@@ -92,6 +92,7 @@ public sealed partial class AvatarPlaybackCapture
         using var generic = source.FindProperty("m_HasGenericRootTransform");
         using var motion = source.FindProperty("m_HasMotionFloatCurves");
         using var origin = source.FindProperty("m_AnimationClipSettings.m_StartAtOrigin");
+        using var quality = source.FindProperty("m_UseHighQualityCurve");
         string path = AssetDatabase.GetAssetPath(clip);
         if (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal))
             path = "";
@@ -169,6 +170,7 @@ public sealed partial class AvatarPlaybackCapture
             Items("materialCurves", "MaterialCurve", AnimationUtility.GetObjectReferenceCurveBindings(clip).OrderBy(Order).Select(MaterialTrack))
         };
         if (origin != null) clipFields.Add(Flag("startAtOrigin", origin.boolValue));
+        if (quality != null) clipFields.Add(Flag("m_UseHighQualityCurve", quality.boolValue));
         return new ObjectSnapshot(key, "AnimationClip", clipFields);
     }
 }
