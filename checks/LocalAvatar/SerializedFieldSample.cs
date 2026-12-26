@@ -165,7 +165,7 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             throw new InvalidDataException("Missing trimmed translation curve endpoints.");
         // Halfway between the samples at 1/6 and 1/3 of the eased segment.
         var root = trimmed["motionSettings"];
-        if (trimmed["m_UseHighQualityCurve"].GetValue<bool>() ||
+        if (!trimmed["humanMotion"].GetValue<bool>() || trimmed["m_UseHighQualityCurve"].GetValue<bool>() ||
             !(Math.Abs(root["m_StartX"].Children[0].GetValue<float>() - 1f / 48) < 1e-7f) ||
             root["m_StopX"].Children[0].GetValue<float>() != .125f)
             throw new InvalidDataException("Incorrect sampled root motion.");

@@ -303,7 +303,7 @@ public class AnimationBundleTests
     public void WritesCapturedMuscleDeltasOnlyOnHumanoidChannels()
     {
         var data = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
-        byte[] Write(int index, float delta, int type = 95, bool sample = false)
+        byte[] Write(int index, float delta, int type = 95, bool sample = false, bool? human = null)
         {
             F track = F.Group("data", "Curve", [
                 Text("path", ""), Text("property", "Left Arm Down-Up"),
@@ -313,10 +313,11 @@ public class AnimationBundleTests
                 Keys(0, .1f, 0, -.2f, sample ? .1f : 1, -.1f, -.2f, 0),
                 F.Group("muscle", "Muscle", [Number("index", index), F.Scalar("delta", "float", delta)])
             ]);
-            var clip = new ObjectSnapshot(data.Key, data.TypeName,
-                data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
-                    .Append(F.Scalar("m_UseHighQualityCurve", "bool", !sample))
-                    .Append(F.Group("curves", "vector", [track], "Curve")));
+            var fields = data.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                .Append(F.Scalar("m_UseHighQualityCurve", "bool", !sample))
+                .Append(F.Group("curves", "vector", [track], "Curve"));
+            if (human.HasValue) fields = fields.Append(F.Scalar("humanMotion", "bool", human.Value));
+            var clip = new ObjectSnapshot(data.Key, data.TypeName, fields);
             using var output = new MemoryStream();
             using var writer = new BinaryWriter(output);
             AnimationWriter.Clip(writer, clip, _ => 0, new Dictionary<string, long>());
@@ -329,6 +330,14 @@ public class AnimationBundleTests
         Assert.Throws<InvalidDataException>(() => Write(95, 0));
         Assert.Throws<InvalidDataException>(() => Write(39, float.NaN));
         Assert.Throws<InvalidDataException>(() => Write(39, 0, 137));
+
+        // The root and four IK goal deltas conjugate the quaternion
+        // vector part, including when the rotation is the identity.
+        var expected = Write(39, 0, human: false);
+        foreach (int offset in new[] { 92, 164, 228, 292, 356 })
+            for (int i = 0; i < 3; i++) expected[offset + i * 4 + 3] = 0x80;
+        Assert.Equal(expected, Write(39, 0, human: true));
+        Assert.Equal(expected, Write(39, 0)); // Legacy capture with a muscle binding
     }
 
     [Fact]

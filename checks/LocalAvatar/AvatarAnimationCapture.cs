@@ -390,7 +390,7 @@ public sealed partial class AvatarPlaybackCapture
             Flag("blendY", settings.loopBlendPositionY), Flag("blendXZ", settings.loopBlendPositionXZ),
             Flag("keepOrientation", settings.keepOriginalOrientation), Flag("keepY", settings.keepOriginalPositionY),
             Flag("keepXZ", settings.keepOriginalPositionXZ), Flag("feet", settings.heightFromFeet),
-            Flag("generic", generic.boolValue), Flag("motion", motion.boolValue),
+            Flag("generic", generic.boolValue), Flag("motion", motion.boolValue), Flag("humanMotion", clip.humanMotion),
             Items("bounds", "float", new[] { bounds.center.x, bounds.center.y, bounds.center.z,
                 bounds.extents.x, bounds.extents.y, bounds.extents.z }.Select(v => Float("data", v))),
             Items("curves", "Curve", Tracks()),

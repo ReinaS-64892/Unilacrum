@@ -165,7 +165,7 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static void Pose(BinaryWriter w, IReadOnlyList<Binding> bindings, Field? motion)
+        static void Pose(BinaryWriter w, IReadOnlyList<Binding> bindings, Field? motion, bool humanMotion)
         {
             // HumanTrait lists the body first. The player stores both hand
             // arrays before the body in its delta pose.
@@ -189,23 +189,31 @@ namespace Unilacrum.AssetBundle
                 w.Write(count);
                 for (int i = first; i < first + count; i++) w.Write(delta[i]);
             }
-            Field? Optional(string name) => motion?.Children.SingleOrDefault(f => f.Name == name);
-            void Vector(Field values, int size)
+            IReadOnlyList<Field>? Vector(string name, int size)
             {
+                var values = motion?.Children.SingleOrDefault(f => f.Name == name);
+                if (values == null) return null;
                 if (values.ElementType != "float" || values.Children.Count != size)
                     throw new InvalidDataException($"Invalid motion field {values.Name}.");
-                foreach (var component in values.Children) w.Write(F(component));
+                return values.Children;
             }
-            void Transform(string? name = null)
+            void Transform(string? name = null, bool relative = false)
             {
-                if (name != null && Optional(name) is { } transform) Vector(transform, 7);
-                else { Zero(w, 6); w.Write(1f); }
+                var transform = name == null ? null : Vector(name, 7);
+                for (int i = 0; i < 7; i++)
+                {
+                    float value = transform != null ? F(transform[i]) : i == 6 ? 1f : 0f;
+                    // The vector part of a human delta quaternion is
+                    // conjugated, including the zero axes of an identity.
+                    if (relative && humanMotion && i is >= 3 and < 6 && value == 0) value = -0f;
+                    w.Write(value);
+                }
                 for (int i = 0; i < 3; i++) w.Write(1f); // Unit scale
             }
-            Transform("m_RootX");
+            Transform("m_RootX", relative: true);
             Zero(w, 7);
             w.Write(4);
-            for (int i = 0; i < 4; i++) { Transform($"m_GoalArray[{i}]"); Zero(w, 6); }
+            for (int i = 0; i < 4; i++) { Transform($"m_GoalArray[{i}]", relative: true); Zero(w, 6); }
             for (int i = 0; i < 2; i++) { Transform(); Muscles(55 + i * 20, 20); Zero(w, 4); }
             Muscles(0, 55);
             w.Write(21);
@@ -214,7 +222,8 @@ namespace Unilacrum.AssetBundle
             Transform("m_StopX");
             Transform("m_LeftFootStartX");
             Transform("m_RightFootStartX");
-            if (Optional("m_AverageSpeed") is { } speed) Vector(speed, 3);
+            if (Vector("m_AverageSpeed", 3) is { } speed)
+                foreach (var component in speed) w.Write(F(component));
             else Zero(w, 3);
         }
 
@@ -251,7 +260,8 @@ namespace Unilacrum.AssetBundle
             int sampled = dense.Sum(b => b.Curves.Length);
             foreach (var track in dense) track.SampleRange(start, stop, begin, rate, frameCount);
             // PPtr curves are discrete and follow the other streamed channels.
-            var bindings = moving.Except(dense).Concat(slots).Concat(dense).Concat(numeric.Where(b => b.Constant)).ToArray();
+            var bindings = moving.Where(b => !b.Sampled).Concat(slots).Concat(dense)
+                .Concat(numeric.Where(b => b.Constant)).ToArray();
             var channels = bindings.SelectMany(b => b.Curves).ToArray();
             int streamed = moving.Sum(b => b.Curves.Length) - sampled + slots.Length;
             if (streamed > ushort.MaxValue) throw new InvalidDataException("Too many streamed curves.");
@@ -282,7 +292,9 @@ namespace Unilacrum.AssetBundle
             var motion = clip.Fields.SingleOrDefault(f => f.Name == "motionSettings");
             if (motion != null && motion.TypeName != "Motion")
                 throw new InvalidDataException("Invalid animation motion settings.");
-            Pose(w, numeric, motion);
+            bool humanMotion = clip.Fields.SingleOrDefault(f => f.Name == "humanMotion")?.GetValue<bool>() ??
+                numeric.Any(b => b.Class == 95 && b.Custom == 8 && b.Attribute is >= 14 and < 200);
+            Pose(w, numeric, motion, humanMotion);
             w.Write(words);
             foreach (var frame in frames)
             {
