@@ -220,7 +220,13 @@ GUID、キーワード名とフラグ、ステージごとのマスクを取得�
 `UsePass` は参照先の名前付きパスも収録されるときにリンクを残し、
 参照先がない場合は取得済みの描画設定とプログラムを使う。Writer はコンパイル時の
 [定数バッファー](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/ShaderData.ConstantBufferInfo.html)、
-テクスチャ、頂点属性の情報から各パスのバインド表を作る。プログラム本体は解釈しない。
+テクスチャ、頂点属性の情報から各パスのバインド表を作る。コンパイル済みのプログラムはそのまま書き込む。
+[バリアントごとの統計](D3D11ProgramInfo.cs)には、キャプチャに含まれる DXBC の
+[Direct3D 命令形式](https://github.com/microsoft/DirectX-Headers/blob/main/include/directx/D3D12TokenizedProgramFormat.hpp)
+から集計した演算、テクスチャアクセス、制御フロー、一時レジスターの数を使う。
+頂点入力は ISGN のセマンティクスとキャプチャの属性が一対一で対応するときだけ宣言順に並べ直す。
+非対応の命令は集計対象外で、全シェーダーでの統計値の一致は保証しない。
+DXBC の命令列を読み取れない場合は従来のゼロ値とキャプチャの属性順を使う。
 対象は D3D11 の頂点・フラグメントと任意のジオメトリステージ。
 キーワードのマスクに応じて `STEREO_INSTANCING_ON` と `UNITY_SINGLE_PASS_STEREO`、
 ShadowCaster ではさらに `SHADOWS_DEPTH` と `SHADOWS_CUBE` を組み合わせる。

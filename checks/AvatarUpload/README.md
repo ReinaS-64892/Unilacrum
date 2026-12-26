@@ -61,7 +61,26 @@ Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 で自作 Humanoid の BuildAndTes
 `VRCAnimatorTemporaryPoseSpace`、`VRCAvatarParameterDriver` を状態に追加した。
 以下の修正前の集計には MonoScript の差が含まれる。
 
-## SDK スクリプトの識別子と型ハッシュを修正する前のバイナリ比較
+## Shader と Material のバイナリ比較
+
+Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 の自作 Humanoid で
+`bash checks/LocalAvatar/verify-humanoid.sh --shaders` を実行し、同一ビルドの
+キャプチャから Writer の出力を作り直した。SDK と Writer の Shader 3 件は、
+修正前からプログラム本体が一致していた。圧縮前の差は命令統計と一時レジスター数、
+パーティクルの頂点入力順に限られた。
+
+| 修正後の比較項目 | 一致件数 |
+|---|---:|
+| Shader の圧縮ブロックと圧縮長 | 3 / 3 |
+| Shader レコード全体 | 2 / 3 |
+| Shader の参照 ID を除く全バイト | 3 / 3 |
+| Material の参照 ID を除く全バイト | 4 / 4 |
+
+各参照先の型と名前の組が一意で対応することを確認し、ローカル参照の `m_PathID` だけを除いた。
+Shader の参照は依存先 1 件、Material の参照は Shader とテクスチャの計 9 件。
+Material は修正前も同じ結果だった。実機での描画はこの比較の対象外。
+
+## SDK スクリプトの識別子と Shader を修正する前のバイナリ比較
 
 自作サンプルで SDK の出力と同じビルド中のキャプチャから生成した Writer の出力を比較した。
 下表は Unity 6000.0.67f1、SDK 3.11.0-beta.3、Win64 のファイル上の値。

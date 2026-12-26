@@ -8,8 +8,8 @@ namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
-        // One D3D11 segment. Offsets refer to the uncompressed table. Programs
-        // are opaque compiler output, separate from the resource descriptions.
+        // One D3D11 segment. Offsets refer to the uncompressed table. Compiler output
+        // is preserved verbatim, separate from the resource descriptions.
         sealed class ShaderProgramTable
         {
             readonly List<byte[]> blocks = new();
@@ -115,7 +115,8 @@ namespace Unilacrum.AssetBundle
             void Code(BinaryWriter w, ReadOnlyMemory<byte> program, ushort[] indices, int[] attributes)
             {
                 w.Write(type);
-                w.Write(0L); w.Write(0L); // No instruction statistics
+                var info = D3D11ProgramInfo.Measure(program.Span, attributes);
+                w.Write(info.Arithmetic); w.Write(info.Textures); w.Write(info.Flow); w.Write(info.Temps);
                 w.Write(indices.Length);
                 foreach (string keyword in indices.Select(i => keywords[i]).OrderBy(k => k, StringComparer.Ordinal))
                     Text(w, keyword);
@@ -124,7 +125,7 @@ namespace Unilacrum.AssetBundle
                 foreach (int attr in attributes) mask |= 1 << attr;
                 w.Write(mask);
                 w.Write(attributes.Length);
-                foreach (int attr in attributes)
+                foreach (int attr in info.Attributes)
                 {
                     w.Write(attr);
                     w.Write(attr >= 4 ? attr + 1 : attr); // TEXCOORD0 starts at binding 5
