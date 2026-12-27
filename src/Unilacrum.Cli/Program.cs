@@ -124,6 +124,7 @@ try
     return 0;
 }
 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+    or System.ComponentModel.Win32Exception or TimeoutException
     or FormatException or OverflowException or ArgumentException or InvalidOperationException or Assimp.AssimpException or NotSupportedException or YamlDotNet.Core.YamlException)
 {
     Console.Error.WriteLine(error.Message);
