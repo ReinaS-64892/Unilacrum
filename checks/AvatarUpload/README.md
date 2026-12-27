@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # 自作 Humanoid で SDK 版と独自 Writer 版を比較する
 
 Unity 6000.0.67f1、Windows x64、VRChat SDK Avatars 3.11.0-beta.3 で確認した。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 // Test-only editor entry point, staged in Assets/Editor by the report runner.
 using System;
 using System.Collections.Generic;

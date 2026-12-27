@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 unset ULAC_SHADER_PROFILE ULAC_SCENE ULAC_PREFAB
 if [[ $# == 1 && $1 == --shaders ]]; then

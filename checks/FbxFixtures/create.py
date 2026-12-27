@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Write only synthetic ASCII FBX, varying one property at a time."""
 from pathlib import Path
 import sys

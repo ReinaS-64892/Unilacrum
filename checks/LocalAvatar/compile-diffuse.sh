@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Produce the standalone D3D11 profile without an Editor or an existing package.
 set -euo pipefail
 umask 077

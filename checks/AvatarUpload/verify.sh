@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Only a self-authored sample and an in-memory account. No avatar is uploaded.
 set -euo pipefail
 umask 077

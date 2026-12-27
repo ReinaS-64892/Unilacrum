@@ -1,0 +1,24 @@
+Unilacrum Unity Editor and VRChat SDK linking exception
+SPDX addition identifier: AdditionRef-Unilacrum-Unity-VRCSDK-exception
+
+This is an additional permission under section 7 of the GNU Affero
+General Public License, version 3 or any later version. It applies to
+Unilacrum files whose SPDX license identifier expressly includes this
+exception and to compiled forms of those files.
+
+The copyright holders of those files give you permission to link or
+otherwise combine them with the Unity Editor (including Unity Engine
+libraries used by the Editor) and with the VRChat SDK Base and Avatars
+packages used with the Editor, through their public interfaces. You may
+run and convey the resulting combination under the terms of the GNU
+Affero General Public License with this additional permission. You may
+exclude those Unity and VRChat components from the Corresponding Source
+of the combination and convey those components under their own terms
+only insofar as their respective rightsholders permit.
+
+All other obligations of the GNU Affero General Public License continue
+to apply to the covered work, including the obligation to provide its
+Corresponding Source where required. This permission covers only the
+specified Unity Editor and VRChat SDK integration. It grants no rights
+in the third-party components. Under section 7, you may remove this
+exception from a copy of the covered work.

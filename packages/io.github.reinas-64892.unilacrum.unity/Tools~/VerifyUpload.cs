@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 // Runs only inside the disposable verification project created by BuildWorkspace.
 // There is no user-supplied bundle path and no upload code in this process.
 using System;

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Named LOD renderers sharing a triangle at different positions."""
 from pathlib import Path
 import sys

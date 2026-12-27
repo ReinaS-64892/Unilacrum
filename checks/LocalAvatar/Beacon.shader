@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 Shader "Unilacrum/Beacon" {
     Properties {
         _Color ("Color", Color) = (1, 1, 1, 1)

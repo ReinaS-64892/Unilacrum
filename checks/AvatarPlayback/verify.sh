@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Editor-side fixture authoring and public API verification only. The .NET
 # importer and Local Test writer run between two separate Editor sessions.
 set -euo pipefail

@@ -1,5 +1,6 @@
 #:property PublishAot=false
 #:package HashLib4CSharp@1.5.0
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // dotnet run --file checks/MonoScriptHash.cs
 // Self-authored Unity 6000.0.67f1 fixtures. All inputs are declarations.

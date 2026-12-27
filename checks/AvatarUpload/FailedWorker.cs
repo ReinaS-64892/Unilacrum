@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 // Replaces the verifier only in a standalone, disposable copy of the package.
 // One case exits normally without a receipt. The other dies after issuing it.
 using System;

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared edge with continuous UVs, then a seam at one endpoint."""
 from pathlib import Path
 import sys

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Publish only a complete build, on the same filesystem as the watched directory.
 publish_local_avatar() (
     mkdir -p -- "$out"

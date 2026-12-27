@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unilacrum
 
 Unity 用のシーン交換ライブラリ。参照版は Unity 6000.0.67f1。
@@ -44,5 +46,7 @@ Unity が FBX から生成したクリップの数値カーブを保存する場
 
 パッケージは Google.Protobuf と System.Runtime.CompilerServices.Unsafe を含む。同じ DLL を他の場所に重複配置しないこと。
 VPM は導入手段であり、VRChat のワールド内での Udon 実行には対応していない。
+
+Unilacrum のライセンスは [AGPL-3.0-or-later](LICENSE.md) です。ソースで指定された Unity Editor 連携部分には[リンク例外](AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)が適用されます。依存ライブラリのライセンスは [Third Party Notices](Third%20Party%20Notices.md) を参照してください。
 
 [ソースと使用例](https://github.com/ReinaS-64892/Unilacrum)

@@ -1,7 +1,12 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unilacrum Unity
 
 Unity Editor の **Tools → Unilacrum** にスクリプトの型情報を出力するメニューを追加します。
 VRChat SDK Base と Avatars が両方ある場合は、別の Editor アセンブリでアバターのビルドとアップロードも有効になります。
+
+Unilacrum のライセンスは AGPL-3.0-or-later です。ソースに `WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception` と明記された部分にはリンク例外が適用されます。
+配布 ZIP に `LICENSE.md` と `AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt` を収録しています。Git 作業ツリーではリポジトリ直下の [LICENSE](../../LICENSE) と[リンク例外](../../AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)を参照してください。
 
 ## 導入
 

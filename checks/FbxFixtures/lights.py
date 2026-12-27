@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Static lights with nontrivial local rotation and alternating shadow settings."""
 from pathlib import Path
 import sys

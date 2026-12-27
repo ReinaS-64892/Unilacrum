@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 namespace Unilacrum.Analysis;
 
 // Resolve only names in the project's inventory. An assembly reference is never

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Export a source-only, relocatable copy of the optional Unity Editor package."""
 from pathlib import Path
 import json
@@ -14,9 +15,8 @@ archive = output / f'{metadata["name"]}-{metadata["version"]}.zip'
 
 # Never traverse local Unity projects, caches, build products or SDK packages.
 tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
-files = {}
-if (root / "LICENSE").is_file():
-    files["LICENSE.md"] = Path("LICENSE")
+exception = "AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt"
+files = {"LICENSE.md": Path("LICENSE"), exception: Path(exception)}
 for name in tracked:
     path = Path(name)
     if path.is_relative_to(package) and path.suffix in {".asmdef", ".cs", ".csproj", ".json", ".md", ".meta", ".shader"}:

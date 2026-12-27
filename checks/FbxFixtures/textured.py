@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Synthetic texture connection and a 2x2 RGBA PNG with four distinct colors."""
 from pathlib import Path
 import struct

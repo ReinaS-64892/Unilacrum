@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Build the optional Linux backend independently of the .NET projects.
 set -euo pipefail
 cd "$(dirname "$0")"

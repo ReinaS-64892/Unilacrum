@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add a one-second animation to the synthetic Deformed FBX in the given directory."""
 from pathlib import Path
 import sys

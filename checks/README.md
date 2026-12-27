@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unity プロジェクト互換性レポート
 
 Linux、.NET 10 SDK、起動可能な Unity Editor とライセンスを使う。リポジトリのルートで実行する。第 1 パスは Assets、Packages、ProjectSettings を含むプロジェクトのルート、第 2 パスはその外にある新規出力先。

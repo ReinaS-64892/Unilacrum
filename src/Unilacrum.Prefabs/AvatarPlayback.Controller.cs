@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 using F = Unilacrum.SnapshotField;
 using V = Unilacrum.ComponentValue;
 using Kind = Unilacrum.Yaml.Wire.Node.KindOneofCase;

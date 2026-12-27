@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 // Self-authored fixture for multiple programs, material state and UsePass.
 Shader "Unilacrum/AvatarLayers" {
     Properties {

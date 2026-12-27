@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 if [[ $# != 1 || $1 != *.ulac ]]; then
     echo "Usage: $0 OUTPUT.ulac" >&2

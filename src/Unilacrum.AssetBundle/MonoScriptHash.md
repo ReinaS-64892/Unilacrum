@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # MonoScript.m_PropertiesHash の再現調査
 
 Unity 6000.0.67f1 の Win64 / Linux64 向け出力では、**型名を先頭に置き、Player の型ツリーを

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add a two-bone skin and one sparse blend shape to the synthetic Sample FBX."""
 from pathlib import Path
 import sys

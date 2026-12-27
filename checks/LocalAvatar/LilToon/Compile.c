@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Compile a directory of independent HLSL jobs using the public D3DCompiler API.
 // Only generated jobs and the staged lilToon includes are visible to #include.
 #define COBJMACROS

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 using UnityEditor;
 using UnityEditor.XR.Management;
 using UnityEngine.XR.Management;

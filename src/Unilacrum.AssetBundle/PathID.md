@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # アバターの PathID と CAB 名
 
 Unity 6000.0.67f1 で Windows x64 向けにビルドした、非シーン・非 Variant の自作データで確認した規則。

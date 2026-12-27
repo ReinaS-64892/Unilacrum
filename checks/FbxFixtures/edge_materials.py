@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Interleave material slots on four faces sharing one edge."""
 from pathlib import Path
 import sys

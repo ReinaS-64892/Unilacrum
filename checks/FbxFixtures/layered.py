@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Compare direct and layered texture connections with different tiling and order."""
 from pathlib import Path
 import sys

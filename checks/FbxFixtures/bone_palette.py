@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Generate synthetic skeleton branches and exceptional cluster weights."""
 from pathlib import Path
 import sys

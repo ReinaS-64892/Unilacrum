@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 if [[ $# != 0 && $# != 2 ]]; then
     echo "Usage: $0 [BeaconRig.ulac OUTPUT_DIRECTORY]" >&2

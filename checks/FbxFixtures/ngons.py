@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Planar, concave, and warped FBX polygons."""
 import math
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Swap the first two UV sets, including the zero- and one-set cases."""
 from pathlib import Path
 import sys

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Standalone Win64 Local Test export from a single prefab and its project assets.
 set -euo pipefail
 umask 077

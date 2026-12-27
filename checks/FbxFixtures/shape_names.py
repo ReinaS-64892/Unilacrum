@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Variants of the two-channel LaterSplit fixture for Unity name and weight comparison."""
 from pathlib import Path
 import sys

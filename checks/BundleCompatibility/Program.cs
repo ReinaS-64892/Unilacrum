@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 using Unilacrum.AssetBundle;
 using System.Numerics;
 using System.Text.Json;

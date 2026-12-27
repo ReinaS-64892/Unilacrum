@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Test the standalone consumer. Only the common library is referenced.
 using Unilacrum;
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Compile only the sample's own HLSL in an isolated Wine prefix.
 // Validate the public D3D11 binding information against AvatarShaderWriter.
 #define COBJMACROS

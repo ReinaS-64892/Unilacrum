@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Compile only staged lilToon jobs. No Unity installation or Editor project.
 set -euo pipefail
 umask 077

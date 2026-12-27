@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Two weighted sources on a translated, rotated and scaled mesh."""
 from pathlib import Path
 import sys

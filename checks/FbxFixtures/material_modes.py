@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Lambert and Phong properties under the three ModelImporter material modes."""
 from pathlib import Path
 import sys

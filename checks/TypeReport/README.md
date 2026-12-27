@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # MonoBehaviour の型解析
 
 .NET 10 SDK でリポジトリのルートから実行する。出力先にはプロジェクト外の未作成ディレクトリを指定する。

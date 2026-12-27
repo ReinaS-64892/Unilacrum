@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 // Optional Editor-only helper for a trusted project. Select the authorized plugins
 // and scripts in the Project window. The output contains private type names and IDs.
 using System;

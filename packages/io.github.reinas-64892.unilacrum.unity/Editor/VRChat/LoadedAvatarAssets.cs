@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 #if UNITY_EDITOR && ULAC_VRC_BASE && ULAC_VRC_AVATARS
 using System.Collections.Generic;
 using System.IO;

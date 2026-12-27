@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Exercise every signed permutation with nonzero translation and nonuniform scale."""
 from itertools import permutations, product
 from pathlib import Path

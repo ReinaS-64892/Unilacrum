@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Synthetic camera projection and aperture settings."""
 from pathlib import Path
 import sys

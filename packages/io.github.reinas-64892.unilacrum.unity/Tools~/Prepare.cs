@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // File-based .NET 10 app. Unity and MSBuild can both preserve a Packages/
 // symlink in their paths. Resolve it before evaluating any ProjectReference.
 using System.Diagnostics;

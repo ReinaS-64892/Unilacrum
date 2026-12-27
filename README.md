@@ -1,6 +1,15 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unilacrum
 
 外部の C# アプリと Unity の間でシーンやアセットを交換し、必要に応じて 利用者のアセット原本も原形のまま保管できるライブラリ。
+
+## ライセンス
+
+Unilacrum 自体のコード、ドキュメント、設定ファイル、サンプルは [AGPL-3.0-or-later](LICENSE) です。この指定は SPDX コメントを持たないファイルにも適用します。
+Unity Editor や VRChat SDK と直接連携するソース、および Editor 側のアセンブリに直接組み込まれるソースのうち、`AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception` と明記されたファイルには、[リンク例外](AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)が適用されます。
+
+第三者のコンポーネントにはそれぞれのライセンスが適用されます。パッケージに同梱する依存ライブラリについては [Third Party Notices](packaging/ThirdPartyNotices.md) を参照してください。
 
 ## 外部 C# から Prefab を作る
 

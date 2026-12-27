@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Distinguish FBX color layer selection using a magenta second layer."""
 from pathlib import Path
 import sys

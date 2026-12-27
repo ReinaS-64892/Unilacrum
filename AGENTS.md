@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unilacrum の開発ルール
 
 このリポジトリ全体の実装、調査、テスト、サンプル、配布に適用する。

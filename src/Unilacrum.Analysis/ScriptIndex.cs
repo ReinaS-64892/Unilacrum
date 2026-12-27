@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 namespace Unilacrum.Analysis;
 
 // Bind DLL subassets only with a mapping obtained from the project. A DLL GUID alone

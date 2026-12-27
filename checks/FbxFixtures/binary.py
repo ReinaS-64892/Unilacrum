@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A minimal self-authored binary FBX 7400 triangle for reference testing."""
 from pathlib import Path
 from struct import pack

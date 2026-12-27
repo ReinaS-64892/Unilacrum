@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Sourced by the Local Test checks from the repository root.
 # Each check owns a disposable project and keeps Editor output away from VRChat.
 create_local_avatar_project() {

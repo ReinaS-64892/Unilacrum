@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Compare the standalone parser to the public Unity API on ReportFixture assets."""
 import json
 import sys

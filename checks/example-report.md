@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Unilacrum 互換性検証
 
 **partial**　Unity 6000.0.67f1 → 6000.0.67f1

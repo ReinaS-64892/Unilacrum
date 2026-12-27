@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add a single opaque Lambert material to the synthetic Sample triangle."""
 from pathlib import Path
 import sys

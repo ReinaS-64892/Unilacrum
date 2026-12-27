@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # VPM 公開ソースでの条件コンパイル調査
 
 TypeReport（65bfd47）で、同じソースに対するシンボルの有無が型抽出に与える影響を比較した。Unity 実機との一致率や特定の利用者のプロジェクトの構成を示す数値ではない。

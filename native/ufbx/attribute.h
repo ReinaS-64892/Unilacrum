@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #ifndef UL_ATTRIBUTE_H
 #define UL_ATTRIBUTE_H
 

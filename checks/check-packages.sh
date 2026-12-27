@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Test the built archives without modifying the user's VPM repository list.
 set -euo pipefail
 cd "$(dirname "$0")/.."

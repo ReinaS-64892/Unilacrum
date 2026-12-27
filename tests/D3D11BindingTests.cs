@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 using Xunit;
 using F = Unilacrum.SnapshotField;
 using Bindings = Unilacrum.AssetBundle.PrefabBundleWriter.D3D11Bindings;

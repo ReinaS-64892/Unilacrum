@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Vary the FBX skinning method while preserving clusters and the blend shape."""
 from pathlib import Path
 import re

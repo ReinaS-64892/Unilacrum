@@ -3,6 +3,7 @@
   "displayName": "Unilacrum",
   "version": "0.1.0",
   "description": "Load Unilacrum scenes, triangle meshes and solid materials in Unity.",
+  "license": "SEE LICENSE IN LICENSE.md",
   "author": {
     "name": "ReinaS-64892",
     "url": "https://github.com/ReinaS-64892/Unilacrum"

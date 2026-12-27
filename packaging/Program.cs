@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -13,8 +14,8 @@ Directory.CreateDirectory(output);
 var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
 void Add(string dest, string source) => files.Add(dest, File.ReadAllBytes(Path.Combine(repo, source)));
 Add("package.json", "packaging/package.json");
-if (File.Exists(Path.Combine(repo, "LICENSE")))
-    Add("LICENSE.md", "LICENSE");
+Add("LICENSE.md", "LICENSE");
+Add("AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt", "AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt");
 Add("Third Party Notices.md", "packaging/ThirdPartyNotices.md");
 Add("README.md", "packaging/README.md");
 Add("Editor/HumanMotionImporter.cs", "editor/HumanMotionImporter.cs");

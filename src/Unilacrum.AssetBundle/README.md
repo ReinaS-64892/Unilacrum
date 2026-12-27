@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Phase 7・8 — 独自 AssetBundle 出力の基盤
 
 対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 namespace Unilacrum.ProjectTest;
 
 internal enum LinkMode { Ignore, Preserve, Follow }

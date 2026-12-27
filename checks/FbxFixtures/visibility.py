@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Static FBX visibility on a mesh or its parent, with and without inheritance."""
 from pathlib import Path
 import sys
