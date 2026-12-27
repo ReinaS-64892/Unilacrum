@@ -1791,6 +1791,12 @@ dotnet run --project src/Unilacrum.Cli -- avatar-geometry \
   /path/to/Project/Assets /path/to/Project/Assets/Avatar.prefab /tmp/avatar.ulac
 ```
 
+メッシュを単独で参照する場合は `UfbxBackend.ImportMeshSource(file)` を使える。
+モデルの階層と変形、サブメッシュ順を保持し、マテリアルと画像の差し替えを解決しない。
+中間シーンの各スロットは検証用に共通の白いマテリアルを参照する。ビルド時には
+参照元の Renderer が指定したマテリアルを使う。クリップやリグが必要な場合は
+通常の `Import(file)` を使う。
+
 `AvatarPrefab.Import(assets, prefab)` は YAML の階層を基準に、.meta の GUID と
 FBX のメッシュ名から計算した fileID で参照を解決する。スキンのボーン配列、ルート、
 BlendShape の初期値、ローカル境界、表示状態、マテリアルスロットと FBX のリグを取り込む。
@@ -1812,6 +1818,9 @@ NDMF 処理、独自シェーダー、TextureImporter 設定は再現しない�
 モデルの骨格は親を先に深さ優先順で並べ、
 Prefab 側に同じパスが存在する必要がある。ルートの改名は許容する。
 曖昧な同名の兄弟、必須ボーンの欠落、パスの衝突はエラーになる。
+最適化で補助ノードを取り除いた後は、元の階層を別に保持した呼び出し元が
+`HumanoidRigBuilder.Build(model, editedDescription)` で編集後の記述を照合できる。
+最適化済みのシーンにノードを追加する必要はない。
 FBX の既定姿勢は `SceneHumanoidAvatar.DefaultPose` に保存し、Prefab の Transform の変更と
 HumanDescription の T ポーズをそれぞれ独立に保持する。既定姿勢または FBX の追加ルート・
 スケール・親名の設定を保存するシーンは最低 1.72。既定姿勢を持たない .ulac は

@@ -125,6 +125,20 @@ public class HumanoidRigBuilderTests
     }
 
     [Fact]
+    public void EditedDescriptionCanUseTheOriginalModelHierarchy()
+    {
+        var source = Sample(accessories: true);
+        var optimized = Sample();
+        var original = source.Roots.Single().HumanoidAvatar;
+        var edited = original.CreateAvatar("Rebuilt", false, true, 1.25f, true).WithModelPose(source);
+        Assert.Throws<InvalidDataException>(() => HumanoidRigBuilder.Build(optimized, edited));
+        var rig = HumanoidRigBuilder.Build(source, edited);
+        Assert.Equal(1.25f, rig["m_HumanDescription"]["m_GlobalScale"].GetValue<float>());
+        Assert.Equal(original.Skeleton.Count, rig["m_HumanDescription"]["m_Skeleton"].Children.Count);
+        Assert.NotEqual("Rebuilt", source.Roots.Single().HumanoidAvatar.Name);
+    }
+
+    [Fact]
     public void DuplicateAccessoryNamesKeepPathSpecificDefaultsAndResolvePoseByName()
     {
         var rig = HumanoidRigBuilder.Build(Sample(accessories: true));

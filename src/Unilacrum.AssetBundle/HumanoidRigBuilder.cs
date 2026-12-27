@@ -96,9 +96,13 @@ namespace Unilacrum.AssetBundle
             checked((uint)(832 + 116 * nodes + 64 * human + 96 * axes + 60 * hands +
                 4 * (human % 4) + (nodes % 4 == 1 ? 16 : 0)));
 
-        public static ObjectSnapshot Build(SceneDocument scene)
+        public static ObjectSnapshot Build(SceneDocument scene) =>
+            Build(scene, scene.Roots.Single().HumanoidAvatar ?? throw new InvalidDataException("Missing Humanoid description."));
+
+        /// <summary>Resolve the edited avatar description against its source
+        /// hierarchy, including skeleton nodes omitted from the final prefab.</summary>
+        public static ObjectSnapshot Build(SceneDocument scene, SceneHumanoidAvatar rig)
         {
-            var rig = scene.Roots.Single().HumanoidAvatar ?? throw new InvalidDataException("Missing Humanoid description.");
             var (nodes, parents, paths) = rig.ResolveSkeleton(scene);
             var defaults = rig.DefaultPose.Count != 0 ? rig.DefaultPose.ToArray() :
                 nodes.Select((n, i) => new SceneSkeletonBone(rig.Skeleton[i].Name, n.LocalPosition, n.LocalRotation,

@@ -569,7 +569,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     internal sealed record ModelSettings(YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
         Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode, bool Readable);
 
-    internal static ModelSettings ImportSettings(string file, bool readModelExtras = false)
+    internal static ModelSettings ImportSettings(string file, bool readModelExtras = false, bool geometryOnly = false)
     {
         YamlMapping? settings = null;
         YamlMapping? tangentSpace = null;
@@ -592,6 +592,13 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 foreach (var entry in list.Items)
                 {
+                    // A renderer may use just the Mesh subasset and supply
+                    // its own material array. Keep the import mode (it affects
+                    // submesh order) without resolving unused material links.
+                    if (geometryOnly && entry is YamlMapping row &&
+                        row.Values("first").SingleOrDefault() is YamlMapping source &&
+                        GetSetting(source, "type") is "UnityEngine:Material" or "UnityEngine:Texture2D")
+                        continue;
                     if (entry is not YamlMapping pair ||
                         pair.Values("first").SingleOrDefault() is not YamlMapping key ||
                         GetSetting(key, "type") != "UnityEngine:Material" ||

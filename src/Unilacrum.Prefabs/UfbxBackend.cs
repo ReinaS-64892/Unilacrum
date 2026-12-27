@@ -13,11 +13,18 @@ public sealed class UfbxBackend : IModelImportBackend
     public string Name => "ufbx";
     public IReadOnlyCollection<string> Extensions { get; } = Array.AsReadOnly(new[] { ".fbx" });
 
-    public SceneDocument Import(string file)
+    public SceneDocument Import(string file) => Import(file, geometryOnly: false);
+
+    /// <summary>Resolve mesh subassets, their deformation and source hierarchy.
+    /// The returned scene uses one neutral material to preserve submesh slots.
+    /// Materials, clips and avatar bindings must come from the consuming prefab.</summary>
+    public SceneDocument ImportMeshSource(string file) => Import(file, geometryOnly: true);
+
+    static SceneDocument Import(string file, bool geometryOnly)
     {
         if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected .fbx.");
-        var options = FbxModel.ImportSettings(file, readModelExtras: true);
+        var options = FbxModel.ImportSettings(file, readModelExtras: true, geometryOnly: geometryOnly);
         var bytes = File.ReadAllBytes(file);
         var error = new byte[1024];
         IntPtr handle;
@@ -33,7 +40,7 @@ public sealed class UfbxBackend : IModelImportBackend
         }
         if (handle == IntPtr.Zero)
             throw new InvalidDataException(Encoding.UTF8.GetString(error).TrimEnd('\0'));
-        try { return new Projection(handle, file, options).Read(); }
+        try { return new Projection(handle, file, options).Read(geometryOnly); }
         catch (EntryPointNotFoundException e)
         {
             throw new NotSupportedException("Rebuild the ufbx bridge with native/ufbx/build.sh and check LD_LIBRARY_PATH.", e);
@@ -178,7 +185,7 @@ public sealed class UfbxBackend : IModelImportBackend
 
         IEnumerable<Node> Children(int index) => byParent[index].Select(i => nodes[i]);
 
-        public SceneDocument Read()
+        public SceneDocument Read(bool geometryOnly)
         {
             var synthetic = nodes.Single(n => n.Synthetic);
             var top = Children(synthetic.Index).ToArray();
@@ -215,7 +222,13 @@ public sealed class UfbxBackend : IModelImportBackend
                         meshes.Add(n.Mesh, geometry = ReadGeometry(n.Mesh, meshNames[n.Mesh]));
                     item.MeshId = geometry.Mesh.Id;
                     if (item.Name.Contains("_LOD", StringComparison.Ordinal)) lodNodes.Add(n.Index, item);
-                    item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
+                    if (geometryOnly)
+                    {
+                        const string unbound = "unbound";
+                        if (!result.Materials.ContainsKey(unbound)) result.AddMaterial(unbound, Vector3.One);
+                        item.SetMaterials(geometry.Slots.Select(_ => unbound));
+                    }
+                    else item.SetMaterials(geometry.Slots.Select(slot => Material(n, slot)));
                     item.MeshCollider = addColliders && geometry.Skin == null;
                     if (geometry.Skin != null || geometry.Channels.Count > 0)
                         Deform(item, n, geometry);
@@ -253,6 +266,11 @@ public sealed class UfbxBackend : IModelImportBackend
                             lodNodes[key] = target;
                     }
                 }
+            }
+            if (geometryOnly)
+            {
+                result.Validate();
+                return result;
             }
             if (animation.Constraints) ReadConstraints();
             FbxModel.ImportLods(result, meshSettings, root.Index, i => byParent[i], lodNodes);
