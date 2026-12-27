@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Numerics;
 using Unilacrum;
@@ -23,7 +24,9 @@ public class PackageTests
         Assert.Equal(ScenePackage.DefaultSceneLimit, copy.Nodes.Single().Name.Length);
         bytes.Position = 0;
         Assert.Single(ScenePackage.Read(bytes, ScenePackage.AvatarSceneLimit).Nodes);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Read(bytes, ScenePackage.AvatarSceneLimit + 1));
+        bytes.Position = 0;
+        Assert.Single(ScenePackage.Read(bytes, ScenePackage.ExtendedAvatarSceneLimit).Nodes);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScenePackage.Read(bytes, ScenePackage.ExtendedAvatarSceneLimit + 1));
     }
 
     [Theory]
@@ -64,6 +67,21 @@ public class PackageTests
         }
         buffer.Position = 0;
         return buffer;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(ScenePackage.ExtendedAvatarSceneLimit + 1)]
+    public void ChecksBothDeclaredAndActualEntryLengths(int length)
+    {
+        using var fixture = Fixture(1, 0, [10, 3, 10, 1, 97]);
+        var bytes = fixture.ToArray();
+        int directory = bytes.AsSpan().LastIndexOf("PK\x01\x02"u8);
+        Assert.True(directory >= 0);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(directory + 24), length);
+        using var stream = new MemoryStream(bytes);
+        Assert.Throws<InvalidDataException>(() => ScenePackage.Read(stream, ScenePackage.ExtendedAvatarSceneLimit));
     }
 
     [Fact]

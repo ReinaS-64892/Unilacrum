@@ -1952,6 +1952,7 @@ ShadowCaster は `SHADOWS_DEPTH` と `UNITY_PASS_SHADOWCASTER` を明示して�
 必要なステージがコンパイルできない場合は取り込みを中止する。
 マテリアルに割り当てた 2D RenderTexture はカメラの描画先と共有できる。
 生成したアバター用の `scene.pb` は展開時 256 MiB まで。通常の ScenePackage の既定値は 16 MiB。
+非圧縮の画像とミップを含むビルド中間データには、読み書きの両方で `ScenePackage.ExtendedAvatarSceneLimit`（1 GiB）を明示できる。Local Avatar の Writer は `--compiled` の場合にこの上限を使う。読み込み時は ZIP のエントリーから直接 Protobuf を解析し、展開サイズを照合する。
 
 **単純な色・拡散画像で試す場合**は `ULAC_SHADER_PROFILE` を設定せず、最初に別の
 一時プロジェクトで自作シェーダーをコンパイルし、SDK プロジェクト直下に配置する。

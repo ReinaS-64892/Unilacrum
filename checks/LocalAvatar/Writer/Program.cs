@@ -58,7 +58,7 @@ static void PackDiffuse(string directory, string destination)
 static void WriteAvatar(string input, string metadata, string destination, bool captured, string shaderPackage, bool humanoid, bool standalone)
 {
     using var file = File.OpenRead(input);
-    var scene = ScenePackage.Read(file, ScenePackage.AvatarSceneLimit);
+    var scene = ScenePackage.Read(file, standalone ? ScenePackage.ExtendedAvatarSceneLimit : ScenePackage.AvatarSceneLimit);
     var root = scene.Roots.Single();
     bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
     if (standalone)

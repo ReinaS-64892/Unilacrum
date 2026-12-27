@@ -12,10 +12,12 @@ namespace Unilacrum
         public const int DefaultSceneLimit = 16 * 1024 * 1024;
         public const int LargeSceneLimit = 128 * 1024 * 1024;
         public const int AvatarSceneLimit = 256 * 1024 * 1024;
+        // Explicit opt-in for build intermediates with uncompressed RGBA mip chains.
+        public const int ExtendedAvatarSceneLimit = 1024 * 1024 * 1024;
 
         private static void ValidateLimit(int sceneLimit)
         {
-            if (sceneLimit <= 0 || sceneLimit > AvatarSceneLimit)
+            if (sceneLimit <= 0 || sceneLimit > ExtendedAvatarSceneLimit)
                 throw new ArgumentOutOfRangeException(nameof(sceneLimit));
         }
 
@@ -41,10 +43,10 @@ namespace Unilacrum
             using var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
             if (zip.Entries.Count != 2)
                 throw new InvalidDataException("Expected only manifest.pb and scene.pb.");
-            var manifest = Wire.Manifest.Parser.ParseFrom(Bytes(zip, "manifest.pb", ManifestLimit));
+            var manifest = Parse(zip, "manifest.pb", ManifestLimit, Wire.Manifest.Parser);
             if (manifest.Kind != "scene" || manifest.Major != 1)
                 throw new NotSupportedException($"Unsupported package '{manifest.Kind}' v{manifest.Major}.");
-            var data = Wire.Scene.Parser.ParseFrom(Bytes(zip, "scene.pb", sceneLimit));
+            var data = Parse(zip, "scene.pb", sceneLimit, Wire.Scene.Parser);
             var scene = new SceneDocument(manifest, data);
             scene.Validate();
             return scene;
@@ -55,21 +57,46 @@ namespace Unilacrum
             if (length < 0 || length > limit) throw new InvalidDataException($"Invalid entry size ({length} bytes, limit {limit}).");
         }
 
-        private static byte[] Bytes(ZipArchive zip, string name, int limit)
+        private static T Parse<T>(ZipArchive zip, string name, int limit, MessageParser<T> parser) where T : IMessage<T>
         {
             var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"Missing {name}.");
             CheckSize(entry.Length, limit);
-            var bytes = new byte[(int)entry.Length];
+            // Parse directly from the bounded entry instead of retaining a
+            // second full copy of the uncompressed scene during decoding.
             using var stream = entry.Open();
-            int read = 0;
-            while (read < bytes.Length)
+            using var reader = new EntryReader(stream, entry.Length);
+            using var input = CodedInputStream.CreateWithLimits(reader, Math.Max(1, (int)entry.Length), 100);
+            var message = parser.ParseFrom(input);
+            if (!input.IsAtEnd || reader.Position != entry.Length || stream.ReadByte() != -1)
+                throw new InvalidDataException($"Invalid size for {name}.");
+            return message;
+        }
+
+        // A deflated entry cannot report its position. Count the bytes pulled
+        // by protobuf and stop at the declared length, even for a malformed ZIP.
+        private sealed class EntryReader : Stream
+        {
+            private readonly Stream input;
+            private long read;
+            public EntryReader(Stream input, long length) => (this.input, Length) = (input, length);
+            public override long Length { get; }
+            public override long Position { get => read; set => throw new NotSupportedException(); }
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+            public override int Read(Span<byte> buffer)
             {
-                int count = stream.Read(bytes, read, bytes.Length - read);
-                if (count == 0) throw new InvalidDataException($"Truncated {name}.");
+                if (read == Length || buffer.IsEmpty) return 0;
+                int count = input.Read(buffer.Slice(0, (int)Math.Min(buffer.Length, Length - read)));
+                if (count == 0) throw new InvalidDataException("Truncated scene package entry.");
                 read += count;
+                return count;
             }
-            if (stream.ReadByte() != -1) throw new InvalidDataException($"Invalid size for {name}.");
-            return bytes;
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
     }
 }
