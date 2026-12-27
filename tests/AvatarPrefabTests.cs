@@ -38,7 +38,7 @@ public sealed partial class AvatarPrefabTests : IDisposable, IModelImportBackend
         return model;
     }
 
-    string Fixture(long bone, bool animator = false, Action<SceneNode, SceneNode> configure = null)
+    string Fixture(long bone, bool animator = false, Action<SceneNode, SceneNode> configure = null, long? meshId = null)
     {
         const string model = "12345678901234567890123456789012";
         const string mat = "abcdef0123456789abcdef0123456789";
@@ -68,7 +68,7 @@ public sealed partial class AvatarPrefabTests : IDisposable, IModelImportBackend
                 ("VisemeBlendShapes", Sequence(Text("Smile"))));
         else configure(root, child);
         child.AddComponent(137, 5, "SkinnedMeshRenderer", ("m_Enabled", Text("0")),
-            ("m_Mesh", Reference(ModelIds.Mesh("Triangle"), model)), ("m_Bones", Sequence(Reference(bone))),
+            ("m_Mesh", Reference(meshId ?? ModelIds.Mesh("Triangle"), model)), ("m_Bones", Sequence(Reference(bone))),
             ("m_Materials", Sequence(Reference(2100000, mat), Reference(2100000, mat))),
             ("m_RootBone", Reference(2)), ("m_BlendShapeWeights", Sequence(Text("25"))),
             ("m_AABB", Mapping(("m_Center", point), ("m_Extent", point))),
@@ -76,6 +76,19 @@ public sealed partial class AvatarPrefabTests : IDisposable, IModelImportBackend
         var path = Path.Combine(assets, "Test.prefab");
         File.WriteAllText(path, SceneYaml.Export(source, "Test.prefab").Single().Content!.Source);
         return path;
+    }
+
+    [Fact]
+    public void AvatarMeshUsesTheModelImportersSavedFileId()
+    {
+        string path = Fixture(2, animator: true, meshId: -751);
+        File.AppendAllText(Path.Combine(assets, "a.fbx.meta"),
+            "\nModelImporter:\n  internalIDToNameTable:\n  - {first: {43: -751}, second: Triangle}\n");
+        var scene = AvatarPrefab.Import(assets, path, this).Scene;
+        Assert.Equal(1, modelImports);
+        var face = scene.Nodes.Single(n => n.Name == "Face");
+        Assert.EndsWith("--751", face.MeshId);
+        Assert.Equal(3, scene.Meshes[face.MeshId].Vertices.Count);
     }
 
     [Fact]
