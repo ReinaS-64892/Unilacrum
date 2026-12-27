@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Unilacrum.Importers/Unilacrum.Importers.csproj" />
     <ProjectReference Include="../Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <ProjectReference Include="../Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
     <PackageReference Include="StbImageSharp" Version="2.30.15" />

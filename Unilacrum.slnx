@@ -22,6 +22,7 @@
     <Project Path="src/Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
     <Project Path="src/Unilacrum.Cli/Unilacrum.Cli.csproj" />
     <Project Path="src/Unilacrum.Exchange/Unilacrum.Exchange.csproj" />
+    <Project Path="src/Unilacrum.Importers/Unilacrum.Importers.csproj" />
     <Project Path="src/Unilacrum.Prefabs/Unilacrum.Prefabs.csproj" />
     <Project Path="src/Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <Project Path="src/Unilacrum/Unilacrum.csproj" />

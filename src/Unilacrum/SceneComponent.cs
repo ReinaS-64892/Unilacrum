@@ -40,6 +40,17 @@ namespace Unilacrum
         public static ComponentValue Text(string value) =>
             new(new Document { Nodes = { new Node { Scalar = value } } }, 0);
 
+        // As with SetEntry, reacquire views of the document after changing its size.
+        internal void ReplaceWith(ComponentValue replacement)
+        {
+            replacement.InScene(scope);
+            var copy = new Document();
+            replacement.CopyTo(copy);
+            for (int i = end - 1; i >= start; i--) document.Nodes.RemoveAt(i);
+            int position = start;
+            foreach (var node in copy.Nodes) document.Nodes.Insert(position++, node);
+        }
+
         internal void SetEntry(string name, ComponentValue? existing, ComponentValue? replacement)
         {
             // Keep the original wire nodes (including unknown fields) outside the changed entry.

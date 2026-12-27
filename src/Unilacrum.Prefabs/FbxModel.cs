@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Globalization;
-using System.IO.Hashing;
 using System.Numerics;
-using System.Text;
 using Assimp;
 using Assimp.Configs;
+using Unilacrum.Importers;
 using Unilacrum.Yaml;
 using static Unilacrum.ComponentValue;
 
@@ -13,13 +12,11 @@ namespace Unilacrum.Prefabs;
 // Observed for fileIdsGeneration 2. These are local to the imported asset, not GUIDs.
 public static class ModelIds
 {
-    static long Hash(string type, string key, int occurrence = 0) => unchecked((long)
-        XxHash64.HashToUInt64(Encoding.UTF8.GetBytes($"Type:{type}->{key}" + occurrence.ToString(CultureInfo.InvariantCulture))));
-
-    public static long GameObject(string path) => Hash("GameObject", "//RootNode/root" + path);
-    public static long Component(string path, string type) => Hash(type, "//RootNode/root" + path + "/" + type);
-    public static long Mesh(string name, int occurrence = 0) => Hash("Mesh", name, occurrence);
-    public static long Instance(long source, long instance) => (source ^ instance) & long.MaxValue;
+    public static long GameObject(string path) => ImportedObjectIds.FileId("GameObject", "//RootNode/root" + path);
+    public static long Component(string path, string type) => ImportedObjectIds.FileId(type, "//RootNode/root" + path + "/" + type);
+    public static long Mesh(string name, int occurrence = 0) => ImportedObjectIds.FileId("Mesh", name, occurrence);
+    public static long AnimationClip(string name, int occurrence = 0) => ImportedObjectIds.FileId("AnimationClip", name, occurrence);
+    public static long Instance(long source, long instance) => ImportedObjectIds.Instance(source, instance);
 }
 
 public sealed record ModelObject(string Path, string Type, long FileId);

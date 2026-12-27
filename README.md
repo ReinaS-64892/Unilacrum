@@ -1081,8 +1081,42 @@ dotnet run -c Release --project src/Unilacrum.Cli -- flatten-prefab /path/to/MyG
 C# では `new PrefabResolver(projectPath).Flatten("Assets/Container.prefab")` で `UnityYamlFile` を取得する。Assets と Packages の実ファイルを索引化し、リンクは辿らない。元の Prefab を再帰的に展開し、配置ごとに ID とローカル参照を変換する。CLI は新規の .prefab だけを作成する。メッシュは元の FBX、外部マテリアルは元の .mat を参照し続けるので、参照先と .meta を残す。Unity では出力ファイル名がルート名になる。
 
 - Unity 6000.0.67f1 の `fileIdsGeneration: 2` で観測した規則を使用。GameObject は `Type:GameObject->//RootNode/root/Arm0`、Transform は `Type:Transform->//RootNode/root/Arm/Transform0`、Mesh は `Type:Mesh->Body0` のような文字列を UTF-8 で XXH64（seed 0）に渡し、符号付き 64 bit で扱う。配置ごとの ID は `(sourceId ^ instanceId) & long.MaxValue`。他のバージョンや設定での互換性は未確認。
-- 対象は静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照から外部参照への上書きに対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
+- 対象は静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照の設定・置換・解除に対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
 - `bash checks/test-fbx.sh` は一時プロジェクトに自作 ASCII・バイナリ FBX を生成し、Unity の公開 API で観測した fileID と照合する。バイナリ FBX から作った 2 段の Variant を同じ親に 2 回配置し、片方だけマテリアルを変更する。展開結果を Unity に再インポートし、通常 Prefab であること、階層、順序、型、ID、ローカル変換、メッシュとマテリアル参照を比較する。既定の Editor は Linux の `~/Unity/Hub/Editor/6000.0.67f1/Editor`。別の環境では `UnityData` に Editor/Data のパスを指定する。
+
+### Prefab のインポーターを登録する
+
+`Unilacrum.Importers` の [IPrefabImporter](src/Unilacrum.Importers/IPrefabImporter.cs) を実装し、信頼できるインスタンスを `PrefabResolver` に渡す。プロジェクトからコードや DLL を自動ロードする機能はない。拡張子はドットを含めて指定し、大文字小文字を区別しない。`.prefab` と `.fbx` は組み込み専用。登録した形式は PrefabInstance の参照先として展開する。同一の `Flatten` 呼び出しでは同じ原本を一度だけ読み、各配置のコピーに上書きを適用する。
+
+```csharp
+using Unilacrum;
+using Unilacrum.Importers;
+using Unilacrum.Prefabs;
+using Unilacrum.Yaml;
+
+var resolver = new PrefabResolver(projectPath, new LayersImporter());
+var scene = SceneYaml.Import(resolver.Flatten("Assets/Container.prefab")).Document;
+
+sealed class LayersImporter : IPrefabImporter
+{
+    public IReadOnlyCollection<string> Extensions => new[] { ".layers" };
+
+    public void Import(PrefabImportContext context, Stream destination)
+    {
+        var template = new SceneDocument { AssetGuid = context.AssetGuid };
+        var ids = context.AddRoot("Canvas", "Paint");
+        template.AddNode(ids.SceneId, "Paint");
+        foreach (string name in File.ReadLines(context.SourcePath))
+            template.AddNode(ids.AddChild(name).SceneId, name, ids.SceneId);
+        ScenePackage.Write(destination, template, ScenePackage.AvatarSceneLimit);
+    }
+}
+```
+
+入力パスは絶対パス。出力は元の GUID を保持したルート 1 個の展開済み `.ulac` で、ストリームは呼び出し元が閉じる。サブアセットは元の GUID と fileID の外部参照で表す。直接インポートする場合は `new PrefabImporters(importer).Import(sourcePath, assetGuid)` で SceneDocument を取得できる。
+
+ScriptedImporter の階層には原本ごとの [PrefabImportContext](src/Unilacrum.Importers/PrefabImportContext.cs) を使う。`AddRoot` に `AddObjectToAsset` の識別子とルート名を渡し、子は `AddChild`、通常のコンポーネントは `AddComponent`、MonoBehaviour は完全修飾型名で `AddBehaviour` を呼ぶ。ScriptableObject は `AddScriptableObject` に登録時の識別子を渡す。重複は同じ型とキーの出現順で区別するため、原本の順序を保つ。ハッシュ化と配置先での ID 変換は FBX と共通で、モデル専用の階層キーは `ModelIds` が扱う。独自の ID テーブルを使う形式では実装側で明示 ID を指定できる。
+
 
 
 ### GameObject の属性

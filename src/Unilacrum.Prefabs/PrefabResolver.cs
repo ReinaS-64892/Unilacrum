@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Globalization;
+using Unilacrum.Importers;
 using Unilacrum.Yaml;
 using Unilacrum.Yaml.Wire;
 using Kind = Unilacrum.Yaml.Wire.Node.KindOneofCase;
@@ -10,10 +11,14 @@ public sealed class PrefabResolver
 {
     readonly string project;
     readonly Dictionary<string, List<string>> paths = new(StringComparer.OrdinalIgnoreCase);
+    readonly PrefabImporters importers;
 
-    public PrefabResolver(string projectPath)
+    public PrefabResolver(string projectPath) : this(projectPath, Array.Empty<IPrefabImporter>()) { }
+
+    public PrefabResolver(string projectPath, params IPrefabImporter[] importers)
     {
         project = Path.GetFullPath(projectPath);
+        this.importers = new PrefabImporters(importers);
         var options = new EnumerationOptions { RecurseSubdirectories = true,
             AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
         foreach (var folder in new[] { "Assets", "Packages" })
@@ -22,7 +27,8 @@ public sealed class PrefabResolver
             if (!Directory.Exists(dir) || File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
             foreach (var file in Directory.EnumerateFiles(dir, "*", options))
             {
-                if (Path.GetExtension(file).ToLowerInvariant() is not (".prefab" or ".fbx")) continue;
+                if (Path.GetExtension(file).ToLowerInvariant() is not (".prefab" or ".fbx") &&
+                    !this.importers.Supports(file)) continue;
                 var meta = file + ".meta";
                 if (!File.Exists(meta) || File.GetAttributes(meta).HasFlag(FileAttributes.ReparsePoint)) continue;
                 var guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
@@ -49,9 +55,8 @@ public sealed class PrefabResolver
     static long Id(ComponentValue reference) => long.Parse(reference["fileID"].Scalar, CultureInfo.InvariantCulture);
     static string Number(long id) => id.ToString(CultureInfo.InvariantCulture);
 
-    static List<Document> Model(string path)
+    static List<Document> Template(SceneDocument scene)
     {
-        var scene = FbxModel.Read(path).Scene;
         var yaml = SceneYaml.Export(scene, "Model.prefab").Single().Content!;
         var docs = YamlProtobuf.ToMessage(yaml, false).Documents.ToList();
         foreach (var doc in docs.Where(d => d.ClassId == 4 && !Body(d).Values("m_LocalEulerAnglesHint").Any()))
@@ -68,11 +73,13 @@ public sealed class PrefabResolver
         return docs;
     }
 
-    List<Document> Resolve(string path, Dictionary<string, List<Document>> cache, HashSet<string> active)
+    List<Document> Resolve(string path, Dictionary<string, List<Document>> cache, HashSet<string> active, string? guid = null)
     {
         if (cache.TryGetValue(path, out var cached)) return cached;
         if (active.Count >= 128 || !active.Add(path)) throw new InvalidDataException("Circular or too deep prefab dependency.");
-        var docs = path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) ? Model(path) : Expand(path, cache, active);
+        var docs = path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) ? Template(FbxModel.Read(path).Scene)
+            : guid != null && importers.Supports(path) ? Template(importers.Import(path, guid))
+            : Expand(path, cache, active);
         active.Remove(path);
         if (docs.Any(d => d.FileId == 0) || docs.Select(d => d.FileId).Distinct().Count() != docs.Count)
             throw new InvalidDataException("Expanded fileID collision.");
@@ -94,8 +101,8 @@ public sealed class PrefabResolver
                 throw new NotSupportedException("Structural prefab overrides are unsupported.");
             if (!paths.TryGetValue(instance.SourceGuid, out var group) || group.Count != 1)
                 throw new InvalidDataException("Missing or ambiguous prefab dependency.");
-            var source = Resolve(group.Single(), cache, active).ToDictionary(d => d.FileId, d => d.Clone());
-            var ids = source.Keys.ToDictionary(id => id, id => ModelIds.Instance(id, instance.FileId));
+            var source = Resolve(group.Single(), cache, active, instance.SourceGuid).ToDictionary(d => d.FileId, d => d.Clone());
+            var ids = source.Keys.ToDictionary(id => id, id => ImportedObjectIds.Instance(id, instance.FileId));
             var root = source.Values.Single(d => d.ClassId == 4 && Id(Body(d)["m_Father"]) == 0);
             Document Target(ComponentValue reference)
             {
@@ -154,12 +161,17 @@ public sealed class PrefabResolver
             value.Scalar = mod["value"].Scalar;
             return;
         }
-        // External references retain their asset GUID across instantiation.
-        if (value.Kind == Kind.Mapping && value.Entries.Count() == 3 && reference.Entries.Count() == 3 &&
-            value.Values("guid").Any() && reference.Values("guid").Any(g => g.Scalar != new string('0', 32)))
+        // Imported components often start with a null pointer. Replacing the
+        // whole subtree lets an instance bind or clear an external asset.
+        if (value.Kind == Kind.Mapping && value.Values("fileID").Any() &&
+            value.Entries.All(e => e.Key.Scalar is "fileID" or "guid" or "type"))
         {
-            foreach (var key in new[] { "fileID", "guid", "type" }) value[key].Scalar = reference[key].Scalar;
-            return;
+            var link = new ResourceReference(reference);
+            if (link.IsNull || !link.IsLocal && link.Type.HasValue)
+            {
+                value.ReplaceWith(link.IsNull ? ComponentValue.Reference(0) : reference);
+                return;
+            }
         }
         throw new NotSupportedException($"Unsupported reference override {property}.");
     }
