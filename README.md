@@ -1771,8 +1771,12 @@ lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数�
 描画順、ShaderLab の Properties と UsePass を取り込む。画像は最長辺 1024 の RGBA8 で、
 メタデータに応じてミップマップを生成する。対象は通常、カットアウト、透過系の対応パスと
 FakeShadow。輪郭、ForwardBase、ForwardAdd、ShadowCaster とステレオ用の
-D3D11 バリアントを生成する。追加ライトは平行光源のみ。全キーワードの組み合わせ、
-ファー、テッセレーション、独自シェーダーには対応しない。
+D3D11 バリアントを生成する。追加ライトは平行光源のみ。Multi と MultiOutline は
+マテリアルに保存されたローカルキーワードのうち、各パスで宣言されたものをコンパイル時に適用する。
+動的なキーワード変更、テッセレーション、独自シェーダーには対応しない。
+
+ビルドツールから `previewFur` を指定すると Fur、FurCutout、FurTwoPass の
+表面と影を出力する。ジオメトリシェーダーによる毛の描画と FurOnly は未対応。
 
 ビルドツールが粒子専用マテリアルに明示して使える簡易表示もある。
 `PreviewParticleMaterial` はメイン画像、UV、頂点色、色とブレンド状態を用いた

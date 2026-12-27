@@ -14,6 +14,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes);
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
     static F Int(string key, int n) => F.Scalar(key, "int", n);
     static F UInt(string key, uint n) => F.Scalar(key, "unsigned int", n);
@@ -98,19 +99,34 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         return Regex.Replace(File.ReadAllText(file), @"/\*.*?\*/|//[^\n]*", "", RegexOptions.Singleline);
     }
 
-    internal void Material(string id, V mat)
+    internal void Material(string id, V mat) => Material(id, mat, previewFur: false);
+
+    internal bool Material(string id, V mat, bool previewFur)
     {
         string guid = mat["m_Shader"]["guid"].Scalar;
-        if (!shaders.TryGetValue(guid, out var shader))
+        if (!materialSources.TryGetValue(guid, out var source))
         {
             string path = resolve(guid);
             if (Path.GetDirectoryName(path) != package || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
-            string source = Source(path);
-            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), Passes(source).ToArray());
-            shaders.Add(guid, shader);
+            materialSources.Add(guid, source = Source(path));
+        }
+        string family = Quoted(source, "Shader");
+        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline";
+        bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass";
+        if (fur && !previewFur) throw new NotSupportedException("Fur requires a geometry shader.");
+        string[] features = multi ? MaterialFeatures(source, mat) : [];
+        string key = guid + ":" + string.Join(" ", features);
+        if (!shaders.TryGetValue(key, out var shader))
+        {
+            var passes = multi || fur
+                ? SurfacePasses(source, family == "Hidden/lilToonMultiOutline", features)
+                : Passes(source);
+            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray());
+            shaders.Add(key, shader);
         }
         AddMaterial(id, mat, shader);
+        return fur;
     }
 
     void AddMaterial(string id, V mat, Shader shader)

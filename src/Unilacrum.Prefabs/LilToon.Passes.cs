@@ -63,7 +63,32 @@ internal sealed partial class LilToon
     static string Directives(string program) => string.Join("\n", program.Split('\n').Select(s => s.Trim())
         .Where(s => s.StartsWith("#define ", StringComparison.Ordinal) || s.StartsWith("#include ", StringComparison.Ordinal)));
 
-    static Pass ReadPass(string source, string name)
+    // Specialize Multi on the material's saved keywords. Only identifiers
+    // present in the shader's own local feature declarations can be emitted.
+    static IEnumerable<string> Features(string source) =>
+        Regex.Matches(source, @"(?m)^[ \t]*#pragma[ \t]+shader_feature_local[ \t]+([A-Za-z_]\w*)\b")
+            .Select(m => m.Groups[1].Value);
+
+    static string[] MaterialFeatures(string source, Unilacrum.ComponentValue mat)
+    {
+        var saved = mat.Values("m_ValidKeywords").SingleOrDefault()?.Items.Select(i => i.Scalar)
+            ?? mat.Values("m_ShaderKeywords").SingleOrDefault()?.Scalar.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            ?? [];
+        return Features(source).Intersect(saved, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    // The Fur preview includes the source mesh, lighting and shadow passes.
+    // The additional *_FUR passes require a geometry stage.
+    static IEnumerable<Pass> SurfacePasses(string source, bool outline, string[] features)
+    {
+        yield return ReadPass(source, "FORWARD", features);
+        if (outline) yield return ReadPass(source, "FORWARD_OUTLINE", features);
+        yield return ReadPass(source, "FORWARD_ADD", features);
+        if (outline) yield return ReadPass(source, "FORWARD_ADD_OUTLINE", features);
+        yield return ReadPass(source, "SHADOW_CASTER", features);
+    }
+
+    static Pass ReadPass(string source, string name, string[]? features = null)
     {
         string common = string.Join("\n", Regex.Matches(source, @"HLSLINCLUDE(.*?)ENDHLSL", RegexOptions.Singleline)
             .Select(m => Directives(m.Groups[1].Value)));
@@ -74,7 +99,10 @@ internal sealed partial class LilToon
             !Regex.IsMatch(program, @"#pragma\s+vertex\s+vert\b") || !Regex.IsMatch(program, @"#pragma\s+fragment\s+frag\b") ||
             Regex.IsMatch(program, @"#pragma\s+(geometry|hull|domain)\b"))
             throw new NotSupportedException($"Unsupported lilToon BRP pass {name}.");
-        return new(name, mode, State(name, state), common + "\n" + Headers + "\n" + Directives(program));
+        string defines = features is { Length: > 0 }
+            ? string.Concat(Features(program).Intersect(features, StringComparer.Ordinal).Select(k => "#define " + k + " 1\n"))
+            : "";
+        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program));
     }
 
     IEnumerable<Pass> Passes(string source)
