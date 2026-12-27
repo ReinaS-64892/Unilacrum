@@ -33,10 +33,46 @@ Animator の Avatar は未設定で、子、メッシュ、材質、シェーダ
 [PathID と CAB 名の計算](../../src/Unilacrum.AssetBundle/PathID.md)を適用後、同一ビルドの SDK 版と Writer 版に Unity の `RecompressAssetBundleAsync` と `UncompressedRuntime` を適用し、ファイル全体を比較する。名前や ID の差を取り除く処理は行わない。
 配布用 ZIP で実行した例では、最小構成で 33,075 バイト、基本 Humanoid で 159,163 バイトすべてが一致した。
 この長さには UnityFS のヘッダーとブロック表を含む。ビルドごとに変わる名前と PathID の影響で、サイズや配置は変わりうる。
-回帰テストは長さを固定せず、同一ビルドの 2 ファイルの全バイトを比較する。圧縮結果やサーバーの判定は別に確認する。
+回帰テストは長さを固定せず、同一ビルドの 2 ファイルの全バイトを比較する。
 
 さらに GameObject 1 個、基本 Humanoid、フル構成について、SDK 版と Writer 版の自作ファイル計 6 件で非圧縮データの CRC32 を別途計算した。
 その値を指定した `AssetBundle.LoadFromFile`、[`RecompressAssetBundleAsync`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AssetBundle.RecompressAssetBundleAsync.html) による LZ4 への再圧縮、同じ CRC での再ロードは全件成功した。再圧縮の前後で各構成のスクリプト項目はすべて一致した。この直接比較と CRC の計算は使い捨ての自作サンプルに限定し、通常のパッケージや検査スクリプトには含めていない。
+
+### 7-Zip で圧縮したファイル全体の比較
+
+Unity 6000.0.67f1 と 7-Zip 26.06 で、同一ビルドの SDK 出力と `capture.ulac` から独自に生成した Writer 出力を比較した。
+本文は LZMA1（辞書 512 KiB、Fast Bytes 64、終端あり）、ブロック表は LZ4HC レベル 12 を使用した。
+以下は自作データでの一例。サイズにはヘッダー、ブロック表、パディングも含む。
+
+| 構成 | SDK 版 | Writer 版 | 全バイトの一致 |
+| --- | ---: | ---: | --- |
+| GameObject 1 個 | 4,469 B | 4,469 B | 一致 |
+| 基本 Humanoid | 16,887 B | 16,887 B | 一致 |
+| フル構成 | 47,647 B | 47,601 B | 不一致 |
+
+フル構成の本文は圧縮前から SDK 版が 565,428 B、Writer 版が 565,524 B だった。
+別の試行で圧縮処理だけを比較した。自作サンプル専用の一時ビルドで、Writer が圧縮直前に持つデータと CAB 名を
+Unity の公開 API `ContentBuildInterface.ArchiveAndCompress` と `UnityFsWriter` の両方に渡した。
+GameObject 1 個の 4,469 B、基本 Humanoid の 16,887 B、フル構成の 47,602 B がそれぞれ全バイト一致した。
+この回のフル構成は SerializedFile 512,212 B と音声リソース 53,312 B を使った。
+この比較で確認できるのは同じ入力から圧縮した結果の一致で、上表の SDK 版と Writer 版には圧縮前の差が残っている。
+
+同じ方法で、単独の合成データと追加リソース付きの合成データ各 131 件、計 262 件でもファイル全体が一致した。最大の入力は 9,227,470 B。
+先頭ファイルが 1 B と 4 B の試行は Unity が出力を作成できず、比較件数に含めていない。
+[UnityFsWriterTests](../../tests/UnityFsWriterTests.cs) に、131,073 B の合成データと同じ内容のリソースを使った 2 通りの参照ハッシュを記録している。
+
+`--minimal` と `--compare` は、Unity で非圧縮にした結果に続けて、圧縮済みの 2 ファイルの一致判定とバイト数を `ULAC_COMPRESSED_COMPARE` に記録する。
+Unity 再ビルドを選んだ場合も比較対象は再ビルド前の Writer 出力。
+7-Zip 導入済みの環境では、非圧縮で一致した組の圧縮後の差もテストの失敗として扱える。最小構成と基本 Humanoid は非圧縮での一致が常に必須で、フル構成は圧縮前の差を記録して検査を続ける。
+
+```bash
+VRC_PACKAGES=/path/to/Packages ULAC_REQUIRE_COMPRESSED_MATCH=1 bash checks/AvatarUpload/verify.sh --minimal
+VRC_PACKAGES=/path/to/Packages ULAC_REQUIRE_COMPRESSED_MATCH=1 bash checks/AvatarUpload/verify.sh --compare
+```
+
+従来の C# 版を `ULAC_7ZIP=managed` で指定した最小構成では、非圧縮で 33,083 B が一致し、圧縮後に SDK 版 4,462 B と Writer 版 4,476 B の差を検出して検査が停止した。
+通常の Writer は SDK 版のバイト列を参照しない。7-Zip の場所や従来の C# 版の指定は[圧縮設定](../../src/Unilacrum.AssetBundle/README.md)を参照。
+この検査には VRChat への送信とサーバー側の判定は含まれない。
 
 ### LZMA の終端
 

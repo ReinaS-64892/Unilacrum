@@ -1518,8 +1518,12 @@ PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneWindows64
 
 ```sh
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lzma
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root7z.bundle Win64 lzma7zip
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Pivot.ulac pivot.bundle Linux64 none
 ```
+
+`lzma` は C# 版を使う。`lzma7zip` はインストール済みの 7-Zip が必要で、見つからなければ処理を中止する。
+自動検出の対象外の場所にある場合は `ULAC_7ZIP` に実行ファイルの絶対パスを指定する。
 
 CLI は出力ファイルの拡張子を除いた名前を小文字化して Bundle 名に使う。
 使用できるのは英数字とハイフン、アンダースコアで、先頭は英数字。
@@ -1554,6 +1558,8 @@ ln -s "$PWD/packages/$pkg" "/path/to/UnityProject/Packages/$pkg"
 ```
 
 SDK の公開 `Build` で処理したアバターを取り込み、独自 Writer の出力を別の Unity Editor で検査する。
+アップロードと Local Test の Writer は [7-Zip](https://www.7-zip.org/) を自動検出し、見つからない場合は従来の C# 版で圧縮する。
+常に C# 版を使う場合は起動前に `ULAC_7ZIP=managed` を設定する。[圧縮設定](src/Unilacrum.AssetBundle/README.md)も参照。
 **検査・送信する出力** から、今回生成した Bundle を読み込み、Unity で再ビルドする切り分けも選べる。
 メッシュや材質等は、同じビルドの原本を参照する方式と、ロードした値を保持する方式がある。
 送信先を確認した後、検査済みのファイルを SDK の公開 API に渡す。初回は事前に非公開 ID を予約する。
@@ -1565,6 +1571,7 @@ SDK の公開 `Build` で処理したアバターを取り込み、独自 Writer
 `--minimal` では GameObject 1 個、`--compare` では基本 Humanoid とフル構成について、
 同じビルドから得た SDK 版と独自 Writer 版を Unity Editor でロードする。
 GameObject 1 個と基本 Humanoid は Unity で非圧縮にそろえたファイル全体の一致も検査する。
+`ULAC_REQUIRE_COMPRESSED_MATCH=1` を設定すると、非圧縮で一致した組について圧縮後も全バイトの一致が必須になる。
 [PathID と CAB 名の計算](src/Unilacrum.AssetBundle/PathID.md)、[比較結果と Publish 後の確認](checks/AvatarUpload/README.md)も参照。
 ローカルのロード検査では VRChat サーバーでの合否は判定できない。
 `--failures` を付けると配布用 ZIP を一時プロジェクトに展開し、検査用 Editor が完了記録を残さない場合、

@@ -50,6 +50,7 @@ if [[ ${1:-} == --minimal ]]; then
         run_local_avatar_editor -logFile "$project/$mode.log" -executeMethod UploadSmoke.Run
         grep '^ULAC_PACKING prefab=5 dependencies=2 packed=8' "$project/$mode.log"
         grep '^ULAC_UNCOMPRESSED_IDENTICAL bytes=' "$project/$mode.log"
+        grep '^ULAC_COMPRESSED_COMPARE ' "$project/$mode.log"
         grep '^ULAC_MINIMAL_COMPARE components=4 ' "$project/$mode.log"
         grep "^ULAC_MINIMAL_OK $mode offline=False" "$project/$mode.log"
     done
@@ -64,7 +65,8 @@ if [[ ${1:-} == --compare ]]; then
         export ULAC_COMPARE_AVATAR="$sample"
         run_local_avatar_editor -logFile "$project/$sample.log" -executeMethod UploadSmoke.Run
         grep "^ULAC_SCRIPT_REFRESH" "$project/$sample.log"
-        if [[ $sample == basic ]]; then grep '^ULAC_UNCOMPRESSED_IDENTICAL bytes=' "$project/$sample.log"; fi
+        grep -E '^ULAC_UNCOMPRESSED_(IDENTICAL|DIFFERENT) ' "$project/$sample.log"
+        grep '^ULAC_COMPRESSED_COMPARE ' "$project/$sample.log"
         grep "^ULAC_AVATAR_COMPARE_OK $sample" "$project/$sample.log"
         echo "Comparison: $project/$sample.json"
         python3 - "$project/$sample.json" <<'PY'

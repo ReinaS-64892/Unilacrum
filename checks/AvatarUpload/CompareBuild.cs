@@ -193,10 +193,10 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         return result;
     }
 
-    // Only the generated minimal and basic fixtures. Have Unity remove
-    // codec differences and compare whole files, including archive names,
-    // metadata, references and padding. No bundle reader is needed.
-    internal static async Task CheckUncompressed(string sdk, string writer)
+    // Only the self-authored fixtures. Compare both the original bytes and
+    // Unity's uncompressed output. The full fixture still differs before
+    // compression, so report that separately from codec differences.
+    internal static async Task CheckBundleBytes(string sdk, string writer, bool requireSameData = true)
     {
         async Task<byte[]> Convert(string source, string name)
         {
@@ -214,9 +214,19 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
         }
         byte[] reference = await Convert(sdk, "sdk-uncompressed");
         byte[] actual = await Convert(writer, "writer-uncompressed");
-        if (reference.Length == 0 || !reference.SequenceEqual(actual))
+        if (reference.Length == 0 || actual.Length == 0)
+            throw new InvalidDataException("Empty uncompressed avatar bundle.");
+        bool sameData = reference.SequenceEqual(actual);
+        if (sameData) Debug.Log($"ULAC_UNCOMPRESSED_IDENTICAL bytes={reference.Length}");
+        else Debug.Log($"ULAC_UNCOMPRESSED_DIFFERENT sdk={reference.Length} writer={actual.Length}");
+        byte[] compressed = File.ReadAllBytes(sdk);
+        byte[] generated = File.ReadAllBytes(writer);
+        bool same = compressed.SequenceEqual(generated);
+        Debug.Log($"ULAC_COMPRESSED_COMPARE identical={same} sdk={compressed.Length} writer={generated.Length}");
+        if (requireSameData && !sameData)
             throw new InvalidDataException("Uncompressed avatar bundles differ.");
-        Debug.Log($"ULAC_UNCOMPRESSED_IDENTICAL bytes={reference.Length}");
+        if (sameData && !same && Environment.GetEnvironmentVariable("ULAC_REQUIRE_COMPRESSED_MATCH") == "1")
+            throw new InvalidDataException("Compressed avatar bundles differ. Check the 7-Zip installation and ULAC_7ZIP.");
     }
 
     internal static async Task CheckRebuild(string writer, string rebuilt, string id, AvatarOutput output)
@@ -281,7 +291,7 @@ public sealed class CompareBuild : IVRCSDKPreprocessAvatarCallback
                 File.Copy(Path.Combine(Path.GetDirectoryName(file.BundlePath), "capture.ulac"), sample + ".ulac");
                 comparison.sdkBundle = await CheckLoad(built, "sdk");
                 comparison.writerBundle = await CheckLoad(file.BundlePath, "writer");
-                if (sample == "basic") await CheckUncompressed(built, file.BundlePath);
+                await CheckBundleBytes(built, file.BundlePath, requireSameData: sample == "basic");
             }, default);
         }
         finally
