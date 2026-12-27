@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
 using Unilacrum.AssetBundle;
 using Xunit;
 
@@ -86,18 +88,81 @@ public class UnityFsWriterTests
         using var input = new MemoryStream(source);
         using var compressed = new MemoryStream();
         UnityFsWriter.WriteLzma(input, compressed);
+        CheckRawLzma(source, compressed);
+
+        if (SevenZipLzma.Resolve(Environment.GetEnvironmentVariable("ULAC_7ZIP"), false) is string executable)
+        {
+            input.Position = 0;
+            compressed.SetLength(0);
+            SevenZipLzma.Encode(executable, input, compressed);
+            CheckRawLzma(source, compressed);
+        }
+    }
+
+    static void CheckRawLzma(byte[] source, MemoryStream compressed)
+    {
         compressed.Position = 0;
         byte[] properties = new byte[5];
         compressed.ReadExactly(properties);
         Assert.Equal(new byte[] { 0x5d, 0, 0, 8, 0 }, properties);
         var decoder = new SevenZip.Compression.LZMA.Decoder();
         decoder.SetDecoderProperties(properties);
-        var decoded = new byte[size];
+        var decoded = new byte[source.Length];
         using var output = new MemoryStream(decoded);
         decoder.Code(compressed, output, compressed.Length - compressed.Position, -1, null);
         Assert.Equal(compressed.Length, compressed.Position);
-        Assert.Equal(size, output.Position);
+        Assert.Equal(source.Length, output.Position);
         Assert.Equal(source, decoded);
+    }
+
+    [Theory]
+    [InlineData(false, "28151E225070DBA736FF6448CF8861612EA65A20EA3B629D37858A06185523E3")]
+    [InlineData(true, "9E3C92E806697C935D8BF7F8CFAE3A664DD2B504C15A9FB579F6062428C4F453")]
+    public void AutoCompressionUsesSevenZipWhenAvailable(bool resource, string expected)
+    {
+        // Unity 6000.0.67f1 ContentBuildInterface.ArchiveAndCompress, LZMA,
+        // one synthetic CAB file and optionally the same bytes as .resource.
+        var id = Guid.Parse("00112233445566778899aabbccddeeff");
+        var data = new byte[131073];
+        new Random(17).NextBytes(data);
+        for (int i = 1024; i < data.Length; i += 3) data[i] = data[i % 1024];
+        byte[] Write(BundleCompression compression)
+        {
+            using var output = new MemoryStream();
+            UnityFsWriter.Write(output, id, data, compression, resource ? data : default);
+            return output.ToArray();
+        }
+
+        byte[] actual = Write(BundleCompression.LzmaAuto);
+        if (SevenZipLzma.Resolve(Environment.GetEnvironmentVariable("ULAC_7ZIP"), false) == null)
+        {
+            Assert.Equal(Write(BundleCompression.Lzma), actual);
+            Assert.Throws<FileNotFoundException>(() => Write(BundleCompression.Lzma7Zip));
+            return;
+        }
+        Assert.Equal(expected, Convert.ToHexString(SHA256.HashData(actual)));
+        Assert.Equal(Write(BundleCompression.Lzma7Zip), actual);
+    }
+
+    [Fact]
+    public void SevenZipOverrideRequiresAnAbsolutePathAndSupportsManagedOptOut()
+    {
+        Assert.Null(SevenZipLzma.Resolve("managed", false));
+        Assert.Throws<FileNotFoundException>(() => SevenZipLzma.Resolve("managed", true));
+        Assert.Throws<FileNotFoundException>(() => SevenZipLzma.Resolve("./7z", false));
+        string missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Assert.Throws<FileNotFoundException>(() => SevenZipLzma.Resolve(missing, false));
+        Assert.Equal(Environment.ProcessPath, SevenZipLzma.Resolve(Environment.ProcessPath, true));
+    }
+
+    [Fact]
+    public void RejectsNonLzmaZipOutput()
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        using (var file = archive.CreateEntry("Payload").Open())
+            file.Write(new byte[1024]);
+        Assert.Throws<InvalidDataException>(() => SevenZipLzma.KeepLzmaStream(output, 1024));
     }
 
     [Fact]

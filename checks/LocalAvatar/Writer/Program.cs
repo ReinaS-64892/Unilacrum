@@ -125,7 +125,7 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     root.Name = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
-        BundleTarget.StandaloneWindows64, BundleCompression.Lzma, profile);
+        BundleTarget.StandaloneWindows64, BundleCompression.LzmaAuto, profile);
     if (standalone) File.Copy(input + ".licenses.txt", destination + ".licenses.txt");
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);

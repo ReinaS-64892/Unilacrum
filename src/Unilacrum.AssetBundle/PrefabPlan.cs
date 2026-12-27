@@ -6,7 +6,16 @@ using System.Linq;
 namespace Unilacrum.AssetBundle
 {
     public enum BundleTarget { StandaloneLinux64, StandaloneWindows64 }
-    public enum BundleCompression { None, Lz4, Lz4HC, Lzma }
+    public enum BundleCompression
+    {
+        None, Lz4, Lz4HC,
+        /// <summary>Use the managed LZMA encoder.</summary>
+        Lzma,
+        /// <summary>Require an installed 7-Zip encoder and use maximum LZ4HC for the directory.</summary>
+        Lzma7Zip,
+        /// <summary>Prefer 7-Zip and use managed LZMA when absent or disabled with ULAC_7ZIP=managed.</summary>
+        LzmaAuto
+    }
 
     // A path is unique only within its file. File zero is the bundle itself.
     internal readonly struct PlayerReference

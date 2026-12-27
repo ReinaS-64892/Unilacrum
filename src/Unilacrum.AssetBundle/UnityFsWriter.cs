@@ -33,7 +33,8 @@ namespace Unilacrum.AssetBundle
             BundleCompression compression, ReadOnlyMemory<byte> resources = default)
         {
             if (serializedFile.IsEmpty) throw new ArgumentException("Empty serialized file.");
-            if (compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC or BundleCompression.Lzma))
+            bool lzma = compression is BundleCompression.Lzma or BundleCompression.Lzma7Zip or BundleCompression.LzmaAuto;
+            if (!lzma && compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC))
                 throw new ArgumentOutOfRangeException(nameof(compression));
             if (!output.CanWrite || (output.CanSeek && (output.Position != 0 || output.Length != 0)))
                 throw new ArgumentException("Expected a fresh writable stream.", nameof(output));
@@ -42,12 +43,22 @@ namespace Unilacrum.AssetBundle
             using var data = new MemoryStream();
             var info = new BigEndian(table);
             table.Write(new byte[16]); // No content hash supplied in this experimental profile.
-            if (compression == BundleCompression.Lzma)
+            var tableLevel = LZ4Level.L09_HC;
+            if (lzma)
             {
                 // Unity's default standalone build uses a single streamed
                 // LZMA block spanning both the SerializedFile and its resources.
                 using var input = new PayloadStream(serializedFile, resources);
-                WriteLzma(input, data);
+                string? executable = compression == BundleCompression.Lzma ? null :
+                    SevenZipLzma.Resolve(Environment.GetEnvironmentVariable("ULAC_7ZIP"), compression == BundleCompression.Lzma7Zip);
+                if (executable == null) WriteLzma(input, data);
+                else
+                {
+                    SevenZipLzma.Encode(executable, input, data);
+                    // Match the standalone builder's choice of LZ4 matches
+                    // even when two encodings have the same length.
+                    tableLevel = LZ4Level.L12_MAX;
+                }
                 info.Int32(1);
                 info.Int32(checked((int)input.Length));
                 info.Int32(checked((int)data.Length));
@@ -72,10 +83,10 @@ namespace Unilacrum.AssetBundle
 
             int tableSize = checked((int)table.Length);
             int tableCompression = 0;
-            if (compression is BundleCompression.Lz4HC or BundleCompression.Lzma)
+            if (lzma || compression == BundleCompression.Lz4HC)
             {
                 var packed = new byte[LZ4Codec.MaximumOutputSize(tableSize)];
-                int written = LZ4Codec.Encode(table.GetBuffer().AsSpan(0, tableSize), packed, LZ4Level.L09_HC);
+                int written = LZ4Codec.Encode(table.GetBuffer().AsSpan(0, tableSize), packed, tableLevel);
                 if (written > 0 && written < tableSize)
                 {
                     table.SetLength(0);

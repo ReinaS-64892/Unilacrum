@@ -20,6 +20,8 @@ Unity Package Manager の **Install package from disk** でこのフォルダー
 
 - Writer の対象は **Unity 6000.0.67f1、Windows x64、D3D11** です。Windows Build Support と VRChat SDK Base / Avatars 3.11.0-beta.1 以降が必要です。
 - Unity から `dotnet` を起動できるように .NET 10 以上の SDK を PATH に通します。初回は NuGet の依存関係を取得します。ライブラリを手動で Assets に入れる必要はありません。
+- Writer はインストール済みの [7-Zip](https://www.7-zip.org/) を優先します。Windows は Program Files の `7-Zip/7z.exe`、Linux は `/usr/bin/7zz` や `/usr/bin/7z` などを確認します。任意の場所にインストールした場合は、Unity 起動前に環境変数 `ULAC_7ZIP` に信頼できる実行ファイルの絶対パスを指定してください。
+- 7-Zip が見つからない場合や `ULAC_7ZIP=managed` を設定した場合は、従来の C# 版で圧縮します。指定したパスが無効な場合や圧縮に失敗した場合は、検査・送信を中止します。パッケージに 7-Zip 本体は含みません。
 - この機能ではローカルの C# コードと SDK のビルドフックが動きます。信頼できるプロジェクトとパッケージを使用してください。
 
 1. Hierarchy で有効な VRCAvatarDescriptor が付いたアバターのルートを **1 個** 選びます。

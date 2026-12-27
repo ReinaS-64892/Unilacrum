@@ -11,7 +11,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
   対象は単一 Prefab、単一 SerializedFile。音声がある場合は同じアーカイブに音声用のリソースも格納する。
 - [Unity 6 の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)
   に合わせ、非圧縮、128 KiB 単位の LZ4、一括圧縮の LZMA に対応する。
-  アップロード用と Local Test 用の Writer は `BundleCompression.Lzma` を使う。
+  アップロード用と Local Test 用の Writer は `BundleCompression.LzmaAuto` を使う。
   SerializedFile と音声用リソースを連続した 1 ブロックとして LZMA で圧縮し、ブロック表には LZ4HC を使う。
   自作データで確認した Unity 6000.0.67f1 の既定設定に合わせ、辞書サイズは 512 KiB とした。
   ライブラリの `BundleCompression.Lz4HC` はデータとブロック表の両方を高圧縮モードで圧縮し、
@@ -22,6 +22,28 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
   最小構成で対象 Editor が受理した設定。
 - [ContentBuildInterface.WriteSerializedFile](https://docs.unity3d.com/ja/current/ScriptReference/Build.Content.ContentBuildInterface.WriteSerializedFile.html)
   は公式資料で内部用とされており、使用しない。
+
+## LZMA の圧縮設定
+
+| `BundleCompression` | 本文 | ブロック表 |
+| --- | --- | --- |
+| `Lzma` | 従来の C# 版 LZMA SDK | LZ4HC レベル 9 |
+| `Lzma7Zip` | インストール済みの 7-Zip が必須 | LZ4HC レベル 12 |
+| `LzmaAuto` | 7-Zip が見つかれば `Lzma7Zip`、なければ `Lzma` | 選択した方式に従う |
+
+Windows は Program Files と Program Files (x86) の `7-Zip/7z.exe`、それ以外は
+`/usr/bin/7zz`、`/usr/bin/7z`、`/opt/homebrew/bin/7zz`、`/usr/local/bin/7zz`、`/usr/local/bin/7z` を順に確認する。
+任意の場所にある場合は `ULAC_7ZIP` に信頼できる実行ファイルの絶対パスを指定する。
+`ULAC_7ZIP=managed` で自動検出を無効にできる。明示したパスが無効な場合や圧縮に失敗した場合は中止する。
+`Lzma` はこの環境変数の影響を受けない。
+
+[SevenZipLzma](SevenZipLzma.cs) は今回生成した本文を標準入力に送り、ZIP の LZMA 方式で圧縮する。
+辞書 512 KiB、Fast Bytes 64、シングルスレッドを指定し、標準出力からプロパティ 5 バイトと終端付き LZMA1 ストリームだけを使う。
+ZIP のヘッダーや日時は UnityFS に入らない。中間 ZIP はディスクに書き込まない。
+[7-Zip のライセンス](https://www.7-zip.org/license.txt)は主に LGPL 2.1 以降で、一部に BSD 条項や unRAR の制限がある。
+7-Zip 本体のコードや実行ファイルは同梱しない。
+
+同じビルドで圧縮前のデータが一致した場合の[比較結果と検査手順](../../checks/AvatarUpload/README.md)を参照。
 
 ## 現在の出力と検証
 

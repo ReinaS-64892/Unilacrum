@@ -13,7 +13,7 @@ var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
 var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
-    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma"];
+    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma" or "lzma7zip"];
 var modelImport = args is ["model-to-scene", _, _] or ["model-to-scene", _, _, "--backend", _];
 var avatarImport = args is ["avatar-geometry", _, _, _, ..] &&
     args.Skip(4).All(a => a is "--humanoid" or "--playback" or "--liltoon") &&
@@ -30,7 +30,7 @@ if (!sceneImport && !bundleExport && !modelImport && !avatarImport && args is no
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
-    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4|lzma] [--large-scene]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4|lzma|lzma7zip] [--large-scene]");
     return 2;
 }
 
@@ -98,6 +98,7 @@ try
         {
             "lz4" => BundleCompression.Lz4,
             "lzma" => BundleCompression.Lzma,
+            "lzma7zip" => BundleCompression.Lzma7Zip,
             _ => BundleCompression.None
         };
         SceneCommands.ExportBundle(args[1], args[2], target, compression, sceneLimit);
