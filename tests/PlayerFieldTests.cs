@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using Unilacrum;
+using Unilacrum.AssetBundle;
 using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
 using Xunit;
 
@@ -53,5 +54,41 @@ public class PlayerFieldTests
         Write("inSlope", float.NegativeInfinity);
         Assert.Throws<InvalidDataException>(() => Write("inSlope", float.NaN));
         Assert.Throws<InvalidDataException>(() => Write("time", float.PositiveInfinity));
+    }
+
+    [Fact]
+    public void HiddenScaleConstraintRequiresTwoMatchingWeightsAndOneSource()
+    {
+        void Encode(float global, float weight, int count = 1, string type = "VRCScaleConstraint")
+        {
+            ObjectSnapshot Component(IEnumerable<SnapshotField> fields) => new("AvatarComponent.0", type, fields,
+                "VRC.SDK3.Dynamics.Constraint.Components", "VRC.SDK3.Dynamics.Constraint.dll");
+            var layout = ComponentLayout.For(Component([]));
+            SnapshotField Data(Field field, string parent = "")
+            {
+                string name = field.Name;
+                if (field.Element != null) return SnapshotField.Group(name, field.Source, [], field.Element.Source);
+                if (field.Members.Length > 0)
+                    return SnapshotField.Group(name, field.Source, field.Members.Select(f => Data(f, name)));
+                if (field.Type.StartsWith("PPtr<")) return SnapshotField.Reference(name, field.Source, "");
+                object value = field.Source switch
+                {
+                    "int" => (long)count, "bool" => true,
+                    "float" => name == "GlobalWeight" ? global : name == "Weight" && parent == "source0" ? weight : 0f,
+                    _ => throw new InvalidOperationException(name)
+                };
+                return SnapshotField.Scalar(name, field.Source, value);
+            }
+            var snapshot = Component(layout.Fields.Select(f => Data(f)).Prepend(SnapshotField.Scalar("m_Enabled", "bool", true)));
+            using var writer = new BinaryWriter(Stream.Null);
+            layout.Encode(writer, snapshot, _ => default);
+        }
+        Encode(.5f, 1);
+        Encode(float.NaN, float.NaN);
+        Assert.Throws<InvalidDataException>(() => Encode(float.NaN, 1));
+        Assert.Throws<InvalidDataException>(() => Encode(1, float.NaN));
+        Assert.Throws<InvalidDataException>(() => Encode(float.NaN, float.NaN, 2));
+        Assert.Throws<InvalidDataException>(() => Encode(float.NaN, float.NaN, type: "VRCPositionConstraint"));
+        Assert.Throws<InvalidDataException>(() => Encode(float.PositiveInfinity, float.PositiveInfinity));
     }
 }

@@ -185,7 +185,11 @@ namespace Unilacrum.AssetBundle
                         // Unity uses infinite slopes for stepped animation keys.
                         // Joints default to unbreakable and PhysBones can have unbounded stretch.
                         bool limit = Name is "m_BreakForce" or "m_BreakTorque" or "maxStretch";
-                        if (float.IsNaN(f) || float.IsInfinity(f) && Name is not ("inSlope" or "outSlope") &&
+                        // ComponentLayout checks the pair used to hide a mesh
+                        // before the first frame of its scale animation.
+                        bool hidden = (parent, Name) is ("VRCScaleConstraint", "GlobalWeight")
+                            or ("VRCScaleConstraint.Sources.source0", "Weight");
+                        if (float.IsNaN(f) && !hidden || float.IsInfinity(f) && Name is not ("inSlope" or "outSlope") &&
                             !(limit && f > 0))
                             throw new InvalidDataException($"Non-finite {Path(parent)}.");
                         writer.Write(f);

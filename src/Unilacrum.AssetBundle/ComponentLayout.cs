@@ -145,6 +145,14 @@ namespace Unilacrum.AssetBundle
             {
                 if (snapshot.Fields.Count != Fields.Length + (Managed ? 1 : 0) + (hasScriptName ? 1 : 0))
                     throw new InvalidDataException($"Unexpected field count in {snapshot.Key} ({Identity.Name}).");
+                if (Identity.Name == "VRCScaleConstraint")
+                {
+                    var sources = snapshot["Sources"];
+                    bool hidden = float.IsNaN(snapshot["GlobalWeight"].GetValue<float>());
+                    if (hidden != float.IsNaN(sources["source0"]["Weight"].GetValue<float>()) ||
+                        hidden && sources["totalLength"].GetValue<long>() != 1)
+                        throw new InvalidDataException("Expected a single source with matching hidden scale weights.");
+                }
                 foreach (var field in Fields) field.Encode(body, snapshot[field.Name], resolve, Identity.Name);
             }
             catch (Exception e) when (e is InvalidOperationException or OverflowException)
