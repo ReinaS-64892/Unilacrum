@@ -110,6 +110,11 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), Passes(source).ToArray());
             shaders.Add(guid, shader);
         }
+        AddMaterial(id, mat, shader);
+    }
+
+    void AddMaterial(string id, V mat, Shader shader)
+    {
         var saved = mat["m_SavedProperties"];
         var declared = shader.Properties.Select(p => p["m_Name"].GetValue<string>()).ToHashSet();
         IEnumerable<(string Key, V Value)> Entries(string key) =>

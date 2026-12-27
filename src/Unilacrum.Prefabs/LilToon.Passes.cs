@@ -31,7 +31,7 @@ internal sealed partial class LilToon
             if (text.StartsWith('[') && text.EndsWith(']')) return Scalar(field, 0, text[1..^1]);
             return Scalar(field, text switch {
                 "Off" or "Zero" or "Keep" or "Add" => 0, "On" or "One" or "Front" => 1, "Back" => 2,
-                "LEqual" => 4, "Always" => 8, _ => Real(text)
+                "LEqual" => 4, "Always" => 8, "OneMinusSrcAlpha" => 10, _ => Real(text)
             });
         }
         var fields = new List<F> { Text("m_Name", name) };
