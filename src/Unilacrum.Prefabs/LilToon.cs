@@ -129,7 +129,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         return fur;
     }
 
-    void AddMaterial(string id, V mat, Shader shader)
+    void AddMaterial(string id, V mat, Shader shader, string colorProperty = "_Color")
     {
         var saved = mat["m_SavedProperties"];
         var declared = shader.Properties.Select(p => p["m_Name"].GetValue<string>()).ToHashSet();
@@ -155,7 +155,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                 F.Group("m_Offset", "Vector2", [Float("x", uv.Z), Float("y", uv.W)])));
         }
         var colors = Entries("m_Colors").ToDictionary(p => p.Key, p => p.Value);
-        var color = colors.GetValueOrDefault("_Color");
+        var color = colors.GetValueOrDefault(colorProperty);
         float Channel(string c) => color == null ? 1 : Real(color[c].Scalar);
         scene.AddHdrMaterial(id, new(Channel("r"), Channel("g"), Channel("b")), bindings, Channel("a"));
         var tags = mat.Values("stringTagMap").SingleOrDefault()?.Entries.Select(p =>
