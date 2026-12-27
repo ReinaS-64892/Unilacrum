@@ -30,10 +30,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         var importer = (YamlMapping)((YamlMapping)asset.Metadata!.Documents.Single().Root).Values("ModelImporter").Single();
         var settings = (YamlMapping)importer.Values("meshes").Single();
         string? Setting(string key) => GetSetting(settings, key);
-        if (Setting("fileIdsGeneration") != "2" ||
-            Setting("nodeNameCollisionStrategy") == "0" ||
-            importer.Values("internalIDToNameTable").SingleOrDefault() is YamlSequence { Items.Count: > 0 })
+        if (Setting("fileIdsGeneration") != "2" || Setting("nodeNameCollisionStrategy") == "0")
             throw new NotSupportedException("Unsupported ModelImporter identity or conversion settings.");
+        var ids = new FbxObjectIds(asset.Metadata);
 
         var source = ReadSource(input, PostProcessSteps.None);
         CheckStaticHierarchy(source, settings);
@@ -50,8 +49,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
 
         void Visit(Node node, string name, string path, string? parent)
         {
-            var go = ModelIds.GameObject(path);
-            var tr = ModelIds.Component(path, "Transform");
+            var go = ids.GameObject(path);
+            var tr = ids.Component(path, 4, "Transform");
             objects.Add(new(path, "GameObject", go));
             objects.Add(new(path, "Transform", tr));
             var item = result.AddNode(FormattableString.Invariant($"unity:{go}:{tr}"), name, parent);
@@ -60,9 +59,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             {
                 if (SelectedMeshIndices(source, node).Count != 1 || !meshNames.Add(node.Name))
                     throw new NotSupportedException("Ambiguous mesh identity.");
-                var mesh = ModelIds.Mesh(node.Name);
-                var filter = ModelIds.Component(path, "MeshFilter");
-                var renderer = ModelIds.Component(path, "MeshRenderer");
+                var mesh = ids.Mesh(node.Name);
+                var filter = ids.Component(path, 33, "MeshFilter");
+                var renderer = ids.Component(path, 23, "MeshRenderer");
                 objects.Add(new(node.Name, "Mesh", mesh));
                 objects.Add(new(path, "MeshFilter", filter));
                 objects.Add(new(path, "MeshRenderer", renderer));
@@ -71,7 +70,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     ("m_Materials", Sequence(Reference(10303, "0000000000000000f000000000000000", 0))));
                 if (Setting("addColliders") == "1")
                 {
-                    long collider = ModelIds.Component(path, "MeshCollider");
+                    long collider = ids.Component(path, 64, "MeshCollider");
                     objects.Add(new(path, "MeshCollider", collider));
                     item.AddComponent(64, collider, "MeshCollider", ("m_Enabled", Text("1")),
                         ("m_IsTrigger", Text("0")), ("m_Convex", Text("0")), ("m_CookingOptions", Text("30")),

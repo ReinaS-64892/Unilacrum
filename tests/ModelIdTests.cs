@@ -1,10 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using Unilacrum.Prefabs;
 using Unilacrum.Importers;
+using Unilacrum;
+using Unilacrum.Yaml;
+using System.Text;
 using Xunit;
 
 public class ModelIdTests
 {
+    static FbxObjectIds Read(string metadata)
+    {
+        using var data = new MemoryStream(Encoding.UTF8.GetBytes(metadata));
+        return new FbxObjectIds(UnityYamlFile.Read(data));
+    }
+
+    [Fact]
+    public void SavedModelIdentitiesOverrideGeneratedKeysPerTypeAndName()
+    {
+        var ids = Read("""
+            ModelImporter:
+              internalIDToNameTable:
+              - first: {1: -12}
+                second: //RootNode
+              - first: {43: -42}
+                second: Body
+              - first: {21: 59}
+                second: Body
+              - first: {74: 60}
+                second: Jump
+              fileIDToRecycleName:
+                400002: Arm
+                4300002: Body
+              animations:
+                clipAnimations:
+                - {name: Jump, internalID: 61}
+                - {name: Step, internalID: -62}
+            """);
+        Assert.Equal(-12, ids.GameObject(""));
+        Assert.Equal(ModelIds.GameObject("/Arm"), ids.GameObject("/Arm"));
+        Assert.Equal(400002, ids.Component("/Rig/Arm", 4, "Transform"));
+        Assert.Equal(ModelIds.Component("/Rig/Arm", "MeshRenderer"), ids.Component("/Rig/Arm", 23, "MeshRenderer"));
+        Assert.Equal(-42, ids.Mesh("Body"));
+        Assert.Equal(ModelIds.Mesh("Other"), ids.Mesh("Other"));
+        Assert.True(ids.HasMaterialIds);
+        Assert.True(ids.TryGetMaterial("Body", out long id));
+        Assert.Equal(59, id);
+        SceneAnimation[] clips = [new("Jump", 0, 0, 1, []), new("Step", 0, 0, 1, []),
+            new("Run", 0, 0, 1, []), new("Run", 0, 0, 1, [])];
+        Assert.Same(clips[0], ids.FindClip(clips, 60));
+        Assert.Null(ids.FindClip(clips, 61));
+        Assert.Same(clips[1], ids.FindClip(clips, -62));
+        Assert.Same(clips[3], ids.FindClip(clips, ModelIds.AnimationClip("Run", 1)));
+        Assert.Null(ids.FindClip(clips, 7400000));
+        var generated = Read("guid: abcdef0123456789abcdef0123456789");
+        Assert.Same(clips[1], generated.FindClip([clips[1]], 7400000));
+        Assert.Throws<InvalidDataException>(() => generated.FindClip(clips, 7400000));
+    }
+
+    [Fact]
+    public void RejectsConflictingAndNullModelIdentities()
+    {
+        Assert.Throws<InvalidDataException>(() => Read("""
+            ModelImporter:
+              internalIDToNameTable:
+              - {first: {43: 1}, second: Body}
+              - {first: {43: 2}, second: Body}
+            """));
+        Assert.Throws<InvalidDataException>(() => Read("""
+            ModelImporter:
+              internalIDToNameTable:
+              - {first: {43: 0}, second: Body}
+            """));
+    }
+
     // Public API observations from the synthetic FBX fixtures, Unity 6000.0.67f1.
     [Fact]
     public void PathTypeAndHierarchyAreSignificant()

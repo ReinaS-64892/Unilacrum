@@ -58,14 +58,14 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             }
             return guid;
         }
-        var models = new Dictionary<string, SceneDocument>();
-        SceneDocument Model(string guid)
+        var models = new Dictionary<string, (SceneDocument Scene, FbxObjectIds Ids)>();
+        (SceneDocument Scene, FbxObjectIds Ids) Model(string guid)
         {
             if (models.TryGetValue(guid, out var model)) return model;
             string path = Resolve(guid);
             if (!path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException("Expected an external FBX model.");
-            model = (backend ?? new UfbxBackend()).Import(path);
+            model = ((backend ?? new UfbxBackend()).Import(path), FbxObjectIds.Read(path));
             models.Add(guid, model);
             return model;
         }
@@ -142,7 +142,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                 {
                     var avatar = p["m_Avatar"];
                     if (Integer(avatar["fileID"]) == 0) continue;
-                    var rigModel = Model(avatar["guid"].Scalar);
+                    var rigModel = Model(avatar["guid"].Scalar).Scene;
                     var rig = rigModel.Roots.Single();
                     node.HumanoidAvatar = rig.HumanoidAvatar?.WithModelPose(rigModel);
                     node.GenericAvatar = rig.GenericAvatar;
@@ -152,9 +152,9 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                     throw new NotSupportedException("Expected one skinned renderer per mesh node.");
                 var mesh = p["m_Mesh"];
                 var guid = mesh["guid"].Scalar;
-                var model = Model(guid);
+                var (model, ids) = Model(guid);
                 var local = Integer(mesh["fileID"]);
-                var geometry = model.Meshes.Values.SingleOrDefault(m => ModelIds.Mesh(m.Name) == local) ??
+                var geometry = model.Meshes.Values.SingleOrDefault(m => ids.Mesh(m.Name) == local) ??
                     throw new InvalidDataException("No FBX mesh matches the prefab fileID.");
                 var skin = model.Nodes.First(n => n.MeshId == geometry.Id).Deformation ??
                     throw new InvalidDataException("Expected FBX deformation.");

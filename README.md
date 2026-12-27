@@ -1117,7 +1117,7 @@ sealed class LayersImporter : IPrefabImporter
 
 ScriptedImporter の階層には原本ごとの [PrefabImportContext](src/Unilacrum.Importers/PrefabImportContext.cs) を使う。`AddRoot` に `AddObjectToAsset` の識別子とルート名を渡し、子は `AddChild`、通常のコンポーネントは `AddComponent`、MonoBehaviour は完全修飾型名で `AddBehaviour` を呼ぶ。ScriptableObject は `AddScriptableObject` に登録時の識別子を渡す。重複は同じ型とキーの出現順で区別するため、原本の順序を保つ。ハッシュ化と配置先での ID 変換は FBX と共通で、モデル専用の階層キーは `ModelIds` が扱う。独自の ID テーブルを使う形式では実装側で明示 ID を指定できる。
 
-
+FBX では [FbxObjectIds.Read(modelPath)](src/Unilacrum.Prefabs/FbxObjectIds.cs) が `.meta` の `internalIDToNameTable`、`fileIDToRecycleName`、アニメーションクリップの `internalID` の順に保存済みの参照を調べる。保存済みの ID がない GameObject や Transform は `//RootNode/root` を基準にしたパスから生成する。メッシュは名前、クリップは名前と同名クリップの出現順を使う。
 
 ### GameObject の属性
 
