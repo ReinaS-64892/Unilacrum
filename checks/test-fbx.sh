@@ -317,7 +317,7 @@ META
     done
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
     out=unity/bin/Release/netstandard2.1
-    cp "$out"/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
+    cp "$out"/{Unilacrum.Exchange,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$p/Assets/"
     mkdir -p "$p/Assets/Editor/Importer"
     cp editor/{HumanMotionImporter,AnimationClipExporter}.cs packaging/Unilacrum.Editor.asmdef "$p/Assets/Editor/Importer/"
     cp checks/FbxFixtures/{DeformedProbe,AnimatedProbe,TextureProbe}.cs "$p/Assets/Editor/"

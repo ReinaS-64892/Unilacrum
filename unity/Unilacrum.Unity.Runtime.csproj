@@ -8,9 +8,10 @@
     <UnityManaged Condition="'$(UnityManaged)' == ''">$(HOME)/Unity/Hub/Editor/$(UnityVersion)/Editor/Data/Managed/UnityEngine</UnityManaged>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../src/Unilacrum/Unilacrum.csproj" />
+    <ProjectReference Include="../src/Unilacrum.Exchange/Unilacrum.Exchange.csproj" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(UnityManaged)/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.AnimationModule" HintPath="$(UnityManaged)/UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(UnityManaged)/UnityEngine.PhysicsModule.dll" Private="false" />
   </ItemGroup>
+  <Import Project="EditorLicense.targets" />
 </Project>

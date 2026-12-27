@@ -9,6 +9,11 @@
 Unilacrum 自体のコード、ドキュメント、設定ファイル、サンプルは [AGPL-3.0-or-later](LICENSE) です。この指定は SPDX コメントを持たないファイルにも適用します。
 Unity Editor や VRChat SDK と直接連携するソース、および Editor 側のアセンブリに直接組み込まれるソースのうち、`AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception` と明記されたファイルには、[リンク例外](AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)が適用されます。
 
+Unity Editor 側の依存関係は `Unilacrum.AvatarCapture → Unilacrum.Unity.Runtime → Unilacrum.Exchange` です。
+[Exchange のプロジェクト](src/Unilacrum.Exchange/Unilacrum.Exchange.csproj)に列挙したシーンモデル、検証、パッケージ入出力と、3 つの protobuf スキーマから生成するコードを共有します。
+外部ツール用の `Unilacrum.dll` は同じ型名を持つため、Unity プロジェクトには配置しないでください。旧版から手動で更新する場合は旧 DLL を取り除いてください。
+シーン編集、スクリプトの型解決、YAML 変換、AssetBundle 出力は外部ツール側で行います。リンク例外はこれらのアセンブリ全体や Unity Player には及びません。
+
 第三者のコンポーネントにはそれぞれのライセンスが適用されます。パッケージに同梱する依存ライブラリについては [Third Party Notices](packaging/ThirdPartyNotices.md) を参照してください。
 
 ## 外部 C# から Prefab を作る
@@ -1249,7 +1254,7 @@ dotnet run --project packaging -c Release
 | `io.github.reinas-64892.unilacrum-0.1.0.tgz` | Unity Package Manager の Install package from tarball で選択 |
 | `io.github.reinas-64892.unilacrum-0.1.0.zip` | VPM 配布用。直下に package.json を含む |
 
-**同一プロジェクトでは導入方法を一つだけ選ぶ。** 手動導入した DLL や UnilacrumLoader.cs との重複に注意する。Unilacrum 本体、Unity ラッパー、Google.Protobuf、System.Runtime.CompilerServices.Unsafe、ローダーを同梱する。Unity の DLL は同梱しない。VPM は配布手段であり、VRChat の Udon での実行には対応していない。
+**同一プロジェクトでは導入方法を一つだけ選ぶ。** 手動導入した DLL や UnilacrumLoader.cs との重複に注意する。Unilacrum.Exchange、Unity ラッパー、Google.Protobuf、System.Runtime.CompilerServices.Unsafe、ローダーを同梱する。Unity の DLL は同梱しない。VPM は配布手段であり、VRChat の Udon での実行には対応していない。
 
 ### ALCOM の User Packages に追加する
 

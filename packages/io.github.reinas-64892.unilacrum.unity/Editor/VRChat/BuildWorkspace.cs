@@ -90,7 +90,7 @@ namespace Unilacrum.VRChat
                 string output = Path.Combine(directory, "tools/bin/Unilacrum.AvatarCapture/release");
                 Assembly Load(string name) => Assembly.Load(File.ReadAllBytes(Path.Combine(output, name + ".dll")));
                 foreach (string name in new[] { "System.Runtime.CompilerServices.Unsafe", "Google.Protobuf",
-                    "Unilacrum", "Unilacrum.Unity.Runtime" })
+                    "Unilacrum.Exchange", "Unilacrum.Unity.Runtime" })
                     if (!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == name))
                         Load(name);
                 adapter = Load("Unilacrum.AvatarCapture");

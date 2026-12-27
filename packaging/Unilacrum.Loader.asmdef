@@ -1,9 +1,10 @@
 {
   "name": "Unilacrum.Loader",
+  "defineConstraints": ["UNITY_EDITOR"],
   "autoReferenced": true,
   "overrideReferences": true,
   "precompiledReferences": [
-    "Unilacrum.dll",
+    "Unilacrum.Exchange.dll",
     "Unilacrum.Unity.Runtime.dll"
   ]
 }

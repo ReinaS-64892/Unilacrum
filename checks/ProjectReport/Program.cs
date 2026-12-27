@@ -50,7 +50,7 @@ try
     var stage = Path.Combine(project, "Assets", "UnilacrumProbe-" + Guid.NewGuid().ToString("N"), "Editor");
     Directory.CreateDirectory(stage);
     File.Copy(Path.Combine(repo, "checks/ProjectProbe.cs"), Path.Combine(stage, "ProjectProbe.cs"));
-    foreach (var name in new[] { "Unilacrum", "Unilacrum.Unity.Runtime", "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe" })
+    foreach (var name in new[] { "Unilacrum.Exchange", "Unilacrum.Unity.Runtime", "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe" })
     {
         string dll = name + ".dll";
         var built = Path.Combine(repo, "unity/bin/Release/netstandard2.1", dll);

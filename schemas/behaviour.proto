@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 syntax = "proto3";
 package unilacrum.behaviour.v1;
 option csharp_namespace = "Unilacrum.Behaviours";

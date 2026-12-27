@@ -9,5 +9,5 @@ dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
 out=unity/bin/Release/netstandard2.1
 "$mono/bin/mono" "$mono/lib/mono/4.5/mcs.exe" \
     -r:"$mono/lib/mono/4.5/Facades/netstandard.dll" -r:System.Numerics \
-    -r:"$out/Unilacrum.dll" -out:"$out/Exchange.exe" samples/Exchange.cs
+    -r:"$out/Unilacrum.Exchange.dll" -out:"$out/Exchange.exe" samples/Exchange.cs
 "$mono/bin/mono" "$out/Exchange.exe"

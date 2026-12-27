@@ -1,0 +1,42 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.33.5" />
+    <PackageReference Include="Grpc.Tools" Version="2.78.0" PrivateAssets="all" />
+    <Protobuf Include="../../schemas/yaml.proto" ProtoRoot="../../schemas" GrpcServices="None" />
+    <Protobuf Include="../../schemas/behaviour.proto" ProtoRoot="../../schemas" GrpcServices="None" />
+    <Protobuf Include="../../schemas/scene.proto" ProtoRoot="../../schemas" GrpcServices="None" Access="Internal" />
+    <Compile Include="../Unilacrum/AdditiveReferencePose.cs" />
+    <Compile Include="../Unilacrum/Animation.cs" />
+    <Compile Include="../Unilacrum/AnimationMask.cs" />
+    <Compile Include="../Unilacrum/AnimatorCurve.cs" />
+    <Compile Include="../Unilacrum/BlendDeltas.cs" />
+    <Compile Include="../Unilacrum/Deformation.cs" />
+    <Compile Include="../Unilacrum/HumanMotion.cs" />
+    <Compile Include="../Unilacrum/Humanoid.cs" />
+    <Compile Include="../Unilacrum/LinkedRendering.cs" />
+    <Compile Include="../Unilacrum/ObjectSnapshot.cs" />
+    <Compile Include="../Unilacrum/Resources.cs" />
+    <Compile Include="../Unilacrum/RootMotionSettings.cs" />
+    <Compile Include="../Unilacrum/SceneCamera.cs" />
+    <Compile Include="../Unilacrum/SceneComponent.cs" />
+    <Compile Include="../Unilacrum/SceneConstraint.cs" />
+    <Compile Include="../Unilacrum/SceneDocument.cs" />
+    <Compile Include="../Unilacrum/SceneExchange.cs" />
+    <Compile Include="../Unilacrum/SceneLight.cs" />
+    <Compile Include="../Unilacrum/SceneLod.cs" />
+    <Compile Include="../Unilacrum/ScenePackage.cs" />
+    <Compile Include="../Unilacrum/ScenePrefabInstance.cs" />
+    <Compile Include="../Unilacrum/SceneSettings.cs" />
+    <Compile Include="../Unilacrum/SceneSkinnedRenderer.cs" />
+    <Compile Include="../Unilacrum/SceneTexture.cs" />
+    <Compile Include="../Unilacrum/SceneTextureBinding.cs" />
+  </ItemGroup>
+  <Import Project="../../unity/EditorLicense.targets" />
+</Project>

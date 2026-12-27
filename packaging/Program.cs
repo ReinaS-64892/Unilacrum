@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 
 if (args.Length != 0)
     throw new ArgumentException("Package generation takes no arguments.");
@@ -23,8 +24,24 @@ Add("Editor/AnimationClipExporter.cs", "editor/AnimationClipExporter.cs");
 Add("Editor/Unilacrum.Editor.asmdef", "packaging/Unilacrum.Editor.asmdef");
 Add("Runtime/UnilacrumLoader.cs", "checks/UnilacrumLoader.cs");
 Add("Runtime/Unilacrum.Loader.asmdef", "packaging/Unilacrum.Loader.asmdef");
-foreach (var dll in new[] { "Unilacrum", "Unilacrum.Unity.Runtime", "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe" })
+foreach (var dll in new[] { "Unilacrum.Exchange", "Unilacrum.Unity.Runtime", "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe" })
     Add($"Runtime/{dll}.dll", Path.Combine(AppContext.BaseDirectory, "Runtime", dll + ".dll"));
+
+// Unity ignores directories ending in ~. Preserve the project-relative paths
+// so the shipped sources can be built without a checkout.
+void Source(string path) => Add("Source~/" + path, path);
+const string exchange = "src/Unilacrum.Exchange/Unilacrum.Exchange.csproj";
+Source(exchange);
+foreach (var item in XDocument.Load(Path.Combine(repo, exchange)).Descendants()
+    .Where(e => e.Name.LocalName is "Compile" or "Protobuf"))
+{
+    var input = Path.Combine(repo, Path.GetDirectoryName(exchange)!, item.Attribute("Include")!.Value);
+    Source(Path.GetRelativePath(repo, input).Replace('\\', '/'));
+}
+Source("unity/Unilacrum.Unity.Runtime.csproj");
+Source("unity/EditorLicense.targets");
+foreach (var path in Directory.GetFiles(Path.Combine(repo, "unity"), "*.cs"))
+    Source("unity/" + Path.GetFileName(path));
 
 var manifest = JsonNode.Parse(files["package.json"])!.AsObject();
 var id = manifest["name"]!.GetValue<string>();
@@ -38,9 +55,27 @@ static string Hex(byte[] bytes) => Convert.ToHexStringLower(bytes);
 // Keep Unity asset references stable across versions and package managers.
 foreach (var path in files.Keys.Append("Runtime").Append("Editor").ToArray())
 {
+    if (path.StartsWith("Source~/", StringComparison.Ordinal)) continue;
     var guid = Hex(SHA256.HashData(Encoding.UTF8.GetBytes(id + "/" + path)))[..32];
     var folder = path is "Runtime" or "Editor" ? "folderAsset: yes\n" : "";
-    files.Add(path + ".meta", Encoding.UTF8.GetBytes($"fileFormatVersion: 2\nguid: {guid}\n{folder}"));
+    var plugin = path.EndsWith(".dll", StringComparison.Ordinal) ? """
+        PluginImporter:
+          serializedVersion: 2
+          platformData:
+          - first:
+              Any:
+            second:
+              enabled: 0
+              settings: {}
+          - first:
+              Editor: Editor
+            second:
+              enabled: 1
+              settings:
+                CPU: AnyCPU
+                OS: AnyOS
+        """ : "";
+    files.Add(path + ".meta", Encoding.UTF8.GetBytes($"fileFormatVersion: 2\nguid: {guid}\n{folder}{plugin}\n"));
 }
 
 var epoch = DateTimeOffset.UnixEpoch.AddYears(10);

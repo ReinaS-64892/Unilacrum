@@ -15,8 +15,8 @@ namespace Unilacrum
         // Unity rejects small sequential IDs on newly authored prefab assets.
         private long nextId = 1L << 40;
 
-        internal void Track(long id) => allocated?.Add(id);
-        private void Track(SceneNode node)
+        partial void TrackId(long id) => allocated?.Add(id);
+        partial void Track(SceneNode node)
         {
             if (allocated == null) return;
             if (node.UnityIds() is { } ids)
@@ -44,8 +44,6 @@ namespace Unilacrum
             return nextId++;
         }
 
-        public IEnumerable<SceneNode> Roots => nodes.Where(n => n.ParentId == null && n.PrefabParentFileId == 0);
-
         public SceneNode CreateGameObject(string name, SceneNode? parent = null)
         {
             if (parent != null && parent.Scene != this) throw new ArgumentException("Parent belongs to another scene.");
@@ -55,7 +53,6 @@ namespace Unilacrum
 
     public sealed partial class SceneNode
     {
-        public SceneDocument Scene { get; }
         public SceneNode? Parent => ParentId == null ? null : Scene.Nodes.Single(n => n.Id == ParentId);
         public IEnumerable<SceneNode> Children => Scene.Nodes.Where(n => n.ParentId == Id);
         public SceneNode CreateChild(string name) => Scene.CreateGameObject(name, this);

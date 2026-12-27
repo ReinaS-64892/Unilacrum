@@ -2,7 +2,7 @@
 
 # Unilacrum
 
-Unity 用のシーン交換ライブラリ。参照版は Unity 6000.0.67f1。
+Unity Editor の再生モード用のシーン交換ライブラリ。Unity Player ビルドは対象外です。参照版は Unity 6000.0.67f1。
 
 1. 外部アプリで生成したファイルを拡張子 `.ulac.bytes` で Assets に配置する。
 2. 空の GameObject に UnilacrumLoader を追加し、Package にその TextAsset を割り当てる。
@@ -48,5 +48,9 @@ Unity が FBX から生成したクリップの数値カーブを保存する場
 VPM は導入手段であり、VRChat のワールド内での Udon 実行には対応していない。
 
 Unilacrum のライセンスは [AGPL-3.0-or-later](LICENSE.md) です。ソースで指定された Unity Editor 連携部分には[リンク例外](AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)が適用されます。依存ライブラリのライセンスは [Third Party Notices](Third%20Party%20Notices.md) を参照してください。
+
+同梱の Unilacrum DLL に対応するソースとビルド設定は `Source~/` にあります。
+パッケージのルートで `dotnet build Source~/unity -c Release -p:UnityManaged="/path/to/Editor/Data/Managed/UnityEngine"` を実行すると再ビルドできます。
+Unity のインストール先に合わせてパスを変更してください。旧版の `Unilacrum.dll` とは併用できません。
 
 [ソースと使用例](https://github.com/ReinaS-64892/Unilacrum)

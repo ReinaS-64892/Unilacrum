@@ -15,6 +15,10 @@ public static class UnitySmoke
 
     public static void Run()
     {
+        Check(typeof(SceneDocument).Assembly.GetName().Name == "Unilacrum.Exchange", "exchange assembly");
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            Check(assembly.GetName().Name is not ("Unilacrum" or "Unilacrum.AssetBundle" or "Unilacrum.AvatarWriter"),
+                "external assembly loaded in Unity");
         using var stream = File.OpenRead(Path.Combine(Application.dataPath, "..", "room.ulac"));
         var scene = ScenePackage.Read(stream);
         var parent = new GameObject("Placement");

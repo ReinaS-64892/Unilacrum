@@ -6,6 +6,7 @@ Unity Editor の **Tools → Unilacrum** にスクリプトの型情報を出力
 VRChat SDK Base と Avatars が両方ある場合は、別の Editor アセンブリでアバターのビルドとアップロードも有効になります。
 
 Unilacrum のライセンスは AGPL-3.0-or-later です。ソースに `WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception` と明記された部分にはリンク例外が適用されます。
+キャプチャでは `Unilacrum.Exchange` と `Unilacrum.Unity.Runtime` を使用します。シーンの protobuf データをファイルで受け渡し、`Unilacrum.dll` と `Unilacrum.AssetBundle.dll` は別プロセスの Writer が使用します。リンク例外は Writer 全体には適用されません。
 配布 ZIP に `LICENSE.md` と `AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt` を収録しています。Git 作業ツリーではリポジトリ直下の [LICENSE](../../LICENSE) と[リンク例外](../../AdditionRef-Unilacrum-Unity-VRCSDK-exception.txt)を参照してください。
 
 ## 導入

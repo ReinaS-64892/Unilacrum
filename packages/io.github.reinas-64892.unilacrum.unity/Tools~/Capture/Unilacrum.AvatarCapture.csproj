@@ -19,4 +19,5 @@
          own SDK dependencies, including its HTTP stack. -->
     <Reference Include="$(UlacEditorAssembly)" Private="false" ExternallyResolved="true" />
   </ItemGroup>
+  <Import Project="$(UnilacrumRoot)/unity/EditorLicense.targets" />
 </Project>

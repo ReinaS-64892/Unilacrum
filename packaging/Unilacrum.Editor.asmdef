@@ -2,7 +2,7 @@
   "name": "Unilacrum.Editor",
   "includePlatforms": ["Editor"],
   "overrideReferences": true,
-  "precompiledReferences": ["Unilacrum.dll", "Unilacrum.Unity.Runtime.dll"],
+  "precompiledReferences": ["Unilacrum.Exchange.dll", "Unilacrum.Unity.Runtime.dll"],
   "versionDefines": [
     {
       "name": "com.unity.modules.animation",

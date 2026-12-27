@@ -22,6 +22,12 @@ with tarfile.open(tgz) as tar, zipfile.ZipFile(archive) as zip:
     manifest = json.loads(zip.read("package.json"))
     package = manifest["name"]
     assert archive.stem == package + "-" + manifest["version"]
+    assert {n for n in zip.namelist() if n.endswith(".dll")} == {
+        "Runtime/" + dll + ".dll" for dll in ("Unilacrum.Exchange", "Unilacrum.Unity.Runtime",
+                                            "Google.Protobuf", "System.Runtime.CompilerServices.Unsafe")}
+    for name in zip.namelist():
+        if name.endswith((".cs", ".proto")):
+            assert zip.read(name).splitlines()[0] == b"// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception", name
     zip.extractall(work / "user-package")
     assert set(tar.getnames()) == {"package/" + name for name in zip.namelist()}
     for name in zip.namelist():
@@ -30,6 +36,7 @@ with tarfile.open(tgz) as tar, zipfile.ZipFile(archive) as zip:
 (work / "id").write_text(package)
 (work / "manifest.json").write_text(json.dumps({"dependencies": {package: "file:" + str(tgz)}}))
 PY
+dotnet build "$work/user-package/Source~/unity" -c Release --artifacts-path "$work/rebuilt"
 for mode in upm vpm; do
     p="$work/$mode"
     mkdir -p "$p"/{Assets,Packages,ProjectSettings}

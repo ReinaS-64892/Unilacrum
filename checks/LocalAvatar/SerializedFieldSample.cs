@@ -44,8 +44,8 @@ public sealed class SerializedFieldSample : SerializedFieldBase
             source.name = "Sample asset";
             source.target = go.transform;
             var doc = new SceneDocument();
-            var owner = doc.CreateGameObject("Test");
-            var node = owner.CreateChild("Target");
+            var owner = doc.AddNode("owner", "Test");
+            var node = doc.AddNode("target", "Target", owner.Id);
             owner.AddSnapshot(SerializedObjectCapture.CaptureScript(source, "script",
                 value => value == source.target ? node.Id : null));
             using var stream = new MemoryStream();

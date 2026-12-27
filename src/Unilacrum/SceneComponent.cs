@@ -1,13 +1,10 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Unilacrum.Yaml.Wire;
-
-[assembly: InternalsVisibleTo("Unilacrum.Yaml")]
 
 namespace Unilacrum
 {

@@ -37,7 +37,7 @@ PY
 add_local_avatar_runtime() {
     local data=${UnityData:-"$HOME/Unity/Hub/Editor/6000.0.67f1/Editor/Data"}
     dotnet build unity -c Release -p:UnityManaged="$data/Managed/UnityEngine"
-    cp unity/bin/Release/netstandard2.1/{Unilacrum,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$project/Assets/"
+    cp unity/bin/Release/netstandard2.1/{Unilacrum.Exchange,Unilacrum.Unity.Runtime,Google.Protobuf,System.Runtime.CompilerServices.Unsafe}.dll "$project/Assets/"
     cp checks/LocalAvatar/BeaconSample.cs "$project/Assets/Editor/"
 }
 

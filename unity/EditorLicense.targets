@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<Project>
+  <!-- Check authored inputs before protoc and the SDK add generated C# files. -->
+  <Target Name="CheckEditorLicense" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <EditorInput Include="@(Compile);@(Protobuf)" />
+    </ItemGroup>
+    <Error Condition="!$([System.IO.File]::ReadAllText('%(EditorInput.FullPath)').StartsWith('// SPDX-License-Identifier: AGPL-3.0-or-later WITH AdditionRef-Unilacrum-Unity-VRCSDK-exception'))"
+           Text="Missing Unity linking permission on %(EditorInput.Identity)" />
+    <Error Condition="'%(ProjectReference.Filename)' != '' and '%(ProjectReference.Filename)' != 'Unilacrum.Exchange' and '%(ProjectReference.Filename)' != 'Unilacrum.Unity.Runtime'"
+           Text="Unexpected Unity dependency %(ProjectReference.Identity)" />
+  </Target>
+</Project>

@@ -10,20 +10,7 @@ namespace Unilacrum
 {
     public sealed partial class SceneDocument
     {
-        private readonly Dictionary<(string, long), BehaviourSchema> scripts = new();
         public IEnumerable<BehaviourSchema> BehaviourSchemas => Data.Behaviours.Select(s => s.Clone());
-
-        private void IndexSchema(BehaviourSchema schema)
-        {
-            static bool Valid(BehaviourType type) => type != null && !string.IsNullOrWhiteSpace(type.Name) &&
-                !string.IsNullOrWhiteSpace(type.Assembly) && type.Fields.All(f => f.Name.Length != 0);
-            if (schema.Guid.Length != 32 || !schema.Guid.All(Uri.IsHexDigit) || schema.Guid.All(c => c == '0') ||
-                schema.FileId == 0 || !Valid(schema.Component) || !schema.DataTypes.All(Valid) ||
-                schema.DataTypes.GroupBy(t => (t.Assembly, t.Name)).Any(g => g.Count() > 1))
-                throw new InvalidDataException("Invalid behaviour schema.");
-            if (!scripts.TryAdd((schema.Guid.ToLowerInvariant(), schema.FileId), schema))
-                throw new InvalidDataException("Duplicate script identity.");
-        }
 
         public void RegisterBehaviourSchema(BehaviourSchema schema)
         {
