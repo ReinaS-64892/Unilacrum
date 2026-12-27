@@ -136,13 +136,15 @@ namespace Unilacrum.AssetBundle
             internal Binding(IEnumerable<Field> tracks) : this(tracks.First())
             {
                 if (Custom == 21) throw new InvalidDataException("Expected a discrete material curve.");
+                bool scale = Class == 4 && Attribute == 3 && Custom == 0;
                 foreach (var item in tracks)
                 {
                     string name = S(item["property"]);
                     int axis = Curves.Length == 1 ? 0 : name.Length > 2 && name[^2] == '.' ? "xyzw".IndexOf(name[^1]) : -1;
                     if ((uint)axis >= Curves.Length || Curves[axis] != null)
                         throw new InvalidDataException("Invalid or repeated animation channel.");
-                    var keys = Curves[axis] = Keys(item["keys"]);
+                    bool scaleAxis = scale && name is "m_LocalScale.x" or "m_LocalScale.y" or "m_LocalScale.z";
+                    var keys = Curves[axis] = Keys(item["keys"], scaleAxis);
                     // A trimmed clip may start and stop inside a segment.
                     var range = item.Children.SingleOrDefault(f => f.Name == "range");
                     Values[axis] = range == null ? (keys[0].Value, keys[^1].Value)
@@ -159,7 +161,15 @@ namespace Unilacrum.AssetBundle
                 }
                 if (Curves.Any(c => c == null)) throw new InvalidDataException("Incomplete transform binding.");
                 if (Class == 4 && Attribute == 2) RotationSteps(Curves);
-                Constant = IsConstant(Curves);
+                // Modular Avatar hides mesh sections with a constant NaN
+                // scale on all three axes. Never interpolate this sentinel.
+                if (scale && Curves.Any(c => c.Any(k => float.IsNaN(k.Value))))
+                {
+                    if (!Curves.All(c => c.All(k => float.IsNaN(k.Value) && k.In == 0 && k.Out == 0)))
+                        throw new InvalidDataException("Expected a constant hidden scale on every axis.");
+                    Constant = true;
+                }
+                else Constant = IsConstant(Curves);
                 if (Constant)
                     for (int i = 0; i < Curves.Length; i++)
                         Values[i] = (Curves[i][0].Value, Curves[i][0].Value);

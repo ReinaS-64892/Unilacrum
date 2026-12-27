@@ -48,10 +48,47 @@ public class AnimationBundleTests
         Reject();
         Reject(1, 2, 3);
         Reject(float.PositiveInfinity, 1, 0, 0);
+        Reject(0, float.NaN, 0, 0);
         Reject(0, float.NegativeInfinity, 0, 0);
         Reject(0, 1, float.NaN, 0);
         Reject(0, 1, 0, 0, 0, 1, 0, 0);
         Reject(1, 1, 0, 0, 0, 1, 0, 0);
+    }
+
+    [Fact]
+    public void HiddenScaleIsAnExplicitConstantOnAllThreeAxes()
+    {
+        var clip = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        var hidden = Keys(0, float.NaN, 0, 0);
+        byte[] Write(F x, int attribute = 3, string property = "m_LocalScale")
+        {
+            var tracks = "xyz".Select(axis => F.Group("data", "Curve", [
+                Text("path", "Bone"), Text("property", property + "." + axis),
+                F.Group("target", "Property", [Number("class", 4), Number("custom", 0),
+                    Number("attribute", attribute), Text("script", "")]),
+                axis == 'x' ? x : hidden
+            ]));
+            var fields = clip.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+                .Append(F.Group("curves", "vector", tracks, "Curve"));
+            using var result = new MemoryStream();
+            using var writer = new BinaryWriter(result);
+            AnimationWriter.Clip(writer, new ObjectSnapshot(clip.Key, clip.TypeName, fields),
+                _ => 0, new Dictionary<string, long>());
+            return result.ToArray();
+        }
+        var output = Write(hidden);
+        using var expected = new MemoryStream();
+        using var values = new BinaryWriter(expected);
+        values.Write(3);
+        for (int i = 0; i < 3; i++) values.Write(float.NaN);
+        Assert.True(output.AsSpan().IndexOf(expected.ToArray()) >= 0);
+        Write(Keys(0, float.NaN, 0, 0, 1, float.NaN, 0, 0));
+        Assert.Throws<InvalidDataException>(() => Write(Keys(0, 1, 0, 0)));
+        Assert.Throws<InvalidDataException>(() => Write(Keys(0, float.NaN, 0, 0, 1, 1, 0, 0)));
+        Assert.Throws<InvalidDataException>(() => Write(Keys(0, float.NaN, 0, 1)));
+        Assert.Throws<InvalidDataException>(() => Write(Keys(0, float.PositiveInfinity, 0, 0)));
+        Assert.Throws<InvalidDataException>(() => Write(hidden, 1, "m_LocalPosition"));
+        Assert.Throws<InvalidDataException>(() => Write(hidden, 3, "other"));
     }
 
     [Fact]

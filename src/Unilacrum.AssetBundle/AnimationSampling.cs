@@ -32,12 +32,13 @@ namespace Unilacrum.AssetBundle
             internal Key(float time, int pointer) : this(time, pointer, float.PositiveInfinity) { }
             internal Key WithStep() => new Key(Time, Value, In);
 
-            internal Key(ReadOnlySpan<byte> key)
+            internal Key(ReadOnlySpan<byte> key, bool allowHiddenScale)
             {
                 float Number(ReadOnlySpan<byte> data) =>
                     BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data));
                 Time = Finite(Number(key));
-                Value = Finite(Number(key.Slice(4)));
+                float value = Number(key.Slice(4));
+                Value = allowHiddenScale && float.IsNaN(value) ? value : Finite(value);
                 In = Number(key.Slice(8));
                 Out = Number(key.Slice(12));
                 if (float.IsNaN(In) || float.IsNaN(Out))
@@ -71,7 +72,7 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        internal static Key[] Keys(Field field)
+        internal static Key[] Keys(Field field, bool allowHiddenScale = false)
         {
             var source = field.GetValue<ReadOnlyMemory<byte>>().Span;
             if (source.IsEmpty || source.Length % 16 != 0)
@@ -79,7 +80,7 @@ namespace Unilacrum.AssetBundle
             var keys = new Key[source.Length / 16];
             for (int i = 0; i < keys.Length; i++)
             {
-                keys[i] = new Key(source.Slice(i * 16));
+                keys[i] = new Key(source.Slice(i * 16), allowHiddenScale);
                 if (keys[i].Time == float.MinValue || i > 0 && keys[i].Time <= keys[i - 1].Time)
                     throw new InvalidDataException("Expected strictly increasing animation key times.");
             }
