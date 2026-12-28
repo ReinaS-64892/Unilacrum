@@ -53,6 +53,7 @@ namespace Unilacrum
         // of shifting it on every insertion/removal in a large array.
         void Splice(int first, int after, Document copy)
         {
+            if (ends != null) ends[0] = 0; // Invalidate all views, even for same-size replacements.
             var nodes = document.Nodes;
             int count = nodes.Count;
             int delta = copy.Nodes.Count - (after - first);
@@ -143,13 +144,59 @@ namespace Unilacrum
         {
             document = doc;
             start = first;
-            end = Skip(doc, first, depth);
+            if (doc.Nodes.Count >= 32 && first <= 2) ends = new int[doc.Nodes.Count];
+            end = Skip(doc, first, depth, ends);
+            if (ends != null) ends[0] = end;
         }
 
-        private static int Skip(Document doc, int index, int depth)
+        // Index subtree boundaries, never scalar contents (keys can be edited).
+        private readonly int[]? ends;
+        private ComponentValue(ComponentValue parent, int first, int after)
+        {
+            document = parent.document;
+            start = first;
+            end = after;
+            ends = parent.ends;
+        }
+
+        private int After(int index) => ends != null && ends[0] != 0
+            ? ends[index] : Skip(document, index, 0);
+
+        private ComponentValue Child(int index) => new(this, index, After(index));
+
+        public ComponentValue? FieldOrDefault(string name)
+        {
+            if (Kind != Node.KindOneofCase.Mapping) throw new InvalidOperationException();
+            int found = -1;
+            for (int i = start + 1; i < end;)
+            {
+                var key = document.Nodes[i];
+                int next = After(i);
+                if (key.KindCase == Node.KindOneofCase.Scalar && key.Scalar == name)
+                {
+                    if (found >= 0) throw new InvalidOperationException("Duplicate field.");
+                    found = next;
+                }
+                i = After(next);
+            }
+            return found < 0 ? null : Child(found);
+        }
+
+        internal IEnumerable<ComponentValue> NestedContainers()
+        {
+            for (int i = start + 1; i < end;)
+            {
+                if (Kind == Node.KindOneofCase.Mapping) i = After(i);
+                if (document.Nodes[i].KindCase != Node.KindOneofCase.Scalar) yield return Child(i);
+                i = After(i);
+            }
+        }
+
+        private static int Skip(Document doc, int index, int depth, int[]? offsets = null)
         {
             if (depth > 128 || index >= doc.Nodes.Count)
                 throw new InvalidDataException("Truncated or excessively nested component.");
+            int first = index;
             var value = doc.Nodes[index++];
             long count = value.KindCase switch
             {
@@ -159,7 +206,8 @@ namespace Unilacrum
                 _ => throw new InvalidDataException("Missing component value.")
             };
             if (count > doc.Nodes.Count - index) throw new InvalidDataException("Missing component children.");
-            while (count-- > 0) index = Skip(doc, index, depth + 1);
+            while (count-- > 0) index = Skip(doc, index, depth + 1, offsets);
+            if (offsets != null) offsets[first] = index;
             return index;
         }
 
@@ -172,7 +220,7 @@ namespace Unilacrum
                 if (Kind != Node.KindOneofCase.Sequence) throw new InvalidOperationException();
                 for (int i = start + 1; i < end;)
                 {
-                    var item = new ComponentValue(document, i);
+                    var item = Child(i);
                     yield return item;
                     i = item.end;
                 }
@@ -186,18 +234,27 @@ namespace Unilacrum
                 if (Kind != Node.KindOneofCase.Mapping) throw new InvalidOperationException();
                 for (int i = start + 1; i < end;)
                 {
-                    var key = new ComponentValue(document, i);
-                    var value = new ComponentValue(document, key.end);
+                    var key = Child(i);
+                    var value = Child(key.end);
                     yield return (key, value);
                     i = value.end;
                 }
             }
         }
 
-        public IEnumerable<ComponentValue> Values(string name) =>
-            Entries.Where(p => p.Key.Kind == Node.KindOneofCase.Scalar && p.Key.Scalar == name).Select(p => p.Value);
+        public IEnumerable<ComponentValue> Values(string name)
+        {
+            if (Kind != Node.KindOneofCase.Mapping) throw new InvalidOperationException();
+            for (int i = start + 1; i < end;)
+            {
+                var key = document.Nodes[i];
+                int next = After(i);
+                if (key.KindCase == Node.KindOneofCase.Scalar && key.Scalar == name) yield return Child(next);
+                i = After(next);
+            }
+        }
 
-        public ComponentValue this[string name] => Values(name).Single();
+        public ComponentValue this[string name] => FieldOrDefault(name) ?? throw new InvalidOperationException("Missing field.");
         public ComponentValue this[int index] => Items.ElementAt(index);
     }
 
@@ -215,7 +272,7 @@ namespace Unilacrum
         {
             if (name is "m_GameObject" or "m_Script") throw new ArgumentException("Reserved field.");
             value?.InScene(scene);
-            var existing = Properties.Values(name).SingleOrDefault();
+            var existing = Properties.FieldOrDefault(name);
             if (existing == null && value == null) return;
             if (existing?.Kind == Node.KindOneofCase.Scalar && value?.Kind == Node.KindOneofCase.Scalar)
             {
@@ -230,7 +287,7 @@ namespace Unilacrum
         internal bool TrySetArrayItem(string name, int index, Func<ComponentValue, ComponentValue> edit)
         {
             if (name is "m_GameObject" or "m_Script") throw new ArgumentException("Reserved field.");
-            var field = Properties.Values(name).SingleOrDefault();
+            var field = Properties.FieldOrDefault(name);
             if (field?.Kind != Node.KindOneofCase.Sequence || index < 0) return false;
             var item = field.Items.ElementAtOrDefault(index);
             if (item == null) return false;

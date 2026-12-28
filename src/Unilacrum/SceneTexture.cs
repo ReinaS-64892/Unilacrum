@@ -60,9 +60,19 @@ namespace Unilacrum
             int aniso = 1, float mipBias = 0)
         {
             if (rgba32.Length > ScenePackage.LargeSceneLimit) throw new InvalidDataException("Texture is too large.");
+            return AddFrozenTexture(id, name, width, height, ByteString.CopyFrom(rgba32), mipCount, linear,
+                wrapU, wrapV, filter, aniso, mipBias);
+        }
+
+        internal SceneTexture AddFrozenTexture(string id, string name, int width, int height, ByteString rgba32,
+            int mipCount = 1, bool linear = false, TextureWrap wrapU = TextureWrap.Repeat,
+            TextureWrap wrapV = TextureWrap.Repeat, TextureFilter filter = TextureFilter.Bilinear,
+            int aniso = 1, float mipBias = 0)
+        {
+            if (rgba32.Length > ScenePackage.LargeSceneLimit) throw new InvalidDataException("Texture is too large.");
             var data = new Wire.Texture2D
             {
-                Id = id, Name = name, Width = width, Height = height, Rgba32 = ByteString.CopyFrom(rgba32),
+                Id = id, Name = name, Width = width, Height = height, Rgba32 = rgba32,
                 MipCount = mipCount, Linear = linear, WrapU = (int)wrapU, WrapV = (int)wrapV,
                 Filter = (int)filter, Aniso = aniso, MipBias = mipBias
             };

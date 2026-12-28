@@ -7,6 +7,20 @@ using Xunit;
 
 public class ComponentTests
 {
+    [Fact]
+    public void IndexedFieldsFollowScalarEditsAndPreserveDuplicateKeys()
+    {
+        var values = Sequence(Enumerable.Range(0, 40).Select(i => Text(i.ToString())).ToArray());
+        var map = Mapping(("first", values), ("next", Text("a")), ("next", Text("b")));
+        Assert.Null(map.FieldOrDefault("absent"));
+        Assert.Equal("39", map["first"][39].Scalar);
+        Assert.Throws<InvalidOperationException>(() => map.FieldOrDefault("next"));
+        Assert.Equal(new[] { "a", "b" }, map.Values("next").Select(v => v.Scalar));
+        map.Entries.Last().Key.Scalar = "last";
+        Assert.Equal("a", map["next"].Scalar);
+        Assert.Equal("b", map["last"].Scalar);
+    }
+
     private static SceneDocument Package(SceneDocument scene)
     {
         using var stream = new MemoryStream();

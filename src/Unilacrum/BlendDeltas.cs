@@ -52,6 +52,13 @@ namespace Unilacrum
             }
         }
 
+        internal void CopyTo(Span<Vector3> destination)
+        {
+            if (destination.Length != Count) throw new ArgumentException(nameof(destination));
+            destination.Clear();
+            for (int i = 0; i < data.Indices.Count; i++) destination[data.Indices[i]] = Value(i);
+        }
+
         public IEnumerator<Vector3> GetEnumerator()
         {
             int next = 0;
@@ -65,8 +72,19 @@ namespace Unilacrum
         {
             if (values is BlendDeltas sparse) return sparse;
             var array = values.ToArray();
-            if (array.Length < 64 || array.Count(v => v != Vector3.Zero) > array.Length / 2)
-                return Array.AsReadOnly(array);
+            return Pack(array) ?? Array.AsReadOnly(array);
+        }
+
+        internal static IReadOnlyList<Vector3> FreezeSpan(ReadOnlySpan<Vector3> values) =>
+            Pack(values) ?? Array.AsReadOnly(values.ToArray());
+
+        // Decide before allocating a dense snapshot. Stop counting once dense wins.
+        private static IReadOnlyList<Vector3>? Pack(ReadOnlySpan<Vector3> array)
+        {
+            if (array.Length < 64) return null;
+            int count = 0;
+            foreach (var v in array)
+                if (v != Vector3.Zero && ++count > array.Length / 2) return null;
             var packed = new Sparse { Count = array.Length };
             for (int i = 0; i < array.Length; i++)
             {

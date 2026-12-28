@@ -44,6 +44,18 @@ namespace Unilacrum
         public IReadOnlyList<Vector3> DeltaTangents { get; }
         public float Weight { get; }
 
+        internal SceneBlendFrame(string name, int occurrence, float frameWeight, float weight,
+            ReadOnlySpan<Vector3> vertices, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector3> tangents)
+        {
+            Name = name ?? throw new ArgumentNullException(nameof(name));
+            NameOccurrence = occurrence;
+            FrameWeight = frameWeight;
+            Weight = weight;
+            DeltaVertices = BlendDeltas.FreezeSpan(vertices);
+            DeltaNormals = BlendDeltas.FreezeSpan(normals);
+            DeltaTangents = BlendDeltas.FreezeSpan(tangents);
+        }
+
         public SceneBlendFrame(string name, float frameWeight, IEnumerable<Vector3> deltaVertices,
             IEnumerable<Vector3>? deltaNormals = null, IEnumerable<Vector3>? deltaTangents = null, float weight = 0)
             : this(name, 0, frameWeight, deltaVertices, deltaNormals, deltaTangents, weight) { }
