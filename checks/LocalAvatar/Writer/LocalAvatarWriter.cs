@@ -60,8 +60,8 @@ internal static class LocalAvatarWriter
         string bundleRoot = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
         var compression = Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
         {
-            null or "" or "fast" => BundleCompression.LzmaFast,
-            "none" => BundleCompression.None,
+            "fast" => BundleCompression.LzmaFast,
+            null or "" or "none" => BundleCompression.None,
             "compact" => BundleCompression.LzmaParallel,
             "classic" => BundleCompression.LzmaAuto,
             _ => throw new ArgumentException("ULAC_LOCAL_LZMA must be none, fast, compact or classic.")

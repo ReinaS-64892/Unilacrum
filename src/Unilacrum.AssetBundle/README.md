@@ -36,8 +36,8 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 | `LzmaParallel` | 7-Zip の従来の圧縮設定で 2 スレッドを指定、なければ `Lzma` | 7-Zip 使用時はレベル 12 |
 
 Local Test 用 Writer は `ULAC_LOCAL_LZMA` で設定を選べる。
-実験用の `none` は UnityFS のブロック表と本文を非圧縮で書き出す。ファイルサイズが増えるため空き容量に注意する。
-`fast`（既定）は `LzmaFast`、`compact` は `LzmaParallel`、`classic` は従来の `LzmaAuto`。
+`none`（既定）は UnityFS のブロック表と本文を非圧縮で書き出す。ファイルサイズが増えるため空き容量に注意する。
+`fast` は `LzmaFast`、`compact` は `LzmaParallel`、`classic` は従来の `LzmaAuto`。
 `fast` と `compact` は 7-Zip に `-mmt=2` を渡す。実際の並列度は圧縮方式による。
 `fast` ではファイルが大きくなることがある。アップロード用の設定は変わらない。
 
