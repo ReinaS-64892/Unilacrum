@@ -15,7 +15,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
     readonly record struct Id(string Guid, long Local);
     sealed record Entry(Id Id, string Type, V Fields)
     {
-        internal ImportCacheEntry? Projection { get; init; }
+        internal ClipProjection? Projection { get; init; }
     }
     readonly Dictionary<string, Dictionary<long, Entry>> documents = new();
     readonly Dictionary<Id, (string Key, string Type)> keys = new();

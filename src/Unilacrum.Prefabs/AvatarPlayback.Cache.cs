@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using Google.Protobuf;
+using V = Unilacrum.ComponentValue;
+using Document = Unilacrum.Yaml.Wire.Document;
 using YamlFile = Unilacrum.Yaml.Wire.YamlFile;
 
 namespace Unilacrum.Prefabs;
@@ -8,6 +10,11 @@ internal sealed partial class AvatarPlayback
 {
     internal YamlAssetCache YamlCache { get; init; } = new();
     internal int Workers { get; init; } = Math.Min(Environment.ProcessorCount, 4);
+    internal Func<string, long, Type?>? ResolveScript { get; init; }
+    sealed record ClipProjection(ImportCacheEntry Cache)
+    {
+        internal List<int> MaterialRanks { get; } = new();
+    }
     sealed record Source(YamlFile? File, ImportCacheEntry? Projection, Wire.ObjectSnapshot? Clip);
     readonly Dictionary<Id, Source> prepared = new();
 
@@ -79,33 +86,124 @@ internal sealed partial class AvatarPlayback
 
     // A hit takes the same place in the ordered key table as a new projection.
     // The logical path can change even when the source bytes stay identical.
-    Entry? ReadMotion(Id id)
+    Entry? ReadMotion(Id id, int level = 0)
     {
         if (!files.TryGetValue(id.Guid, out var path) || !path.EndsWith(".anim", StringComparison.OrdinalIgnoreCase))
             return Read(id);
         if (!prepared.Remove(id, out var source)) source = LoadSource(id, resolve(id.Guid));
-        if (source.Clip is not { } clip)
-            return Read(id, input: source.File) with { Projection = source.Projection };
+        if (source.Clip is not { } clip || !RebindClip(clip, id, out var pose))
+            return Read(id, input: source.File) with
+            {
+                Projection = source.Projection == null ? null : new ClipProjection(source.Projection)
+            };
         string key = "AvatarClip." + keys.Count;
         clip.Key = key;
         clip.Fields.Single(f => f.Name == "assetPath").Text = AssetPath(resolve(id.Guid));
-        var snapshot = new ObjectSnapshot(clip);
         keys.Add(id, (key, "AnimationClip"));
+        if (pose.Local != 0) RestoreEditorPose(clip, pose, level);
+        var snapshot = new ObjectSnapshot(clip);
         looping[id] = snapshot["loop"].GetValue<bool>();
         root.AddSnapshot(snapshot);
         return null;
     }
 
-    static void SaveClip(Entry entry, ObjectSnapshot snapshot)
+    string EditorScript(V pointer)
     {
-        if (entry.Projection == null) return;
-        // The source alone cannot identify material slots, external additive
-        // poses or script bindings. Always resolve these in the current host.
+        var id = Pointer(pointer);
+        return ResolveScript?.Invoke(id.Guid, id.Local)?.FullName ?? "";
+    }
+
+    partial void RestoreEditorPose(Wire.ObjectSnapshot clip, Id pose, int level);
+
+    // The sampled values depend on the referenced clip's authored curves.
+    // Fingerprint the actual document used by this import once per pose.
+    readonly Dictionary<Id, string> poseDigests = new();
+    string PoseDigest(Id pose)
+    {
+        if (poseDigests.TryGetValue(pose, out var digest)) return digest;
+        var document = new Document();
+        Read(pose, "AnimationClip").Fields.CopyTo(document);
+        digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(document.ToByteArray()));
+        poseDigests.Add(pose, digest);
+        return digest;
+    }
+
+    // Cache only the projection. Validate script bindings in the current
+    // project and replay material resolution in source order on the main
+    // thread, even when the serialized tracks have a different order.
+    bool RebindClip(Wire.ObjectSnapshot clip, Id owner, out Id pose)
+    {
+        pose = default;
+        var metadata = clip.Fields[^1];
+        if (metadata.Name != "cacheBindings") return true;
+        clip.Fields.RemoveAt(clip.Fields.Count - 1);
+        var bindings = V.FromDocument(Document.Parser.ParseFrom(metadata.BinaryValue));
+        foreach (var binding in bindings["scripts"].Items)
+        {
+            var pointer = binding["pointer"];
+            if ((Script(pointer) ?? "") != Str(binding, "player") ||
+                EditorScript(pointer) != Str(binding, "editor")) return false;
+        }
+        if (Field(bindings, "pose") is { } reference)
+        {
+            pose = Pointer(reference, owner.Guid);
+            if (PoseDigest(pose) != Str(bindings, "digest")) return false;
+        }
+        var tracks = clip.Fields.Single(f => f.Name == "materialCurves").Children;
+        foreach (var binding in bindings["materials"].Items)
+        {
+            var frames = tracks[Int(binding, "track")].Children.Single(f => f.Name == "frames").Children;
+            int i = 0;
+            foreach (var pointer in binding["pointers"].Items)
+                frames[i++].Children.Single(f => f.Name == "material").Reference =
+                    Pointer(pointer).Local == 0 ? "" : material(pointer);
+        }
+        return true;
+    }
+
+    void SaveClip(Entry entry, ObjectSnapshot snapshot)
+    {
+        if (entry.Projection is not { } projection) return;
         var fields = entry.Fields;
         var settings = fields["m_AnimationClipSettings"];
-        if (List(fields, "m_PPtrCurves").Any() || Bool(settings, "m_HasAdditiveReferencePose") ||
-            Field(settings, "m_AdditiveReferencePoseClip") is { } pose && Str(pose, "fileID") != "0" ||
-            List(fields, "m_FloatCurves").Any(c => Int(c, "classID") == 114)) return;
-        entry.Projection.Write(snapshot.Data.ToByteArray());
+        var reference = Field(settings, "m_AdditiveReferencePoseClip");
+        var pose = Pointer(reference, entry.Id.Guid);
+        bool additive = Bool(settings, "m_HasAdditiveReferencePose");
+        // Editor-only links without sampled curves can refer to proxy motions.
+        if (pose.Local != 0 && !additive) return;
+        var scripts = new List<V>();
+        var curves = List(fields, "m_FloatCurves");
+        if (additive) curves = curves.Concat(List(Read(pose, "AnimationClip").Fields, "m_FloatCurves"));
+        foreach (var curve in curves)
+        {
+            if (Int(curve, "classID") != 114) continue;
+            if (Field(curve, "script") is not { } pointer) return;
+            scripts.Add(V.Mapping(("pointer", pointer), ("player", V.Text(Script(pointer) ?? "")),
+                ("editor", V.Text(EditorScript(pointer)))));
+        }
+        var ranks = projection.MaterialRanks;
+        var tracks = new int[ranks.Count];
+        int index = 0;
+        foreach (int i in Enumerable.Range(0, ranks.Count).OrderBy(i => ranks[i])) tracks[i] = index++;
+        var materials = List(fields, "m_PPtrCurves").Select((curve, i) =>
+            V.Mapping(("track", V.Text(tracks[i].ToString(System.Globalization.CultureInfo.InvariantCulture))),
+                ("pointers", V.Sequence(curve["curve"].Items.Select(frame => frame["value"]).ToArray())))).ToArray();
+        if (!additive && scripts.Count == 0 && materials.Length == 0)
+        {
+            projection.Cache.Write(snapshot.Data.ToByteArray());
+            return;
+        }
+        var dependencies = new Document();
+        var bindings = new List<(string, V)> { ("scripts", V.Sequence(scripts.ToArray())), ("materials", V.Sequence(materials)) };
+        if (additive)
+        {
+            bindings.Add(("pose", reference!));
+            bindings.Add(("digest", V.Text(PoseDigest(pose))));
+        }
+        V.Mapping(bindings.ToArray()).CopyTo(dependencies);
+        var data = snapshot.Data;
+        data.Fields.Add(new Wire.SnapshotField { Name = "cacheBindings", BinaryValue = dependencies.ToByteString() });
+        try { projection.Cache.Write(data.ToByteArray()); }
+        finally { data.Fields.RemoveAt(data.Fields.Count - 1); }
     }
 }

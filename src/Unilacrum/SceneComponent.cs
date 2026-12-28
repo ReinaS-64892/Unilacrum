@@ -88,7 +88,7 @@ namespace Unilacrum
             Splice(existing?.start ?? end, existing?.end ?? end, copy);
         }
 
-        private void CopyTo(Document target)
+        internal void CopyTo(Document target)
         {
             for (int i = start; i < end; i++) target.Nodes.Add(document.Nodes[i].Clone());
         }

@@ -1125,11 +1125,11 @@ C# では `new PrefabResolver(projectPath).Flatten("Assets/Container.prefab")` �
 | --- | --- |
 | `documents` | コントローラー、クリップ、マテリアルなどの解析済み YAML 文書。原文のバイト列と位置情報は含まない |
 | `prefabs` | 外部の Prefab や FBX を展開する前の Manifest と Scene |
-| `clips` | 単独で解決できる `.anim` の AnimationClip スナップショット。fileID も照合する |
+| `clips` | `.anim` の AnimationClip スナップショット。fileID も照合する |
 
 コントローラーから到達する独立したファイルを並列に読み、登録と参照解決は元の順序で行う。
-クリップの登録キーとプロジェクト内のパスは毎回設定する。マテリアル参照、スクリプトのバインド、
-加算参照ポーズに依存するクリップは YAML の解析結果から再変換する。
+クリップの登録キーとプロジェクト内のパスは毎回設定する。マテリアルは元の参照順で解決し、並べ替え後のトラックに割り当てる。
+スクリプトの解決結果と加算参照ポーズの参照先クリップの内容を照合し、変更時には YAML の解析結果から再変換する。
 
 Linux では `$XDG_CACHE_HOME/Unilacrum/yaml/v1`（未設定・相対パスなら `~/.cache/Unilacrum/yaml/v1`）、
 macOS では `~/Library/Caches/Unilacrum/yaml/v1`、Windows では `%LOCALAPPDATA%\Unilacrum\yaml\v1` を使う。

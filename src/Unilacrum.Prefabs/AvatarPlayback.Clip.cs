@@ -101,6 +101,7 @@ internal sealed partial class AvatarPlayback
             }
             if (frames.Count == 0) throw new InvalidDataException("Empty material curve.");
             var target = new Binding(type, slot, 21);
+            entry.Projection?.MaterialRanks.Add(Rank(path, target));
             slots.Add((Rank(path, target), Row("MaterialCurve", Text("path", path), Text("property", property),
                 target.Target(), Items("frames", "MaterialKey", frames))));
         }
