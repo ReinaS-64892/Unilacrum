@@ -1881,6 +1881,30 @@ public static class DeformedProbe
                 throw new InvalidDataException($"Unexpected quad deformation in {name}.");
             Compare(reference, Observe(copy.Roots.Single(), source));
         }
+        foreach (var mode in new[] { "Fixed", "Smooth", "Weighted" })
+        {
+            string name = "FlexNormals" + mode;
+            string path = $"Assets/{name}.fbx";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            using var input = File.OpenRead(name + ".ulac");
+            using var copy = UnityScene.Export(ScenePackage.Read(input));
+            var actual = copy.Roots.Single();
+            var reference = Observe(source, path);
+            var frame = reference.blendShapes.Single().frames.Single();
+            bool fixedNormals = frame.deltaNormals.Concat(frame.deltaTangents).All(v => v == Vector3.zero);
+            if (fixedNormals != (mode == "Fixed"))
+                throw new InvalidDataException($"Unexpected normal policy in {name}.");
+            Compare(reference, Observe(actual, path));
+            var mesh = source.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh;
+            var other = actual.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh;
+            var positions = other.vertices;
+            var normals = other.normals;
+            var expected = mesh.normals;
+            for (int i = 0; i < expected.Length; i++)
+                if (!positions.Where((p, j) => Vector3.Distance(p, reference.positions[i]) <= Tolerance &&
+                        Vector3.Distance(normals[j], expected[i]) <= Tolerance).Any())
+                    throw new InvalidDataException($"Missing base normal in {name}.");
+        }
         foreach (var mode in new[] { "NoNormals", "NoShapes" })
         {
             var source = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Flex{mode}.fbx");

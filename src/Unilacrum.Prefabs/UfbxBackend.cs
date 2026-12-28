@@ -63,7 +63,8 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly string normalMode, smoothingSource, materialMode;
         readonly float smoothingCosine;
         readonly bool readable, wide;
-        readonly bool addColliders, importVisibility, importShapes, shapeNormals, importShapeNormals;
+        readonly bool addColliders, importVisibility, importShapes, legacyShapeNormals;
+        readonly string? shapeMode;
         readonly FbxModel.RigSettings? avatar;
         readonly FbxModel.AnimationSettings animation;
         readonly SceneDocument result = new();
@@ -120,9 +121,9 @@ public sealed class UfbxBackend : IModelImportBackend
             addColliders = Setting("addColliders") == "1";
             importVisibility = Setting("importVisibility") != "0";
             importShapes = Setting("importBlendShapes") != "0";
-            string? shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
-            shapeNormals = normals && shapeMode != "2";
-            importShapeNormals = shapeNormals && shapeMode == "0";
+            shapeMode = FbxModel.GetSetting(basis, "blendShapeNormalImportMode");
+            legacyShapeNormals = FbxModel.GetSetting(basis,
+                "legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes") == "1";
             calculateNormals = FbxModel.GetSetting(basis, "normalImportMode") == "1";
             normalMode = FbxModel.GetSetting(basis, "normalCalculationMode") ?? "4";
             smoothingSource = FbxModel.GetSetting(basis, "normalSmoothingSource") ?? "0";
@@ -1195,6 +1196,22 @@ public sealed class UfbxBackend : IModelImportBackend
             var indices = new List<int>();
             var starts = new List<int>();
             bool generateNormals = normals && (calculateNormals || info[6] == 2);
+            bool legacyShapes = legacyShapeNormals && normals && info[5] > 0;
+            bool shapeNormals = normals && (legacyShapes || shapeMode != "2");
+            bool importShapeNormals = shapeNormals && !legacyShapes && !calculateNormals && shapeMode == "0";
+            int[]? shapeGroups = null;
+            string weighting = normalMode;
+            if (legacyShapes && !generateNormals)
+            {
+                // Legacy Import uses equal face weights when smoothing data exists.
+                // Otherwise the authored normals stay fixed throughout the shape.
+                shapeGroups = new int[ns.Length];
+                int mapping = ul_shape_smoothing_groups(scene, m, shapeGroups, shapeGroups.Length);
+                if (mapping < 0) throw new InvalidDataException("Invalid FBX smoothing groups.");
+                shapeNormals = generateNormals = mapping != 0;
+                if (!shapeNormals) shapeGroups = null;
+                weighting = "1";
+            }
             void AppendTriangle(int k, bool trackFaces)
             {
                 if (trackFaces && (k == 0 || quadStart[k-1] == 0)) starts.Add(indices.Count);
@@ -1204,11 +1221,15 @@ public sealed class UfbxBackend : IModelImportBackend
             }
 
             // Smoothing pairs edges in FBX polygon order, before separating material slots.
-            if (generateNormals)
+            bool calculateShapes = shapeNormals && info[5] > 0 && !importShapeNormals &&
+                (legacyShapes || shapeMode == "1" || calculateNormals);
+            if (generateNormals || calculateShapes)
             {
                 for (int k = 0; k < triangleCount; k++) AppendTriangle(k, true);
                 starts.Add(indices.Count);
-                GenerateNormals(m, positions, indices, starts, ns);
+                var mapping = shapeGroups ?? NormalGroups(m, positions, indices, starts);
+                if (generateNormals) GenerateNormals(positions, indices, starts, ns, mapping, weighting);
+                shapeGroups = calculateShapes && weighting != "0" ? mapping : null;
             }
             if (!generateNormals || groups.Length > 1)
             {
@@ -1283,6 +1304,18 @@ public sealed class UfbxBackend : IModelImportBackend
                     indices[k] = index;
                 }
                 T[] Compact<T>(T[] values) => sources.Select(i => values[i]).ToArray();
+                // Preserve smoothing across UV and tangent splits. Group IDs
+                // still refer to pre-weld corners, so compact their range too.
+                if (shapeGroups != null)
+                {
+                    var ids = new Dictionary<int, int>();
+                    shapeGroups = Compact(shapeGroups);
+                    for (int i = 0; i < shapeGroups.Length; i++)
+                    {
+                        ids.TryAdd(shapeGroups[i], i);
+                        shapeGroups[i] = ids[shapeGroups[i]];
+                    }
+                }
                 corners = Compact(corners);
                 positions = Compact(positions);
                 ns = Compact(ns);
@@ -1299,7 +1332,7 @@ public sealed class UfbxBackend : IModelImportBackend
             int length = positions.Length;
             var channels = new List<BlendChannel>();
             var frames = ReadFrames(m, info[5], channels, corners, positions, ns, calculateMikk ? uv[0] : null,
-                perCorner, indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies);
+                perCorner, indices, info[5] > 0 && shapeNormals ? starts.ToArray() : Array.Empty<int>(), copies, importShapeNormals, shapeGroups, weighting);
             if (copies.Count != 0)
             {
                 positions = Expand(positions, length, copies);
@@ -1380,7 +1413,7 @@ public sealed class UfbxBackend : IModelImportBackend
         // Quads reach the renderer as ABC, ACD. Use the original boundary
         // for smoothing and the cross of the diagonals for the face area vector.
         static IEnumerable<(int Corner, int Next, int Previous, Vector3 Cross)> NormalCorners(
-            Vector3[] positions, List<int> indices, List<int> starts)
+            Vector3[] positions, IReadOnlyList<int> indices, IReadOnlyList<int> starts)
         {
             for (int f = 0; f + 1 < starts.Count; f++)
             {
@@ -1444,9 +1477,9 @@ public sealed class UfbxBackend : IModelImportBackend
             for (int i = 0; i < groups.Length; i++) groups[i] = Root(i);
         }
 
-        void GenerateNormals(int mesh, Vector3[] positions, List<int> indices, List<int> starts, Vector3[] ns)
+        int[] NormalGroups(int mesh, Vector3[] positions, List<int> indices, List<int> starts)
         {
-            var groups = new int[ns.Length];
+            var groups = new int[positions.Length];
             bool legacy = normalMode == "0";
             int mapping = !legacy && smoothingSource is "0" or "1"
                 ? ul_smoothing_groups(scene, mesh, groups, groups.Length) : 0;
@@ -1455,21 +1488,27 @@ public sealed class UfbxBackend : IModelImportBackend
                 for (int i = 0; i < groups.Length; i++) groups[i] = i;
             if (!legacy && mapping == 0 && smoothingSource is "0" or "2")
                 JoinSmoothEdges(positions, indices, starts, groups);
+            return groups;
+        }
+
+        static Vector3 WeightedNormal(Vector3[] positions, int a, int b, int c, Vector3 cross, string mode)
+        {
+            float area = cross.Length();
+            if (mode is "0" or "1") return cross / area;
+            if (mode == "2") return cross;
+            var next = positions[b] - positions[a];
+            var previous = positions[c] - positions[a];
+            float angle = MathF.Atan2(Vector3.Cross(next, previous).Length(), Vector3.Dot(next, previous));
+            return (mode == "3" ? cross / area : cross) * angle;
+        }
+
+        void GenerateNormals(Vector3[] positions, List<int> indices, List<int> starts, Vector3[] ns,
+            int[] groups, string weighting)
+        {
+            bool legacy = weighting == "0";
             var sums = new Vector3[groups.Length];
             foreach (var (a, b, c, cross) in NormalCorners(positions, indices, starts))
-            {
-                float area = cross.Length();
-                var next = positions[b] - positions[a];
-                var previous = positions[c] - positions[a];
-                float Angle() => MathF.Atan2(Vector3.Cross(next, previous).Length(), Vector3.Dot(next, previous));
-                sums[groups[a]] += normalMode switch
-                {
-                    "0" or "1" => cross / area,
-                    "2" => cross,
-                    "3" => cross / area * Angle(),
-                    _ => cross * Angle()
-                };
-            }
+                sums[groups[a]] += WeightedNormal(positions, a, b, c, cross, weighting);
             // Legacy compares each corner with every coincident corner independently.
             var heads = new Dictionary<Vector3, int>();
             if (legacy)
@@ -1776,8 +1815,10 @@ public sealed class UfbxBackend : IModelImportBackend
         }
 
         List<SceneBlendFrame> ReadFrames(int m, int blends, List<BlendChannel> bindings, int[] vertices, Vector3[] positions,
-            Vector3[] ns, Vector2[]? uv, Vector4[]? baseTangents, List<int> indices, int[] starts, List<int> copies)
+            Vector3[] ns, Vector2[]? uv, Vector4[]? baseTangents, List<int> indices, int[] starts, List<int> copies,
+            bool importShapeNormals, int[]? shapeGroups, string weighting)
         {
+            bool shapeNormals = starts.Length != 0;
             var frames = new List<SceneBlendFrame>();
             if (blends == 0) return frames;
             int length = vertices.Length;
@@ -1876,7 +1917,7 @@ public sealed class UfbxBackend : IModelImportBackend
                                 });
                             }
                         }
-                        else if (shapeNormals) dn = NormalDeltas(positions, ns, original, starts, deltas);
+                        else if (shapeNormals) dn = NormalDeltas(positions, ns, original, starts, deltas, shapeGroups, weighting);
                         Vector3[]? dt = null;
                         if (basis != null && dn != null)
                         {
@@ -1987,35 +2028,36 @@ public sealed class UfbxBackend : IModelImportBackend
             return saved.ToArray();
         }
 
-        static Vector3[] NormalDeltas(Vector3[] positions, Vector3[] ns, int[] indices, int[] starts, Vector3[] deltas)
+        static Vector3[] NormalDeltas(Vector3[] positions, Vector3[] ns, int[] indices, int[] starts,
+            Vector3[] deltas, int[]? groups, string weighting)
         {
-            var result = new Vector3[deltas.Length];
-            var affected = new bool[deltas.Length];
-            Vector3 Point(int i) => positions[i] + deltas[i];
+            var points = new Vector3[positions.Length];
+            for (int i = 0; i < points.Length; i++) points[i] = positions[i] + deltas[i];
+            var sums = new Vector3[points.Length];
+            var affected = new bool[points.Length];
+            foreach (var (a, b, c, cross) in NormalCorners(points, indices, starts))
+            {
+                int group = groups?[a] ?? a;
+                // Corner angles come from the rest mesh, face areas from the deformed frame.
+                sums[group] += groups == null ? cross : WeightedNormal(positions, a, b, c, cross, weighting);
+            }
             for (int f = 0; f + 1 < starts.Length; f++)
             {
-                int i = starts[f];
-                int a = indices[i], b = indices[i+1], c = indices[i+2];
-                bool quad = starts[f+1] - i == 6;
-                int d = quad ? indices[i+5] : a;
-                // Preserve authored normals outside the moved vertices' one-ring.
-                if (deltas[a] != Vector3.Zero || deltas[b] != Vector3.Zero ||
-                    deltas[c] != Vector3.Zero || deltas[d] != Vector3.Zero)
-                    affected[a] = affected[b] = affected[c] = affected[d] = true;
-                var normal = Vector3.Cross(Point(b) - Point(a), Point(c) - Point(a));
-                if (quad)
+                int start = starts[f], end = starts[f + 1];
+                for (int k = start; k < end; k++)
                 {
-                    normal += Vector3.Cross(Point(c) - Point(a), Point(d) - Point(a));
-                    result[d] += normal;
+                    if (deltas[indices[k]] == Vector3.Zero) continue;
+                    for (int j = start; j < end; j++) affected[groups?[indices[j]] ?? indices[j]] = true;
+                    break;
                 }
-                result[a] += normal;
-                result[b] += normal;
-                result[c] += normal;
             }
-            for (int i = 0; i < result.Length; i++)
-                result[i] = affected[i] && result[i].LengthSquared() > 0
-                    ? Vector3.Normalize(result[i]) - ns[i] : Vector3.Zero;
-            return result;
+            for (int i = 0; i < points.Length; i++)
+            {
+                int group = groups?[i] ?? i;
+                points[i] = affected[group] && sums[group].LengthSquared() > 0
+                    ? Vector3.Normalize(sums[group]) - ns[i] : Vector3.Zero;
+            }
+            return points;
         }
     }
 }

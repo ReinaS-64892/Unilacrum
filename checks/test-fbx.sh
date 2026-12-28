@@ -188,6 +188,26 @@ META
             done
         done
     done
+    # The same bent surface with imported normals, with and without FBX smoothing.
+    for spec in Fixed:4:1:1 Smooth:Groups:1:2 Weighted:4:0:3; do
+        IFS=: read -r label source legacy id <<< "$spec"
+        name="FlexNormals$label"
+        python3 checks/FbxFixtures/deformed.py "$p/Assets/CalcNormal$source.fbx" "$p/Assets/$name.fbx" Missing
+        cat > "$p/Assets/$name.fbx.meta" <<META
+fileFormatVersion: 2
+guid: e40a9ff0b736415389d49c1e846a421$id
+ModelImporter:
+  serializedVersion: 22200
+  tangentSpace:
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    normalSmoothAngle: 80
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: $legacy
+    blendShapeNormalImportMode: 1
+META
+        import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
+    done
     for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         case "$shape" in

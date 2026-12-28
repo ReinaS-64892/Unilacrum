@@ -398,8 +398,8 @@ UL_API int UL_CALL ul_mesh(void *handle, int index, int *info)
     return 1;
 }
 
-// Return zero only when the importer should fall back to its smoothing angle.
-UL_API int UL_CALL ul_smoothing_groups(void *handle, int index, int *groups, int count)
+// Return zero for absent smoothing data. The caller selects the fallback.
+static int smoothing_groups(void *handle, int index, int *groups, int count, bool legacy_shapes)
 {
     const ufbx_mesh *mesh = get_mesh(handle, index);
     if (!mesh || !groups || count < 0 || mesh->num_indices != (size_t)count) return -1;
@@ -408,13 +408,23 @@ UL_API int UL_CALL ul_smoothing_groups(void *handle, int index, int *groups, int
     ufbx_topo_edge *topo = calloc((size_t)count, sizeof(*topo));
     if (!topo) return -1;
     ufbx_compute_topology(mesh, topo, count);
-    // Editor ByPolygon smoothing treats either nonzero face as smooth,
-    // including two nonzero masks with no shared bits. Use ufbx's bool view.
+    // Normal calculation uses the boolean ByPolygon view. Legacy shape
+    // import smooths only across faces with overlapping group masks.
     ufbx_mesh view = *mesh;
-    view.face_smoothing_mask = (ufbx_uint32_list){0};
+    if (!legacy_shapes) view.face_smoothing_mask = (ufbx_uint32_list){0};
     size_t n = ufbx_generate_normal_mapping(&view, topo, count, (uint32_t*)groups, count, false);
     free(topo);
     return n && n <= (size_t)count ? 1 : -1;
+}
+
+UL_API int UL_CALL ul_smoothing_groups(void *handle, int index, int *groups, int count)
+{
+    return smoothing_groups(handle, index, groups, count, false);
+}
+
+UL_API int UL_CALL ul_shape_smoothing_groups(void *handle, int index, int *groups, int count)
+{
+    return smoothing_groups(handle, index, groups, count, true);
 }
 
 UL_API int UL_CALL ul_corner(void *handle, int mesh_index, int index, float *data)
