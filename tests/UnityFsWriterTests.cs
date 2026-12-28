@@ -42,6 +42,23 @@ public class UnityFsWriterTests
     }
 
     [Fact]
+    public void StreamingRecordsProduceTheSameEnvelopeAcrossChunkBoundaries()
+    {
+        var file = new byte[UnityFsWriter.ChunkSize + 17];
+        new Random(23).NextBytes(file);
+        byte[] audio = [1, 2, 3];
+        using var contiguous = new MemoryStream();
+        using var streamed = new MemoryStream();
+        UnityFsWriter.Write(contiguous, Guid.Empty, file, BundleCompression.None, audio);
+        UnityFsWriter.WriteUncompressed(streamed, Guid.Empty, file.Length, destination =>
+        {
+            destination.Write(file.AsSpan(0, 53));
+            destination.Write(file.AsSpan(53));
+        }, audio);
+        Assert.True(contiguous.ToArray().AsSpan().SequenceEqual(streamed.ToArray()));
+    }
+
+    [Fact]
     public void CompressesRepetitionAndStoresTinyTailVerbatim()
     {
         long Size(int count)

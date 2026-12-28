@@ -376,6 +376,14 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in shaderIds)
                 Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds));
             var images = scene.Textures;
+            // Reserve pixel payloads together to avoid growing and copying the
+            // entire record buffer once per large texture.
+            long pixels = plan.Textures.Keys.Sum(id => (long)images[id].Rgba32.Length);
+            if (pixels >= 1024 * 1024)
+            {
+                long estimate = data.Length + pixels + 512L * plan.Textures.Count + 65536;
+                if (estimate > data.Capacity && estimate <= int.MaxValue) data.Capacity = (int)estimate;
+            }
             foreach (var pair in plan.Textures)
                 Record(pair.Value, 28, () =>
                 {
@@ -397,14 +405,21 @@ namespace Unilacrum.AssetBundle
             if (avatar != null)
                 records.Sort((a, b) => body.PathId(a.Path).CompareTo(body.PathId(b.Path)));
             else Align(body, 16);
-            var file = SerializedFile(plan, classes, records, body, first, scriptTrees,
+            var (length, writeFile) = SerializedFile(plan, classes, records, body, first, scriptTrees,
                 shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
-            if (upload && file.LongLength + resources.Length > 500L * 1024 * 1024)
+            if (upload && (long)length + resources.Length > 500L * 1024 * 1024)
                 throw new InvalidDataException("Uncompressed avatar exceeds the PC size limit.");
-            UnityFsWriter.Write(output, archiveId, file, compression,
-                resources.GetBuffer().AsMemory(0, checked((int)resources.Length)));
+            var audioData = resources.GetBuffer().AsMemory(0, checked((int)resources.Length));
+            if (compression == BundleCompression.None)
+                UnityFsWriter.WriteUncompressed(output, archiveId, length, writeFile, audioData);
+            else
+            {
+                using var file = new MemoryStream(length);
+                writeFile(file);
+                UnityFsWriter.Write(output, archiveId, file.GetBuffer().AsMemory(0, length), compression, audioData);
+            }
         }
 
         // Use the same spelling for the hash prefix and m_AssemblyName. Legacy
@@ -532,7 +547,7 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static byte[] SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
+        static (int Length, Action<Stream> Write) SerializedFile(PrefabPlan plan, List<(int Id, short Script)> classes,
             List<RecordInfo> records, RecordWriter body, long firstScript, TypeTree[] scriptTrees, bool builtins)
         {
             using var file = new MemoryStream();
@@ -595,25 +610,38 @@ namespace Unilacrum.AssetBundle
             int metadataLength = checked((int)file.Position - header);
             Align(writer, 16);
             long start = file.Position;
+            long payload = body.Data.Length;
             if (layout != null)
             {
-                var buffer = body.Data.GetBuffer();
-                foreach (int i in layout.Order)
-                {
-                    var record = records[i];
-                    // Pad only before a record, never after the final payload.
-                    file.Position = start + layout.Offsets[i];
-                    writer.Write(buffer, checked((int)record.Offset), record.Size);
-                }
+                int last = layout.Order[layout.Order.Length - 1];
+                payload = layout.Offsets[last] + records[last].Size;
             }
-            else body.Data.WriteTo(file);
-            var bytes = file.ToArray();
+            int length = checked((int)(start + payload));
+            var bytes = file.GetBuffer();
             // SerializedFile v22 extended header is big-endian, metadata and records are little-endian.
             BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(8), 22);
             BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(20), metadataLength);
-            BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(24), bytes.Length);
+            BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(24), length);
             BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(32), start);
-            return bytes;
+            // The metadata buffer survives disposal of its MemoryStream.
+            // Emit records in layout order, including only inter-record padding.
+            void Write(Stream destination)
+            {
+                destination.Write(bytes, 0, (int)start);
+                if (layout == null) { body.Data.WriteTo(destination); return; }
+                var buffer = body.Data.GetBuffer();
+                var padding = new byte[16];
+                long position = 0;
+                foreach (int i in layout.Order)
+                {
+                    int gap = checked((int)(layout.Offsets[i] - position));
+                    if (gap != 0) destination.Write(padding, 0, gap);
+                    var record = records[i];
+                    destination.Write(buffer, checked((int)record.Offset), record.Size);
+                    position = layout.Offsets[i] + record.Size;
+                }
+            }
+            return (length, Write);
         }
 
         static int CapturedInt(SnapshotField field) => field.Value is long n && n >= int.MinValue && n <= int.MaxValue

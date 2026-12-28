@@ -33,7 +33,17 @@ namespace Unilacrum.AssetBundle
         public static void Write(Stream output, Guid archiveId, ReadOnlyMemory<byte> serializedFile,
             BundleCompression compression, ReadOnlyMemory<byte> resources = default)
         {
-            if (serializedFile.IsEmpty) throw new ArgumentException("Empty serialized file.");
+            WriteCore(output, archiveId, serializedFile, compression, resources, serializedFile.Length, null);
+        }
+
+        internal static void WriteUncompressed(Stream output, Guid archiveId, int length,
+            Action<Stream> writeFile, ReadOnlyMemory<byte> resources) =>
+            WriteCore(output, archiveId, default, BundleCompression.None, resources, length, writeFile);
+
+        static void WriteCore(Stream output, Guid archiveId, ReadOnlyMemory<byte> serializedFile,
+            BundleCompression compression, ReadOnlyMemory<byte> resources, int length, Action<Stream>? writeFile)
+        {
+            if (length <= 0) throw new ArgumentException("Empty serialized file.");
             bool lzma = compression is BundleCompression.Lzma or BundleCompression.Lzma7Zip or BundleCompression.LzmaAuto
                 or BundleCompression.LzmaFast or BundleCompression.LzmaParallel;
             if (!lzma && compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC))
@@ -68,16 +78,33 @@ namespace Unilacrum.AssetBundle
             }
             else
             {
-                WriteChunks(info, data, serializedFile, resources, compression);
+                if (compression == BundleCompression.None)
+                {
+                    info.Int32(Blocks(length) + Blocks(resources.Length));
+                    void Raw(int remaining)
+                    {
+                        while (remaining > 0)
+                        {
+                            int n = Math.Min(remaining, ChunkSize);
+                            info.Int32(n);
+                            info.Int32(n);
+                            info.UInt16(0);
+                            remaining -= n;
+                        }
+                    }
+                    Raw(length);
+                    Raw(resources.Length);
+                }
+                else WriteChunks(info, data, serializedFile, resources, compression);
             }
             info.Int32(resources.IsEmpty ? 1 : 2);
             info.Int64(0);
-            info.Int64(serializedFile.Length);
+            info.Int64(length);
             info.Int32(SerializedNode);
             info.String(ArchiveName(archiveId));
             if (!resources.IsEmpty)
             {
-                info.Int64(serializedFile.Length);
+                info.Int64(length);
                 info.Int64(resources.Length);
                 info.Int32(0);
                 info.String(ResourceName(archiveId));
@@ -105,7 +132,7 @@ namespace Unilacrum.AssetBundle
             fields.String(PrefabPlan.Version);
             // Total size (8), two table lengths (4 each) and flags (4).
             bool raw = compression == BundleCompression.None;
-            long payloadSize = raw ? (long)serializedFile.Length + resources.Length : data.Length;
+            long payloadSize = raw ? (long)length + resources.Length : data.Length;
             long total = Align16(header.Length + 20) + Align16(table.Length) + payloadSize;
             fields.Int64(total);
             fields.Int32(checked((int)table.Length));
@@ -119,7 +146,8 @@ namespace Unilacrum.AssetBundle
             {
                 // Uncompressed chunks are contiguous. Only their lengths were
                 // needed for the directory, so write the original buffers once.
-                output.Write(serializedFile.Span);
+                if (writeFile != null) writeFile(output);
+                else output.Write(serializedFile.Span);
                 if (!resources.IsEmpty) output.Write(resources.Span);
             }
             else data.WriteTo(output);
@@ -136,28 +164,28 @@ namespace Unilacrum.AssetBundle
             encoder.Code(input, output, input.Length, -1, null);
         }
 
+        static int Blocks(int length) => length == 0 ? 0 : 1 + (length - 1) / ChunkSize;
+
         static void WriteChunks(BigEndian info, MemoryStream data, ReadOnlyMemory<byte> serializedFile,
             ReadOnlyMemory<byte> resources, BundleCompression compression)
         {
             bool highCompression = compression == BundleCompression.Lz4HC;
-            int Blocks(int length) => length == 0 ? 0 : 1 + (length - 1) / ChunkSize;
             info.Int32(Blocks(serializedFile.Length) + Blocks(resources.Length));
             var level = highCompression ? LZ4Level.L09_HC : LZ4Level.L00_FAST;
             ushort blockFormat = highCompression ? (ushort)3 : (ushort)2;
-            var scratch = compression != BundleCompression.None
-                ? new byte[LZ4Codec.MaximumOutputSize(ChunkSize)] : Array.Empty<byte>();
+            var scratch = new byte[LZ4Codec.MaximumOutputSize(ChunkSize)];
             void Payload(ReadOnlySpan<byte> remaining)
             {
                 while (!remaining.IsEmpty)
                 {
                     var block = remaining.Slice(0, Math.Min(remaining.Length, ChunkSize));
                     remaining = remaining.Slice(block.Length);
-                    int size = scratch.Length == 0 ? 0 : LZ4Codec.Encode(block, scratch, level);
+                    int size = LZ4Codec.Encode(block, scratch, level);
                     bool compressed = size > 0 && size < block.Length;
                     info.Int32(block.Length);
                     info.Int32(compressed ? size : block.Length);
                     info.UInt16(compressed ? blockFormat : (ushort)0);
-                    if (compression != BundleCompression.None) data.Write(compressed ? scratch.AsSpan(0, size) : block);
+                    data.Write(compressed ? scratch.AsSpan(0, size) : block);
                 }
             }
             Payload(serializedFile.Span);
