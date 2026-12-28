@@ -9,8 +9,16 @@ namespace Unilacrum.Prefabs;
 /// <summary>Projects a standalone prefab's skinned geometry, rig and optional VRChat playback assets.</summary>
 public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
 {
+    // Retain the five-argument entry point for callers compiled before motion diagnostics.
+    public static AvatarPrefab Import(string assets, string prefab, IModelImportBackend? backend,
+        bool includePlayback, Action<string, int>? compileLilToon) =>
+        Import(assets, prefab, backend, includePlayback, compileLilToon, null);
+
+    /// <summary>Import a standalone avatar. Playback import is strict by default.
+    /// Supply onUnresolvedMotion to report missing or mistyped fileID 7400000 motions and leave them empty.</summary>
     public static AvatarPrefab Import(string assets, string prefab, IModelImportBackend? backend = null,
-        bool includePlayback = false, Action<string, int>? compileLilToon = null)
+        bool includePlayback = false, Action<string, int>? compileLilToon = null,
+        Action<UnresolvedMotion>? onUnresolvedMotion = null)
     {
         if (!prefab.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .prefab input.");
@@ -195,7 +203,10 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         }
         if (scene.Meshes.Count == 0) throw new InvalidDataException("Expected skinned meshes.");
         if (includePlayback)
-            scripts = new AvatarPlayback(assets, files, Resolve, Texture, Material).Import(source, scene);
+            scripts = new AvatarPlayback(assets, files, Resolve, Texture, Material)
+            {
+                ModelSource = Model, MissingMotion = onUnresolvedMotion
+            }.Import(source, scene);
         lilToon?.Build();
         scene.Validate();
         return new(scene, scripts);

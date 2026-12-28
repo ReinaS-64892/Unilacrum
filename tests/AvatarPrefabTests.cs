@@ -11,6 +11,7 @@ public sealed partial class AvatarPrefabTests : IDisposable, IModelImportBackend
 {
     readonly string assets = Directory.CreateTempSubdirectory().FullName;
     int modelImports;
+    SceneAnimation modelAnimation;
     public void Dispose() => Directory.Delete(assets, true);
     public string Name => "fixture";
     public IReadOnlyCollection<string> Extensions => [".fbx"];
@@ -35,6 +36,7 @@ public sealed partial class AvatarPrefabTests : IDisposable, IModelImportBackend
             Enumerable.Range(0, 3).Select(i => new SceneInfluence(i, 0, 1)),
             [new SceneBlendFrame("Smile", 50, new Vector3[3]), new SceneBlendFrame("Smile", 100, new Vector3[3])],
             node.Id, new SceneSkinnedRenderer(bounds, bounds, true));
+        if (modelAnimation != null) model.AddAnimation(modelAnimation);
         return model;
     }
 

@@ -1119,6 +1119,8 @@ ScriptedImporter の階層には原本ごとの [PrefabImportContext](src/Unilac
 
 FBX では [FbxObjectIds.Read(modelPath)](src/Unilacrum.Prefabs/FbxObjectIds.cs) が `.meta` の `internalIDToNameTable`、`fileIDToRecycleName`、アニメーションクリップの `internalID` の順に保存済みの参照を調べる。保存済みの ID がない GameObject や Transform は `//RootNode/root` を基準にしたパスから生成する。メッシュは名前、クリップは名前と同名クリップの出現順を使う。
 
+`ModelImporter` のある FBX では、クリップが 1 つだけでも保存済み ID または生成した ID と照合する。単体の `.anim` と同じ `7400000` を使えるのは、その ID がクリップに割り当てられている場合に限る。GUID だけの簡易メタデータでは従来どおり、単一クリップに限って `7400000` でも参照できる。
+
 ### GameObject の属性
 
 `SceneNode` で次の属性を読み書きできる。YAML や旧バージョンの .ulac に項目がなければ既定値を使う。
@@ -1735,6 +1737,10 @@ bash checks/LocalAvatar/install.sh "$stage/AvatarPlayback.vrca" /path/to/VRChat/
 
 `--playback` で PhysBone、コントローラー、表情メニューも取り込む。
 形状、Humanoid リグ、視点、口形だけを試す場合はこのオプションを省略する。
+AnimatorState と BlendTree の Motion は [AvatarPlayback](src/Unilacrum.Prefabs/AvatarPlayback.ClipReferences.cs) が GUID、fileID と参照の `type` で解決する。単体の `.anim` は `type: 2`、FBX 内のクリップは `type: 3` を使う。モデルのインポート結果をメッシュとクリップで共有し、同じクリップを使う複数のステートは 1 つの再生用スナップショットを参照する。
+
+`AvatarPrefab.Import` は既定で未解決の Motion をエラーとする。`includePlayback: true` と一緒に `onUnresolvedMotion` を渡すと、fileID `7400000` の外部クリップに限り、アセットの欠落と参照形式の不一致を区別して通知し、該当する Motion を空にする。通知には元のステートまたは BlendTree と参照先の両方の GUID・fileID を含む。FBX の読み込み失敗や内部 ID の解決失敗は引き続きエラーとなる。[再生テスト](tests/AvatarMotionTests.cs) で、同じクリップを異なる形式で参照する場合も検証している。
+
 出力ファイルと配置先に同名の既存ファイルがある場合は上書きしない。
 中間ファイルは一時ディレクトリで生成し、終了時に削除する。
 既定では自作の `AvatarDiffuse.shader` の HLSL を隔離した Wine 環境の `D3DCompile` でコンパイルし、

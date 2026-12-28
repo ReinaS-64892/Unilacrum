@@ -108,7 +108,7 @@ internal sealed partial class AvatarPlayback
         var bounds = fields["m_Bounds"];
         var values = new[] { bounds["m_Center"], bounds["m_Extent"] }
             .SelectMany(vector => "xyz".Select(c => Float("data", Num(vector, c.ToString()))));
-        string assetPath = Path.GetRelativePath(Path.Combine(assets, ".."), resolve(entry.Id.Guid)).Replace('\\', '/');
+        string assetPath = AssetPath(resolve(entry.Id.Guid));
         var result = new List<F>
         {
             Text("name", fields["m_Name"].Scalar), Text("assetPath", assetPath), Float("rate", rate),

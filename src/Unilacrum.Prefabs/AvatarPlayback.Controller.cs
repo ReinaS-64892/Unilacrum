@@ -128,7 +128,7 @@ internal sealed partial class AvatarPlayback
         {
             var v = s.Entry.Fields;
             string Parameter(string field) => Bool(v, field + "Active") ? Str(v, field) : "";
-            var motions = Motions(Target(s.Entry, "m_Motion"), clips, out bool loop);
+            var motions = Motions(MotionTarget(s.Entry.Id, Field(v, "m_Motion")), clips, out bool loop);
             return Row("State", Text("name", Str(v, "m_Name")), Number("machine", s.Machine), Text("tag", Str(v, "m_Tag")),
                 Float("speed", Num(v, "m_Speed", 1)), Float("cycle", Num(v, "m_CycleOffset")), Flag("mirror", Bool(v, "m_Mirror")),
                 Flag("ik", Bool(v, "m_IKOnFeet")), Flag("writeDefault", Bool(v, "m_WriteDefaultValues", true)),
@@ -169,7 +169,7 @@ internal sealed partial class AvatarPlayback
                 normalized = type == 4 && Bool(tree, "m_NormalizedBlendValues");
                 foreach (var c in List(tree, "m_Childs"))
                 {
-                    int child = Visit(Pointer(c["m_Motion"], id.Guid), Num(c, "m_TimeScale", 1),
+                    int child = Visit(MotionTarget(id, c["m_Motion"]), Num(c, "m_TimeScale", 1),
                         Num(c, "m_CycleOffset"), Bool(c, "m_Mirror"));
                     var p = c["m_Position"];
                     children.Add(Row("Child", Number("index", child), Float("threshold", Num(c, "m_Threshold")),
