@@ -24,7 +24,9 @@ public sealed partial class AvatarPrefabTests
             Shader "Test" {
             Properties {
                 _Color ("Color", Color) = (1,1,1,1)
-                _Mask ("Mask", 2D) = "white" {}
+                _EmissionMap ("Emission", 2D) = "white" {}
+                _MatCapTex ("MatCap", 2D) = "white" {}
+                _BumpMap ("Normal", 2D) = "bump" {}
                 _Strength ("Strength", Range(0,1)) = 0
             }
             SubShader {
@@ -70,7 +72,15 @@ public sealed partial class AvatarPrefabTests
                 - _Strength: 0.25
                 - _Obsolete: 0.5
                 m_TexEnvs:
-                - _Mask:
+                - _BumpMap:
+                    m_Texture: {fileID: 0}
+                    m_Scale: {x: 1, y: 1}
+                    m_Offset: {x: 0, y: 0}
+                - _MatCapTex:
+                    m_Texture: {fileID: 2800000, guid: 33333333333333333333333333333333, type: 3}
+                    m_Scale: {x: 1, y: 1}
+                    m_Offset: {x: 0, y: 0}
+                - _EmissionMap:
                     m_Texture: {fileID: 2800000, guid: 33333333333333333333333333333333, type: 3}
                     m_Scale: {x: 2, y: 1}
                     m_Offset: {x: 0.5, y: 0}
@@ -84,7 +94,12 @@ public sealed partial class AvatarPrefabTests
             Assert.Equal(3, count);
             for (int i = 0; i < count; i++)
             {
-                Assert.Contains("lil_test.hlsl", File.ReadAllText(Path.Combine(dir, i + ".hlsl")));
+                string job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("lil_test.hlsl", job);
+                string beforeInclude = job.Split("#include")[0];
+                Assert.Contains("#define LIL_FEATURE_MatCapTex", beforeInclude);
+                Assert.Contains("#define LIL_FEATURE_EmissionMap", beforeInclude);
+                Assert.DoesNotContain("LIL_FEATURE_BumpMap", job);
                 foreach (string suffix in new[] { ".vert", ".frag" })
                 {
                     string file = Path.Combine(dir, i + suffix);

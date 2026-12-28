@@ -12,7 +12,8 @@ namespace Unilacrum.Prefabs;
 internal sealed partial class LilToon(SceneDocument scene, string package, Func<string, string> resolve,
     Func<V, string> texture, Action<string, int> compile)
 {
-    sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes);
+    sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
+        SortedSet<string>? TextureFeatures = null);
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
@@ -122,7 +123,8 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             var passes = multi || fur
                 ? SurfacePasses(source, family == "Hidden/lilToonMultiOutline", features)
                 : Passes(source);
-            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray());
+            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray(),
+                multi ? null : new SortedSet<string>(StringComparer.Ordinal));
             shaders.Add(key, shader);
         }
         AddMaterial(id, mat, shader);
@@ -147,6 +149,11 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             if (pointer["fileID"].Scalar != "0")
             {
                 string image = texture(pointer);
+                // Regular lilToon passes guard optional samples with LIL_FEATURE_<slot>.
+                // Collect the union across materials sharing this shader, including
+                // textures generated during the build. Multi uses its own keywords.
+                if (shader.TextureFeatures != null && Regex.IsMatch(property, @"\A_[A-Za-z][A-Za-z0-9_]*\z"))
+                    shader.TextureFeatures.Add("LIL_FEATURE" + property);
                 bindings.Add(new(image, property, scene.Textures[image].Name, "",
                     new Matrix3x2(uv.X, 0, 0, uv.Y, uv.Z, uv.W), uv));
             }

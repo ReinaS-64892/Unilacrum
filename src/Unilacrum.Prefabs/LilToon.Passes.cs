@@ -194,6 +194,8 @@ internal sealed partial class LilToon
             foreach (var shader in shaders.Values)
             {
                 if (shader.Passes.Length == 0) throw new NotSupportedException("No supported BRP passes in shader.");
+                string textureDefines = shader.TextureFeatures == null ? "" :
+                    string.Concat(shader.TextureFeatures.Select(name => $"#ifndef {name}\n#define {name}\n#endif\n"));
                 foreach (var pass in shader.Passes)
                 {
                     variants[pass] = Options(pass).Select(keys =>
@@ -201,7 +203,7 @@ internal sealed partial class LilToon
                         string defines = "#define UNITY_PASS_" + pass.Mode.ToUpperInvariant() + " 1\n";
                         if (pass.Mode == "ForwardBase") defines += "#define LIGHTPROBE_SH 1\n";
                         foreach (int i in keys) defines += "#define " + Keywords[i] + " 1\n";
-                        string source = Platform + "\n" + defines + pass.Source + "\n";
+                        string source = Platform + "\n" + defines + textureDefines + pass.Source + "\n";
                         if (!jobs.TryGetValue(source, out int id))
                         {
                             jobs.Add(source, id = jobs.Count);
