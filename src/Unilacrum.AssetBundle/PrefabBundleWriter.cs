@@ -100,6 +100,7 @@ namespace Unilacrum.AssetBundle
                 ? AvatarPathIds.Map(packing, plan, nodes, root.Id, scripts, animator, rigId, shaderIds) : null;
             using var data = new MemoryStream();
             using var body = new RecordWriter(data, avatar != null, packedIds);
+            if (avatar?.TestMarker != null && !upload) body.EncodeLocalShader = avatar.EncodeLocalShader;
             var records = new List<RecordInfo>();
 
             // These are temporary type indices. AvatarLayout assigns the
@@ -442,6 +443,7 @@ namespace Unilacrum.AssetBundle
         // use the serialized ID. External PPtrs retain their original IDs.
         internal sealed class RecordWriter : BinaryWriter
         {
+            internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader;
             internal readonly MemoryStream Data;
             readonly bool avatar;
             readonly IReadOnlyDictionary<long, long>? packedIds;

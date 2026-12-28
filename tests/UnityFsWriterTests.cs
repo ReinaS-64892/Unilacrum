@@ -16,6 +16,23 @@ public class UnityFsWriterTests
         Assert.Equal(cab + ".resource", UnityFsWriter.ResourceName(id));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(270)]
+    [InlineData(271)]
+    [InlineData(1048576)]
+    public void ShaderLiteralBlockRoundTripsWithoutMatchSearch(int length)
+    {
+        var data = new byte[length];
+        new Random(13).NextBytes(data);
+        var block = PrefabBundleWriter.LiteralShader(data);
+        var decoded = new byte[length];
+        Assert.Equal(length, K4os.Compression.LZ4.LZ4Codec.Decode(block.Span, decoded));
+        Assert.True(data.AsSpan().SequenceEqual(decoded));
+    }
+
     // Synthetic padding exercises the envelope only. Never parse generated bundles.
     [Theory]
     [InlineData(1, 96)]

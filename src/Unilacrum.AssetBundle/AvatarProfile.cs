@@ -36,6 +36,7 @@ namespace Unilacrum.AssetBundle
         public string BlueprintId { get; } = "";
         // A check without an assigned blueprint still needs a unique filename.
         internal string ContainerId { get; } = "";
+        internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader { get; set; }
         internal Script[] Scripts => TestMarker == null
             ? new[] { Descriptor, Pipeline }
             : new[] { Descriptor, Pipeline, TestMarker };

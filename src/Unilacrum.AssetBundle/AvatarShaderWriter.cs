@@ -84,18 +84,43 @@ namespace Unilacrum.AssetBundle
             WriteShaderPrograms(w, blob, 2);
         }
 
-        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, SnapshotField? guid = null,
-            IReadOnlyList<long>? dependencies = null)
+        internal static ReadOnlyMemory<byte> CompressShader(byte[] blob)
         {
             var compressed = new byte[LZ4Codec.MaximumOutputSize(blob.Length)];
             int size = LZ4Codec.Encode(blob, compressed, LZ4Level.L09_HC);
             if (size <= 0) throw new InvalidDataException("Cannot encode shader programs.");
+            return compressed.AsMemory(0, size);
+        }
+
+        // A single final LZ4 sequence of literals needs no match search.
+        // The shader reader still receives a valid LZ4 block, even for a
+        // multiple of 255 where the extension needs a final zero byte.
+        internal static ReadOnlyMemory<byte> LiteralShader(byte[] blob)
+        {
+            int remaining = blob.Length - 15;
+            int header = remaining < 0 ? 1 : 2 + remaining / 255;
+            var block = new byte[checked(header + blob.Length)];
+            block[0] = (byte)(Math.Min(15, blob.Length) << 4);
+            if (remaining >= 0)
+            {
+                block.AsSpan(1, header - 2).Fill(255);
+                block[header - 1] = (byte)(remaining % 255);
+            }
+            blob.CopyTo(block, header);
+            return block;
+        }
+
+        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, SnapshotField? guid = null,
+            IReadOnlyList<long>? dependencies = null)
+        {
+            var compressed = (w as RecordWriter)?.EncodeLocalShader?.Invoke(blob) ?? CompressShader(blob);
+            int size = compressed.Length;
             w.Write(1); w.Write(4); // Single D3D platform
             foreach (int value in new[] { 0, size, blob.Length })
             {
                 w.Write(1); w.Write(1); w.Write(value); // One segment per platform
             }
-            w.Write(size); w.Write(compressed, 0, size);
+            w.Write(size); w.Write(compressed.Span);
             Align(w, 4);
             w.Write(1); w.Write(stageCount);
             w.Write(dependencies?.Count ?? 0);

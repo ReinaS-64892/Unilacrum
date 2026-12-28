@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text.Json;
+using System.Security.Cryptography;
+using Unilacrum.Prefabs;
 
 namespace Unilacrum.AssetBundle;
 
@@ -12,6 +14,18 @@ namespace Unilacrum.AssetBundle;
 // The caller owns the scene, output stream and publication of license notices.
 internal static class LocalAvatarWriter
 {
+    static ReadOnlyMemory<byte> CachedShader(byte[] source)
+    {
+        if (ImportCacheEntry.UserCache is not { } root)
+            return PrefabBundleWriter.CompressShader(source);
+        var cache = new ImportCacheEntry(Path.Combine(root, "Unilacrum", "shader-lz4"),
+            "shader:L09_HC:v1", SHA256.HashData(source));
+        if (cache.Read() is { } hit) return hit;
+        var block = PrefabBundleWriter.CompressShader(source);
+        cache.Write(block.Span);
+        return block;
+    }
+
     internal static void WriteCompiled(Stream output, SceneDocument scene, string metadata)
     {
         var root = scene.Roots.Single();
@@ -51,6 +65,15 @@ internal static class LocalAvatarWriter
             return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
         }
         var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
+
+        profile.EncodeLocalShader = Environment.GetEnvironmentVariable("ULAC_LOCAL_SHADER") switch
+        {
+            null or "" or "cache" => Environment.GetEnvironmentVariable("ULAC_SHADER_CACHE") == "0"
+                ? PrefabBundleWriter.CompressShader : CachedShader,
+            "literal" => PrefabBundleWriter.LiteralShader,
+            "classic" => PrefabBundleWriter.CompressShader,
+            _ => throw new ArgumentException("ULAC_LOCAL_SHADER must be cache, literal or classic.")
+        };
 
         // The SDK names the prefab after the captured pipeline. Beacon and
         // older captures without an ID still need a unique local container.

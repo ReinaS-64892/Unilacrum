@@ -5,8 +5,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../src/Unilacrum.Prefabs/ImportCacheEntry.cs" Link="ImportCacheEntry.cs" />
     <ProjectReference Include="../../../src/Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
   </ItemGroup>
 </Project>
