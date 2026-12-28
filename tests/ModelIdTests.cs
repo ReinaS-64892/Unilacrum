@@ -58,6 +58,33 @@ public class ModelIdTests
     }
 
     [Fact]
+    public void ImportedClipIdsRequireTheSavedOrGeneratedIdentity()
+    {
+        // AssetDatabase.TryGetGUIDAndLocalFileIdentifier on a one-clip synthetic
+        // FBX, with and without an entry in the importer table (6000.0.67f1).
+        var clip = new SceneAnimation("Bounce", 0, 0, 1, []);
+        var generated = Read("ModelImporter: {internalIDToNameTable: []}");
+        const long generatedId = -2597794908530434257;
+        Assert.Equal(generatedId, ModelIds.AnimationClip("Bounce"));
+        Assert.Same(clip, generated.FindClip([clip], generatedId));
+        Assert.Null(generated.FindClip([clip], 7400000));
+        var registered = Read("""
+            ModelImporter:
+              internalIDToNameTable:
+              - {first: {74: 7400000}, second: Bounce}
+            """);
+        Assert.Same(clip, registered.FindClip([clip], 7400000));
+        Assert.Null(registered.FindClip([clip], generatedId));
+        var duplicate = Read("""
+            ModelImporter:
+              internalIDToNameTable:
+              - {first: {74: 7400000}, second: Bounce}
+              - {first: {74: 7400000}, second: Other}
+            """);
+        Assert.Throws<InvalidDataException>(() => duplicate.FindClip([clip], 7400000));
+    }
+
+    [Fact]
     public void RejectsConflictingAndNullModelIdentities()
     {
         Assert.Throws<InvalidDataException>(() => Read("""

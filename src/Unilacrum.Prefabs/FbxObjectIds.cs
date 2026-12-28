@@ -8,6 +8,7 @@ namespace Unilacrum.Prefabs;
 public sealed class FbxObjectIds
 {
     readonly Dictionary<(int Class, string Name), long> named = new();
+    readonly bool hasImporter;
 
     public static FbxObjectIds Read(string modelPath)
     {
@@ -23,6 +24,7 @@ public sealed class FbxObjectIds
         if (!root.Values("ModelImporter").Any()) return;
         if (root.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
             throw new InvalidDataException("Expected ModelImporter metadata.");
+        hasImporter = true;
 
         // The explicit table wins over legacy recycle names and clip records.
         if (importer.Values("internalIDToNameTable").SingleOrDefault() is YamlSequence table)
@@ -72,9 +74,12 @@ public sealed class FbxObjectIds
 
     public SceneAnimation? FindClip(IReadOnlyList<SceneAnimation> clips, long fileId)
     {
-        var entries = named.Where(p => p.Key.Class == 74).ToArray();
-        var name = entries.SingleOrDefault(p => p.Value == fileId).Key.Name;
-        if (name == null && (entries.Length != 0 || fileId != 7400000))
+        var names = named.Where(p => p.Key.Class == 74 && p.Value == fileId).Select(p => p.Key.Name).ToArray();
+        if (names.Length > 1) throw new InvalidDataException($"Ambiguous FBX animation fileID {fileId}.");
+        // A real ModelImporter assigns generated IDs even when the table is
+        // empty and there is just one clip. Keep the old single-clip convention
+        // only for a minimal GUID-only sidecar.
+        if (names.Length == 0 && (hasImporter || fileId != 7400000))
         {
             // A saved table may describe earlier takes. A newly named take
             // still has a generated ID, including its occurrence among duplicates.
@@ -83,11 +88,12 @@ public sealed class FbxObjectIds
             {
                 int index = occurrences.GetValueOrDefault(clip.Name);
                 occurrences[clip.Name] = index + 1;
+                if (index == 0 && named.ContainsKey((74, clip.Name))) continue;
                 if (ModelIds.AnimationClip(clip.Name, index) == fileId) return clip;
             }
             return null;
         }
-        var candidates = clips.Where(c => name == null || c.Name == name).ToArray();
+        var candidates = clips.Where(c => names.Length == 0 || c.Name == names[0]).ToArray();
         if (candidates.Length != 1)
             throw new InvalidDataException($"Expected one FBX animation for {fileId}, found {candidates.Length}.");
         return candidates[0];
