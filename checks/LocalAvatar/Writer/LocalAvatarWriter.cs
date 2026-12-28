@@ -68,9 +68,9 @@ internal static class LocalAvatarWriter
 
         profile.EncodeLocalShader = Environment.GetEnvironmentVariable("ULAC_LOCAL_SHADER") switch
         {
-            null or "" or "cache" => Environment.GetEnvironmentVariable("ULAC_SHADER_CACHE") == "0"
+            null or "" or "literal" => PrefabBundleWriter.LiteralShader,
+            "cache" => Environment.GetEnvironmentVariable("ULAC_SHADER_CACHE") == "0"
                 ? PrefabBundleWriter.CompressShader : CachedShader,
-            "literal" => PrefabBundleWriter.LiteralShader,
             "classic" => PrefabBundleWriter.CompressShader,
             _ => throw new ArgumentException("ULAC_LOCAL_SHADER must be cache, literal or classic.")
         };

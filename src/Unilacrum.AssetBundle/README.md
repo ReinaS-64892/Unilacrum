@@ -42,10 +42,10 @@ Local Test 用 Writer は `ULAC_LOCAL_LZMA` で設定を選べる。
 `fast` ではファイルが大きくなることがある。アップロード用の設定は変わらない。
 
 Local Test のシェーダープログラムは UnityFS の圧縮とは独立した LZ4 ブロックを使う。
-`ULAC_LOCAL_SHADER=cache`（既定）はプログラムの内容をキーに LZ4HC の結果をキャッシュする。
+`ULAC_LOCAL_SHADER=literal`（既定）は一致探索を省き、LZ4 のリテラルだけで元のバイト列を格納する。
+`ULAC_LOCAL_SHADER=cache` はプログラムの内容をキーに LZ4HC の結果をキャッシュする。
 保存先はユーザーキャッシュの `Unilacrum/shader-lz4`。破損時は再圧縮する。
-`classic` または `ULAC_SHADER_CACHE=0` で再利用を停止する。
-実験用の `literal` は一致探索を省き、LZ4 のリテラルだけで元のバイト列を格納する。
+`classic` は毎回 LZ4HC で圧縮する。`cache` でも `ULAC_SHADER_CACHE=0` の場合は毎回圧縮する。
 
 Windows は Program Files と Program Files (x86) の `7-Zip/7z.exe`、それ以外は
 `/usr/bin/7zz`、`/usr/bin/7z`、`/opt/homebrew/bin/7zz`、`/usr/local/bin/7zz`、`/usr/local/bin/7z` を順に確認する。
