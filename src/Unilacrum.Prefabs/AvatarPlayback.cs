@@ -2,7 +2,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using Unilacrum.AssetBundle;
-using Unilacrum.Yaml;
 using F = Unilacrum.SnapshotField;
 using V = Unilacrum.ComponentValue;
 
@@ -14,7 +13,10 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
     Func<string, string> resolve, Func<V, string> texture, Func<V, string> material)
 {
     readonly record struct Id(string Guid, long Local);
-    sealed record Entry(Id Id, string Type, V Fields);
+    sealed record Entry(Id Id, string Type, V Fields)
+    {
+        internal ImportCacheEntry? Projection { get; init; }
+    }
     readonly Dictionary<string, Dictionary<long, Entry>> documents = new();
     readonly Dictionary<Id, (string Key, string Type)> keys = new();
     readonly Dictionary<long, (string Type, string Key)> local = new();
@@ -196,7 +198,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
         };
     }
 
-    Entry Read(Id id, string? expected = null)
+    Entry Read(Id id, string? expected = null, Yaml.Wire.YamlFile? input = null)
     {
         if (id.Local == 0 || string.IsNullOrEmpty(id.Guid))
             throw new InvalidDataException("Missing animation object reference.");
@@ -206,12 +208,12 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             string extension = Path.GetExtension(path).ToLowerInvariant();
             if (extension is not (".anim" or ".controller" or ".asset" or ".mask"))
                 throw new NotSupportedException($"Unsupported animation dependency ({extension}).");
-            using var stream = File.OpenRead(path);
+            input ??= ReadDocuments(id, path);
             entries = new();
-            foreach (var document in UnityYamlFile.Read(stream).Documents)
+            foreach (var document in input.Documents)
             {
-                var (name, value) = V.FromDocument(YamlProtobuf.ToDocument(document)).Entries.Single();
-                long fileId = document.FileId ?? throw new InvalidDataException("Animation object without file ID.");
+                var (name, value) = V.FromDocument(document).Entries.Single();
+                long fileId = document.HasFileId ? document.FileId : throw new InvalidDataException("Animation object without file ID.");
                 entries.Add(fileId, new(new(id.Guid, fileId), name.Scalar, value));
             }
             // Clip documents can have very large editor-only curves. Keep only
@@ -259,6 +261,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             _ => throw new InvalidDataException("Expected a scriptable asset.")
         };
         root.AddSnapshot(data);
+        if (type == "AnimationClip") SaveClip(entry, data);
         --depth;
         return key;
     }

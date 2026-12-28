@@ -23,7 +23,8 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         if (!prefab.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a .prefab input.");
         using var input = File.OpenRead(prefab);
-        var source = SceneYaml.Import(UnityYamlFile.Read(input)).Document;
+        var yaml = new YamlAssetCache();
+        var source = yaml.ReadScene(input);
         if (source.PrefabInstances.Count != 0 || source.Roots.Count() != 1)
             throw new NotSupportedException("Expected a standalone prefab.");
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -90,8 +91,8 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException("Expected an external material.");
             using var stream = File.OpenRead(path);
-            var doc = UnityYamlFile.Read(stream).Documents.Single(d => d.FileId == Integer(reference["fileID"]));
-            var material = ComponentValue.FromDocument(YamlProtobuf.ToDocument(doc))["Material"];
+            var doc = yaml.ReadDocuments(stream).Documents.Single(d => d.FileId == Integer(reference["fileID"]));
+            var material = ComponentValue.FromDocument(doc)["Material"];
             if (lilToon != null)
             {
                 lilToon.Material(id, material);
@@ -205,7 +206,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         if (includePlayback)
             scripts = new AvatarPlayback(assets, files, Resolve, Texture, Material)
             {
-                ModelSource = Model, MissingMotion = onUnresolvedMotion
+                YamlCache = yaml, ModelSource = Model, MissingMotion = onUnresolvedMotion
             }.Import(source, scene);
         lilToon?.Build();
         scene.Validate();

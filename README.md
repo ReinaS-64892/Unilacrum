@@ -1115,6 +1115,27 @@ C# では `new PrefabResolver(projectPath).Flatten("Assets/Container.prefab")` �
 - 対象は静的モデル、既定マテリアル、通常の Transform。スカラーと既存配列の要素、外部参照の設定・置換・解除に対応。スキニング、アニメーション、FBX 固有のマテリアル、コンポーネントや子の追加・削除、配列サイズ変更は対象外。依存先の欠落・重複・循環や未対応の変更を検出すると停止する。軸変換、ピボット、描画設定を含む全インポート結果の一致は保証しない。
 - `bash checks/test-fbx.sh` は一時プロジェクトに自作 ASCII・バイナリ FBX を生成し、Unity の公開 API で観測した fileID と照合する。バイナリ FBX から作った 2 段の Variant を同じ親に 2 回配置し、片方だけマテリアルを変更する。展開結果を Unity に再インポートし、通常 Prefab であること、階層、順序、型、ID、ローカル変換、メッシュとマテリアル参照を比較する。既定の Editor は Linux の `~/Unity/Hub/Editor/6000.0.67f1/Editor`。別の環境では `UnityData` に Editor/Data のパスを指定する。
 
+### アバターの YAML インポートキャッシュ
+
+`Unilacrum.Prefabs` の `AvatarPrefab.Import` は既定でアバターの YAML 読み込み結果を保存する。
+[YamlAssetCache](src/Unilacrum.Prefabs/YamlAssetCache.cs) は原本の SHA-256 と実装のバージョンを照合し、
+読み込みごとに独立したデータを返す。通常の `UnityYamlFile.Read` や YAML 原文の往復処理には影響しない。
+
+| ディレクトリ | 保存する内容 |
+| --- | --- |
+| `documents` | コントローラー、クリップ、マテリアルなどの解析済み YAML 文書。原文のバイト列と位置情報は含まない |
+| `prefabs` | 外部の Prefab や FBX を展開する前の Manifest と Scene |
+| `clips` | 単独で解決できる `.anim` の AnimationClip スナップショット。fileID も照合する |
+
+コントローラーから到達する独立したファイルを並列に読み、登録と参照解決は元の順序で行う。
+クリップの登録キーとプロジェクト内のパスは毎回設定する。マテリアル参照、スクリプトのバインド、
+加算参照ポーズに依存するクリップは YAML の解析結果から再変換する。
+
+Linux では `$XDG_CACHE_HOME/Unilacrum/yaml/v1`（未設定・相対パスなら `~/.cache/Unilacrum/yaml/v1`）、
+macOS では `~/Library/Caches/Unilacrum/yaml/v1`、Windows では `%LOCALAPPDATA%\Unilacrum\yaml\v1` を使う。
+キャッシュには入力アセット由来のデータが含まれる。共有や配布には注意する。
+`ULAC_YAML_CACHE=0` で読み書きを無効化できる。自動削除は行わない。ビルド停止中に削除すれば次回再生成する。
+
 ### Prefab のインポーターを登録する
 
 `Unilacrum.Importers` の [IPrefabImporter](src/Unilacrum.Importers/IPrefabImporter.cs) を実装し、信頼できるインスタンスを `PrefabResolver` に渡す。プロジェクトからコードや DLL を自動ロードする機能はない。拡張子はドットを含めて指定し、大文字小文字を区別しない。`.prefab` と `.fbx` は組み込み専用。登録した形式は PrefabInstance の参照先として展開する。同一の `Flatten` 呼び出しでは同じ原本を一度だけ読み、各配置のコピーに上書きを適用する。

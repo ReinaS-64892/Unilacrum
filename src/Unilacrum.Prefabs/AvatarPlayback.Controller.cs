@@ -141,7 +141,7 @@ internal sealed partial class AvatarPlayback
         return Row("Layer", Text("name", name), Float("weight", Num(layer, "m_DefaultWeight")),
             Number("mode", Int(layer, "m_BlendingMode")), Flag("ik", Bool(layer, "m_IKPass")),
             Ref("mask", "AvatarMask", Asset(Pointer(Field(layer, "m_Mask"), owner), "AvatarMask")),
-            Items("machines", "Machine", machines.Select(Machine)), Items("states", "State", states.Select(State)));
+            Items("machines", "Machine", machines.Select(Machine)), Items("states", "State", Prefetch(states, s => Target(s.Entry, "m_Motion")).Select(State)));
     }
 
     F Motions(Id rootMotion, List<F> clips, out bool loop)
@@ -159,7 +159,7 @@ internal sealed partial class AvatarPlayback
             string key = "", x = "", y = "";
             int type = -1;
             bool normalized = false;
-            Entry? entry = keys.ContainsKey(id) ? null : Read(id);
+            Entry? entry = keys.ContainsKey(id) ? null : ReadMotion(id);
             if (entry is { Type: "BlendTree" })
             {
                 var tree = entry.Fields;
@@ -167,7 +167,7 @@ internal sealed partial class AvatarPlayback
                 x = Str(tree, "m_BlendParameter");
                 y = Str(tree, "m_BlendParameterY");
                 normalized = type == 4 && Bool(tree, "m_NormalizedBlendValues");
-                foreach (var c in List(tree, "m_Childs"))
+                foreach (var c in Prefetch(List(tree, "m_Childs"), child => Pointer(child["m_Motion"], id.Guid)))
                 {
                     int child = Visit(MotionTarget(id, c["m_Motion"]), Num(c, "m_TimeScale", 1),
                         Num(c, "m_CycleOffset"), Bool(c, "m_Mirror"));
