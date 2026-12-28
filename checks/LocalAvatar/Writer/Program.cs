@@ -124,9 +124,16 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
         ? manager.Fields.SingleOrDefault(f => f.Name == "blueprintId")?.GetValue<string>() : null;
     if (string.IsNullOrEmpty(id)) id = $"avtr_{Guid.NewGuid():D}";
     root.Name = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
+    var compression = Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
+    {
+        null or "" or "fast" => BundleCompression.LzmaFast,
+        "compact" => BundleCompression.LzmaParallel,
+        "classic" => BundleCompression.LzmaAuto,
+        _ => throw new ArgumentException("ULAC_LOCAL_LZMA must be fast, compact or classic.")
+    };
     using var buffer = new MemoryStream();
     PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
-        BundleTarget.StandaloneWindows64, BundleCompression.LzmaAuto, profile);
+        BundleTarget.StandaloneWindows64, compression, profile);
     if (standalone) File.Copy(input + ".licenses.txt", destination + ".licenses.txt");
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);

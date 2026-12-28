@@ -93,10 +93,13 @@ public class UnityFsWriterTests
 
         if (SevenZipLzma.Resolve(Environment.GetEnvironmentVariable("ULAC_7ZIP"), false) is string executable)
         {
-            input.Position = 0;
-            compressed.SetLength(0);
-            SevenZipLzma.Encode(executable, input, compressed);
-            CheckRawLzma(source, compressed);
+            foreach (var mode in new[] { BundleCompression.Lzma7Zip, BundleCompression.LzmaFast, BundleCompression.LzmaParallel })
+            {
+                input.Position = 0;
+                compressed.SetLength(0);
+                SevenZipLzma.Encode(executable, input, compressed, mode);
+                CheckRawLzma(source, compressed);
+            }
         }
     }
 
@@ -134,10 +137,16 @@ public class UnityFsWriterTests
             return output.ToArray();
         }
 
+        byte[] fast = Write(BundleCompression.LzmaFast);
+        byte[] parallel = Write(BundleCompression.LzmaParallel);
+        Assert.NotEmpty(fast);
+        Assert.NotEmpty(parallel);
         byte[] actual = Write(BundleCompression.LzmaAuto);
         if (SevenZipLzma.Resolve(Environment.GetEnvironmentVariable("ULAC_7ZIP"), false) == null)
         {
             Assert.Equal(Write(BundleCompression.Lzma), actual);
+            Assert.Equal(actual, fast);
+            Assert.Equal(actual, parallel);
             Assert.Throws<FileNotFoundException>(() => Write(BundleCompression.Lzma7Zip));
             return;
         }

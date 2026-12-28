@@ -15,7 +15,11 @@ namespace Unilacrum.AssetBundle
         /// <summary>Require an installed 7-Zip encoder and use maximum LZ4HC for the directory.</summary>
         Lzma7Zip,
         /// <summary>Prefer 7-Zip and use managed LZMA when absent or disabled with ULAC_7ZIP=managed.</summary>
-        LzmaAuto
+        LzmaAuto,
+        /// <summary>Prefer fast 7-Zip settings for local iteration, falling back to managed LZMA.</summary>
+        LzmaFast,
+        /// <summary>Use the normal dictionary and match settings with two 7-Zip threads when available.</summary>
+        LzmaParallel
     }
 
     // A path is unique only within its file. File zero is the bundle itself.

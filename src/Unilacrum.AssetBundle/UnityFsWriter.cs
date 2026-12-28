@@ -34,7 +34,8 @@ namespace Unilacrum.AssetBundle
             BundleCompression compression, ReadOnlyMemory<byte> resources = default)
         {
             if (serializedFile.IsEmpty) throw new ArgumentException("Empty serialized file.");
-            bool lzma = compression is BundleCompression.Lzma or BundleCompression.Lzma7Zip or BundleCompression.LzmaAuto;
+            bool lzma = compression is BundleCompression.Lzma or BundleCompression.Lzma7Zip or BundleCompression.LzmaAuto
+                or BundleCompression.LzmaFast or BundleCompression.LzmaParallel;
             if (!lzma && compression is not (BundleCompression.None or BundleCompression.Lz4 or BundleCompression.Lz4HC))
                 throw new ArgumentOutOfRangeException(nameof(compression));
             if (!output.CanWrite || (output.CanSeek && (output.Position != 0 || output.Length != 0)))
@@ -55,7 +56,7 @@ namespace Unilacrum.AssetBundle
                 if (executable == null) WriteLzma(input, data);
                 else
                 {
-                    SevenZipLzma.Encode(executable, input, data);
+                    SevenZipLzma.Encode(executable, input, data, compression);
                     // Match the standalone builder's choice of LZ4 matches
                     // even when two encodings have the same length.
                     tableLevel = LZ4Level.L12_MAX;

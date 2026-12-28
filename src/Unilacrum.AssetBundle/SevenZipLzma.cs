@@ -44,12 +44,20 @@ namespace Unilacrum.AssetBundle
             return null;
         }
 
-        internal static void Encode(string executable, Stream input, MemoryStream output)
+        internal static void Encode(string executable, Stream input, MemoryStream output, BundleCompression compression)
         {
             // ZIP method 14 exposes a single LZMA1 stream with an end marker.
             // -an disables the archive filename. Both directions are binary.
+            // Keep a single LZMA1 stream and the 512 KiB dictionary in every mode.
+            string tuning = compression switch
+            {
+                BundleCompression.LzmaFast => "-mx=1 -mfb=32 -mmt=2",
+                BundleCompression.LzmaParallel => "-mfb=64 -mmt=2",
+                BundleCompression.LzmaAuto or BundleCompression.Lzma7Zip => "-mfb=64 -mmt=off",
+                _ => throw new ArgumentOutOfRangeException(nameof(compression))
+            };
             var start = new ProcessStartInfo(executable,
-                "a -tzip -mm=LZMA -md=512k -mfb=64 -mmt=off -siPayload -so -an -bso0 -bsp0")
+                $"a -tzip -mm=LZMA {tuning} -md=512k -siPayload -so -an -bso0 -bsp0")
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,

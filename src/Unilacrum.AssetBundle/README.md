@@ -13,7 +13,7 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
   対象は単一 Prefab、単一 SerializedFile。音声がある場合は同じアーカイブに音声用のリソースも格納する。
 - [Unity 6 の圧縮形式](https://docs.unity3d.com/6000.0/Documentation/Manual/assetbundles-compression-format.html)
   に合わせ、非圧縮、128 KiB 単位の LZ4、一括圧縮の LZMA に対応する。
-  アップロード用と Local Test 用の Writer は `BundleCompression.LzmaAuto` を使う。
+  アップロード用の Writer は `BundleCompression.LzmaAuto`、Local Test 用は既定で `BundleCompression.LzmaFast` を使う。
   SerializedFile と音声用リソースを連続した 1 ブロックとして LZMA で圧縮し、ブロック表には LZ4HC を使う。
   自作データで確認した Unity 6000.0.67f1 の既定設定に合わせ、辞書サイズは 512 KiB とした。
   ライブラリの `BundleCompression.Lz4HC` はデータとブロック表の両方を高圧縮モードで圧縮し、
@@ -32,6 +32,13 @@ SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuil
 | `Lzma` | 従来の C# 版 LZMA SDK | LZ4HC レベル 9 |
 | `Lzma7Zip` | インストール済みの 7-Zip が必須 | LZ4HC レベル 12 |
 | `LzmaAuto` | 7-Zip が見つかれば `Lzma7Zip`、なければ `Lzma` | 選択した方式に従う |
+| `LzmaFast` | 7-Zip の速度優先設定（レベル 1、fast bytes 32）、なければ `Lzma` | 7-Zip 使用時はレベル 12 |
+| `LzmaParallel` | 7-Zip の従来の圧縮設定で 2 スレッドを指定、なければ `Lzma` | 7-Zip 使用時はレベル 12 |
+
+Local Test 用 Writer は `ULAC_LOCAL_LZMA` で設定を選べる。
+`fast`（既定）は `LzmaFast`、`compact` は `LzmaParallel`、`classic` は従来の `LzmaAuto`。
+`fast` と `compact` は 7-Zip に `-mmt=2` を渡す。実際の並列度は圧縮方式による。
+`fast` ではファイルが大きくなることがある。アップロード用の設定は変わらない。
 
 Windows は Program Files と Program Files (x86) の `7-Zip/7z.exe`、それ以外は
 `/usr/bin/7zz`、`/usr/bin/7z`、`/opt/homebrew/bin/7zz`、`/usr/local/bin/7zz`、`/usr/local/bin/7z` を順に確認する。
