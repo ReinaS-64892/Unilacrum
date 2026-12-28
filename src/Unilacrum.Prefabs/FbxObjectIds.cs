@@ -10,10 +10,34 @@ public sealed class FbxObjectIds
     readonly Dictionary<(int Class, string Name), long> named = new();
     readonly bool hasImporter;
 
-    public static FbxObjectIds Read(string modelPath)
+    public static FbxObjectIds Read(string modelPath) => Read(modelPath, new YamlAssetCache());
+
+    private sealed record Identity(int Class, string Name, long Id);
+    private sealed record Table(bool HasImporter, Identity[] Rows);
+
+    private FbxObjectIds(Table table)
+    {
+        hasImporter = table.HasImporter;
+        foreach (var row in table.Rows) named.Add((row.Class, row.Name), row.Id);
+    }
+
+    internal static FbxObjectIds Read(string modelPath, YamlAssetCache cache)
     {
         using var meta = File.OpenRead(modelPath + ".meta");
-        return new FbxObjectIds(UnityYamlFile.Read(meta));
+        var entry = cache.Entry("model-ids", cache.Digest(meta));
+        if (entry?.Read() is { } bytes)
+        {
+            try
+            {
+                if (System.Text.Json.JsonSerializer.Deserialize<Table>(bytes) is { Rows: not null } table)
+                    return new FbxObjectIds(table);
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        var result = new FbxObjectIds(UnityYamlFile.Read(meta));
+        entry?.Write(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Table(result.hasImporter,
+            result.named.Select(p => new Identity(p.Key.Class, p.Key.Name, p.Value)).ToArray())));
+        return result;
     }
 
     public FbxObjectIds(UnityYamlFile metadata)

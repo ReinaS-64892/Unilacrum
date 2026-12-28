@@ -39,8 +39,8 @@ internal sealed class ImportCacheEntry
     // Independent LZ4 blocks keep temporary storage bounded even for 8K images.
     // A failed read may have written part of the buffer; callers must fully refill it.
     internal bool Read(Span<byte> buffer) => Read(buffer, out _, false);
-    internal byte[]? Read() => Read(default, out var result, true) ? result : null;
-    bool Read(Span<byte> buffer, out byte[]? result, bool allocate)
+    internal byte[]? Read(int? expectedSize = null) => Read(default, out var result, true, expectedSize) ? result : null;
+    bool Read(Span<byte> buffer, out byte[]? result, bool allocate, int? expectedSize = null)
     {
         result = null;
         try
@@ -48,6 +48,7 @@ internal sealed class ImportCacheEntry
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             using var reader = new BinaryReader(stream);
             int size = reader.ReadInt32();
+            if (expectedSize.HasValue && expectedSize.Value != size) return false;
             if (size <= 0 || size > Limit || (!allocate && size != buffer.Length) || size > stream.Length * 256) return false;
             if (allocate) buffer = result = new byte[size];
             var temp = ArrayPool<byte>.Shared.Rent(LZ4Codec.MaximumOutputSize(Math.Min(Block, size)));
