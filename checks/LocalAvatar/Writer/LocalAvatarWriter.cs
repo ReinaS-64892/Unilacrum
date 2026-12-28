@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text.Json;
+
+namespace Unilacrum.AssetBundle;
+
+// Both the standalone Writer and in-process NDMF hosts use this profile.
+// The caller owns the scene, output stream and publication of license notices.
+internal static class LocalAvatarWriter
+{
+    internal static void WriteCompiled(Stream output, SceneDocument scene, string metadata)
+    {
+        var root = scene.Roots.Single();
+        bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
+        if (!compiled || root.HumanoidAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
+            !root.Snapshots.ContainsKey("AvatarDescriptor") || root.Snapshots.ContainsKey("PipelineManager"))
+            throw new InvalidDataException("Expected standalone Humanoid output with compiled shaders.");
+        Write(output, scene, metadata, useDescriptor: true, captured: false);
+    }
+
+    internal static void Write(Stream output, SceneDocument scene, string metadata, bool useDescriptor, bool captured)
+    {
+        var root = scene.Roots.Single();
+        if (!scene.Nodes.Any(n => n.MeshId.Length > 0)) throw new InvalidDataException("No meshes.");
+
+        using var json = JsonDocument.Parse(File.ReadAllText(metadata));
+        var settings = json.RootElement;
+        AvatarProfile.Script Script(string name) =>
+            settings.GetProperty(name).GetString()?.Split('|') is [var assembly, var ns, var type]
+                ? new(assembly, ns, type) : throw new InvalidDataException(name);
+        Vector3 ViewPosition()
+        {
+            if (useDescriptor)
+            {
+                var view = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
+                if (captured)
+                {
+                    var pipeline = root.Snapshots["PipelineManager"];
+                    var expected = Script("pipeline");
+                    if (pipeline.TypeName != expected.Name || pipeline.TypeNamespace != expected.Namespace ||
+                        pipeline.AssemblyName != expected.Assembly)
+                        throw new InvalidDataException("The captured pipeline does not match this Local Test profile.");
+                }
+                return new Vector3(view["x"].GetValue<float>(), view["y"].GetValue<float>(), view["z"].GetValue<float>());
+            }
+            var point = settings.GetProperty("view");
+            return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
+        }
+        var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
+
+        // The SDK names the prefab after the captured pipeline. Beacon and
+        // older captures without an ID still need a unique local container.
+        string? id = root.Snapshots.TryGetValue("PipelineManager", out var manager)
+            ? manager.Fields.SingleOrDefault(f => f.Name == "blueprintId")?.GetValue<string>() : null;
+        if (string.IsNullOrEmpty(id)) id = $"avtr_{Guid.NewGuid():D}";
+        string bundleRoot = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
+        var compression = Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
+        {
+            null or "" or "fast" => BundleCompression.LzmaFast,
+            "none" => BundleCompression.None,
+            "compact" => BundleCompression.LzmaParallel,
+            "classic" => BundleCompression.LzmaAuto,
+            _ => throw new ArgumentException("ULAC_LOCAL_LZMA must be none, fast, compact or classic.")
+        };
+        string originalName = root.Name;
+        try
+        {
+            root.Name = bundleRoot;
+            PrefabBundleWriter.Write(output, scene, bundleRoot + ".prefab.unity3d",
+                BundleTarget.StandaloneWindows64, compression, profile);
+        }
+        finally { root.Name = originalName; }
+    }
+}

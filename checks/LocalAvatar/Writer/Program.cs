@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-using System.Numerics;
 using System.Text.Json;
 using Unilacrum;
 using Unilacrum.AssetBundle;
@@ -63,9 +62,6 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
     if (standalone)
     {
-        if (!compiled || root.HumanoidAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
-            !root.Snapshots.ContainsKey("AvatarDescriptor") || root.Snapshots.ContainsKey("PipelineManager"))
-            throw new InvalidDataException("Expected standalone Humanoid output with compiled shaders.");
         var shaders = root.Snapshots.Values.Where(s => s.Key.StartsWith("AvatarShader.", StringComparison.Ordinal)).ToArray();
         Console.WriteLine($"Shaders={shaders.Length} Passes={shaders.Sum(s => s["passes"].Children.Count)} " +
             $"TextureBindings={scene.Materials.Values.Sum(m => m.Textures.Count)}");
@@ -91,49 +87,9 @@ static void WriteAvatar(string input, string metadata, string destination, bool 
     if (captured && (root.HumanoidAvatar == null && root.GenericAvatar == null ||
         !root.Snapshots.ContainsKey("Animator.avatar") || !compiled && !root.Snapshots.ContainsKey("Unilacrum/AvatarDiffuse")))
         throw new InvalidDataException("Capture the avatar with ULAC_SHADER_PROFILE or AvatarShader.ulac first.");
-    if (!scene.Nodes.Any(n => n.MeshId.Length > 0)) throw new InvalidDataException("No meshes.");
-
-    using var json = JsonDocument.Parse(File.ReadAllText(metadata));
-    var settings = json.RootElement;
-    AvatarProfile.Script Script(string name) =>
-        settings.GetProperty(name).GetString()?.Split('|') is [var assembly, var ns, var type]
-            ? new(assembly, ns, type) : throw new InvalidDataException(name);
-    Vector3 ViewPosition()
-    {
-        if (shaderPackage != null || captured || standalone)
-        {
-            var view = root.Snapshots["AvatarDescriptor"]["ViewPosition"];
-            if (captured)
-            {
-                var pipeline = root.Snapshots["PipelineManager"];
-                var expected = Script("pipeline");
-                if (pipeline.TypeName != expected.Name || pipeline.TypeNamespace != expected.Namespace ||
-                    pipeline.AssemblyName != expected.Assembly)
-                    throw new InvalidDataException("The captured pipeline does not match this Local Test profile.");
-            }
-            return new Vector3(view["x"].GetValue<float>(), view["y"].GetValue<float>(), view["z"].GetValue<float>());
-        }
-        var point = settings.GetProperty("view");
-        return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
-    }
-    var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
-
-    // The SDK names the prefab after the captured pipeline. Beacon and
-    // older captures without an ID still need a unique local container.
-    string id = root.Snapshots.TryGetValue("PipelineManager", out var manager)
-        ? manager.Fields.SingleOrDefault(f => f.Name == "blueprintId")?.GetValue<string>() : null;
-    if (string.IsNullOrEmpty(id)) id = $"avtr_{Guid.NewGuid():D}";
-    root.Name = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
-    var compression = Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
-    {
-        null or "" or "fast" => BundleCompression.LzmaFast,
-        "compact" => BundleCompression.LzmaParallel,
-        "classic" => BundleCompression.LzmaAuto,
-        _ => throw new ArgumentException("ULAC_LOCAL_LZMA must be fast, compact or classic.")
-    };
     using var buffer = new MemoryStream();
-    PrefabBundleWriter.Write(buffer, scene, root.Name + ".prefab.unity3d",
-        BundleTarget.StandaloneWindows64, compression, profile);
+    if (standalone) LocalAvatarWriter.WriteCompiled(buffer, scene, metadata);
+    else LocalAvatarWriter.Write(buffer, scene, metadata, shaderPackage != null || captured, captured);
     if (standalone) File.Copy(input + ".licenses.txt", destination + ".licenses.txt");
     using var result = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     buffer.WriteTo(result);

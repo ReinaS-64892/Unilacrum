@@ -31,6 +31,17 @@ public class UnityFsWriterTests
     }
 
     [Fact]
+    public void UncompressedResourceStartsItsOwnBlockAfterTheShortTail()
+    {
+        var file = new byte[UnityFsWriter.ChunkSize + 1];
+        byte[] audio = [1, 2, 3];
+        using var output = new MemoryStream();
+        UnityFsWriter.Write(output, Guid.Empty, file, BundleCompression.None, audio);
+        // Three block records and two directory entries.
+        Assert.Equal(64 + 192 + file.Length + audio.Length, output.Length);
+    }
+
+    [Fact]
     public void CompressesRepetitionAndStoresTinyTailVerbatim()
     {
         long Size(int count)

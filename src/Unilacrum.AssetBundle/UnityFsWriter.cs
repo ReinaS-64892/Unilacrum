@@ -104,7 +104,9 @@ namespace Unilacrum.AssetBundle
             fields.String("5.x.x");
             fields.String(PrefabPlan.Version);
             // Total size (8), two table lengths (4 each) and flags (4).
-            long total = Align16(header.Length + 20) + Align16(table.Length) + data.Length;
+            bool raw = compression == BundleCompression.None;
+            long payloadSize = raw ? (long)serializedFile.Length + resources.Length : data.Length;
+            long total = Align16(header.Length + 20) + Align16(table.Length) + payloadSize;
             fields.Int64(total);
             fields.Int32(checked((int)table.Length));
             fields.Int32(tableSize);
@@ -113,7 +115,14 @@ namespace Unilacrum.AssetBundle
             table.SetLength(Align16(table.Length));
             header.WriteTo(output);
             table.WriteTo(output);
-            data.WriteTo(output);
+            if (raw)
+            {
+                // Uncompressed chunks are contiguous. Only their lengths were
+                // needed for the directory, so write the original buffers once.
+                output.Write(serializedFile.Span);
+                if (!resources.IsEmpty) output.Write(resources.Span);
+            }
+            else data.WriteTo(output);
         }
 
         internal static void WriteLzma(Stream input, Stream output)
@@ -148,7 +157,7 @@ namespace Unilacrum.AssetBundle
                     info.Int32(block.Length);
                     info.Int32(compressed ? size : block.Length);
                     info.UInt16(compressed ? blockFormat : (ushort)0);
-                    data.Write(compressed ? scratch.AsSpan(0, size) : block);
+                    if (compression != BundleCompression.None) data.Write(compressed ? scratch.AsSpan(0, size) : block);
                 }
             }
             Payload(serializedFile.Span);
