@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using F = Unilacrum.SnapshotField;
 
 namespace Unilacrum.AssetBundle
 {
@@ -32,11 +31,10 @@ namespace Unilacrum.AssetBundle
             return mass.Select(m => m / sum).ToArray();
         }
 
-        static (F root, float scale) BodyTransform(Dictionary<string, Vector3> points, float[] mass)
+        internal static (Vector3 center, Quaternion rotation) BodyPose(Vector3[] p, float[] mass)
         {
             // Centers measured by displacing individual joints of a synthetic
             // humanoid while holding the rest of its skeleton fixed.
-            var p = Body.Select(k => points.TryGetValue(k, out var v) ? v : Vector3.Zero).ToArray();
             var armMid = (p[14] + p[15]) * .5f;
             var legMid = (p[1] + p[2]) * .5f;
             var up = armMid - legMid;
@@ -64,9 +62,7 @@ namespace Unilacrum.AssetBundle
             };
             var center = Vector3.Zero;
             for (int i = 0; i < p.Length; i++) center += Center(i) * mass[i];
-            if (!(center.Y > 0) || !float.IsFinite(center.Y))
-                throw new InvalidDataException("Invalid humanoid body height.");
-            return (X("m_RootX", center, rotation, Vector3.One), center.Y);
+            return (center, rotation);
         }
     }
 }

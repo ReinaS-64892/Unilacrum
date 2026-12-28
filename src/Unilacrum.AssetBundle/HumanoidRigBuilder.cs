@@ -11,7 +11,7 @@ namespace Unilacrum.AssetBundle
     /// <summary>Experimental player rig built from an imported T-pose and the prefab hierarchy.</summary>
     public static partial class HumanoidRigBuilder
     {
-        static readonly string[] Body = ("Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLeg LeftFoot RightFoot " +
+        internal static readonly string[] Body = ("Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLeg LeftFoot RightFoot " +
             "Spine Chest UpperChest Neck Head LeftShoulder RightShoulder LeftUpperArm RightUpperArm " +
             "LeftLowerArm RightLowerArm LeftHand RightHand LeftToes RightToes LeftEye RightEye Jaw").Split(' ');
         static readonly string[] Required = ("Hips Spine Head LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLeg " +
@@ -99,61 +99,108 @@ namespace Unilacrum.AssetBundle
         public static ObjectSnapshot Build(SceneDocument scene) =>
             Build(scene, scene.Roots.Single().HumanoidAvatar ?? throw new InvalidDataException("Missing Humanoid description."));
 
+        // Use the same reference axes and scale for writing an Avatar and
+        // converting animated model transforms into retargetable human poses.
+        internal sealed class Calibration
+        {
+            internal readonly SceneNode[] Nodes;
+            internal readonly int[] Parents;
+            internal readonly string[] Paths;
+            internal readonly SceneSkeletonBone[] Defaults, Reference;
+            internal readonly Dictionary<string, int> Mapped;
+            internal readonly Dictionary<int, JointAxes> Axes = new();
+            internal readonly Matrix4x4[] World;
+            internal readonly Quaternion[] Rotations;
+            internal readonly float[] Masses;
+            internal readonly Vector3 Center;
+            internal readonly Quaternion Rotation;
+
+            internal Calibration(SceneDocument scene, SceneHumanoidAvatar rig)
+            {
+                (Nodes, Parents, Paths) = rig.ResolveSkeleton(scene);
+                Defaults = rig.DefaultPose.Count != 0 ? rig.DefaultPose.ToArray() :
+                    Nodes.Select((n, i) => new SceneSkeletonBone(rig.Skeleton[i].Name, n.LocalPosition, n.LocalRotation,
+                        n.LocalScale, rig.Skeleton[i].ParentName)).ToArray();
+                Reference = ReferencePose(rig, Defaults);
+                var slots = Body.Concat(Fingers("Left")).Concat(Fingers("Right")).ToHashSet();
+                Mapped = new Dictionary<string, int>();
+                var joints = new Dictionary<int, SceneHumanBone>();
+                foreach (var bone in rig.Human)
+                {
+                    string key = bone.HumanName.Replace(" ", "");
+                    var candidates = Enumerable.Range(1, Nodes.Length - 1).Where(i => rig.Skeleton[i].Name == bone.BoneName).ToArray();
+                    if (!slots.Contains(key) || candidates.Length != 1 || !Mapped.TryAdd(key, candidates[0]))
+                        throw new InvalidDataException("Unknown or ambiguous human bone mapping.");
+                    joints.Add(candidates[0], bone);
+                }
+                if (Required.Any(k => !Mapped.ContainsKey(k))) throw new InvalidDataException("Incomplete humanoid mapping.");
+                // Reject crossed mappings before computing indices or collapsing helper bones.
+                void Chain(params string[] order)
+                {
+                    int ancestor = -1;
+                    foreach (string slot in order)
+                    {
+                        if (!Mapped.TryGetValue(slot, out int current)) continue;
+                        int p = Parents[current];
+                        while (p >= 0 && p != ancestor) p = Parents[p];
+                        if (p != ancestor) throw new InvalidDataException("Invalid humanoid chain at " + slot);
+                        ancestor = current;
+                    }
+                }
+                Chain("Hips", "Spine", "Chest", "UpperChest", "Neck", "Head");
+                Chain("Head", "Jaw");
+                foreach (string side in new[] { "Left", "Right" })
+                {
+                    Chain("Hips", side + "UpperLeg", side + "LowerLeg", side + "Foot", side + "Toes");
+                    Chain("Spine", side + "Shoulder", side + "UpperArm", side + "LowerArm", side + "Hand");
+                    Chain("Head", side + "Eye");
+                    var fingers = Fingers(side);
+                    for (int j = 0; j < fingers.Length; j += 3)
+                        Chain(side + "Hand", fingers[j], fingers[j + 1], fingers[j + 2]);
+                }
+                World = new Matrix4x4[Nodes.Length];
+                Rotations = new Quaternion[Nodes.Length];
+                for (int i = 0; i < Nodes.Length; i++)
+                {
+                    var b = Reference[i];
+                    var local = Matrix4x4.CreateScale(b.Scale) * Matrix4x4.CreateFromQuaternion(b.Rotation) *
+                        Matrix4x4.CreateTranslation(b.Position);
+                    World[i] = i == 0 ? local : local * World[Parents[i]];
+                    Rotations[i] = i == 0 ? b.Rotation : Quaternion.Normalize(Rotations[Parents[i]] * b.Rotation);
+                }
+                var points = Mapped.ToDictionary(p => p.Key, p => World[p.Value].Translation);
+                foreach (var pair in joints)
+                {
+                    int index = pair.Key;
+                    var parent = index == Mapped["Hips"] ? Quaternion.Identity : Rotations[Parents[index]];
+                    Axes.Add(index, Axis(pair.Value, parent, Rotations[index], points));
+                }
+                Masses = BodyMass(points);
+                (Center, Rotation) = BodyPose(Body.Select(k => points.TryGetValue(k, out var v) ? v : Vector3.Zero).ToArray(), Masses);
+                if (!(Center.Y > 0) || !float.IsFinite(Center.Y))
+                    throw new InvalidDataException("Invalid humanoid body height.");
+            }
+        }
+
         /// <summary>Resolve the edited avatar description against its source
         /// hierarchy, including skeleton nodes omitted from the final prefab.</summary>
         public static ObjectSnapshot Build(SceneDocument scene, SceneHumanoidAvatar rig)
         {
-            var (nodes, parents, paths) = rig.ResolveSkeleton(scene);
-            var defaults = rig.DefaultPose.Count != 0 ? rig.DefaultPose.ToArray() :
-                nodes.Select((n, i) => new SceneSkeletonBone(rig.Skeleton[i].Name, n.LocalPosition, n.LocalRotation,
-                    n.LocalScale, rig.Skeleton[i].ParentName)).ToArray();
-            var reference = ReferencePose(rig, defaults);
+            var calibration = new Calibration(scene, rig);
+            var nodes = calibration.Nodes;
+            var parents = calibration.Parents;
+            var paths = calibration.Paths;
+            var mapped = calibration.Mapped;
             var ids = paths.Select(AnimationWriter.Id).ToArray();
             if (ids.Distinct().Count() != paths.Length) throw new InvalidDataException("Humanoid path hash collision.");
             var left = Fingers("Left");
             var right = Fingers("Right");
-            var slots = Body.Concat(left).Concat(right).ToHashSet();
-            var mapped = new Dictionary<string, int>();
-            var joints = new Dictionary<int, SceneHumanBone>();
-            foreach (var bone in rig.Human)
-            {
-                string key = bone.HumanName.Replace(" ", "");
-                var candidates = Enumerable.Range(1, nodes.Length - 1).Where(i => rig.Skeleton[i].Name == bone.BoneName).ToArray();
-                if (!slots.Contains(key) || candidates.Length != 1 || !mapped.TryAdd(key, candidates[0]))
-                    throw new InvalidDataException("Unknown or ambiguous human bone mapping.");
-                joints.Add(candidates[0], bone);
-            }
-            if (Required.Any(k => !mapped.ContainsKey(k))) throw new InvalidDataException("Incomplete humanoid mapping.");
-            // Reject crossed mappings before computing indices or collapsing helper bones.
-            void Chain(params string[] order)
-            {
-                int ancestor = -1;
-                foreach (string slot in order)
-                {
-                    if (!mapped.TryGetValue(slot, out int current)) continue;
-                    int p = parents[current];
-                    while (p >= 0 && p != ancestor) p = parents[p];
-                    if (p != ancestor) throw new InvalidDataException("Invalid humanoid chain at " + slot);
-                    ancestor = current;
-                }
-            }
-            Chain("Hips", "Spine", "Chest", "UpperChest", "Neck", "Head");
-            Chain("Head", "Jaw");
-            foreach (string side in new[] { "Left", "Right" })
-            {
-                Chain("Hips", side + "UpperLeg", side + "LowerLeg", side + "Foot", side + "Toes");
-                Chain("Spine", side + "Shoulder", side + "UpperArm", side + "LowerArm", side + "Hand");
-                Chain("Head", side + "Eye");
-                var fingers = Fingers(side);
-                for (int j = 0; j < fingers.Length; j += 3)
-                    Chain(side + "Hand", fingers[j], fingers[j + 1], fingers[j + 2]);
-            }
             int hips = mapped["Hips"];
             int anchor = parents[hips];
             // A transform between mapped joints still participates in the pose,
             // even though it has no muscle axes of its own.
             var included = new HashSet<int> { anchor };
-            foreach (int joint in joints.Keys)
+            foreach (int joint in mapped.Values)
                 for (int i = joint; i >= 0 && included.Add(i); i = parents[i]) { }
             var indices = included.OrderBy(i => i).ToArray();
             if (indices[0] != anchor || indices[1] != hips)
@@ -163,17 +210,6 @@ namespace Unilacrum.AssetBundle
             int Index(string key) => mapped.TryGetValue(key, out int index) ? reverse[index] : -1;
             var humanParents = new int[indices.Length];
             humanParents[0] = -1;
-            var world = new Matrix4x4[nodes.Length];
-            var rotations = new Quaternion[nodes.Length];
-            for (int i = 0; i < nodes.Length; i++)
-            {
-                var b = reference[i];
-                var local = Matrix4x4.CreateScale(b.Scale) * Matrix4x4.CreateFromQuaternion(b.Rotation) *
-                    Matrix4x4.CreateTranslation(b.Position);
-                world[i] = i == 0 ? local : local * world[parents[i]];
-                rotations[i] = i == 0 ? b.Rotation : Quaternion.Normalize(rotations[parents[i]] * b.Rotation);
-            }
-            var points = mapped.ToDictionary(p => p.Key, p => world[p.Value].Translation);
             var pose = new F[indices.Length];
             pose[0] = Identity("data");
             var axisIds = Enumerable.Repeat(-1, indices.Length).ToArray();
@@ -184,28 +220,27 @@ namespace Unilacrum.AssetBundle
                 if (p < 0 || reverse[p] < 0 || reverse[p] >= i || (i > 1 && reverse[p] == 0))
                     throw new InvalidDataException("Invalid or disconnected human chain.");
                 humanParents[i] = reverse[p];
-                var b = reference[index];
+                var b = calibration.Reference[index];
                 if (index == hips)
                 {
-                    if (!Matrix4x4.Decompose(world[index], out var scale, out _, out var position))
+                    if (!Matrix4x4.Decompose(calibration.World[index], out var scale, out _, out var position))
                         throw new InvalidDataException("Non-decomposable hips transform.");
-                    pose[i] = X("data", position, rotations[index], scale);
+                    pose[i] = X("data", position, calibration.Rotations[index], scale);
                 }
                 else pose[i] = X("data", b.Position, b.Rotation, b.Scale);
-                if (!joints.TryGetValue(index, out var joint)) continue;
+                if (!calibration.Axes.TryGetValue(index, out var joint)) continue;
                 axisIds[i] = axes.Count;
-                axes.Add(Axis(joint, index == hips ? Quaternion.Identity : rotations[p], rotations[index], points));
+                axes.Add(joint.Snapshot());
             }
-            var masses = BodyMass(points);
-            var (root, height) = BodyTransform(points, masses);
+            var root = X("m_RootX", calibration.Center, calibration.Rotation, Vector3.One);
             F Hand(string side, string[] keys) => Offset("m_" + side + "Hand", "Hand",
                 Indices("m_HandBoneIndex", keys.Select(Index), true));
             var human = new List<F> {
                 root, Skeleton("m_Skeleton", humanParents, indices.Select(i => ids[i]).ToArray(), axes.ToArray(), axisIds),
                 Pose("m_SkeletonPose", pose), Hand("Left", left), Hand("Right", right),
                 Indices("m_HumanBoneIndex", Body.Select(Index), true),
-                List("m_HumanBoneMass", "float", masses.Select(m => Float("data", m)), "staticvector"),
-                Float("m_Scale", height)
+                List("m_HumanBoneMass", "float", calibration.Masses.Select(m => Float("data", m)), "staticvector"),
+                Float("m_Scale", calibration.Center.Y)
             };
             human.AddRange(Settings(rig));
             bool hasLeft = left.Any(mapped.ContainsKey), hasRight = right.Any(mapped.ContainsKey);
@@ -214,8 +249,8 @@ namespace Unilacrum.AssetBundle
             human.Add(Flag("m_HasTDoF", rig.TranslationDoF));
             var avatar = Group("m_Avatar", "AvatarConstant",
                 Skeleton("m_AvatarSkeleton", parents, ids, Array.Empty<F>()),
-                Pose("m_AvatarSkeletonPose", reference.Select(b => X("data", b.Position, b.Rotation, b.Scale))),
-                Pose("m_DefaultPose", defaults.Select(b => X("data", b.Position, b.Rotation, b.Scale))),
+                Pose("m_AvatarSkeletonPose", calibration.Reference.Select(b => X("data", b.Position, b.Rotation, b.Scale))),
+                Pose("m_DefaultPose", calibration.Defaults.Select(b => X("data", b.Position, b.Rotation, b.Scale))),
                 List("m_SkeletonNameIDArray", "uint", paths.Select(p => UInt("data", AnimationWriter.Id(p.Substring(p.LastIndexOf('/') + 1))))),
                 Offset("m_Human", "Human", human.ToArray()), Indices("m_HumanSkeletonIndexArray", indices),
                 Indices("m_HumanSkeletonReverseIndexArray", reverse), Int("m_RootMotionBoneIndex", -1),

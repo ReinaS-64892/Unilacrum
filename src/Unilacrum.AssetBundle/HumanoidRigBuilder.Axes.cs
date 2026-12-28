@@ -142,7 +142,28 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static F Axis(SceneHumanBone bone, Quaternion parentWorld, Quaternion jointWorld,
+        internal readonly struct JointAxes
+        {
+            internal readonly Quaternion Pre, Post;
+            internal readonly Vector3 Sign, Min, Max;
+            internal readonly float Length;
+
+            internal JointAxes(Quaternion pre, Quaternion post, Vector3 sign, Vector3 min, Vector3 max, float length)
+            {
+                Pre = pre;
+                Post = post;
+                Sign = sign;
+                Min = min;
+                Max = max;
+                Length = length;
+            }
+
+            internal F Snapshot() => Group("data", "Axes", Rot("m_PreQ", Pre), Rot("m_PostQ", Post), Vec("m_Sgn", Sign),
+                Group("m_Limit", "Limit", Vec("m_Min", Min), Vec("m_Max", Max)),
+                Float("m_Length", Length), UInt("m_Type", 1));
+        }
+
+        static JointAxes Axis(SceneHumanBone bone, Quaternion parentWorld, Quaternion jointWorld,
             Dictionary<string, Vector3> points)
         {
             string slot = bone.HumanName.Replace(" ", "");
@@ -154,10 +175,8 @@ namespace Unilacrum.AssetBundle
             var pre = Quaternion.Normalize(Quaternion.Inverse(parentWorld) * frame.Neutral * basis);
             var post = Quaternion.Normalize(Quaternion.Inverse(jointWorld) * basis);
             const float radians = MathF.PI / 180;
-            return Group("data", "Axes", Rot("m_PreQ", pre), Rot("m_PostQ", post), Vec("m_Sgn", frame.Sign),
-                Group("m_Limit", "Limit", Vec("m_Min", (bone.UseDefaultValues ? frame.Min : bone.Min) * radians),
-                    Vec("m_Max", (bone.UseDefaultValues ? frame.Max : bone.Max) * radians)),
-                Float("m_Length", length), UInt("m_Type", 1));
+            return new JointAxes(pre, post, frame.Sign, (bone.UseDefaultValues ? frame.Min : bone.Min) * radians,
+                (bone.UseDefaultValues ? frame.Max : bone.Max) * radians, length);
         }
     }
 }
