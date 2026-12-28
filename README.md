@@ -1781,7 +1781,7 @@ AnimatorState と BlendTree の Motion は [AvatarPlayback](src/Unilacrum.Prefab
 #### lilToon を含む Win64 Local Test
 
 `--liltoon` でプロジェクト内の `Packages/jp.lilxyzw.liltoon/Shader` を使う。
-Linux で Wine、x86_64-w64-mingw32-gcc、curl、tar、sha256sum と
+Linux で Python 3.8 以上、Wine、x86_64-w64-mingw32-gcc、curl、tar と
 単体の x64 D3DCompiler 47 が必要。リポジトリのルートで実行する。
 
 ```bash
@@ -1803,6 +1803,26 @@ DLL は winetricks のキャッシュも利用できる。`ULAC_D3DCOMPILER` が
 Unity Built-in Shaders と lilToon のライセンス文に加え、パッケージにある場合は
 lilToon の `Third Party Notices.md` と VRC Light Volumes のライセンス文も収録する。
 install.sh は表記を一緒に配置する。コンパイラ DLL は収録しない。
+
+D3D11 の初回コンパイルでは、利用可能な CPU 数を上限に最大 8 ワーカーを使う。
+`ULAC_SHADER_WORKERS=1` で逐次実行できる（指定範囲は 1〜64）。
+次回以降は頂点・フラグメント両方の DXBC とリフレクション情報を組単位で再利用する。
+ジョブの HLSL、ステージした共通ヘッダー、コンパイラ DLL、Compile.c の内容からキーを作る。
+全件ヒット時は MinGW と Wine の起動を省く。ライセンス表記は毎回組み立てる。
+
+キャッシュはユーザー別の次のディレクトリに置く。OS ごとに保存先を選ぶが、
+付属の Wine によるコンパイル手順は Linux 用。
+
+| OS | 保存先 |
+| --- | --- |
+| Linux など | `$XDG_CACHE_HOME/Unilacrum/d3d11`（未設定・相対パスなら `~/.cache/Unilacrum/d3d11`） |
+| macOS | `~/Library/Caches/Unilacrum/d3d11` |
+| Windows | `%LOCALAPPDATA%\Unilacrum\d3d11` |
+
+`v1` はコンパイル結果、`inputs` はスクリプトが取得した固定ハッシュの依存ファイル。
+自動削除は行わない。再生成する場合はビルド停止中に該当ディレクトリを削除できる。
+`ULAC_SHADER_CACHE=0` ではどちらも読み書きしない。
+`python3 -B checks/LocalAvatar/LilToon/test_shader_cache.py` でキャッシュの単体テストを実行できる。
 
 lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数値、画像と UV、
 描画順、ShaderLab の Properties と UsePass を取り込む。画像は最長辺 1024 の RGBA8 で、

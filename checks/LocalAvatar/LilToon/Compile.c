@@ -122,22 +122,59 @@ static int compile(int id, int vertex, const void *text, UINT len)
     return 1;
 }
 
-int main(int argc, char **argv)
+// One Wine process shares the compiler DLL. Each worker owns its blobs
+// and files. The include handler is stateless and only reads staged inputs.
+static int jobs[1024];
+static LONG count;
+static volatile LONG next_job, failed;
+
+static DWORD WINAPI worker(void *unused)
 {
-    if (argc != 2) return 2;
-    int count = atoi(argv[1]);
-    if (count < 1 || count > 1024) return 2;
-    for (int i = 0; i < count; ++i) {
+    while (!InterlockedCompareExchange(&failed, 0, 0)) {
+        LONG index = InterlockedIncrement(&next_job) - 1;
+        if (index >= count) break;
+        int id = jobs[index];
         const void *text;
         UINT len;
         char path[64];
-        snprintf(path, sizeof path, "%d.hlsl", i);
-        if (FAILED(read_file(path, &text, &len))) return 1;
-        if (!compile(i, 1, text, len) || !compile(i, 0, text, len)) {
-            fprintf(stderr, "D3D11 compile or reflection failed on job %d.\n", i);
-            return 1;
+        snprintf(path, sizeof path, "%d.hlsl", id);
+        if (FAILED(read_file(path, &text, &len))) {
+            InterlockedExchange(&failed, 1);
+            break;
         }
+        int ok = compile(id, 1, text, len) && compile(id, 0, text, len);
         free((void *)text);
+        if (!ok) {
+            fprintf(stderr, "D3D11 compile or reflection failed on job %d.\n", id);
+            InterlockedExchange(&failed, 1);
+        }
     }
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3 || argc > 1026) return 2;
+    int threads = atoi(argv[1]);
+    if (threads < 1 || threads > 64) return 2;
+    count = argc - 2;
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+        jobs[i] = atoi(argv[i+2]);
+        if (jobs[i] <= previous || jobs[i] >= 1024) return 2;
+        previous = jobs[i];
+    }
+    HANDLE handles[64];
+    int started = 0;
+    for (int i = 1; i < threads && i < count; i++) {
+        HANDLE h = CreateThread(NULL, 0, worker, NULL, 0, NULL);
+        if (!h) break;
+        handles[started++] = h;
+    }
+    worker(NULL);
+    for (int i = 0; i < started; i++) {
+        WaitForSingleObject(handles[i], INFINITE);
+        CloseHandle(handles[i]);
+    }
+    return failed ? 1 : 0;
 }
