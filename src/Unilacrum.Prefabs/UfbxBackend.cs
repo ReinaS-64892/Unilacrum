@@ -747,6 +747,9 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (animation.LegacyGeneration == 0) return;
             }
             if (!animation.Enabled) return;
+            var human = avatar?.Humanoid == null ? null : FbxHumanMotion.Avatar(result);
+            FbxHumanMotion? converter = null;
+            bool HumanTransform(string id) => human != null && (converter ??= new(result, human)).Requires(id);
             var rootBone = avatar is { Motion.Length: > 0 }
                 ? nodes.FirstOrDefault(n => n != root && !n.Synthetic && n.Name == avatar.Motion) : null;
             var motionNode = FindMotionNode(root);
@@ -848,7 +851,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     int keyed = Sample(start, null);
                     if (keyed == 0) return null;
                     if (keyed < 0) throw new InvalidDataException("Invalid animation target.");
-                    if (d == -1 && active != null && !Included(Id(target), active))
+                    if (d == -1 && active != null && !HumanTransform(Id(target)) && !Included(Id(target), active))
                     {
                         masked = true;
                         return null;
@@ -1059,9 +1062,15 @@ public sealed class UfbxBackend : IModelImportBackend
                     new SceneMotion(Id(root.Index),
                         rootBone == null ? null : ReadMotion(clip, root, synthetic, rootBone, true, count, ref remaining),
                         motionNode == null ? null : ReadMotion(clip, root, synthetic, motionNode, false, count, ref remaining));
-                return new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
+                var sampled = new SceneAnimation(clip.Name, start, duration, rate, transforms, shapes,
                     clip.Take, clip.LoopTime, visibility, properties, clip.Events, clip.Mask, clip.Curves.Concat(custom), motion, clip.RootSettings,
                     clip.LoopPose, clip.CycleOffset).WithPlayback(animation.Legacy, clip.WrapMode);
+                if (human == null || transforms.Count == 0) return sampled;
+                // The extra sample grid holds the body, four IK goals and the muscles.
+                remaining -= (long)count * (5 * 7 + FbxHumanMotion.MuscleNames.Length) * sizeof(float);
+                if (remaining < 0) throw new InvalidDataException("Animation samples exceed 16 MiB.");
+                converter ??= new(result, human);
+                return sampled.WithHumanMotion(converter.Convert(sampled));
             }
         }
 

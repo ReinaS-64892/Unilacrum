@@ -10,7 +10,7 @@ internal sealed partial class AvatarPlayback
     // Convert the samples exposed by the FBX reader into the same playback
     // bindings as .anim files. Preserve the exact last sample time,
     // even when an imported range ends between two frames.
-    static ObjectSnapshot ProjectModelClip(string key, string path, SceneDocument model, SceneAnimation clip)
+    internal static ObjectSnapshot ProjectModelClip(string key, string path, SceneDocument model, SceneAnimation clip)
     {
         var paths = new Dictionary<string, string>();
         var nodes = new Dictionary<string, SceneNode>();
@@ -25,6 +25,7 @@ internal sealed partial class AvatarPlayback
         var values = reference == null ? null : ReferenceValues(reference, paths, nodes);
         var curves = new List<F>();
         var poses = new Dictionary<int, (float First, float Last)>();
+        bool human = false;
         void Add(string target, string name, Binding binding, AnimatorKey[] keys)
         {
             if (keys.Length == 0) return;
@@ -36,9 +37,16 @@ internal sealed partial class AvatarPlayback
                     throw new InvalidDataException($"No additive reference for {target}/{name} in {clip.Name}");
                 fields.Add(Float("reference", value));
             }
+            if (binding is { Class: 95, Custom: 8 })
+            {
+                int index = binding.Attribute;
+                human |= index >= 14;
+                if (index < 42) poses.Add(index, (keys[0].Value, keys[^1].Value));
+                else if (index < 137)
+                    fields.Add(F.Group("muscle", "Muscle", [Number("index", index - 42),
+                        Float("delta", keys[0].Value - keys[^1].Value)]));
+            }
             curves.Add(Row("Curve", fields.ToArray()));
-            if (binding is { Class: 95, Custom: 8, Attribute: < 42 })
-                poses.Add(binding.Attribute, (keys[0].Value, keys[^1].Value));
         }
 
         double Time(int index) => index == clip.SampleCount - 1 ? clip.Duration : index / clip.FrameRate;
@@ -58,7 +66,7 @@ internal sealed partial class AvatarPlayback
             return result;
         }
 
-        void Transform(TransformTrack track, string? motion = null)
+        void Transform(TransformTrack track, string? motion = null, SceneNode? extra = null)
         {
             var samples = track.Samples;
             var rotations = new Quaternion[samples.Count];
@@ -77,12 +85,35 @@ internal sealed partial class AvatarPlayback
                         Enumerable.Range(0, samples.Count).Select(i => read(i, axis)).ToArray()));
                 }
             }
-            Axes("m_LocalPosition", "T", 1, 3, (i, axis) => samples[i].Position[axis]);
-            Axes("m_LocalRotation", "Q", 2, 4, (i, axis) => rotations[i][axis]);
-            if (motion == null) Axes("m_LocalScale", "", 3, 3, (i, axis) => samples[i].Scale[axis]);
+            if (extra == null || samples.Any(s => s.Position != extra.LocalPosition))
+                Axes("m_LocalPosition", "T", 1, 3, (i, axis) => samples[i].Position[axis]);
+            if (extra == null || rotations.Any(q => q != extra.LocalRotation && q != -extra.LocalRotation))
+                Axes("m_LocalRotation", "Q", 2, 4, (i, axis) => rotations[i][axis]);
+            if (motion == null && (extra == null || samples.Any(s => s.Scale != extra.LocalScale)))
+                Axes("m_LocalScale", "", 3, 3, (i, axis) => samples[i].Scale[axis]);
         }
-        foreach (var track in clip.Transforms) Transform(track);
-        if (clip.Motion?.Root is { } rootTrack) Transform(rootTrack, "Root");
+        if (clip.HumanMotion is { } motion)
+        {
+            // The original transform grid is retained in the model. Playback
+            // must be independent of the source skeleton's names and paths.
+            foreach (var (name, value) in HumanTracks(motion, clip.Mask))
+                Add("", name, new Binding(95, HumanChannels[name], 8), Grid(motion.Samples.Select(value).ToArray()));
+            // An explicit Transform mask can also animate an accessory
+            // independently of the body. Do not write its unanimated axes.
+            if (clip.Mask is { Transforms.Count: > 0 } mask && FbxHumanMotion.Avatar(model) is { } rig)
+            {
+                var selected = mask.Transforms.Where(t => t.Weight > 0).Select(t => t.Path).ToHashSet();
+                var body = new FbxHumanMotion(model, rig);
+                foreach (var track in clip.Transforms)
+                    if (selected.Contains(paths[track.NodeId]) && !body.Requires(track.NodeId))
+                        Transform(track, extra: nodes[track.NodeId]);
+            }
+        }
+        else
+        {
+            foreach (var track in clip.Transforms) Transform(track);
+            if (clip.Motion?.Root is { } rootTrack) Transform(rootTrack, "Root");
+        }
         if (clip.Motion?.Node is { } motionTrack) Transform(motionTrack, "Motion");
         foreach (var shape in clip.EffectiveBlendShapes)
             Add(paths[shape.NodeId], "blendShape." + shape.ShapeName, new(137, Hash(shape.ShapeName), 20), Grid(shape.Samples));
@@ -111,14 +142,14 @@ internal sealed partial class AvatarPlayback
             Flag("blendOrientation", settings.LockRootRotation), Flag("blendY", settings.LockRootHeightY),
             Flag("blendXZ", settings.LockRootPositionXZ), Flag("keepOrientation", settings.KeepOriginalOrientation),
             Flag("keepY", settings.KeepOriginalPositionY), Flag("keepXZ", settings.KeepOriginalPositionXZ),
-            Flag("feet", settings.HeightFromFeet), Flag("humanMotion", false),
-            Flag("generic", clip.Motion?.Root != null), Flag("motion", clip.Motion?.Node != null),
+            Flag("feet", settings.HeightFromFeet), Flag("humanMotion", human),
+            Flag("generic", clip.HumanMotion == null && clip.Motion?.Root != null), Flag("motion", clip.Motion?.Node != null),
             Items("bounds", "float", clip.LocalBounds.ToWire().Select(n => Float("data", n))),
             Items("curves", "Curve", curves), Items("materialCurves", "MaterialCurve", []),
             Flag("m_UseHighQualityCurve", true)
         };
         if (poses.Count != 0)
-            fields.Add(MotionSettings(poses, false, (float)clip.Duration, V.Mapping(
+            fields.Add(MotionSettings(poses, human, (float)clip.Duration, V.Mapping(
                 ("m_LoopBlendPositionXZ", V.Text(settings.LockRootPositionXZ ? "1" : "0")),
                 ("m_LoopBlendPositionY", V.Text(settings.LockRootHeightY ? "1" : "0")),
                 ("m_LoopBlendOrientation", V.Text(settings.LockRootRotation ? "1" : "0")))));
@@ -130,6 +161,32 @@ internal sealed partial class AvatarPlayback
                 Float("floatParameter", e.FloatParameter), Number("intParameter", e.IntParameter),
                 Number("messageOptions", e.DontRequireReceiver ? 1 : 0)))));
         return new ObjectSnapshot(key, "AnimationClip", fields);
+    }
+
+    static IEnumerable<(string Name, Func<SceneHumanPose, float> Value)> HumanTracks(
+        SceneHumanMotion motion, SceneAnimationMask? mask)
+    {
+        bool Enabled(int part) => mask == null || mask.Body[part];
+        for (int i = -1; i < motion.Samples[0].Goals.Count; i++)
+        {
+            if (!Enabled(i < 0 ? 0 : 9 + i)) continue;
+            int goal = i;
+            string part = goal < 0 ? "Root" : ((HumanGoal)goal).ToString();
+            for (int j = 0; j < 7; j++)
+            {
+                int axis = j < 3 ? j : j - 3;
+                if (j < 3)
+                    yield return (part + "T." + "xyz"[axis], p => (goal < 0 ? p.BodyPosition : p.Goals[goal].Position)[axis]);
+                else
+                    yield return (part + "Q." + "xyzw"[axis], p => (goal < 0 ? p.BodyRotation : p.Goals[goal].Rotation)[axis]);
+            }
+        }
+        var indices = motion.MuscleNames.Select((name, i) => (name, i)).ToDictionary(p => p.name, p => p.i);
+        foreach (var group in FbxHumanMotion.Groups)
+            if (Enabled(group.Part))
+                foreach (string name in group.Names)
+                    if (indices.TryGetValue(name, out int index))
+                        yield return (SceneHumanMotion.MuscleBinding(name), p => p.Muscles[index]);
     }
 
     // The additive pose is per binding. The source can be an unsliced
@@ -154,7 +211,12 @@ internal sealed partial class AvatarPlayback
             }
         }
         foreach (var track in source.Transforms) Transform(track);
-        if (source.Motion?.Root is { } root) Transform(root, "Root");
+        if (source.HumanMotion is { } motion)
+        {
+            var sample = source.SampleHumanPose(time);
+            foreach (var (name, value) in HumanTracks(motion, null)) result[("", name)] = value(sample);
+        }
+        else if (source.Motion?.Root is { } root) Transform(root, "Root");
         if (source.Motion?.Node is { } node) Transform(node, "Motion");
         foreach (var shape in source.EffectiveBlendShapes)
             result[(paths[shape.NodeId], "blendShape." + shape.ShapeName)] = source.Sample(shape, time);

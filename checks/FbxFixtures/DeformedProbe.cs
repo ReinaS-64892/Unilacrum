@@ -938,6 +938,10 @@ public static class DeformedProbe
         var animation = scene.Animations.Single();
         if (!clip.humanMotion || animation.Transforms.Count != 4 || animation.SampleCount != 31)
             throw new InvalidDataException("Missing animated Humanoid fixture.");
+        // Keep the CLI conversion separate from the Unity capture below.
+        var converted = animation.HumanMotion;
+        if (converted == null || !converted.MuscleNames.SequenceEqual(HumanTrait.MuscleName))
+            throw new InvalidDataException("Missing FBX muscle conversion " + model);
         using (var source = UnityScene.Export(scene))
         {
             var tracked = animation.Transforms.Select(t => source.IdMap[t.NodeId].transform).ToArray();
@@ -997,6 +1001,17 @@ public static class DeformedProbe
                 };
                 var imported = direct.HumanMotion.Samples[frame];
                 var sample = saved.HumanMotion.Samples[frame];
+                var native = converted.Samples[frame];
+                string label = model + " frame " + frame;
+                var body = native.BodyPosition;
+                var turn = native.BodyRotation;
+                CheckVector(pose.bodyPosition, new Vector3(body.X, body.Y, body.Z), label + " converted body");
+                CheckBoneRotation(pose.bodyRotation, new Quaternion(turn.X, turn.Y, turn.Z, turn.W), label + " converted orientation");
+                // The off-axis knee in OffsetGoals needs a numerical twist solve.
+                float limit = model == "OffsetGoals" ? .005f : Tolerance;
+                for (int i = 0; i < names.Length; i++)
+                    if (NumericChecks.Differs(Math.Abs(pose.muscles[i] - native.Muscles[i]), limit))
+                        throw new InvalidDataException(label + " converted muscle mismatch " + names[i]);
                 if (!imported.Muscles.SequenceEqual(pose.muscles))
                     throw new InvalidDataException("Imported muscle curve mismatch " + model);
                 if (model == "Grip" && frame == 30 &&
@@ -1007,7 +1022,6 @@ public static class DeformedProbe
                 CheckBoneRotation(pose.bodyRotation, new Quaternion(orientation.X, orientation.Y, orientation.Z, orientation.W), "imported orientation");
                 var p = sample.BodyPosition;
                 var q = sample.BodyRotation;
-                string label = model + " frame " + frame;
                 CheckVector(pose.bodyPosition, new Vector3(p.X, p.Y, p.Z), label + " body");
                 CheckBoneRotation(pose.bodyRotation, new Quaternion(q.X, q.Y, q.Z, q.W), label + " orientation");
                 for (int i = 0; i < names.Length; i++)
@@ -1017,6 +1031,11 @@ public static class DeformedProbe
                     var g = sample.GetGoal(goal);
                     var position = new Vector3(V(goal + "T.x"), V(goal + "T.y"), V(goal + "T.z"));
                     var rotation = new Quaternion(V(goal + "Q.x"), V(goal + "Q.y"), V(goal + "Q.z"), V(goal + "Q.w"));
+                    var convertedGoal = native.GetGoal(goal);
+                    var goalPosition = convertedGoal.Position;
+                    var goalRotation = convertedGoal.Rotation;
+                    CheckVector(position, new Vector3(goalPosition.X, goalPosition.Y, goalPosition.Z), label + " converted " + goal);
+                    CheckBoneRotation(rotation.normalized, new Quaternion(goalRotation.X, goalRotation.Y, goalRotation.Z, goalRotation.W), label + " converted " + goal);
                     var read = imported.GetGoal(goal);
                     CheckVector(position, new Vector3(read.Position.X, read.Position.Y, read.Position.Z), "imported " + goal);
                     CheckBoneRotation(rotation.normalized, new Quaternion(read.Rotation.X, read.Rotation.Y, read.Rotation.Z, read.Rotation.W), "imported " + goal);

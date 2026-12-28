@@ -299,7 +299,19 @@ internal static class FbxHumanoid
             }
         }
         human = mapping.ToArray();
-        skeleton = scene.Nodes.Select(n => new SceneSkeletonBone(n.Name,
+        // A HumanDescription stores each subtree contiguously. The FBX node
+        // table may instead list all siblings before their children.
+        IEnumerable<SceneNode> DepthFirst()
+        {
+            var stack = new Stack<SceneNode>();
+            stack.Push(scene.Roots.Single());
+            while (stack.TryPop(out var node))
+            {
+                yield return node;
+                foreach (var child in children[node.Id].Reverse()) stack.Push(child);
+            }
+        }
+        skeleton = DepthFirst().Select(n => new SceneSkeletonBone(n.Name,
             n == hips ? Vector3.Transform(target, worldToParent) : n.LocalPosition,
             Local(n), n.LocalScale,
             n.ParentId == null ? "" : byId[n.ParentId].Name)).ToArray();

@@ -251,7 +251,7 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/A
 | バックエンド | 形式 | 検証範囲 |
 | --- | --- | --- |
 | assimp（既定） | FBX、OBJ、Collada (.dae) | 静的 FBX の Unity 比較、単体の OBJ・DAE の三角形と面の向きの .NET テスト |
-| ufbx（任意） | FBX | 静的モデルに加え、スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform とシェイプのアニメーション |
+| ufbx（任意） | FBX | 静的モデルに加え、スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform・シェイプ・Humanoid のアニメーション |
 
 ```csharp
 var importer = new Unilacrum.Prefabs.ModelImporter();
@@ -446,7 +446,8 @@ BlendShape のカーブも残す。マスクで全カーブが消えた場合も
 参照先と保存済みの設定が異なる自作 FBX を使い、参照情報、カーブ、再生時の姿勢を照合した。
 Editor の `AnimationCurveImporter.Import` と `HumanMotionImporter.Import` もクリップ設定から
 マスクを取得する。公開 API で取得した Transform の有効状態は重み 0 または 1 として保存する。
-外部マスク本体の再読み込みや、CLI 単体での Humanoid 筋肉カーブの生成は行わない。
+外部マスク本体の再読み込みは行わない。Humanoid の姿勢計算では、ボーンとその親の
+Transform を先に評価し、体・指・手足の IK にそれぞれの部位マスクを適用する。
 
 Unity では `UnityScene.Export` の戻り値を使い、
 `result.SampleAnimation(result.Animations[0], 0.25)` で先頭クリップの開始から
@@ -889,13 +890,35 @@ existing.SetHumanMotion(index, motion);
 `Read` は姿勢データだけを返す。メッシュや階層を含む既存の FBX 変換結果に
 `SetHumanMotion` で姿勢を追加し、全数値カーブも必要な場合は `AnimationCurveImporter.Attach` を使う。
 
+**FBX のローカル Transform を Humanoid アニメーションに変換する**
+
+`model-to-scene --backend ufbx` と `UfbxBackend.Import` は、Humanoid のボーン対応と
+基準姿勢を解決できる場合に、Transform アニメーションから `SceneAnimation.HumanMotion`
+を生成する。Unity のインストールは不要。元のローカル Transform と姿勢サンプルを両方
+`.ulac` に保存する。長さゼロの切り出しには全身の姿勢を追加しない。
+
+```csharp
+var model = new UfbxBackend().Import("Motion.fbx");
+var clip = model.Animations.First(a => a.HumanMotion != null);
+var pose = clip.SampleHumanPose(clip.Duration / 2);
+var muscles = clip.HumanMotion.MuscleNames.Zip(pose.Muscles);
+```
+
+[変換処理](src/Unilacrum.Prefabs/FbxHumanMotion.cs) は Avatar の生成と同じ基準姿勢、
+関節軸、可動域、身体各部の質量を使う。体の位置は基準姿勢の重心の高さで正規化し、
+手首と足裏の IK 目標は体を基準に表す。筋肉名は `HumanTrait.MuscleName` の順で 95 個。
+未割り当ての筋肉はゼロ、可動域を超えた値もそのまま保持する。
+フレーム間の評価にはサンプルを補間する。肘・膝の曲げ面や手足のひねりは近似で、
+ボーンの移動自由度（TDoF）カーブと再生時のルート変位の推定には対応していない。
+
+AnimatorController から参照する場合は、体の位置と回転 7 本、IK 28 本、筋肉 95 本のうち、
+マスクで有効なものを Animator のカーブに変換する。再生先のボーン名や階層は元のモデルと
+異なってよい。Transform マスクで明示した装飾品の動きと BlendShape は個別に保持する。
+
 **Humanoid の姿勢を体格の異なるリグに適用する**
 
-ufbx で取り込んだローカル Transform から、Unity ラッパーで `HumanPoseHandler` を使って
-体の位置・向き、筋肉の値、左右の手足の IK 目標を求められる。筋肉名は `HumanTrait.MuscleName` に従い、
-値が ±1 を超えてもそのまま保持する。変換には Unity が必要で、CLI の FBX インポートだけでは
-筋肉値と IK 目標は生成しない。保存した `SceneAnimation.HumanMotion` は Unity に依存せず、
-`clip.SampleHumanPose(seconds)` でフレーム間の姿勢も評価できる。
+Unity ラッパーで `HumanPoseHandler` を使ってローカル Transform から姿勢を再計算することもできる。
+変換済みの `HumanMotion` をそのまま使う場合は、次の例の `Capture` と `SetHumanMotion` を省略できる。
 
 ```csharp
 // scene と targetScene はそれぞれ Humanoid Avatar を持つ単一ルートの SceneDocument。
@@ -932,7 +955,8 @@ Humanoid で外部 Avatar を指定した場合（`avatarSetup: 2`）は、
 `CopiedHumanDescription` に関節制限や伸縮などの設定も保存する。
 参照先のファイルは開かず、復元先に Avatar や Animator を追加しない。
 参照だけの場合も `.ulac` には保存できるが、骨格情報を省略した自作 `.meta` は
-Unity 6000.0 でリグエラーになった。外部骨格へのリターゲットは未対応。
+Unity 6000.0 でリグエラーになった。ufbx での姿勢変換には、コピーされたボーン対応と
+基準姿勢を FBX 内の階層で解決できる必要がある。
 
 Generic リグでモデルから Avatar を生成する指定
 （`animationType: 2`、`avatarSetup: 1`）の場合、クリップの取り込み設定とは独立に
@@ -1879,12 +1903,13 @@ SDK の DLL を読み込んだり、バンドルに収録したりする処理�
 | Animator、AvatarDescriptor、VRCStation | Animator の設定、Playable Layers、コントローラーとマスクへの参照、口形、目線、表情メニューとパラメーター |
 | .controller、.mask、.asset | レイヤー、パラメーター、入れ子のステートマシン、遷移条件、BlendTree、AvatarMask、SDK のステート動作、サブメニューとアイコン |
 | .anim | Humanoid の筋肉・ルート・IK、Transform、BlendShape、表示と PhysBone の切り替え、マテリアルスロット、加算アニメーションの参照ポーズ |
+| FBX 内のクリップ（ufbx） | Humanoid の筋肉・ルート・IK、Transform、BlendShape、表示、マスクと加算アニメーションの参照ポーズ |
 
 同じ GameObject に付いた複数のコライダーを区別し、PhysBone のネットワーク ID は
 既存の割り当てを保って所有 GameObject ごとに不足分を補う。コントローラーは各レイヤーから
 参照されるステートをたどる。複数のステートや BlendTree から使うクリップは 1 個だけ保存する。
 古い .anim にバインディングの一覧がなくても、筋肉名などのプロパティから再生先を決める。
-同期レイヤー、AnimatorOverrideController、FBX 内のクリップ、Legacy 形式、イベント、
+同期レイヤー、AnimatorOverrideController、Legacy 形式、イベント、
 圧縮回転カーブ、未対応のステート動作は対象外。
 
 検証用の `VRC_PACKAGES=/path/to/Project/Packages bash checks/AvatarPlayback/verify.sh` は、
