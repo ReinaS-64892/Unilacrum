@@ -46,32 +46,46 @@ namespace Unilacrum
             replacement.InScene(scope);
             var copy = new Document();
             replacement.CopyTo(copy);
-            for (int i = end - 1; i >= start; i--) document.Nodes.RemoveAt(i);
-            int position = start;
-            foreach (var node in copy.Nodes) document.Nodes.Insert(position++, node);
+            Splice(start, end, copy);
+        }
+
+        // Wire nodes form a flat preorder list. Move the tail once instead
+        // of shifting it on every insertion/removal in a large array.
+        void Splice(int first, int after, Document copy)
+        {
+            var nodes = document.Nodes;
+            int count = nodes.Count;
+            int delta = copy.Nodes.Count - (after - first);
+            if (delta > 0)
+            {
+                for (int i = 0; i < delta; i++) nodes.Add(copy.Nodes[i]);
+                for (int i = count - 1; i >= after; i--) nodes[i + delta] = nodes[i];
+            }
+            else if (delta < 0)
+            {
+                for (int i = after; i < count; i++) nodes[i + delta] = nodes[i];
+                while (nodes.Count > count + delta) nodes.RemoveAt(nodes.Count - 1);
+            }
+            for (int i = 0; i < copy.Nodes.Count; i++) nodes[first + i] = copy.Nodes[i];
         }
 
         internal void SetEntry(string name, ComponentValue? existing, ComponentValue? replacement)
         {
-            // Keep the original wire nodes (including unknown fields) outside the changed entry.
-            var nodes = document.Nodes;
-            int position = existing?.start ?? end;
             var copy = new Document();
-            replacement?.CopyTo(copy);
-            if (existing != null)
-                for (int i = existing.end - 1; i >= position; i--) nodes.RemoveAt(i);
+            if (existing == null)
+            {
+                copy.Nodes.Add(new Node { Scalar = name });
+                Data.Mapping++;
+            }
             if (replacement == null)
             {
-                nodes.RemoveAt(position - 1);
+                if (existing == null) throw new ArgumentException("Missing entry.");
+                Splice(existing.start - 1, existing.end, copy);
                 Data.Mapping--;
                 return;
             }
-            if (existing == null)
-            {
-                nodes.Insert(position++, new Node { Scalar = name });
-                Data.Mapping++;
-            }
-            foreach (var node in copy.Nodes) nodes.Insert(position++, node);
+            replacement.CopyTo(copy);
+            Splice(existing?.start ?? end, existing?.end ?? end, copy);
         }
 
         private void CopyTo(Document target)
@@ -125,11 +139,11 @@ namespace Unilacrum
             return root;
         }
 
-        internal ComponentValue(Document doc, int first)
+        internal ComponentValue(Document doc, int first, int depth = 0)
         {
             document = doc;
             start = first;
-            end = Skip(doc, first, 0);
+            end = Skip(doc, first, depth);
         }
 
         private static int Skip(Document doc, int index, int depth)
@@ -209,7 +223,20 @@ namespace Unilacrum
                 return;
             }
             Properties.SetEntry(name, existing, value);
-            Properties = ComponentValue.FromDocument(data).Entries.Single().Value;
+            // The component header and the property mapping start never move.
+            Properties = new ComponentValue(data, 2, 1);
+        }
+
+        internal bool TrySetArrayItem(string name, int index, Func<ComponentValue, ComponentValue> edit)
+        {
+            if (name is "m_GameObject" or "m_Script") throw new ArgumentException("Reserved field.");
+            var field = Properties.Values(name).SingleOrDefault();
+            if (field?.Kind != Node.KindOneofCase.Sequence || index < 0) return false;
+            var item = field.Items.ElementAtOrDefault(index);
+            if (item == null) return false;
+            item.ReplaceWith(edit(item).InScene(scene));
+            Properties = new ComponentValue(data, 2, 1);
+            return true;
         }
         public ComponentValue? ScriptReference =>
             ClassId == 114 ? Properties.Values("m_Script").FirstOrDefault() : null;
