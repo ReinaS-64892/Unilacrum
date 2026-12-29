@@ -105,4 +105,41 @@ public sealed partial class AvatarPrefabTests
             Assert.Equal(0f, show["zWrite"]["val"].GetValue<float>());
         }
     }
+
+    [Fact]
+    public void BuiltinParticlesUseOnlySupportedSavedKeywords()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Model");
+        var importer = new LilToon(scene, folder, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(3, count);
+            for (int i = 0; i < count; i++)
+            {
+                var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("#define _EMISSION 1", job);
+                Assert.Contains("UnityStandardParticles.cginc", job);
+                Assert.DoesNotContain("UNKNOWN", job);
+                foreach (string stage in new[] { ".vert", ".frag" })
+                {
+                    string path = Path.Combine(dir, i + stage);
+                    File.WriteAllText(path, "");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        });
+        ComponentValue Material(string keywords) => Mapping(("m_Name", Text("Test")),
+            ("m_ShaderKeywords", Text(keywords)), ("m_SavedProperties", Mapping()));
+        Assert.False(importer.TryStandardParticles("unsupported", Material("EFFECT_BUMP")));
+        Assert.True(importer.TryStandardParticles("one", Material("_EMISSION UNKNOWN")));
+        Assert.True(importer.TryStandardParticles("two", Material("_EMISSION")));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        var pass = Assert.Single(shader["passes"].Children);
+        Assert.Equal("_SrcBlend", pass["m_State"]["rtBlend0"]["srcBlend"]["name"].GetValue<string>());
+        Assert.Equal("_ZWrite", pass["m_State"]["zWrite"]["name"].GetValue<string>());
+    }
 }
