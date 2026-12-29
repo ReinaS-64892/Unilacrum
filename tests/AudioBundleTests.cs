@@ -43,6 +43,10 @@ public class AudioBundleTests
         }
         var id = Id("音A");
         Assert.Equal("2B984D5EB79F887E", Convert.ToHexString(id[..8]));
+        Assert.Equal("6C206472310C9041FDFEB21B8F28D1A1", Convert.ToHexString(id[8..]));
+        Assert.Equal("C7B887F7EF9F213D99D3BC3FE1714A91", Convert.ToHexString(Id("a", 32001)[8..]));
+        Assert.Equal("6ADC7DFE0C197C571899E1EBB5EEA774", Convert.ToHexString(Id("b", 12345)[8..]));
+        Assert.Equal("20A77DC1D8EDBF00DA01515107DBA86E", Convert.ToHexString(Id("音A", 48001)[8..]));
         Assert.Equal(id, Id("音A"));
         Assert.Equal(id[8..], Id("a")[8..]);
         Assert.NotEqual(id[8..], Id("音A", 48000)[8..]);

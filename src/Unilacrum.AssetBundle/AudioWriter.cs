@@ -95,30 +95,38 @@ namespace Unilacrum.AssetBundle
             // bank up to 32 bytes. The subsound length excludes this tail.
             const int tailFrames = 8;
             int dataSize = checked((samples.Length + tailFrames * channels * sizeof(short) + 31) & ~31);
-            resources.Write(0x35425346); // FSB5
-            resources.Write(1); // format version
-            resources.Write(1); // one subsound
-            resources.Write(36); // sample header including padding
-            resources.Write(0); // no name table
-            resources.Write(dataSize);
-            resources.Write(2); // signed 16-bit PCM
-            resources.Write(0L);
-            // Single-sound FSB5 banks identify the clip by the first eight
-            // bytes of MD5(UTF8(name)). The following 16 bytes vary with
-            // format and length, even for silence. Their exact encoding is
-            // unknown, so use a stable format identifier for generated PCM.
-            using var md5 = MD5.Create();
-            resources.Write(md5.ComputeHash(Encoding.UTF8.GetBytes(name)), 0, 8);
-            string format = FormattableString.Invariant($"PCM16:{channels}:{frequency}:{frames}");
-            resources.Write(md5.ComputeHash(Encoding.ASCII.GetBytes(format)));
+            // FSB5 hashes the unpadded subsound header (including any
+            // frequency chunk), followed by the fixed header with both IDs
+            // zeroed. Construct the two parts once in their on-disk order.
+            const int fixedSize = 60;
+            using var buffer = new MemoryStream(96);
+            using var header = new BinaryWriter(buffer);
+            header.Write(0x35425346); // FSB5
+            header.Write(1); // format version
+            header.Write(1); // one subsound
+            header.Write(36); // sample header including padding
+            header.Write(0); // no name table
+            header.Write(dataSize);
+            header.Write(2); // signed 16-bit PCM
+            header.Write(0L);
+            header.Write(new byte[24]);
             int flags = (channels - 1) << 5;
-            resources.Write(flags | (rate < 0 ? 1 : rate << 1));
-            resources.Write((uint)frames << 2);
+            header.Write(flags | (rate < 0 ? 1 : rate << 1));
+            header.Write((uint)frames << 2);
             if (rate < 0)
             {
-                resources.Write((2 << 25) | (4 << 1)); // explicit sample frequency
-                resources.Write(frequency);
+                header.Write((2 << 25) | (4 << 1)); // explicit sample frequency
+                header.Write(frequency);
             }
+            byte[] bytes = buffer.GetBuffer();
+            int length = (int)buffer.Length;
+            using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+            md5.AppendData(bytes, fixedSize, length - fixedSize);
+            md5.AppendData(bytes, 0, fixedSize);
+            md5.GetHashAndReset().CopyTo(bytes, 44);
+            md5.AppendData(Encoding.UTF8.GetBytes(name));
+            Array.Copy(md5.GetHashAndReset(), 0, bytes, 36, 8);
+            resources.Write(bytes, 0, length);
             PrefabBundleWriter.Align(resources, 32);
             resources.Write(samples.Span);
             resources.Write(new byte[dataSize - samples.Length]);
