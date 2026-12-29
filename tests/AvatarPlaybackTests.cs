@@ -329,6 +329,11 @@ public sealed partial class AvatarPrefabTests
     [InlineData(1818360609, "m_Weight", 32, 0xfffffff3u)]
     [InlineData(1818360610, "m_ScaleAtRest.z", 33, 0xfffffff2u)]
     [InlineData(1818360608, "m_Enabled", 0, 3305885265u)]
+    [InlineData(108, "m_Intensity", 25, 0x35929989u)]
+    [InlineData(108, "m_Color.g", 25, 0xfb417dacu)]
+    [InlineData(108, "m_Shadows.m_Bias", 25, 0x9e6afa38u)]
+    [InlineData(108, "m_Enabled", 0, 0xc50bce51u)]
+    [InlineData(108, "m_Type", 0, 0xb243c236u)]
     public void PlayerPropertyEncoding(int type, string name, int custom, uint attribute)
     {
         var target = AvatarPlayback.NumericTarget(type, name);

@@ -60,6 +60,12 @@ internal sealed partial class AvatarPlayback
                     return new(type, (Hash(dot < 0 ? name : name[..dot]) & 0x0fffffff) | (channel << 28), 22);
             }
         }
+        // Light curves use a dedicated player binding, except for Behaviour.enabled.
+        if (type == 108 && property is "m_Intensity" or "m_BounceIntensity" or "m_Range" or
+            "m_Color.r" or "m_Color.g" or "m_Color.b" or "m_Color.a" or "m_ColorTemperature" or
+            "m_SpotAngle" or "m_InnerSpotAngle" or "m_CookieSize" or "m_DrawHalo" or
+            "m_Shadows.m_Strength" or "m_Shadows.m_Bias" or "m_Shadows.m_NormalBias" or "m_Shadows.m_NearPlane")
+            return new(type, Hash(property), 25);
         if (type == 198 && ParticleBindings.Contains(property)) return new(type, Hash(property), 27);
         int constraint = ConstraintKindId(type);
         if (constraint != 0 && ConstraintAttribute(constraint, property) is int attribute)
@@ -76,7 +82,7 @@ internal sealed partial class AvatarPlayback
                 return new(type, attribute, 8);
             case 95: // Animator float parameter
             case 1 when property == "m_IsActive":
-            case 23 or 25 or 96 or 120 or 137 or 198 or 199:
+            case 23 or 25 or 96 or 108 or 120 or 137 or 198 or 199:
             case int id when ConstraintKindId(id) != 0:
                 return PlayerBinding(type, property);
             case 114 when Script(Field(curve, "script")) is "VRCPhysBone" or "VRCPhysBoneCollider":
