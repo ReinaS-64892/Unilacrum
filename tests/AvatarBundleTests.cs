@@ -78,6 +78,32 @@ public class AvatarBundleTests
     public void CapturedSingleRootCanOmitBothRigAndGeometry(bool anonymous) =>
         WriteMinimal(MinimalRoot(anonymous ? "" : Destination), anonymous);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PackageProjectedAvatarWithoutChangingSourceName(bool anonymous)
+    {
+        var root = MinimalRoot(anonymous ? "" : Destination);
+        root.Name = "Source Avatar";
+        var profile = anonymous ? AvatarProfile.ForAnonymousCheck(root, Destination) : AvatarProfile.ForUpload(root, Destination);
+        using var stream = new MemoryStream();
+        AvatarBundleWriter.Write(stream, root.Scene, profile);
+        Assert.True(stream.Length > 0);
+        Assert.Equal("Source Avatar", root.Name);
+        Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(stream, root.Scene, profile));
+    }
+
+    [Fact]
+    public void PackageRejectsTestProfilesAndMismatchedBlueprints()
+    {
+        var root = MinimalRoot("");
+        root.Name = "Unassigned";
+        using var stream = new MemoryStream();
+        Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(stream, root.Scene, Profile(true)));
+        Assert.Throws<InvalidDataException>(() => AvatarBundleWriter.Write(stream, root.Scene, AvatarProfile.ForUpload(root, Destination)));
+        Assert.Equal("Unassigned", root.Name);
+    }
+
     [Fact]
     public void AnIncompleteAvatarIsNotASingleRootDiagnostic()
     {

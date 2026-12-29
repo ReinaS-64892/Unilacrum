@@ -72,12 +72,15 @@ namespace Unilacrum.AssetBundle
         public static AvatarProfile ForAnonymousCheck(SceneNode root, string temporaryId) =>
             Captured(root, temporaryId, anonymous: true);
 
+        /// <summary>Validate a PC avatar container identifier without reading or changing a scene.</summary>
+        public static bool IsValidContainerId(string? value) =>
+            value != null && value.StartsWith("avtr_", StringComparison.Ordinal) &&
+            Guid.TryParseExact(value.Substring(5), "D", out var id) && id != Guid.Empty && value == $"avtr_{id:D}";
+
         static AvatarProfile Captured(SceneNode root, string blueprintId, bool anonymous)
         {
             if (root == null) throw new ArgumentNullException(nameof(root));
-            if (blueprintId == null || !blueprintId.StartsWith("avtr_", StringComparison.Ordinal) ||
-                !Guid.TryParseExact(blueprintId.Substring(5), "D", out var id) || id == Guid.Empty ||
-                blueprintId != $"avtr_{id:D}")
+            if (!IsValidContainerId(blueprintId))
                 throw new ArgumentException("Expected a canonical avatar blueprint ID.", nameof(blueprintId));
             Script Identity(string key, string assembly, string ns, string type)
             {

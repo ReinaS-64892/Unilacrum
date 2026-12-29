@@ -1647,6 +1647,20 @@ Avatar を含む場合は下記の Local Test 用 Writer を使う。
 3. **可視化** — 外部で生成した三角形を Unity に表示し、頂点、面の向き、色、共有参照を検証する。
 4. **原本の往復と YAML 変換** — YAML、.mat、.asset、FBX、.meta のバイト一致を確認する。別途、対応する Unity YAML の型ごとに原本なしでの出力と再取り込みを検証する。
 
+### PC アバターの書き出し
+
+`AvatarBundleWriter.Write(stream, scene, profile)` で、プレイヤー用に変換済みの
+SceneDocument を空のシーク可能なストリームに書き出せます。Unity パッケージの Writer
+もこの処理を使います。割り当て済みの宛先を別に指定する `AvatarProfile.ForUpload` と、
+PipelineManager の ID を空にしたシーンに一時的なコンテナ名を付ける
+`AvatarProfile.ForAnonymousCheck` に対応します。ID の不一致はエラーになります。
+書き出し後は元のルート名に戻ります。失敗した出力は破棄してください。
+SDK の検査、所有権の確認、アップロードは実行しません。
+
+パッケージの Writer は、手元で生成した `capture.ulac` の読み込みに限り
+`ExtendedAvatarSceneLimit`（1,024 MiB）を使います。バンドル本体には引き続き
+展開時 500 MiB、圧縮時 200 MiB の上限を適用します。
+
 ### アバター用のテクスチャ圧縮
 
 SceneDocument と `.ulac` には、編集可能な RGBA8 のミップ列を保持します。
