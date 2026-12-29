@@ -13,6 +13,29 @@ public class AvatarBundleTests
 
     const string Destination = "avtr_12345678-abcd-4321-8765-abcdef123456";
 
+    [Fact]
+    public void AvatarHashesUseTheFinalLayerAndNestedMachinePath()
+    {
+        var root = UploadRoot();
+        static SnapshotField Text(string field, string name) => SnapshotField.Scalar(field, "string", name);
+        static SnapshotField Machine(string path) => SnapshotField.Group("data", "Machine", [Text("path", path)]);
+        static SnapshotField State(int owner) => SnapshotField.Group("data", "State", [
+            SnapshotField.Scalar("machine", "int", owner), Text("name", "Idle")]);
+        var layer = SnapshotField.Group("data", "Layer", [
+            SnapshotField.Group("machines", "vector", [Machine("Face.A"), Machine("Face.A.Toggle")], "Machine"),
+            SnapshotField.Group("states", "vector", [State(0), State(1)], "State")]);
+        root.AddSnapshot(new ObjectSnapshot("AvatarController.0", "AnimatorController", [
+            SnapshotField.Group("layers", "vector", [layer], "Layer")]));
+        static SnapshotField Layers(string key) => SnapshotField.Group("baseAnimationLayers", "CustomAnimLayer",
+            [SnapshotField.Group("data", "CustomAnimLayer", [
+                SnapshotField.Reference("animatorController", "PPtr<$RuntimeAnimatorController>", key)])], "CustomAnimLayer");
+        var table = AvatarScriptData.AnimationHashes(root, Layers("AvatarController.0"));
+        Assert.Equal(new[] { "Idle", "Toggle.Idle" }, table.Children.Select(e => e["name"].Value));
+        Assert.Equal((long)unchecked((int)AnimationWriter.Id("Face.A.Toggle.Idle")), table.Children[1]["hash"].Value);
+        Assert.Empty(AvatarScriptData.AnimationHashes(root, Layers("")).Children);
+        Assert.Null(AvatarScriptData.AnimationHashes(root, Layers("AvatarController.99")));
+    }
+
     static SceneNode UploadRoot(string pipelineAssembly = "VRCCore-Editor.dll", string capturedId = null)
     {
         var root = new SceneDocument().CreateGameObject("LocalAvatar");

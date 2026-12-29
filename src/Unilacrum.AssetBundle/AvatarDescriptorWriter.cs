@@ -123,6 +123,40 @@ namespace Unilacrum.AssetBundle
             };
         }
 
+        // Debug hashes describe the final base playable controllers. Each name
+        // is relative to its layer, while the player hash includes the full
+        // path. Keep duplicates across layers, and omit special pose layers.
+        internal static Value? AnimationHashes(SceneNode root, Value layers)
+        {
+            var entries = new List<Value>();
+            foreach (var playable in layers.Children)
+            {
+                string key = playable["animatorController"].GetValue<string>();
+                if (key.Length == 0) continue;
+                if (!root.Snapshots.TryGetValue(key, out var controller) || controller.TypeName != "AnimatorController")
+                    return null; // Do not replace a capture with an incomplete table.
+                foreach (var layer in controller["layers"].Children)
+                {
+                    var machines = layer["machines"].Children.Select(m => m["path"].GetValue<string>()).ToArray();
+                    foreach (var state in layer["states"].Children)
+                    {
+                        long owner = state["machine"].GetValue<long>();
+                        if (owner < 0 || owner >= machines.Length)
+                            throw new InvalidDataException("Invalid animator state machine index.");
+                        string path = machines[owner] + "." + state["name"].GetValue<string>();
+                        string prefix = machines[0] + ".";
+                        if (!path.StartsWith(prefix, StringComparison.Ordinal))
+                            throw new InvalidDataException("Animator state lies outside its root machine.");
+                        entries.Add(Value.Group("data", "DebugHash", new[] {
+                            Value.Scalar("hash", "int", unchecked((int)AnimationWriter.Id(path))),
+                            Value.Scalar("name", "string", path.Substring(prefix.Length))
+                        }));
+                    }
+                }
+            }
+            return Value.Group("animationHashSet", "DebugHash", entries, "DebugHash");
+        }
+
         internal static AvatarScriptData Descriptor(AvatarProfile profile, SceneNode root, PlaybackPlan playback)
         {
             var fields = Read(root, "AvatarDescriptor", profile.Descriptor);
@@ -178,6 +212,9 @@ namespace Unilacrum.AssetBundle
             }
             Layers("baseAnimationLayers", root.HumanoidAvatar == null ? new[] { 0, 4, 5 } : new[] { 0, 2, 3, 4, 5 });
             Layers("specialAnimationLayers", 6, 7, 8);
+            if (!fields.ContainsKey("animationHashSet") &&
+                AnimationHashes(root, fields["baseAnimationLayers"]) is { } hashes)
+                Add(fields, hashes);
             var schema = ComponentLayout.DescriptorFields().ToArray();
             foreach (var field in schema)
                 if (!fields.ContainsKey(field.Name))
