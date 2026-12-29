@@ -51,8 +51,17 @@ public sealed partial class AvatarPrefabTests
         var mat = Mapping(("m_Name", Text("Test")), ("m_SavedProperties", Mapping()));
         Assert.True(importer.TryAuthoredMaterial("glass", mat, "custom"));
         Assert.True(importer.TryStandardParticles("particle", mat));
+        importer.StandardMaterial(new SceneDocument().AddStandardMaterial("standard", Vector3.One, 0.5f), mat);
         importer.Build();
         var deps = PrefabBundleWriter.ShaderDependencies(root.Snapshots, ["AvatarShader.0"]);
+        // Observed with Unity 6000.0.67f1 in independent Windows and Linux builds.
+        string GuidOf(string key) => string.Concat(root.Snapshots[key]["m_AssetGUID"].Children
+            .Select(word => new string(word.GetValue<ulong>().ToString("x8").Reverse().ToArray())));
+        Assert.Equal("8f718c010c86e9241a1487880427c6be", GuidOf("AvatarShader.1"));
+        Assert.Equal("65df84028e671ab45a8d627525c43364", GuidOf("AvatarShader.2"));
+        if (expected != null)
+            Assert.Equal(fallback == "VertexLit" ? "e9091a529d116aaa1100e9994ea86742" : "17c3270fda7ef544cb876f3b9e92304a",
+                GuidOf(Assert.Single(deps)));
         if (expected == null) Assert.Empty(deps);
         else Assert.Equal(expected, root.Snapshots[Assert.Single(deps)]["name"].Value);
         var all = PrefabBundleWriter.ShaderDependencies(root.Snapshots, ["AvatarShader.0", "AvatarShader.1"]);

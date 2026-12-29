@@ -64,7 +64,8 @@ internal sealed partial class LilToon
                 half4 frag(VertexOutput i) : SV_Target { return fragParticleUnlit(i); }
                 """;
             var pass = new Pass("FORWARD", "ForwardBase", State("FORWARD", state), program);
-            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), [pass]);
+            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), [pass],
+                AssetGuid: "8f718c010c86e9241a1487880427c6be");
             shaders.Add(key, shader);
         }
         AddMaterial(id, mat, shader);

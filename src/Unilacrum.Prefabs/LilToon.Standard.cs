@@ -48,7 +48,8 @@ internal sealed partial class LilToon
                     "Blend SrcAlpha OneMinusSrcAlpha, SrcAlpha OneMinusSrcAlpha\nZWrite Off" : ""),
                 StandardPass("FORWARD_DELTA", "ForwardAdd", "Add", "ZWrite Off\n" +
                     (fade ? "Blend SrcAlpha One, SrcAlpha One" : "Blend One One, One One")),
-                StandardPass("ShadowCaster", "ShadowCaster", "ShadowCaster", "")]);
+                StandardPass("ShadowCaster", "ShadowCaster", "ShadowCaster", "")],
+                AssetGuid: "65df84028e671ab45a8d627525c43364");
             shaders.Add(key, shader);
         }
         AddMaterial(material.Id, fields, shader);

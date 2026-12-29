@@ -57,7 +57,8 @@ internal sealed partial class LilToon
                 """;
             string mode = lit ? "Vertex" : "Always";
             var pass = new Pass("", mode, State("", $"Tags {{ \"LightMode\"=\"{mode}\" }}"), program);
-            yield return new Shader($"AvatarShader.{next++}", source, Properties(source).ToArray(), [pass]);
+            yield return new Shader($"AvatarShader.{next++}", source, Properties(source).ToArray(), [pass],
+                AssetGuid: lit ? "e9091a529d116aaa1100e9994ea86742" : "17c3270fda7ef544cb876f3b9e92304a");
         }
     }
 }
