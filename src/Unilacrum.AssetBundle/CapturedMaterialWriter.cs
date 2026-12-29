@@ -37,7 +37,11 @@ namespace Unilacrum.AssetBundle
             SnapshotField? Optional(string name) => data.Fields.SingleOrDefault(f => f.Name == name);
             Text(w, Optional("name")?.GetValue<string>() ?? material.Id);
             Reference(w, shader);
-            w.Write(0); w.Write(0); // No material-local keywords
+            var keywords = diffuse ? null : Optional("m_ValidKeywords")?.Children;
+            w.Write(keywords?.Count ?? 0);
+            if (keywords != null)
+                foreach (var keyword in keywords) Text(w, keyword.GetValue<string>());
+            w.Write(0); // m_InvalidKeywords
             w.Write(Optional("m_LightmapFlags") is { } flags ? CapturedInt(flags) : 4);
             w.Write(Optional("m_EnableInstancingVariants")?.GetValue<bool>() ?? false);
             w.Write(Optional("m_DoubleSidedGI")?.GetValue<bool>() ?? false);

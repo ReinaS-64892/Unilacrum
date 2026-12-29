@@ -82,9 +82,10 @@ public sealed partial class AvatarPrefabTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("_SceneCopy")]
-    public void StandardSurfaceCapturesScreenBeforeForwardPass(string name)
+    [InlineData("", "", 12, 15)]
+    [InlineData("_SceneCopy", "fullforwardshadows", 12, 27)]
+    [InlineData("", "noshadow noambient noforwardadd", 6, 0)]
+    public void StandardSurfaceCapturesScreenBeforeForwardPass(string name, string options, int bases, int adds)
     {
         string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
         Directory.CreateDirectory(Path.Combine(folder, "Includes"));
@@ -99,7 +100,7 @@ public sealed partial class AvatarPrefabTests
                 GrabPass { {{(name == "" ? "" : "\"" + name + "\"")}} }
                 Blend SrcAlpha OneMinusSrcAlpha
                 CGPROGRAM
-                #pragma surface Paint Standard keepalpha
+                #pragma surface Paint Standard keepalpha {{options}}
                 UNITY_DECLARE_SCREENSPACE_TEXTURE({{texture}});
                 struct Input { float4 screenPos; float3 worldPos; float3 worldNormal; };
                 void Paint(Input i, inout SurfaceOutputStandard s) {
@@ -114,12 +115,16 @@ public sealed partial class AvatarPrefabTests
         var root = scene.CreateGameObject("Model");
         var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
-            Assert.Equal(3, count);
+            Assert.Equal(bases + adds, count);
             for (int i = 0; i < count; i++)
             {
                 var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
                 Assert.Contains("ComputeScreenPos(o.pos)", job);
                 Assert.Contains("LightingStandard(s,", job);
+                Assert.Contains("UNITY_LIGHT_ATTENUATION(atten, i, i.world)", job);
+                Assert.Contains("Shade4PointLights", job);
+                Assert.Equal(!options.Contains("noambient"), job.Contains("ShadeSH9"));
+                Assert.Equal(i >= bases, job.Contains("#define UNITY_PASS_FORWARDADD"));
                 Assert.Contains("result.a = s.Alpha", job);
                 foreach (string stage in new[] { ".vert", ".frag" })
                 {
@@ -134,10 +139,83 @@ public sealed partial class AvatarPrefabTests
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
         var passes = shader["passes"].Children;
-        Assert.Equal(2, passes.Count);
+        Assert.Equal(adds == 0 ? 2 : 3, passes.Count);
+        var names = shader["m_KeywordNames"].Children.Select(k => k.GetValue<string>()).ToArray();
+        string[] Variants(int index) => passes[index]["Fragment"]["variants"].Children.Select(v =>
+            string.Join(" ", v["keywords"].Children.Select(k => names[k.GetValue<long>()]).Order())).ToArray();
+        var main = Variants(1);
+        Assert.Equal(bases, main.Distinct().Count());
+        Assert.Equal(bases == 12, main.Contains("DIRECTIONAL SHADOWS_SCREEN VERTEXLIGHT_ON"));
+        if (adds != 0)
+        {
+            var delta = Variants(2);
+            Assert.Equal(adds, delta.Distinct().Count());
+            Assert.Contains("POINT", delta);
+            Assert.Contains("DIRECTIONAL_COOKIE", delta);
+            Assert.Contains("POINT_COOKIE STEREO_INSTANCING_ON", delta);
+            Assert.Equal(adds == 27, delta.Contains("SHADOWS_DEPTH SPOT"));
+            Assert.Equal(adds == 27, delta.Contains("POINT SHADOWS_CUBE"));
+            Assert.Equal(0f, passes[2]["m_State"]["zWrite"]["val"].GetValue<float>());
+            Assert.Equal(1f, passes[2]["m_State"]["rtBlend0"]["destBlend"]["val"].GetValue<float>());
+        }
         Assert.Equal(2, passes[0]["m_Type"].GetValue<long>());
         Assert.Equal(name, passes[0]["m_TextureName"].GetValue<string>());
         var binding = Assert.Single(passes[1]["Fragment"]["textures"].Children);
         Assert.Equal(1, binding["sampler"].GetValue<long>());
+    }
+
+    [Fact]
+    public void SurfaceKeywordsRespectExclusiveChoicesSkipsAndSavedSpecialization()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        string file = Path.Combine(assets, "caster.shader");
+        File.WriteAllText(file, """
+            Shader "Examples/Caster" {
+            Properties {}
+            SubShader {
+                Cull Off
+                CGPROGRAM
+                #pragma surface Paint Standard addshadow noforwardadd
+                #pragma multi_compile __ RED BLUE
+                #pragma shader_feature_local_fragment SAVED
+                #pragma skip_variants VERTEXLIGHT_ON
+                struct Input { float3 worldPos; };
+                void Paint(Input i, inout SurfaceOutputStandard s) { s.Albedo = i.worldPos; }
+                ENDCG
+            }
+            }
+            """);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Model");
+        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(36, count);
+            int casters = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.DoesNotContain("#define VERTEXLIGHT_ON", job);
+                Assert.DoesNotContain("#define __ ", job);
+                Assert.False(job.Contains("#define RED") && job.Contains("#define BLUE"));
+                Assert.Contains("#define SAVED 1", job);
+                if (job.Contains("SHADOW_CASTER_FRAGMENT(i)")) casters++;
+                foreach (string stage in new[] { ".vert", ".frag" })
+                {
+                    var path = Path.Combine(dir, i + stage);
+                    File.WriteAllText(path, "");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+            Assert.Equal(18, casters);
+        });
+        var mat = Mapping(("m_Name", Text("Caster")), ("m_SavedProperties", Mapping()),
+            ("m_ShaderKeywords", Text("BLUE SAVED OTHER")));
+        Assert.True(importer.TryAuthoredMaterial("lit", mat, "source"));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        Assert.Equal("BLUE", Assert.Single(root.Snapshots["AvatarMaterial.lit"]["m_ValidKeywords"].Children).GetValue<string>());
+        Assert.Equal(0f, shader["passes"].Children[1]["m_State"]["culling"]["val"].GetValue<float>());
     }
 }

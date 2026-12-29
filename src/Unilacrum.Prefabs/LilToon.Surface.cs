@@ -20,7 +20,7 @@ internal sealed partial class LilToon
             materialSources.Add(guid, source = Source(file));
         }
         bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
-        string[] features = surface ? [] : ProgramFeatures(source, mat);
+        string[] features = ProgramFeatures(source, mat);
         string key = "authored:" + guid + ":" + string.Join(" ", features);
         if (!shaders.TryGetValue(key, out var shader))
         {
@@ -28,7 +28,7 @@ internal sealed partial class LilToon
             {
                 string? tags = null;
                 var directory = Path.GetDirectoryName(file)!;
-                var passes = surface ? SurfacePasses(source, directory) : ProgramPasses(source, directory, features, out tags);
+                var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
                 if (passes == null) { unsupportedShaders.Add(guid); return false; }
                 shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags);
             }
@@ -43,7 +43,7 @@ internal sealed partial class LilToon
         return true;
     }
 
-    static Pass[]? SurfacePasses(string source, string directory)
+    static Pass[]? SurfacePasses(string source, string directory, string[] features)
     {
         var sub = Regex.Match(source, @"\bSubShader\s*\{");
         if (!sub.Success || Regex.Matches(source, @"\bSubShader\s*\{").Count != 1) return null;
@@ -65,19 +65,28 @@ internal sealed partial class LilToon
         if (!standard && !Regex.IsMatch(code, @"\bLightingUnlit\s*\(\s*SurfaceOutput\s+\w+\s*,\s*(?:half|fixed|float)3\s+\w+\s*,\s*(?:half|fixed|float)\s+\w+\s*\)"))
             return null;
         string vertex = "";
-        bool fade = false, alpha = false;
+        bool fade = false, alpha = false, shadows = true, ambient = true, add = true, full = false, caster = false;
         foreach (string option in directive.Groups[3].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             if (option == "keepalpha") alpha = true;
             else if (option == "alpha:fade") fade = true;
             else if (Regex.IsMatch(option, @"^vertex:[a-zA-Z_]\w*$")) vertex = option[7..];
-            else if (option is not ("fullforwardshadows" or "nofog" or "noshadow" or "noambient" or "nometa" or "nolightmap"))
+            else if (option == "noforwardadd") add = false;
+            else if (option == "addshadow") caster = true;
+            else if (option == "noshadow") shadows = false;
+            else if (option == "noambient") ambient = false;
+            else if (option == "fullforwardshadows") full = true;
+            else if (option is not ("nofog" or "nometa" or "nolightmap"))
                 return null;
         }
+        if (caster && Regex.IsMatch(code, @"\b(?:clip|discard)\b")) return null;
         // Keep the accepted interface narrow. Unknown interpolators or
         // variants need their own generation rules.
         var input = Regex.Match(code, @"\bstruct\s+Input\s*\{([^{}]+)\}");
-        if (!input.Success || Regex.IsMatch(code, @"(?m)^[ \t]*#pragma\s+(?!target\b|surface\b)")) return null;
+        var groups = Choices(code).ToArray();
+        var fixedFeatures = features.Except(groups.SelectMany(g => g.Names));
+        var skip = Skipped(code);
+        if (!input.Success || Regex.IsMatch(FeatureDirective.Replace(code, ""), @"(?m)^[ \t]*#pragma\s+(?!target\b|surface\b|skip_variants\b)")) return null;
         var varying = new List<string>();
         var send = new List<string>();
         var receive = new List<string>();
@@ -142,6 +151,23 @@ internal sealed partial class LilToon
             send.Add($"o.field{slot} = {value};");
             receive.Add($"data.{name} = i.field{slot};");
         }
+        if (standard)
+        {
+            varying.Add("""
+                UNITY_LIGHTING_COORDS(8,9)
+                #ifdef VERTEXLIGHT_ON
+                half3 vertexLight : TEXCOORD10;
+                #endif
+                """);
+            send.Add("""
+                UNITY_TRANSFER_LIGHTING(o, v.texcoord1.xy);
+                #ifdef VERTEXLIGHT_ON
+                o.vertexLight = Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0,
+                    unity_LightColor[0].rgb, unity_LightColor[1].rgb, unity_LightColor[2].rgb,
+                    unity_LightColor[3].rgb, unity_4LightAtten0, o.world, normalize(o.normal));
+                #endif
+                """);
+        }
         string modify = "";
         if (vertex.Length > 0)
         {
@@ -154,19 +180,27 @@ internal sealed partial class LilToon
         // D3DReflect needs a named sampler for each material texture.
         code = Regex.Replace(code, @"\b(?:uniform\s+)?sampler2D\s+(\w+)\s*;", "Texture2D $1; SamplerState sampler$1;");
         code = Regex.Replace(code, @"\btex2D\s*\(\s*(\w+)\s*,", "$1.Sample(sampler$1,");
+        code = string.Concat(fixedFeatures.Select(k => "#define " + k + " 1\n")) + code;
         string output = standard ? "SurfaceOutputStandard" : "SurfaceOutput";
-        string lighting = standard ? """
+        string lighting = standard ? $$"""
             UnityGI gi;
             UNITY_INITIALIZE_OUTPUT(UnityGI, gi);
             gi.light.dir = normalize(UnityWorldSpaceLightDir(i.world));
-            gi.light.color = _LightColor0.rgb;
-            gi.indirect.diffuse = max(ShadeSH9(half4(s.Normal, 1)), 0);
+            UNITY_LIGHT_ATTENUATION(atten, i, i.world);
+            gi.light.color = _LightColor0.rgb * atten;
+            #ifdef UNITY_PASS_FORWARDBASE
+            {{(ambient ? "gi.indirect.diffuse = max(ShadeSH9(half4(s.Normal, 1)), 0);" : "")}}
+            #ifdef VERTEXLIGHT_ON
+            gi.indirect.diffuse += i.vertexLight;
+            #endif
+            gi.indirect.diffuse *= s.Occlusion;
+            #endif
             float4 result = LightingStandard(s, normalize(UnityWorldSpaceViewDir(i.world)), gi);
             """ : "float4 result = LightingUnlit(s, _WorldSpaceLightPos0.xyz, 1);";
         string program = $$"""
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
-            {{(standard ? "#include \"UnityPBSLighting.cginc\"" : "")}}
+            {{(standard ? "#include \"UnityPBSLighting.cginc\"\n#include \"AutoLight.cginc\"" : "")}}
             {{code}}
             {{string.Join("\n", declarations.Distinct())}}
             struct SurfaceVaryings {
@@ -192,7 +226,9 @@ internal sealed partial class LilToon
                 {{(standard ? "s.Normal = normalize(i.normal); s.Occlusion = 1;" : "s.Normal = float3(0,0,1);")}}
                 {{directive.Groups[1].Value}}(data, s);
                 {{lighting}}
+                #ifdef UNITY_PASS_FORWARDBASE
                 result.rgb += s.Emission;
+                #endif
                 result.a = {{(alpha || fade ? "s.Alpha" : "1")}};
                 return result;
             }
@@ -210,7 +246,48 @@ internal sealed partial class LilToon
             if (blend.Success) commands[i] += ", " + blend.Groups[1].Value;
         }
         string pass = "Tags { \"LightMode\"=\"ForwardBase\" }\n" + string.Join("\n", commands);
-        var forward = new Pass("FORWARD", "ForwardBase", State("FORWARD", pass), program);
-        return grab.Success ? [new Pass(grab.Groups[1].Value, "GrabPass", State("", ""), ""), forward] : [forward];
+        var passes = new List<Pass>();
+        if (grab.Success) passes.Add(new Pass(grab.Groups[1].Value, "GrabPass", State("", ""), ""));
+        passes.Add(new Pass("FORWARD", "ForwardBase", State("FORWARD", pass), program,
+            VertexLights: standard, Shadows: standard && shadows, Groups: groups, Skip: skip));
+        if (standard && add)
+        {
+            commands.RemoveAll(c => c.StartsWith("Blend") || c.StartsWith("ZWrite"));
+            commands.Add("ZWrite Off");
+            commands.Add(fade ? "Blend SrcAlpha One, Zero One" : "Blend One One, Zero One");
+            string delta = "Tags { \"LightMode\"=\"ForwardAdd\" }\n" + string.Join("\n", commands);
+            passes.Add(new Pass("FORWARD_DELTA", "ForwardAdd", State("FORWARD_DELTA", delta), program,
+                Shadows: shadows && full, Groups: groups, Skip: skip));
+        }
+        if (caster)
+        {
+            string shadow = $$"""
+                #include "UnityCG.cginc"
+                #include "Lighting.cginc"
+                {{(standard ? "#include \"UnityPBSLighting.cginc\"" : "")}}
+                {{code}}
+                struct ShadowVaryings {
+                    V2F_SHADOW_CASTER;
+                    UNITY_VERTEX_OUTPUT_STEREO
+                };
+                ShadowVaryings vert(appdata_full v) {
+                    UNITY_SETUP_INSTANCE_ID(v);
+                    ShadowVaryings o;
+                    UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                    {{modify}}
+                    TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                    return o;
+                }
+                float4 frag(ShadowVaryings i) : SV_Target {
+                    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                    SHADOW_CASTER_FRAGMENT(i)
+                }
+                """;
+            var cull = commands.FirstOrDefault(c => c.StartsWith("Cull"));
+            string stateText = "Tags { \"LightMode\"=\"ShadowCaster\" }\nZWrite On\n" + cull;
+            passes.Add(new Pass("ShadowCaster", "ShadowCaster", State("ShadowCaster", stateText), shadow,
+                Groups: groups, Skip: skip));
+        }
+        return passes.ToArray();
     }
 }

@@ -13,7 +13,7 @@ internal sealed partial class LilToon
         """, RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     static readonly Regex FeatureDirective = new(
-        @"(?m)^[ \t]*#\s*pragma[ \t]+(?:shader_feature|multi_compile)(?:_local)?(?:_vertex|_fragment)?[ \t]+([^\r\n]+)");
+        @"(?m)^[ \t]*#\s*pragma[ \t]+(?<kind>shader_feature|multi_compile)(?<local>_local)?(?:_vertex|_fragment)?[ \t]+([^\r\n]+)");
 
     static string[] ProgramFeatures(string source, V mat)
     {
@@ -162,10 +162,18 @@ internal sealed partial class LilToon
             if (mode is "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
             if (mode == "") mode = "Always";
             if (mode is not ("Always" or "ForwardBase" or "ForwardAdd" or "ShadowCaster") || program == null) return null;
-            var hlsl = VertexFragment(ExpandIncludes(program, directory), features);
+            var groups = Choices(program).ToArray();
+            var fixedFeatures = features.Except(groups.SelectMany(g => g.Names)).ToArray();
+            var hlsl = VertexFragment(ExpandIncludes(program, directory), fixedFeatures);
             if (hlsl == null) return null;
             string commands = string.Join("\n", state.Select(p => p.Key + " " + p.Value));
-            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl));
+            bool baseLights = program.Contains("multi_compile_fwdbase");
+            var declared = FeatureDirective.Matches(program)
+                .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
+            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl,
+                VertexLights: baseLights || declared.Contains("VERTEXLIGHT_ON"),
+                Shadows: baseLights || declared.Contains("SHADOWS_SCREEN") || program.Contains("multi_compile_fwdadd_fullshadows"),
+                Groups: groups, Skip: Skipped(program)));
         }
         return passes.Any(p => p.Mode != "GrabPass") ? passes.ToArray() : null;
     }

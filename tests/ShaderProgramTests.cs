@@ -108,6 +108,8 @@ public sealed partial class AvatarPrefabTests
         importer.Build();
         var shaders = root.Snapshots.Values.Where(s => s.TypeName == "Shader").ToArray();
         Assert.Equal(2, shaders.Length);
+        Assert.Empty(root.Snapshots["AvatarMaterial.plain"]["m_ValidKeywords"].Children);
+        Assert.Equal("BRIGHT", Assert.Single(root.Snapshots["AvatarMaterial.bright"]["m_ValidKeywords"].Children).GetValue<string>());
         foreach (var shader in shaders)
         {
             var props = shader["m_PropInfo"]["m_Props"].Children;
@@ -120,6 +122,12 @@ public sealed partial class AvatarPrefabTests
                 Assert.Equal("_Screen", passes[0]["m_TextureName"].GetValue<string>());
                 Assert.Single(passes[0]["m_Tags"]["tags"].Children);
             }
+            int keyword = Array.IndexOf(shader["m_KeywordNames"].Children.Select(k => k.GetValue<string>()).ToArray(), "BRIGHT");
+            Assert.Equal(1UL, shader["m_KeywordFlags"].Children[keyword].GetValue<ulong>());
+            var variants = passes[^2]["Fragment"]["variants"].Children;
+            Assert.Equal(6, variants.Count);
+            Assert.Equal(3, variants.Count(v => v["keywords"].Children.Any(k => k.GetValue<long>() == keyword)));
+            Assert.Equal(3, passes[^1]["Fragment"]["variants"].Children.Count);
             var mask = passes[^2]["m_State"];
             var show = passes[^1]["m_State"];
             Assert.Equal(14f, mask["rtBlend0"]["colMask"]["val"].GetValue<float>());

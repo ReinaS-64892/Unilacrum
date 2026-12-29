@@ -1897,12 +1897,20 @@ lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数�
 描画順、ShaderLab の Properties と UsePass を取り込む。画像は最長辺 1024 の RGBA8 で、
 メタデータに応じてミップマップを生成する。対象は通常、カットアウト、透過系の対応パスと
 FakeShadow。輪郭、ForwardBase、ForwardAdd、ShadowCaster とステレオ用の
-D3D11 バリアントを生成する。追加ライトは平行光源のみ。
+D3D11 バリアントを生成する。ForwardBase では宣言に応じて頂点ライトとスクリーンスペースの影を組み合わせる。
+ForwardAdd は平行光源、点光源、スポットライトと平行・点光源の Cookie に対応する。
+追加光源の影は `multi_compile_fwdadd_fullshadows` などで指定されたパスだけに含める。
 通常の lilToon では、同じシェーダーを使うマテリアルに割り当てられた画像を集計し、
 発光マップや MatCap などの読み取りに必要な `LIL_FEATURE_*` をコンパイル時に定義する。
-Multi と MultiOutline は
-マテリアルに保存されたローカルキーワードのうち、各パスで宣言されたものをコンパイル時に適用する。
-動的なキーワード変更、テッセレーション、独自シェーダーには対応しない。
+Multi 系では第1発光の `_EMISSION` を宣言しているパスにオン・オフ両方のプログラムを収録する。
+その他のローカルキーワードはマテリアルに保存された状態でコンパイルする。テッセレーションは未対応。
+
+明示的に有効化した独自シェーダーの読み込みでは、対応する頂点・フラグメントと Surface の各パスで
+`shader_feature` と `multi_compile` の選択肢を宣言順に扱う。照明とステレオを掛け合わせる前に
+最大4通りまで展開し、収まらないグループは保存済みの値に固定する。
+Standard の Surface では法線を書き換えない場合に主光源、距離減衰、頂点ライト、環境光、影と加算パスを生成する。
+`noforwardadd`、`noshadow`、`noambient`、`fullforwardshadows` を反映する。
+`addshadow` は頂点変更に対応し、独自の clip や discard を必要とする場合は対象外。
 
 Fur、FurCutout、FurTwoPass、MultiFur では表面と影に加え、毛束用のジオメトリシェーダーを
 コンパイルする。FurOnly は UsePass で参照する毛束用のパスを出力する。

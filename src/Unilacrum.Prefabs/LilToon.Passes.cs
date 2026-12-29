@@ -6,7 +6,8 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
-    sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false);
+    sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false,
+        bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null);
     static string Quoted(string text, string key) => Regex.Match(text, @"\b" + key + "\\s+\"([^\"]+)\"").Groups[1].Value;
     static F Tags(string text)
     {
@@ -104,8 +105,9 @@ internal sealed partial class LilToon
 
     static Pass ReadPass(string source, string name, string[]? features = null)
     {
-        string common = string.Join("\n", Regex.Matches(source, @"HLSLINCLUDE(.*?)ENDHLSL", RegexOptions.Singleline)
-            .Select(m => Directives(m.Groups[1].Value)));
+        string shared = string.Join("\n", Regex.Matches(source, @"HLSLINCLUDE(.*?)ENDHLSL", RegexOptions.Singleline)
+            .Select(m => m.Groups[1].Value));
+        string common = Directives(shared);
         var match = Regex.Match(source, "\\bName\\s+\"" + Regex.Escape(name) + "\"(.*?)HLSLPROGRAM(.*?)ENDHLSL", RegexOptions.Singleline);
         string state = match.Groups[1].Value, program = match.Groups[2].Value;
         string mode = Regex.Match(state, "\"LightMode\"\\s*=\\s*\"(\\w+)\"").Groups[1].Value;
@@ -115,10 +117,16 @@ internal sealed partial class LilToon
             Regex.IsMatch(program, @"#pragma\s+(hull|domain)\b") ||
             !geometry && Regex.IsMatch(program, @"#pragma\s+geometry\b"))
             throw new NotSupportedException($"Unsupported lilToon BRP pass {name}.");
+        bool emission = features != null && Features(program).Contains("_EMISSION");
         string defines = features is { Length: > 0 }
-            ? string.Concat(Features(program).Intersect(features, StringComparer.Ordinal).Select(k => "#define " + k + " 1\n"))
+            ? string.Concat(Features(program).Intersect(features, StringComparer.Ordinal).Where(k => k != "_EMISSION").Select(k => "#define " + k + " 1\n"))
             : "";
-        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program), geometry);
+        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program), geometry,
+            VertexLights: common.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT"),
+            Shadows: mode == "ForwardBase" && program.Contains("multi_compile_fwdbase") ||
+                program.Contains("multi_compile_fwdadd_fullshadows"),
+            Groups: emission ? [new Choice(true, ["", "_EMISSION"])] : [],
+            Skip: Skipped(shared + "\n" + program));
     }
 
     IEnumerable<Pass> Passes(string source)
@@ -170,24 +178,6 @@ internal sealed partial class LilToon
         #define UNITY_PLATFORM_SUPPORTS_DEPTH_FETCH 1
         """;
 
-    static readonly string[] Keywords = ["STEREO_INSTANCING_ON", "UNITY_SINGLE_PASS_STEREO",
-        "DIRECTIONAL", "VERTEXLIGHT_ON", "SHADOWS_DEPTH", "SHADOWS_CUBE"];
-
-    static IEnumerable<int[]> Options(Pass pass)
-    {
-        int[][] lights = pass.Mode switch {
-            "ShadowCaster" => [[4], [5]],
-            "ForwardBase" when pass.Source.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT") => [[2], [2, 3]],
-            _ => [[2]]
-        };
-        foreach (var light in lights)
-        {
-            yield return light;
-            yield return [0, .. light];
-            yield return [1, .. light];
-        }
-    }
-
     internal void Build()
     {
         string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
@@ -212,20 +202,23 @@ internal sealed partial class LilToon
                     File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
             }
             var jobs = new Dictionary<string, int>();
-            var variants = new Dictionary<Pass, (int Id, int[] Keys)[]>();
+            var tables = shaders.Values.ToDictionary(s => s,
+                s => Builtins.Concat(s.Passes.SelectMany(Dynamic).Distinct()).ToArray());
+            var variants = new Dictionary<Pass, (int Id, int[] Keys)[]>(ReferenceEqualityComparer.Instance);
             foreach (var shader in shaders.Values)
             {
+                var keywords = tables[shader];
                 if (shader.Passes.Length == 0) throw new NotSupportedException("No supported BRP passes in shader.");
                 string textureDefines = shader.TextureFeatures == null ? "" :
                     string.Concat(shader.TextureFeatures.Select(name => $"#ifndef {name}\n#define {name}\n#endif\n"));
                 foreach (var pass in shader.Passes)
                 {
                     if (pass.Mode == "GrabPass") continue;
-                    variants[pass] = Options(pass).Select(keys =>
+                    variants[pass] = Options(pass, keywords).Select(keys =>
                     {
                         string defines = "#define UNITY_PASS_" + pass.Mode.ToUpperInvariant() + " 1\n";
                         if (pass.Mode == "ForwardBase") defines += "#define LIGHTPROBE_SH 1\n";
-                        foreach (int i in keys) defines += "#define " + Keywords[i] + " 1\n";
+                        foreach (int i in keys) defines += "#define " + keywords[i] + " 1\n";
                         string source = Platform + "\n" + defines + textureDefines + pass.Source + "\n";
                         if (pass.Geometry) source = "// ULAC_GEOMETRY\n" + source;
                         if (!jobs.TryGetValue(source, out int id))
@@ -235,11 +228,16 @@ internal sealed partial class LilToon
                         }
                         return (id, keys);
                     }).ToArray();
+                    if (variants[pass].Length == 0)
+                        throw new NotSupportedException("All supported BRP variants were skipped.");
                 }
             }
             compile(dir, jobs.Count);
             foreach (var shader in shaders.Values)
             {
+                var keywords = tables[shader];
+                var local = shader.Passes.SelectMany(p => p.Groups ?? []).Where(g => g.Local)
+                    .SelectMany(g => g.Names).ToHashSet();
                 F Entry(Pass pass) => pass.Mode == "GrabPass"
                     ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(pass.Source))
                     : Row("Pass", [pass.State, Tags(""),
@@ -249,8 +247,8 @@ internal sealed partial class LilToon
                     Text("name", Quoted(shader.Source, "Shader")),
                     F.Group("m_PropInfo", "SerializedProperties", [List("m_Props", "SerializedProperty", shader.Properties)]),
                     Tags(shader.TagSource ?? shader.Source), Int("m_LOD", 0),
-                    List("m_KeywordNames", "string", Keywords.Select(k => Text("data", k))),
-                    List("m_KeywordFlags", "UInt8", Keywords.Select(_ => UInt("data", 0))),
+                    List("m_KeywordNames", "string", keywords.Select(k => Text("data", k))),
+                    List("m_KeywordFlags", "UInt8", keywords.Select(k => UInt("data", local.Contains(k) ? 1u : 0u))),
                     Text("m_CustomEditorName", Quoted(shader.Source, "CustomEditor")),
                     Text("m_FallbackName", Quoted(shader.Source, "Fallback")),
                     List("passes", "Pass", shader.Passes.Select(Entry))]));

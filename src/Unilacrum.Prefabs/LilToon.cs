@@ -114,7 +114,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur";
         bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass" or "Hidden/lilToonMultiFur";
         string[] features = multi ? MaterialFeatures(source, mat) : [];
-        string key = guid + ":" + string.Join(" ", features);
+        string key = guid + ":" + string.Join(" ", features.Where(k => k != "_EMISSION"));
         if (!shaders.TryGetValue(key, out var shader))
         {
             var passes = multi || fur
@@ -179,6 +179,8 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             Flag("m_EnableInstancingVariants", Number(mat, "m_EnableInstancingVariants") != 0),
             Flag("m_DoubleSidedGI", Number(mat, "m_DoubleSidedGI") != 0),
             List("stringTagMap", "pair", tags), List("disabledShaderPasses", "string", disabled),
+            List("m_ValidKeywords", "string", ProgramFeatures(shader.Source, mat)
+                .Intersect(shader.Passes.SelectMany(Dynamic)).Select(k => Text("data", k))),
             List("textureSlots", "TextureSlot", slots),
             .. targets.Count == 0 ? Array.Empty<F>() : [List("renderTargets", "RenderTarget", targets)],
             List("m_Floats", "pair", Entries("m_Floats").Select(p => Pair(p.Key, Float("second", Real(p.Value.Scalar))))),

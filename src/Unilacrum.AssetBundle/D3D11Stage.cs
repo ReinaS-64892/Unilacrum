@@ -89,7 +89,7 @@ namespace Unilacrum.AssetBundle
 
                 if (stage.Children.SingleOrDefault(f => f.Name == "variants") is { } entries)
                 {
-                    if (entries.ElementType != "Variant" || entries.Children.Count is < 1 or > 6)
+                    if (entries.ElementType != "Variant" || entries.Children.Count is < 1 or > 128)
                         throw new InvalidDataException("Invalid shader variant table.");
                     foreach (var entry in entries.Children)
                     {

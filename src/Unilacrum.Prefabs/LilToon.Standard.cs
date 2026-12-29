@@ -41,7 +41,7 @@ internal sealed partial class LilToon
                     #define frag{{entry}} frag
                     #include "{{header}}.cginc"
                     """;
-                return new Pass(name, mode, State(name, "Tags { \"LightMode\"=\"" + mode + "\" }\n" + state), program);
+                return new Pass(name, mode, State(name, "Tags { \"LightMode\"=\"" + mode + "\" }\n" + state), program, VertexLights: true, Shadows: true);
             }
             shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), [
                 StandardPass("FORWARD", "ForwardBase", "Base", fade ?
