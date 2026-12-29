@@ -29,6 +29,15 @@ named = data.replace('        Vertices: *15 {', '''        Properties70:  {
             P: "Lcl Translation", "Lcl Translation", "", "A",0,400,0''')
 assert 'P: "Raise", "Number", "", "A",0' in named and 'P: "Bend"' in named
 (output / "ShapeNamedWeights.fbx").write_text(named)
+for i, (suffix, version, enabled) in enumerate([
+    ("Old", 22101, None), ("New", 22102, None), ("Off", 22200, 0), ("On", 21300, 1)
+]):
+    name = output / f"ShapeWeights{suffix}.fbx"
+    name.write_text(named)
+    meta = f"fileFormatVersion: 2\nguid: b471c5e98887486798477698ab8961f{i}\nModelImporter:\n  serializedVersion: {version}\n"
+    if enabled is not None:
+        meta += f"  importBlendShapeDeformPercent: {enabled}\n"
+    Path(str(name) + ".meta").write_text(meta)
 
 # A separate FBX blend deformer references the second channel with the same name.
 data = data.replace("SubDeformer::Bend", "SubDeformer::Raise")

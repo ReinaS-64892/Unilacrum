@@ -97,7 +97,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     {
         ValidateExtension(file);
         using var input = File.OpenRead(file);
-        var (settings, tangentSpace, _, _, avatar, materialMode, readable) = ImportSettings(file);
+        var (settings, tangentSpace, _, _, avatar, materialMode, readable, _) = ImportSettings(file);
         bool importNormals = GetSetting(tangentSpace, "normalImportMode") != "2";
         bool importTangents = importNormals && GetSetting(tangentSpace, "tangentImportMode") != "2";
         var steps = PostProcessSteps.Triangulate;
@@ -566,7 +566,8 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
     }
 
     internal sealed record ModelSettings(YamlMapping? Meshes, YamlMapping? TangentSpace, AnimationSettings Animation,
-        Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode, bool Readable);
+        Dictionary<string, MaterialLink> Links, RigSettings? Avatar, string MaterialMode, bool Readable,
+        bool ImportShapeWeights);
 
     internal static ModelSettings ImportSettings(string file, bool readModelExtras = false, bool geometryOnly = false)
     {
@@ -577,6 +578,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
         RigSettings? avatar = null;
         var animation = new AnimationSettings(true, Array.Empty<ClipRange>());
         var links = new Dictionary<string, MaterialLink>(StringComparer.Ordinal);
+        bool importShapeWeights = true;
         UnityYamlFile? metadata;
         try { metadata = ReadMetadata(file); }
         catch (FileNotFoundException) { metadata = null; }
@@ -585,6 +587,12 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             if (metadata.Documents.SingleOrDefault()?.Root is not YamlMapping meta ||
                 meta.Values("ModelImporter").SingleOrDefault() is not YamlMapping importer)
                 throw new InvalidDataException("Expected ModelImporter metadata.");
+            // Older saved importers default to zero initial weights. Fresh
+            // imports use the FBX percentages, independent of animation clips.
+            importShapeWeights = GetSetting(importer, "importBlendShapeDeformPercent") is { } flag
+                ? flag != "0"
+                : int.TryParse(GetSetting(importer, "serializedVersion"), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int version) && version >= 22102;
             materialMode = GetSetting(importer.Values("materials").SingleOrDefault() as YamlMapping, "materialImportMode") ?? "2";
             var remaps = importer.Values("externalObjects").SingleOrDefault();
             if (remaps is YamlSequence list && readModelExtras)
@@ -663,7 +671,7 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
             tangentSpace = importer.Values("tangentSpace").SingleOrDefault() as YamlMapping;
         }
 
-        return new ModelSettings(settings, tangentSpace, animation, links, avatar, materialMode, readable);
+        return new ModelSettings(settings, tangentSpace, animation, links, avatar, materialMode, readable, importShapeWeights);
     }
 
     private static void ValidateExtension(string file)

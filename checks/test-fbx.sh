@@ -244,7 +244,7 @@ META
     done
     python3 checks/FbxFixtures/shape_names.py "$p/Assets/FlexLaterSplit.fbx" "$p/Assets"
     python3 checks/FbxFixtures/opening_edges.py "$p/Assets/FlexLaterSplit.fbx" "$p/Assets"
-    for name in ShapeFallback ShapeWeights ShapeNamedWeights SharedName Edge{Static,Skin,Tiny,Shape}; do
+    for name in ShapeFallback ShapeWeights ShapeNamedWeights ShapeWeights{Old,New,Off,On} SharedName Edge{Static,Skin,Tiny,Shape}; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/FlexJoined.fbx" "$p/Assets/Separate.fbx"

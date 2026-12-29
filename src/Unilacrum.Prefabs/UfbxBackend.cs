@@ -75,7 +75,7 @@ public sealed class UfbxBackend : IModelImportBackend
         readonly string normalMode, smoothingSource, materialMode;
         readonly float smoothingCosine;
         readonly bool readable, wide;
-        readonly bool addColliders, importVisibility, importShapes, legacyShapeNormals;
+        readonly bool addColliders, importVisibility, importShapes, importShapeWeights, legacyShapeNormals;
         readonly string? shapeMode;
         readonly FbxModel.RigSettings? avatar;
         readonly FbxModel.AnimationSettings animation;
@@ -101,7 +101,8 @@ public sealed class UfbxBackend : IModelImportBackend
         {
             this.scene = scene;
             name = Path.GetFileNameWithoutExtension(file);
-            var (settings, basis, importAnimation, remaps, rig, mode, readAccess) = options;
+            var (settings, basis, importAnimation, remaps, rig, mode, readAccess, weights) = options;
+            importShapeWeights = weights;
             readable = readAccess;
             wide = FbxModel.GetSetting(settings, "indexFormat") == "2";
             meshSettings = settings;
@@ -1729,9 +1730,13 @@ public sealed class UfbxBackend : IModelImportBackend
                     geometry.Channels[channelIndex].NameOccurrence != frame.NameOccurrence)
                 {
                     var channel = geometry.Channels[++channelIndex];
-                    int result = ul_shape_property(scene, node.Mesh, node.Index, channel.Deformer, channel.Index, out weight);
-                    if (result < 0) throw new InvalidDataException("Invalid FBX blend channel property.");
-                    if (result == 0) weight = frame.Weight;
+                    if (importShapeWeights)
+                    {
+                        int result = ul_shape_property(scene, node.Mesh, node.Index, channel.Deformer, channel.Index, out weight);
+                        if (result < 0) throw new InvalidDataException("Invalid FBX blend channel property.");
+                        if (result == 0) weight = frame.Weight;
+                    }
+                    else weight = 0;
                 }
                 yield return frame.Weight == weight ? frame : new SceneBlendFrame(frame.Name, frame.NameOccurrence,
                     frame.FrameWeight, frame.DeltaVertices, frame.DeltaNormals, frame.DeltaTangents, weight);

@@ -1833,7 +1833,8 @@ public static class DeformedProbe
             if (mesh.triangles.Length != count || restored.Triangles.Count != count)
                 throw new InvalidDataException(name + " lost a deformable face or kept a collapsed edge.");
         }
-        foreach (string name in new[] { "ShapeFallback", "ShapeWeights", "ShapeNamedWeights" })
+        foreach (string name in new[] { "ShapeFallback", "ShapeWeights", "ShapeNamedWeights",
+            "ShapeWeightsOld", "ShapeWeightsNew", "ShapeWeightsOff", "ShapeWeightsOn" })
         {
             string path = $"Assets/{name}.fbx";
             using var input = File.OpenRead(name + ".ulac");
