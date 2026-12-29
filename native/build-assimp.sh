@@ -27,7 +27,7 @@ mkdir -p bin/assimp
 case "$OSTYPE" in
     linux*) cp -L obj/assimp/bin/libassimp.so bin/assimp/ ;;
     darwin*) cp -L obj/assimp/bin/libassimp.dylib bin/assimp/ ;;
-    msys*) cp obj/assimp/bin/Release/assimp*.dll bin/assimp/assimp.dll ;;
+    msys*|cygwin*) cp obj/assimp/bin/Release/assimp*.dll bin/assimp/assimp.dll ;;
     *) echo "Unsupported host: $OSTYPE" >&2; exit 1 ;;
 esac
 cp assimp/LICENSE bin/assimp/assimp-LICENSE
