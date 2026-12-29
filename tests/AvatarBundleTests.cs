@@ -62,7 +62,7 @@ public class AvatarBundleTests
         var root = UploadRoot(capturedId: capturedId);
         var data = AvatarScriptData.Pipeline(AvatarProfile.ForUpload(root, Destination), root);
         Assert.Equal(Destination, data.Values["blueprintId"].Value);
-        Assert.Equal(PrefabPlan.Version, data.Values["assetBundleUnityVersion"].Value);
+        Assert.Equal("", data.Values["assetBundleUnityVersion"].Value);
         Assert.Equal(6, data.Fields.Length);
     }
 
