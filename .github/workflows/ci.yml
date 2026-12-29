@@ -64,8 +64,9 @@ jobs:
         env:
           ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
         run: |
-          # Preserve the pinned source bytes for SHA-256 verification on Windows.
-          git -c core.autocrlf=false submodule update --init -- native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
+          # ufbx sets text=auto, so Windows still uses CRLF unless core.eol is explicit.
+          git -c core.autocrlf=false -c core.eol=lf submodule update --init -- \
+            native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
           bash native/build-assimp.sh
           bash native/ufbx/build.sh
       - name: Publish CLI with FBX importer
