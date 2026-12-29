@@ -63,7 +63,8 @@ internal sealed partial class AvatarPlayback
             }
         }
         string name = Str(layer, "m_Name");
-        Visit(Read(Pointer(layer["m_StateMachine"], owner), "AnimatorStateMachine"), -1, name, 0);
+        var rootMachine = Read(Pointer(layer["m_StateMachine"], owner), "AnimatorStateMachine");
+        Visit(rootMachine, -1, name, 0);
 
         F Behaviours(Entry entry) => Items("behaviours", "PPtr<StateMachineBehaviour>",
             List(entry.Fields, "m_StateMachineBehaviours").Select(v =>
@@ -138,7 +139,8 @@ internal sealed partial class AvatarPlayback
                 Transitions("transitions", List(v, "m_Transitions"), s.Entry.Id.Guid, "AnimatorStateTransition"), Behaviours(s.Entry));
         }
 
-        return Row("Layer", Text("name", name), Float("weight", Num(layer, "m_DefaultWeight")),
+        return Row("Layer", Text("name", name), Text("rootMachineName", Str(rootMachine.Fields, "m_Name")),
+            Float("weight", Num(layer, "m_DefaultWeight")),
             Number("mode", Int(layer, "m_BlendingMode")), Flag("ik", Bool(layer, "m_IKPass")),
             Ref("mask", "AvatarMask", Asset(Pointer(Field(layer, "m_Mask"), owner), "AvatarMask")),
             Items("machines", "Machine", machines.Select(Machine)), Items("states", "State", Prefetch(states, s => Target(s.Entry, "m_Motion")).Select(State)));

@@ -138,6 +138,9 @@ namespace Unilacrum.AssetBundle
                 foreach (var layer in controller["layers"].Children)
                 {
                     var machines = layer["machines"].Children.Select(m => m["path"].GetValue<string>()).ToArray();
+                    // The SDK walks the state machine hierarchy. Its root can
+                    // have a different name from the runtime controller layer.
+                    var rootName = layer.Children.SingleOrDefault(f => f.Name == "rootMachineName")?.GetValue<string>();
                     foreach (var state in layer["states"].Children)
                     {
                         long owner = state["machine"].GetValue<long>();
@@ -147,9 +150,11 @@ namespace Unilacrum.AssetBundle
                         string prefix = machines[0] + ".";
                         if (!path.StartsWith(prefix, StringComparison.Ordinal))
                             throw new InvalidDataException("Animator state lies outside its root machine.");
+                        string relative = path.Substring(prefix.Length);
+                        string fullName = rootName == null ? path : rootName + "." + relative;
                         entries.Add(Value.Group("data", "DebugHash", new[] {
-                            Value.Scalar("hash", "int", unchecked((int)AnimationWriter.Id(path))),
-                            Value.Scalar("name", "string", path.Substring(prefix.Length))
+                            Value.Scalar("hash", "int", unchecked((int)AnimationWriter.Id(fullName))),
+                            Value.Scalar("name", "string", relative)
                         }));
                     }
                 }
