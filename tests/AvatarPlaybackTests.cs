@@ -317,6 +317,18 @@ public sealed partial class AvatarPrefabTests
     [InlineData(137, "m_SortingOrder", 26, 3762991556u)]
     [InlineData(23, "m_ReceiveShadows", 26, 2539813375u)]
     [InlineData(137, "m_Enabled", 0, 3305885265u)]
+    [InlineData(1818360608, "m_Sources.Array.data[16].weight", 31, 268u)]
+    [InlineData(1818360609, "m_Sources.Array.data[2].weight", 32, 44u)]
+    [InlineData(1818360610, "m_Sources.Array.data[2].weight", 33, 44u)]
+    [InlineData(895512359, "m_Sources.Array.data[2].weight", 34, 39u)]
+    [InlineData(1773428102, "m_Sources.Array.data[2].weight", 35, 47u)]
+    [InlineData(1183024399, "m_Sources.Array.data[2].weight", 36, 36u)]
+    [InlineData(1773428102, "m_TranslationOffsets.Array.data[1].y", 35, 25u)]
+    [InlineData(1773428102, "m_RotationOffsets.Array.data[1].z", 35, 29u)]
+    [InlineData(1183024399, "m_Roll", 36, 0xfffffff5u)]
+    [InlineData(1818360609, "m_Weight", 32, 0xfffffff3u)]
+    [InlineData(1818360610, "m_ScaleAtRest.z", 33, 0xfffffff2u)]
+    [InlineData(1818360608, "m_Enabled", 0, 3305885265u)]
     public void PlayerPropertyEncoding(int type, string name, int custom, uint attribute)
     {
         var target = AvatarPlayback.NumericTarget(type, name);

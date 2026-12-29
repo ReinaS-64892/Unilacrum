@@ -61,6 +61,9 @@ internal sealed partial class AvatarPlayback
             }
         }
         if (type == 198 && ParticleBindings.Contains(property)) return new(type, Hash(property), 27);
+        int constraint = ConstraintKindId(type);
+        if (constraint != 0 && ConstraintAttribute(constraint, property) is int attribute)
+            return new(type, attribute, constraint);
         return new(type, Hash(property), type == 114 && property == "m_Enabled" ? 24 : 0, script);
     }
 
@@ -74,6 +77,7 @@ internal sealed partial class AvatarPlayback
             case 95: // Animator float parameter
             case 1 when property == "m_IsActive":
             case 23 or 25 or 96 or 120 or 137 or 198 or 199:
+            case int id when ConstraintKindId(id) != 0:
                 return PlayerBinding(type, property);
             case 114 when Script(Field(curve, "script")) is "VRCPhysBone" or "VRCPhysBoneCollider":
                 return PlayerBinding(type, property,
