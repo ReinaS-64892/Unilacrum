@@ -23,5 +23,14 @@ de87e74107df766ce68108801262bd8d53899414236b59810509a8fc2a51e288  mikktspace.c
 HASH
 )
 sed -n '4,22p' "$mikk/mikktspace.h" > bin/mikktspace-LICENSE
+# Use the same Visual Studio target as Assimp, independent of the shell architecture.
+if [[ -n ${ULAC_WINDOWS_ARCH:-} ]]; then
+    build="obj/$ULAC_WINDOWS_ARCH"
+    cmake -S . -B "$build" -A "$ULAC_WINDOWS_ARCH" \
+        -DUFBX_SOURCE="$(cygpath -m "$src")" -DMIKKTSPACE_SOURCE="$(cygpath -m "$mikk")"
+    cmake --build "$build" --config Release --parallel "${JOBS:-4}"
+    cp "$build/Release/unilacrum_ufbx.dll" bin/
+    exit 0
+fi
 "${CC:-cc}" -std=c11 -O2 -fPIC -fvisibility=hidden -shared -DNDEBUG -I"$src" -I"$mikk" \
     bridge.c skin.c tangents.c "$mikk/mikktspace.c" "$src/ufbx.c" -lm -o bin/libunilacrum_ufbx.so

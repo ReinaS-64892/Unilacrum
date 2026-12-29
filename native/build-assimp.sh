@@ -15,7 +15,11 @@ if [[ $OSTYPE == darwin* ]]; then
 fi
 
 # Match the formats accepted by ModelImporter and FbxModel.
-cmake -S assimp -B obj/assimp -DCMAKE_BUILD_TYPE=Release \
+configure=(-S assimp -B obj/assimp)
+if [[ -n ${ULAC_WINDOWS_ARCH:-} ]]; then
+    configure+=(-A "$ULAC_WINDOWS_ARCH")
+fi
+cmake "${configure[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_WARNINGS_AS_ERRORS=OFF \
     -DASSIMP_BUILD_ZLIB="$bundled_zlib" -DASSIMP_BUILD_MINIZIP=ON -DASSIMP_NO_EXPORT=ON \
     -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \

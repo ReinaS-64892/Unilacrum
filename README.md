@@ -6,7 +6,7 @@
 
 ## GitHub Actions の配布物
 
-[CI](.github/workflows/ci.yml) は main への push、プルリクエスト、手動実行で動きます。実行結果の Artifacts から環境に合う `Unilacrum-CLI` を選び、ZIP 内の `.tar.gz` を展開してください。対象は Linux-x86_64、Linux-Arm64、Win-x86_64、Mac-x86_64、Mac-Arm64 です。Release 構成で ReadyToRun と Server GC を有効にし、.NET ランタイムを同梱しています。
+[CI](.github/workflows/ci.yml) は main への push、プルリクエスト、手動実行で動きます。実行結果の Artifacts から環境に合う `Unilacrum-CLI` を選び、ZIP 内の `.tar.gz` を展開してください。対象は Linux-x86_64、Linux-Arm64、Win-x86_64、Win-Arm64、Mac-x86_64、Mac-Arm64 です。Release 構成で ReadyToRun と Server GC を有効にし、.NET ランタイムを同梱しています。
 
 展開した `cli/unilacrum-cli`（Windows では `cli/unilacrum-cli.exe`）を使います。サブモジュールからビルドした Assimp と ufbx も同梱しています。
 

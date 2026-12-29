@@ -36,7 +36,8 @@ jobs:
         include:
           - { runner: ubuntu-24.04, rid: linux-x64, target: Linux-x86_64 }
           - { runner: ubuntu-24.04-arm, rid: linux-arm64, target: Linux-Arm64 }
-          - { runner: windows-2025, rid: win-x64, target: Win-x86_64 }
+          - { runner: windows-2025, rid: win-x64, target: Win-x86_64, vs_arch: x64 }
+          - { runner: windows-11-arm, rid: win-arm64, target: Win-Arm64, vs_arch: ARM64 }
           - { runner: macos-15-intel, rid: osx-x64, target: Mac-x86_64 }
           - { runner: macos-15, rid: osx-arm64, target: Mac-Arm64 }
     defaults:
@@ -60,22 +61,39 @@ jobs:
           /usr/bin/protoc --version
           echo "PROTOBUF_PROTOC=/usr/bin/protoc" >> "$GITHUB_ENV"
       - name: Build native model importers
+        env:
+          ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
         run: |
           # Preserve the pinned source bytes for SHA-256 verification on Windows.
           git -c core.autocrlf=false submodule update --init -- native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
           bash native/build-assimp.sh
-          CC=gcc bash native/ufbx/build.sh
+          bash native/ufbx/build.sh
       - name: Publish CLI with FBX importer
         run: |
+          # Grpc.Tools 2.78 ships only x86 and x64 protoc binaries on Windows.
+          if [[ '${{ matrix.rid }}' == win-arm64 ]]; then
+            export PROTOBUF_TOOLS_CPU=x64
+          fi
           dotnet publish src/Unilacrum.Cli -c Release -r ${{ matrix.rid }} --self-contained \
             -p:PublishReadyToRun=true -p:ServerGarbageCollection=true -o obj/cli
           case "$RUNNER_OS" in
-            Windows) lib=unilacrum_ufbx.dll ;;
-            macOS) lib=libunilacrum_ufbx.dylib ;;
-            Linux) lib=libunilacrum_ufbx.so ;;
+            Windows) cp native/ufbx/bin/unilacrum_ufbx.dll obj/cli/ ;;
+            macOS) cp native/ufbx/bin/libunilacrum_ufbx.so obj/cli/libunilacrum_ufbx.dylib ;;
+            Linux) cp native/ufbx/bin/libunilacrum_ufbx.so obj/cli/ ;;
           esac
-          cp native/ufbx/bin/libunilacrum_ufbx.so "obj/cli/$lib"
           cp native/ufbx/bin/*-LICENSE LICENSE AdditionRef-*.txt packaging/ThirdPartyNotices.md obj/cli/
+      - name: Verify Windows executable and native DLL architectures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $expected = if ('${{ matrix.rid }}' -eq 'win-arm64') { 0xAA64 } else { 0x8664 }
+          foreach ($file in 'unilacrum-cli.exe', 'assimp.dll', 'unilacrum_ufbx.dll') {
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "obj/cli/$file").Path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne $expected) {
+              throw "Unexpected PE architecture for $file"
+            }
+          }
       - name: Verify published CLI
         run: |
           grep -q '"System.GC.Server": true' obj/cli/unilacrum-cli.runtimeconfig.json
