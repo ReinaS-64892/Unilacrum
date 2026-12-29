@@ -8,6 +8,20 @@ using Xunit;
 public class ModelImporterTests
 {
     [Fact]
+    public void FbxRotationSignIsStableForPartialPrefabOverrides()
+    {
+        foreach (var expected in new[] {
+            Quaternion.Identity, new Quaternion(-.5f, -.5f, .5f, .5f),
+            new Quaternion(.8f, -.6f, 0, 0), new Quaternion(0, .8f, -.6f, 0),
+            new Quaternion(-.6f, 0, .8f, 0), new Quaternion(0, 0, .96f, -.28f)
+        })
+        {
+            Assert.Equal(expected, UfbxBackend.SerializedRotation(expected));
+            Assert.Equal(expected, UfbxBackend.SerializedRotation(-expected));
+        }
+    }
+
+    [Fact]
     public void UsesFirstMatchUnlessBackendIsNamed()
     {
         var first = new Backend("first", ".example");

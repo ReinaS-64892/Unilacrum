@@ -20,6 +20,18 @@ public sealed class UfbxBackend : IModelImportBackend
     /// Materials, clips and avatar bindings must come from the consuming prefab.</summary>
     public SceneDocument ImportMeshSource(string file) => Import(file, geometryOnly: true);
 
+    // Quaternion signs are observable when a prefab overrides individual
+    // m_LocalRotation components. Use the nonnegative-trace branch of matrix
+    // conversion, otherwise the largest diagonal, in the converted axes.
+    // Keep the original components to avoid another round of TRS rounding.
+    internal static Quaternion SerializedRotation(Quaternion rotation)
+    {
+        float x = MathF.Abs(rotation.X), y = MathF.Abs(rotation.Y), z = MathF.Abs(rotation.Z);
+        float pivot = MathF.Abs(rotation.W) >= .5f ? rotation.W
+            : x >= y && x >= z ? rotation.X : y >= z ? rotation.Y : rotation.Z;
+        return pivot < 0 ? -rotation : rotation;
+    }
+
     static SceneDocument Import(string file, bool geometryOnly)
     {
         if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
@@ -215,7 +227,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     }
                 }
                 item.LocalPosition = local.Position;
-                item.LocalRotation = local.Rotation;
+                item.LocalRotation = SerializedRotation(local.Rotation);
                 item.LocalScale = local.Scale;
                 if (n.Mesh >= 0)
                 {
