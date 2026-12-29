@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - run: bash native/build-assimp.sh
       - run: dotnet build Unilacrum.slnx -c Release
       - run: dotnet test Unilacrum.slnx -c Release --no-build
 
@@ -58,9 +59,14 @@ jobs:
           sudo apt-get install -y protobuf-compiler
           /usr/bin/protoc --version
           echo "PROTOBUF_PROTOC=/usr/bin/protoc" >> "$GITHUB_ENV"
+      - name: Build native model importers
+        run: |
+          # Preserve the pinned source bytes for SHA-256 verification on Windows.
+          git -c core.autocrlf=false submodule update --init -- native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
+          bash native/build-assimp.sh
+          CC=gcc bash native/ufbx/build.sh
       - name: Publish CLI with FBX importer
         run: |
-          CC=gcc bash native/ufbx/build.sh
           dotnet publish src/Unilacrum.Cli -c Release -r ${{ matrix.rid }} --self-contained \
             -p:PublishReadyToRun=true -p:ServerGarbageCollection=true -o obj/cli
           case "$RUNNER_OS" in
@@ -77,6 +83,9 @@ jobs:
           obj/cli/unilacrum-cli yaml-to-pb obj/example.prefab obj/example.pb
           obj/cli/unilacrum-cli pb-to-yaml obj/example.pb obj/copy.prefab
           cmp obj/example.prefab obj/copy.prefab
+          printf '%s\n' 'o Triangle' 'v 0 0 0' 'v 2 0 0' 'v 0 3 0' 'f 1 2 3' > obj/triangle.obj
+          obj/cli/unilacrum-cli model-to-scene obj/triangle.obj obj/triangle.ulac --backend assimp
+          test -s obj/triangle.ulac
       - run: tar -czf Unilacrum-CLI-${{ matrix.target }}.tar.gz -C obj cli
       - uses: actions/upload-artifact@v4
         with:

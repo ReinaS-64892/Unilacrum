@@ -8,7 +8,7 @@
 
 [CI](.github/workflows/ci.yml) は main への push、プルリクエスト、手動実行で動きます。実行結果の Artifacts から環境に合う `Unilacrum-CLI` を選び、ZIP 内の `.tar.gz` を展開してください。対象は Linux-x86_64、Linux-Arm64、Win-x86_64、Mac-x86_64、Mac-Arm64 です。Release 構成で ReadyToRun と Server GC を有効にし、.NET ランタイムを同梱しています。
 
-展開した `cli/unilacrum-cli`（Windows では `cli/unilacrum-cli.exe`）を使います。FBX 用の ufbx も同梱しています。
+展開した `cli/unilacrum-cli`（Windows では `cli/unilacrum-cli.exe`）を使います。サブモジュールからビルドした Assimp と ufbx も同梱しています。
 
 ## ライセンス
 
@@ -267,6 +267,13 @@ var model = importer.Import("Character.fbx", "ufbx");
 追加実装は `IModelImportBackend` を実装し、`new ModelImporter(first, second)` に登録順で渡す。
 OBJ と DAE は自己完結したファイルを想定し、外部の MTL・画像ファイルは解決しない。
 
+ソースから実行する場合、初回とサブモジュールの更新後に次の準備を行う。AssimpNetter 6.0.6 は C# バインディングに使い、ネイティブライブラリは CMake と C++ コンパイラで Assimp v6.0.6 からビルドする。FBX・OBJ・Collada のインポーターを有効にし、生成したライブラリとライセンスを .NET のビルド・配布先へコピーする。
+
+```sh
+git -c core.autocrlf=false submodule update --init -- native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
+bash native/build-assimp.sh
+```
+
 ```sh
 dotnet run --project src/Unilacrum.Cli -- model-to-scene Triangle.obj Triangle.ulac
 dotnet run --project src/Unilacrum.Cli -- model-to-scene Triangle.dae Other.ulac --backend assimp
@@ -279,8 +286,8 @@ LD_LIBRARY_PATH="$PWD/native/ufbx/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 
 ビルドスクリプトは [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/v0.25.0) と
 [MikkTSpace](https://github.com/mmikk/MikkTSpace/tree/3e895b49d05ea07e4c2133156cfa94369e19e409)
-のソースを取得し、SHA-256 を照合してローカルでコンパイルする。
-オフラインでは `UFBX_SOURCE` に ufbx.c、ufbx.h、LICENSE のあるディレクトリを、
+のサブモジュール内のソースを SHA-256 で照合し、ローカルでコンパイルする。
+別のチェックアウトを使う場合は `UFBX_SOURCE` に ufbx.c、ufbx.h、LICENSE のあるディレクトリを、
 `MIKKTSPACE_SOURCE` に mikktspace.c、mikktspace.h のあるディレクトリを絶対パスで指定する。
 配布用のライセンス表記は生成先の ufbx-LICENSE と mikktspace-LICENSE にある。
 
@@ -1320,6 +1327,8 @@ var uses = index.Incoming("Assets/Color.mat", 2100000L);
 .NET 10 SDK でリポジトリ直下から実行する。サンプルは新規ファイルにだけ書き込む。引数を省くとメモリ内で往復する。
 
 ```sh
+git submodule update --init -- native/assimp
+bash native/build-assimp.sh
 dotnet test
 dotnet run --project samples -- room.ulac
 ```

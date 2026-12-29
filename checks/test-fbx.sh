@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 backend=${1:-assimp}
 case "$backend" in
-    assimp) ;;
+    assimp) bash native/build-assimp.sh ;;
     ufbx) bash native/ufbx/build.sh ;;
     *) echo "Usage: $0 [assimp|ufbx]" >&2; exit 2 ;;
 esac

@@ -9,7 +9,7 @@ case "$target" in
     *) echo "Usage: $0 [Linux64|Win64] [ufbx]" >&2; exit 2 ;;
 esac
 case "${2:-}" in
-    "") ;;
+    "") bash native/build-assimp.sh ;;
     ufbx) bash native/ufbx/build.sh ;;
     *) echo "Usage: $0 [Linux64|Win64] [ufbx]" >&2; exit 2 ;;
 esac

@@ -1,19 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Build the optional Linux backend independently of the .NET projects.
+# Build the optional FBX backend independently of the .NET projects.
 set -euo pipefail
 cd "$(dirname "$0")"
-revision=29903ab594e6c569e41ec1bf683aff23a5356116
-mkdir -p obj bin
-src=${UFBX_SOURCE:-"$PWD/obj/$revision"}
-if [[ -z ${UFBX_SOURCE:-} ]]; then
-    mkdir -p "$src"
-    for file in ufbx.c ufbx.h LICENSE; do
-        if [[ ! -f "$src/$file" ]]; then
-            curl -fsSL "https://raw.githubusercontent.com/ufbx/ufbx/$revision/$file" -o "$src/$file.tmp"
-            mv "$src/$file.tmp" "$src/$file"
-        fi
-    done
+mkdir -p bin
+src=${UFBX_SOURCE:-"$PWD/upstream"}
+mikk=${MIKKTSPACE_SOURCE:-"$PWD/MikkTSpace"}
+if [[ ! -f "$src/ufbx.c" || ! -f "$mikk/mikktspace.c" ]]; then
+    echo "Initialize native/ufbx/upstream and native/ufbx/MikkTSpace with git submodule update --init." >&2
+    exit 1
 fi
 (cd "$src" && sha256sum -c - <<'HASH'
 fec0fc4fc19b5448bda73107a55ad3a64f84a05db87137f00d1cb06e77216f97  ufbx.c
@@ -22,17 +17,6 @@ fec0fc4fc19b5448bda73107a55ad3a64f84a05db87137f00d1cb06e77216f97  ufbx.c
 HASH
 )
 cp "$src/LICENSE" bin/ufbx-LICENSE
-mikk_revision=3e895b49d05ea07e4c2133156cfa94369e19e409
-mikk=${MIKKTSPACE_SOURCE:-"$PWD/obj/$mikk_revision"}
-if [[ -z ${MIKKTSPACE_SOURCE:-} ]]; then
-    mkdir -p "$mikk"
-    for file in mikktspace.c mikktspace.h; do
-        if [[ ! -f "$mikk/$file" ]]; then
-            curl -fsSL "https://raw.githubusercontent.com/mmikk/MikkTSpace/$mikk_revision/$file" -o "$mikk/$file.tmp"
-            mv "$mikk/$file.tmp" "$mikk/$file"
-        fi
-    done
-fi
 (cd "$mikk" && sha256sum -c - <<'HASH'
 de87e74107df766ce68108801262bd8d53899414236b59810509a8fc2a51e288  mikktspace.c
 17fc433894f24c73753d548086cc4d8c5c0379f4a6edfb98b5da243e4f0bc3d0  mikktspace.h

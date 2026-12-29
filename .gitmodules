@@ -1,3 +1,14 @@
 [submodule "native/vkd3d"]
 	path = native/vkd3d
 	url = https://github.com/ReinaS-64892/vkd3d.git
+[submodule "native/assimp"]
+	path = native/assimp
+	url = https://github.com/assimp/assimp.git
+	shallow = true
+[submodule "native/ufbx/upstream"]
+	path = native/ufbx/upstream
+	url = https://github.com/ufbx/ufbx.git
+	shallow = true
+[submodule "native/ufbx/MikkTSpace"]
+	path = native/ufbx/MikkTSpace
+	url = https://github.com/mmikk/MikkTSpace.git
