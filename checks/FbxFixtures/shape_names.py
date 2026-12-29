@@ -17,6 +17,19 @@ for field, weight in [(25, 35), (75, 65)]:
         DeformPercent: {field}''')
 (output / "ShapeWeights.fbx").write_text(data)
 
+# Same-named properties are percentages. Mesh wins over model even at zero,
+# and model wins over the per-channel property. The channel scalar on its own
+# is covered by ShapeFallback.
+named = data.replace('        Vertices: *15 {', '''        Properties70:  {
+            P: "Raise", "Number", "", "A",0
+        }
+        Vertices: *15 {''', 1).replace('            P: "Lcl Translation", "Lcl Translation", "", "A",0,400,0', '''
+            P: "Raise", "Number", "", "A",90
+            P: "Bend", "Number", "", "A",54
+            P: "Lcl Translation", "Lcl Translation", "", "A",0,400,0''')
+assert 'P: "Raise", "Number", "", "A",0' in named and 'P: "Bend"' in named
+(output / "ShapeNamedWeights.fbx").write_text(named)
+
 # A separate FBX blend deformer references the second channel with the same name.
 data = data.replace("SubDeformer::Bend", "SubDeformer::Raise")
 data = data.replace("Count: 17", "Count: 18").replace("Count: 6", "Count: 7")

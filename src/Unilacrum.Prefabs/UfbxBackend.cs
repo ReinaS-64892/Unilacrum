@@ -1689,6 +1689,27 @@ public sealed class UfbxBackend : IModelImportBackend
             return root;
         }
 
+        IEnumerable<SceneBlendFrame> InstanceFrames(Node node, Geometry geometry)
+        {
+            // Imported mesh frames are shared. Per-model properties must
+            // not change the initial pose of another instance of the mesh.
+            int channelIndex = -1;
+            float weight = 0;
+            foreach (var frame in geometry.Frames)
+            {
+                if (channelIndex < 0 || geometry.Channels[channelIndex].Name != frame.Name ||
+                    geometry.Channels[channelIndex].NameOccurrence != frame.NameOccurrence)
+                {
+                    var channel = geometry.Channels[++channelIndex];
+                    int result = ul_shape_property(scene, node.Mesh, node.Index, channel.Deformer, channel.Index, out weight);
+                    if (result < 0) throw new InvalidDataException("Invalid FBX blend channel property.");
+                    if (result == 0) weight = frame.Weight;
+                }
+                yield return frame.Weight == weight ? frame : new SceneBlendFrame(frame.Name, frame.NameOccurrence,
+                    frame.FrameWeight, frame.DeltaVertices, frame.DeltaNormals, frame.DeltaTangents, weight);
+            }
+        }
+
         void Deform(SceneNode item, Node node, Geometry geometry)
         {
             var weights = new List<SceneInfluence>();
@@ -1705,11 +1726,11 @@ public sealed class UfbxBackend : IModelImportBackend
             var settings = SkinBounds(geometry, weights);
             if (animation.Legacy && animation.LegacyGeneration == 0)
             {
-                item.SetStaticBlendShapes(geometry.Frames, settings.MeshBounds);
+                item.SetStaticBlendShapes(InstanceFrames(node, geometry), settings.MeshBounds);
                 return;
             }
             var root = geometry.Skin == null ? null : Id(geometry.Skin.Root);
-            item.SetDeformation(geometry.Skin?.Bones ?? [], weights, geometry.Frames, root, settings);
+            item.SetDeformation(geometry.Skin?.Bones ?? [], weights, InstanceFrames(node, geometry), root, settings);
         }
 
         static (Vector3[] Min, Vector3[] Max) VertexBounds(Geometry geometry)

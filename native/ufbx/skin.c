@@ -83,6 +83,23 @@ UL_API const char *ul_shape(ufbx_scene *s, int m, int d, int shape, int *frames,
     return channel->name.data;
 }
 
+// FBX exporters may put the initial percentage on the geometry or model
+// under the channel name. Presence matters even for an explicit zero. Query
+// the model separately for each renderer that instances the same geometry.
+UL_API int ul_shape_property(ufbx_scene *s, int m, int node, int d, int shape, float *weight) {
+    ufbx_blend_channel *channel = shape_at(s, m, d, shape);
+    if (!channel || !weight || (size_t)node >= s->nodes.count) return -1;
+    ufbx_string name = channel->name;
+    if (!name.length && channel->keyframes.count) name = channel->keyframes.data[0].shape->name;
+    if (!name.length) return 0;
+    const ufbx_mesh *mesh = mesh_at(s, m);
+    const ufbx_prop *prop = ufbx_find_prop_len(&mesh->props, name.data, name.length);
+    if (!prop) prop = ufbx_find_prop_len(&s->nodes.data[node]->props, name.data, name.length);
+    if (!prop || !(prop->flags & (UFBX_PROP_FLAG_VALUE_REAL | UFBX_PROP_FLAG_VALUE_INT))) return 0;
+    *weight = (float)prop->value_real;
+    return 1;
+}
+
 UL_API int ul_frame(ufbx_scene *s, int m, int d, int shape, int frame, float *weight,
                     int count, const int *vertices, float *xyz) {
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);

@@ -115,6 +115,10 @@ internal static class UfbxNative
         out int frames, out float weight);
 
     [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ul_shape_property(IntPtr scene, int mesh, int node, int deformer, int shape,
+        out float weight);
+
+    [DllImport("unilacrum_ufbx", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ul_frame_normals(IntPtr scene, int mesh, int deformer, int shape, int frame,
         int count, int[] vertices, [Out] float[] xyz);
 

@@ -1824,7 +1824,7 @@ public static class DeformedProbe
                     throw new InvalidDataException("Expected separate control points with weld disabled.");
             }
         }
-        foreach (string name in new[] { "ShapeFallback", "ShapeWeights" })
+        foreach (string name in new[] { "ShapeFallback", "ShapeWeights", "ShapeNamedWeights" })
         {
             string path = $"Assets/{name}.fbx";
             using var input = File.OpenRead(name + ".ulac");

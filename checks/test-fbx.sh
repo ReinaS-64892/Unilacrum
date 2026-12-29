@@ -243,7 +243,7 @@ META
         backend=assimp import_model "$p/Assets/$name.fbx" "$p/$name.assimp.ulac"
     done
     python3 checks/FbxFixtures/shape_names.py "$p/Assets/FlexLaterSplit.fbx" "$p/Assets"
-    for name in ShapeFallback ShapeWeights SharedName; do
+    for name in ShapeFallback ShapeWeights ShapeNamedWeights SharedName; do
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
     cp "$p/Assets/FlexJoined.fbx" "$p/Assets/Separate.fbx"
