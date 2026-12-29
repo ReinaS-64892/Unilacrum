@@ -6,11 +6,11 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
-    // Limited ForwardBase adapter for authored unlit surface effects. Only
+    // Limited ForwardBase adapter for authored surface effects. Only
     // the caller's opt-in preview path may compile a project CGPROGRAM.
     readonly HashSet<string> unsupportedSurfaces = new(StringComparer.Ordinal);
 
-    internal bool TryUnlitSurface(string id, V mat, string guid)
+    internal bool TrySurfaceMaterial(string id, V mat, string guid)
     {
         string key = "surface:" + guid;
         if (unsupportedSurfaces.Contains(key)) return false;
@@ -21,9 +21,9 @@ internal sealed partial class LilToon
             var source = Source(file);
             try
             {
-                var pass = UnlitPass(source);
-                if (pass == null) { unsupportedSurfaces.Add(key); return false; }
-                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), [pass]);
+                var passes = SurfacePasses(source);
+                if (passes == null) { unsupportedSurfaces.Add(key); return false; }
+                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes);
             }
             catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
             {
@@ -36,7 +36,7 @@ internal sealed partial class LilToon
         return true;
     }
 
-    static Pass? UnlitPass(string source)
+    static Pass[]? SurfacePasses(string source)
     {
         var sub = Regex.Match(source, @"\bSubShader\s*\{");
         if (!sub.Success || Regex.Matches(source, @"\bSubShader\s*\{").Count != 1) return null;
@@ -44,18 +44,22 @@ internal sealed partial class LilToon
         var programs = Regex.Matches(body, @"\b(CGPROGRAM|CGINCLUDE)\b(.*?)\bENDCG\b", RegexOptions.Singleline);
         if (programs.Count == 0) return null;
         var state = body[..programs[0].Index];
+        var grab = Regex.Match(state, @"\bGrabPass\s*\{\s*(?:""(\w+)"")?\s*\}");
+        if (grab.Success) state = state.Remove(grab.Index, grab.Length);
         if (Regex.IsMatch(state, @"\b(?:Pass|GrabPass|UsePass|Stencil|ColorMask)\b")) return null;
         var surface = programs.Where(p => p.Groups[1].Value == "CGPROGRAM" &&
             Regex.IsMatch(p.Groups[2].Value, @"#pragma\s+surface\b")).ToArray();
         if (surface.Length != 1) return null;
         string code = string.Join("\n", programs.Where(p => p.Groups[1].Value == "CGINCLUDE")
             .Select(p => p.Groups[2].Value).Append(surface[0].Groups[2].Value));
-        var directive = Regex.Match(code, @"(?m)^[ \t]*#pragma[ \t]+surface[ \t]+(\w+)[ \t]+Unlit\b([^\r\n]*)");
-        if (!directive.Success || !Regex.IsMatch(code, @"\bLightingUnlit\s*\(\s*SurfaceOutput\s+\w+\s*,\s*(?:half|fixed|float)3\s+\w+\s*,\s*(?:half|fixed|float)\s+\w+\s*\)"))
+        var directive = Regex.Match(code, @"(?m)^[ \t]*#pragma[ \t]+surface[ \t]+(\w+)[ \t]+(Unlit|Standard)\b([^\r\n]*)");
+        if (!directive.Success) return null;
+        bool standard = directive.Groups[2].Value == "Standard";
+        if (!standard && !Regex.IsMatch(code, @"\bLightingUnlit\s*\(\s*SurfaceOutput\s+\w+\s*,\s*(?:half|fixed|float)3\s+\w+\s*,\s*(?:half|fixed|float)\s+\w+\s*\)"))
             return null;
         string vertex = "";
         bool fade = false, alpha = false;
-        foreach (string option in directive.Groups[2].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        foreach (string option in directive.Groups[3].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             if (option == "keepalpha") alpha = true;
             else if (option == "alpha:fade") fade = true;
@@ -71,6 +75,15 @@ internal sealed partial class LilToon
         var send = new List<string>();
         var receive = new List<string>();
         var declarations = new List<string>();
+        if (standard)
+        {
+            // Normal maps require tangent-space conversion, which this adapter does not generate.
+            if (Regex.IsMatch(code, @"\.\s*Normal\b")) return null;
+            varying.Add("float3 world : TEXCOORD0;");
+            varying.Add("float3 normal : TEXCOORD1;");
+            send.Add("o.world = mul(unity_ObjectToWorld, v.vertex).xyz;");
+            send.Add("o.normal = UnityObjectToWorldNormal(v.normal);");
+        }
         foreach (string field in input.Groups[1].Value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             int slot = varying.Count;
@@ -95,6 +108,22 @@ internal sealed partial class LilToon
                 value = "v.color";
                 type = "float4";
             }
+            else if (Regex.IsMatch(field, @"^float4\s+screenPos$"))
+            {
+                name = "screenPos";
+                value = "ComputeScreenPos(o.pos)";
+                type = "float4";
+            }
+            else if (standard && Regex.IsMatch(field, @"^float3\s+worldNormal$"))
+            {
+                receive.Add("data.worldNormal = normalize(i.normal);");
+                continue;
+            }
+            else if (standard && Regex.IsMatch(field, @"^float3\s+worldPos$"))
+            {
+                receive.Add("data.worldPos = i.world;");
+                continue;
+            }
             else if (Regex.IsMatch(field, @"^float3\s+worldPos$"))
             {
                 name = "worldPos";
@@ -113,13 +142,23 @@ internal sealed partial class LilToon
             modify = $"Input customInput; {vertex}(v, customInput);";
         }
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[^\n]*", "");
-        if (Regex.IsMatch(code, @"(?m)^[ \t]*#(?!include[ \t]+""[\w.]+\.cginc""[ \t]*\r?$)")) return null;
+        if (Regex.IsMatch(code, @"(?m)^[ \t]*#(?!(?:if|else|endif|define)\b|include[ \t]+""[\w.]+\.cginc""[ \t]*\r?$)")) return null;
         // D3DReflect needs a named sampler for each material texture.
         code = Regex.Replace(code, @"\b(?:uniform\s+)?sampler2D\s+(\w+)\s*;", "Texture2D $1; SamplerState sampler$1;");
         code = Regex.Replace(code, @"\btex2D\s*\(\s*(\w+)\s*,", "$1.Sample(sampler$1,");
+        string output = standard ? "SurfaceOutputStandard" : "SurfaceOutput";
+        string lighting = standard ? """
+            UnityGI gi;
+            UNITY_INITIALIZE_OUTPUT(UnityGI, gi);
+            gi.light.dir = normalize(UnityWorldSpaceLightDir(i.world));
+            gi.light.color = _LightColor0.rgb;
+            gi.indirect.diffuse = max(ShadeSH9(half4(s.Normal, 1)), 0);
+            float4 result = LightingStandard(s, normalize(UnityWorldSpaceViewDir(i.world)), gi);
+            """ : "float4 result = LightingUnlit(s, _WorldSpaceLightPos0.xyz, 1);";
         string program = $$"""
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
+            {{(standard ? "#include \"UnityPBSLighting.cginc\"" : "")}}
             {{code}}
             {{string.Join("\n", declarations.Distinct())}}
             struct SurfaceVaryings {
@@ -140,11 +179,11 @@ internal sealed partial class LilToon
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 Input data;
                 {{string.Join("\n", receive)}}
-                SurfaceOutput s;
-                UNITY_INITIALIZE_OUTPUT(SurfaceOutput, s);
-                s.Normal = float3(0,0,1);
+                {{output}} s;
+                UNITY_INITIALIZE_OUTPUT({{output}}, s);
+                {{(standard ? "s.Normal = normalize(i.normal); s.Occlusion = 1;" : "s.Normal = float3(0,0,1);")}}
                 {{directive.Groups[1].Value}}(data, s);
-                float4 result = LightingUnlit(s, _WorldSpaceLightPos0.xyz, 1);
+                {{lighting}}
                 result.rgb += s.Emission;
                 result.a = {{(alpha || fade ? "s.Alpha" : "1")}};
                 return result;
@@ -163,6 +202,7 @@ internal sealed partial class LilToon
             if (blend.Success) commands[i] += ", " + blend.Groups[1].Value;
         }
         string pass = "Tags { \"LightMode\"=\"ForwardBase\" }\n" + string.Join("\n", commands);
-        return new Pass("FORWARD", "ForwardBase", State("FORWARD", pass), program);
+        var forward = new Pass("FORWARD", "ForwardBase", State("FORWARD", pass), program);
+        return grab.Success ? [new Pass(grab.Groups[1].Value, "GrabPass", State("", ""), ""), forward] : [forward];
     }
 }

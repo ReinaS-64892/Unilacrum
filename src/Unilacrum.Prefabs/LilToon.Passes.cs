@@ -200,6 +200,7 @@ internal sealed partial class LilToon
                     string.Concat(shader.TextureFeatures.Select(name => $"#ifndef {name}\n#define {name}\n#endif\n"));
                 foreach (var pass in shader.Passes)
                 {
+                    if (pass.Mode == "GrabPass") continue;
                     variants[pass] = Options(pass).Select(keys =>
                     {
                         string defines = "#define UNITY_PASS_" + pass.Mode.ToUpperInvariant() + " 1\n";
@@ -218,7 +219,9 @@ internal sealed partial class LilToon
             compile(dir, jobs.Count);
             foreach (var shader in shaders.Values)
             {
-                F Entry(Pass pass) => Row("Pass", pass.State, Tags(""),
+                F Entry(Pass pass) => pass.Mode == "GrabPass"
+                    ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(""))
+                    : Row("Pass", pass.State, Tags(""),
                     Stage(dir, variants[pass], true), Stage(dir, variants[pass], false));
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
                     Text("name", Quoted(shader.Source, "Shader")),

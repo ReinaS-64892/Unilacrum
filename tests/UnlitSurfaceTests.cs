@@ -67,17 +67,77 @@ public sealed partial class AvatarPrefabTests
             }
         });
         File.WriteAllText(file, source.Replace("float3 worldPos", "float3 unknown"));
-        Assert.False(importer.TryUnlitSurface("skip", mat, "unsupported"));
+        Assert.False(importer.TrySurfaceMaterial("skip", mat, "unsupported"));
         File.WriteAllText(file, source.Replace("#pragma surface", "#include \"../outside.cginc\"\n#pragma surface"));
-        Assert.False(importer.TryUnlitSurface("skip", mat, "include"));
+        Assert.False(importer.TrySurfaceMaterial("skip", mat, "include"));
         File.WriteAllText(file, source);
-        Assert.True(importer.TryUnlitSurface("one", mat, "source"));
-        Assert.True(importer.TryUnlitSurface("two", mat, "source"));
+        Assert.True(importer.TrySurfaceMaterial("one", mat, "source"));
+        Assert.True(importer.TrySurfaceMaterial("two", mat, "source"));
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
         var pass = Assert.Single(shader["passes"].Children);
         var blend = pass["m_State"]["rtBlend0"];
         Assert.Equal(5f, blend["srcBlend"]["val"].GetValue<float>());
         Assert.Equal(10f, blend["destBlendAlpha"]["val"].GetValue<float>());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("_SceneCopy")]
+    public void StandardSurfaceCapturesScreenBeforeForwardPass(string name)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        string file = Path.Combine(assets, "glass.shader");
+        string texture = name == "" ? "_GrabTexture" : name;
+        File.WriteAllText(file, $$"""
+            Shader "Examples/Glass" {
+            Properties {}
+            SubShader {
+                Tags { "Queue"="Transparent" }
+                GrabPass { {{(name == "" ? "" : "\"" + name + "\"")}} }
+                Blend SrcAlpha OneMinusSrcAlpha
+                CGPROGRAM
+                #pragma surface Paint Standard keepalpha
+                UNITY_DECLARE_SCREENSPACE_TEXTURE({{texture}});
+                struct Input { float4 screenPos; float3 worldPos; float3 worldNormal; };
+                void Paint(Input i, inout SurfaceOutputStandard s) {
+                    s.Emission = UNITY_SAMPLE_SCREENSPACE_TEXTURE({{texture}}, i.screenPos.xy / i.screenPos.w).rgb;
+                    s.Alpha = saturate(dot(normalize(i.worldPos), i.worldNormal));
+                }
+                ENDCG
+            }
+            }
+            """);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Model");
+        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(3, count);
+            for (int i = 0; i < count; i++)
+            {
+                var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("ComputeScreenPos(o.pos)", job);
+                Assert.Contains("LightingStandard(s,", job);
+                Assert.Contains("result.a = s.Alpha", job);
+                foreach (string stage in new[] { ".vert", ".frag" })
+                {
+                    var path = Path.Combine(dir, i + stage);
+                    File.WriteAllText(path, stage == ".vert" ? "" : $"texture {texture} 0 4\nsampler {texture} 1\n");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        });
+        var mat = Mapping(("m_Name", Text("Glass")), ("m_SavedProperties", Mapping()));
+        Assert.True(importer.TrySurfaceMaterial("glass", mat, "source"));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        var passes = shader["passes"].Children;
+        Assert.Equal(2, passes.Count);
+        Assert.Equal(2, passes[0]["m_Type"].GetValue<long>());
+        Assert.Equal(name, passes[0]["m_TextureName"].GetValue<string>());
+        var binding = Assert.Single(passes[1]["Fragment"]["textures"].Children);
+        Assert.Equal(1, binding["sampler"].GetValue<long>());
     }
 }

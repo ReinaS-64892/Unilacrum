@@ -78,7 +78,8 @@ internal sealed partial class LilToon
         var inline = new List<F>();
         foreach (var (name, slot) in samplers)
         {
-            if (textures.Any(t => "sampler" + t.Name == name)) continue;
+            // Legacy combined samplers (including non-array screen textures) reflect under the texture name.
+            if (textures.Any(t => "sampler" + t.Name == name || t.Name == name)) continue;
             int state = name switch {
                 "lil_sampler_trilinear_repeat" => 2, "lil_sampler_linear_clamp" => 0x55,
                 _ => throw new NotSupportedException($"Unknown standalone sampler {name}.")
@@ -98,7 +99,7 @@ internal sealed partial class LilToon
             List("buffers", "Buffer", buffers.Values.Select(b => Row("Buffer", Text("name", b.Name),
                 Int("size", b.Size), List("fields", "Constant", b.Fields)))),
             List("textures", "Texture", textures.Select(t => Row("Texture", Text("name", t.Name),
-                Int("index", t.Slot), Int("sampler", samplers.GetValueOrDefault("sampler" + t.Name, -1)),
+                Int("index", t.Slot), Int("sampler", samplers.GetValueOrDefault("sampler" + t.Name, samplers.GetValueOrDefault(t.Name, -1))),
                 Int("dimension", t.Dimension), Flag("ms", false)))),
             List("inlineSamplers", "Sampler", inline)];
     }
