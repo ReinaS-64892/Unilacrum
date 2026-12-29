@@ -388,12 +388,12 @@ namespace Unilacrum.AssetBundle
                 if (estimate > data.Capacity && estimate <= int.MaxValue) data.Capacity = (int)estimate;
             }
             foreach (var pair in plan.Textures)
-                Record(pair.Value, 28, () =>
-                {
-                    ObjectSnapshot? settings = null;
-                    if (avatar != null) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
-                    Texture(body, images[pair.Key], settings, packedTextures?[pair.Key] ?? default);
-                });
+            {
+                ObjectSnapshot? settings = null;
+                if (avatar != null) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
+                Record(pair.Value, settings?.TypeName == "Cubemap" ? 89 : 28, () =>
+                    Texture(body, images[pair.Key], settings, packedTextures?[pair.Key] ?? default));
+            }
             foreach (var surface in plan.RenderTargets.Values)
                 Record(surface.Path, 84, () => surface.Write(body));
             var archiveId = upload ? UnityFsWriter.ArchiveId(bundleName) : Guid.NewGuid();

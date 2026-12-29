@@ -75,7 +75,9 @@ namespace Unilacrum.AssetBundle
 
         internal static void Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings, PackedTexture packed)
         {
-            if (settings != null && settings.TypeName != "Texture2D")
+            bool cube = settings?.TypeName == "Cubemap";
+            if (cube && packed.Data == null) throw new InvalidDataException("Missing cubemap faces.");
+            if (!cube && settings != null && settings.TypeName != "Texture2D")
                 throw new InvalidDataException("Invalid avatar texture settings.");
             SnapshotField? Optional(string name) => settings?.Fields.SingleOrDefault(f => f.Name == name);
             bool Flag(string name, bool fallback = false) => Optional(name)?.GetValue<bool>() ?? fallback;
@@ -86,20 +88,23 @@ namespace Unilacrum.AssetBundle
             Text(w, image.Name);
             w.Write(Flag("m_IsAlphaChannelOptional")); Align(w, 4);
             ReadOnlySpan<byte> pixels = packed.Data == null ? image.Rgba32 : packed.Data;
-            w.Write(image.Width); w.Write(image.Height); w.Write(pixels.Length);
-            w.Write(0); w.Write(packed.Data == null ? 4 : (int)packed.Format); w.Write(image.MipCount);
+            int count = cube ? 6 : 1;
+            int levels = cube ? CubeLevels(image) : image.MipCount;
+            w.Write(cube ? image.Height : image.Width); w.Write(image.Height); w.Write(pixels.Length / count);
+            w.Write(0); w.Write(packed.Format == 0 ? 4 : (int)packed.Format); w.Write(levels);
             w.Write(Flag("m_IsReadable", true)); w.Write(false);
             w.Write(Flag("m_IgnoreMipmapLimit", true)); Align(w, 4);
             Text(w, Optional("m_MipmapLimitGroupName")?.GetValue<string>() ?? "");
-            w.Write(image.MipCount > 1 && Flag("m_StreamingMipmaps")); Align(w, 4);
+            w.Write(levels > 1 && Flag("m_StreamingMipmaps")); Align(w, 4);
             w.Write(Number("m_StreamingMipmapsPriority"));
-            w.Write(1); w.Write(2); // One 2D image
+            w.Write(count); w.Write(cube ? 4 : 2);
             w.Write((int)image.Filter); w.Write(image.Aniso); w.Write(image.MipBias);
             w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(wrap);
             w.Write(Number("m_LightmapFormat")); w.Write(image.Linear ? 0 : 1);
             w.Write(0); // No platform blob
             w.Write(pixels.Length); w.Write(pixels);
             w.Write(0L); w.Write(0); Text(w, "");
+            if (cube) w.Write(0); // No source texture references in the player.
         }
 
         static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId, bool diffuse,

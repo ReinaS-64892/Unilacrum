@@ -166,7 +166,7 @@ SDK のビルド中に [AvatarPlaybackCapture](../../checks/LocalAvatar/AvatarPl
 | `GameObject.components` | ルートと、描画用コンポーネントが他の設定と混在するノードでの取り付け順。Local Test のマーカーは末尾に追加 |
 | `Animator.settings` | 更新とカリングのモード、ルートモーション、無効化時の状態保持など 11 項目 |
 | `AvatarMesh.*` | 頂点属性ごとのストリーム番号と成分数、ボーン境界、ブレンドシェイプの法線と接線の有無、メッシュの使用・保持設定。組み込みの基本形状 6 種は `defaultResourceId` だけを保存 |
-| `AvatarTexture.*` | 変換前の Texture2D の読み取り可否、W 軸の繰り返し、ミップマップ制限グループやストリーミングの設定 |
+| `AvatarTexture.*` | 変換前の Texture2D または Cubemap の読み取り可否、W 軸の繰り返し、ミップマップ制限グループやストリーミングの設定 |
 | `AvatarMaterial.*`、`AvatarMaterialSettings.*` | 材質名、描画順、GI、インスタンシング、画像未設定のスロットの UV 等。後者は AvatarDiffuse 用 |
 | `AvatarPlayback` | Animator のコントローラー |
 | `AvatarController.*` | [状態、遷移、条件、パラメーターの初期値](ControllerWriter.cs)と [Blend Tree](BlendTreeWriter.cs) |
@@ -222,6 +222,12 @@ Transform は .anim または `SerializedObject` から取得した同期後の�
 成分は Float32、ボーン番号は UInt32 に変換するため、元の圧縮形式まで保持するものではない。
 追加設定を持たない以前のキャプチャでは既定の配置と設定を使う。
 マテリアルのテクスチャ枠は、現在のシェーダーに宣言があるものを未割り当て分も含めて保存する。
+アバターの `AvatarTexture.<ID>` の型が `Cubemap` の場合は、同じ ID の SceneTexture を
+幅が高さの2倍で各辺が2の累乗の正距円筒図法の画像として扱う。
+高さを1面の辺長として、+X、−X、+Y、−Y、+Z、−Z の順に各面を生成する。
+各面には元画像の各ミップを投影し、1×1 までを格納する。出力はクラス ID 89 の Cubemap で、
+RGBA32 と PC 用ブロック圧縮に対応する。反射用の畳み込みや面境界の補正は行わない。
+
 Texture2D の画像データは変換後の寸法とミップ数で RGBA32 として格納する。
 変換前の形式やサイズに依存する圧縮データやプラットフォーム用の付加情報は転用しない。
 

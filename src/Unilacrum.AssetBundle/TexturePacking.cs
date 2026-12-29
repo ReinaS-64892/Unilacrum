@@ -21,7 +21,9 @@ namespace Unilacrum.AssetBundle
         static Dictionary<string, PackedTexture>? PackTextures(PrefabPlan plan,
             IReadOnlyDictionary<string, SceneTexture> images, SceneNode root, AvatarProfile? profile)
         {
-            if (profile?.CompressTextures != true || plan.Textures.Count == 0) return null;
+            if (profile == null || plan.Textures.Count == 0) return null;
+            if (!profile.CompressTextures && !plan.Textures.Keys.Any(id =>
+                root.Snapshots.TryGetValue("AvatarTexture." + id, out var s) && s.TypeName == "Cubemap")) return null;
             var snapshots = root.Snapshots;
             var keys = plan.Textures.Keys.OrderByDescending(id => images[id].Rgba32.Length).ToArray();
             var result = new PackedTexture[keys.Length];
@@ -29,7 +31,8 @@ namespace Unilacrum.AssetBundle
             {
                 var id = keys[i];
                 snapshots.TryGetValue("AvatarTexture." + id, out var settings);
-                result[i] = PackTexture(images[id], settings, profile);
+                if (settings?.TypeName == "Cubemap" || profile.CompressTextures)
+                    result[i] = PackTexture(images[id], settings, profile);
             });
             var table = new Dictionary<string, PackedTexture>(keys.Length, StringComparer.Ordinal);
             for (int i = 0; i < keys.Length; i++) table.Add(keys[i], result[i]);
@@ -38,6 +41,9 @@ namespace Unilacrum.AssetBundle
 
         internal static PackedTexture PackTexture(SceneTexture image, ObjectSnapshot? settings, AvatarProfile profile)
         {
+            bool cube = settings?.TypeName == "Cubemap";
+            if (cube && (!profile.CompressTextures || image.Height % 4 != 0))
+                return PackCube(image, profile, default);
             // D3D11 needs a block-aligned base level. Smaller mips still use a
             // complete block, including the final 1x1 level.
             if ((image.Width | image.Height) % 4 != 0) return default;
@@ -55,8 +61,9 @@ namespace Unilacrum.AssetBundle
                 case 10: case 11: case 12: case 25: case 26: case 27:
                     format = (TextureBlockFormat)target;
                     break;
-                default: return default; // Raw or unsupported target, including mobile formats.
+                default: return cube ? PackCube(image, profile, default) : default; // Raw or unsupported target, including mobile formats.
             }
+            if (cube) return PackCube(image, profile, format);
             // The importer supplies ordinary RGB normals. Captured player data
             // (already packed into alpha/green) does not carry this marker.
             bool dxt5nm = normal && format == TextureBlockFormat.BC3;

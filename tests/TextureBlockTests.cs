@@ -92,4 +92,44 @@ public class TextureBlockTests
         Assert.True(at > 24);
         Assert.Equal(blocks.Length, BitConverter.ToInt32(packed, start + at - 4));
     }
+
+    [Fact]
+    public void PanoramaUsesPlayerFaceOrderAndIndependentMipChains()
+    {
+        var pixels = new List<byte>();
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 16; x++)
+                pixels.AddRange([(byte)x, (byte)y, 0, 255]);
+        pixels.AddRange(Enumerable.Repeat((byte)255, 8 * 4 * 4));
+        var scene = new SceneDocument();
+        var image = scene.AddTexture("sky", "Sky", 16, 8, pixels.ToArray(), 2);
+        var settings = new ObjectSnapshot("AvatarTexture.sky", "Cubemap", []);
+        var profile = Profile();
+        var packed = PrefabBundleWriter.PackTexture(image, settings, profile);
+        Assert.Equal(TextureBlockFormat.BC1, packed.Format);
+        Assert.Equal(6 * (32 + 8), packed.Data.Length);
+
+        profile.CompressTextures = false;
+        var raw = PrefabBundleWriter.PackTexture(image, settings, profile);
+        int stride = 4 * (64 + 16);
+        Assert.Equal(6 * stride, raw.Data.Length);
+        for (int i = 0; i < 6; i++)
+        {
+            int at = i * stride + 4 * (4 * 8 + 4);
+            Assert.Equal(new byte[] { 12, 4, 12, 12, 8, 15 }[i], raw.Data[at]);
+            Assert.Equal(new byte[] { 4, 4, 7, 0, 4, 4 }[i], raw.Data[at + 1]);
+            Assert.Equal(255, raw.Data[i * stride + 4 * 64]);
+        }
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        PrefabBundleWriter.Texture(writer, image, settings, raw);
+        var payload = bytes.ToArray();
+        Assert.Equal([8, 8, stride, 0, 4, 2], Enumerable.Range(0, 6).Select(i => BitConverter.ToInt32(payload, 12 + 4 * i)));
+        Assert.Equal(6, BitConverter.ToInt32(payload, 52));
+        Assert.Equal(4, BitConverter.ToInt32(payload, 56));
+        Assert.Equal(raw.Data.Length, BitConverter.ToInt32(payload, 96));
+        Assert.Equal(100 + 6 * stride + 20, payload.Length);
+        var invalid = scene.AddTexture("bad", "Bad", 4, 4, new byte[64]);
+        Assert.Throws<InvalidDataException>(() => PrefabBundleWriter.PackTexture(invalid, settings, profile));
+    }
 }
