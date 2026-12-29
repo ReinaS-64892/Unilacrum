@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using Unilacrum;
+using Unilacrum.Prefabs;
+using Xunit;
+using static Unilacrum.ComponentValue;
+
+public sealed partial class AvatarPrefabTests
+{
+    [Fact]
+    public void UnlitSurfaceUsesVertexHookAndAuthoredInputsInAllStereoModes()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        string file = Path.Combine(assets, "test.shader");
+        const string source = """
+            Shader "Examples/Wave" {
+            Properties {
+                _Wave ("Wave", 2D) = "white" {}
+                _Gain ("Gain", Range(0,8)) = 2
+            }
+            SubShader {
+                Tags { "Queue"="Transparent" }
+                Blend SrcAlpha OneMinusSrcAlpha
+                Cull Off
+                CGINCLUDE
+                struct Input { float2 uv_Wave; float3 worldPos; float4 tint : COLOR; };
+                sampler2D _Wave;
+                float _Gain;
+                void Bend(inout appdata_full v, out Input o) {
+                    UNITY_INITIALIZE_OUTPUT(Input,o);
+                    v.vertex.x += sin(_Time.y + v.vertex.y);
+                }
+                half4 LightingUnlit(SurfaceOutput s, half3 dir, half attenuation) { return 0; }
+                void Paint(Input i, inout SurfaceOutput s) {
+                    s.Emission = tex2D(_Wave,i.uv_Wave).rgb * i.tint.rgb * _Gain;
+                    s.Alpha = saturate(i.worldPos.y);
+                }
+                ENDCG
+                CGPROGRAM
+                #pragma surface Paint Unlit vertex:Bend keepalpha
+                ENDCG
+            }}
+            """;
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Model");
+        var mat = Mapping(("m_Name", Text("Effect")), ("m_SavedProperties", Mapping()));
+        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(3, count);
+            for (int i = 0; i < count; i++)
+            {
+                var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("Bend(v, customInput)", job);
+                Assert.Contains("Paint(data, s)", job);
+                Assert.Contains("result.rgb += s.Emission", job);
+                Assert.Contains("_Wave.Sample(sampler_Wave,", job);
+                Assert.Contains("mul(unity_ObjectToWorld, v.vertex)", job);
+                Assert.Contains("UNITY_VERTEX_OUTPUT_STEREO", job);
+                Assert.DoesNotContain("#pragma surface", job);
+                foreach (string stage in new[] { ".vert", ".frag" })
+                {
+                    var path = Path.Combine(dir, i + stage);
+                    File.WriteAllText(path, "");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        });
+        File.WriteAllText(file, source.Replace("float3 worldPos", "float3 unknown"));
+        Assert.False(importer.TryUnlitSurface("skip", mat, "unsupported"));
+        File.WriteAllText(file, source.Replace("#pragma surface", "#include \"../outside.cginc\"\n#pragma surface"));
+        Assert.False(importer.TryUnlitSurface("skip", mat, "include"));
+        File.WriteAllText(file, source);
+        Assert.True(importer.TryUnlitSurface("one", mat, "source"));
+        Assert.True(importer.TryUnlitSurface("two", mat, "source"));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        var pass = Assert.Single(shader["passes"].Children);
+        var blend = pass["m_State"]["rtBlend0"];
+        Assert.Equal(5f, blend["srcBlend"]["val"].GetValue<float>());
+        Assert.Equal(10f, blend["destBlendAlpha"]["val"].GetValue<float>());
+    }
+}
