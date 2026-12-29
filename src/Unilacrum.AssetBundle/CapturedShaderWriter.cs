@@ -8,6 +8,51 @@ namespace Unilacrum.AssetBundle
 {
     public static partial class PrefabBundleWriter
     {
+        // A UsePass source need not be referenced by any material. Resolve
+        // only complete named passes and never guess between specializations.
+        internal static string? PassSource(IReadOnlyDictionary<string, ObjectSnapshot> assets,
+            ObjectSnapshot shader, SnapshotField use)
+        {
+            string name = use["m_UseName"].GetValue<string>();
+            var guid = use["m_AssetGUID"].Children.Select(f => f.GetValue<ulong>()).ToArray();
+            if (guid.Length != 4 || CapturedInt(use["m_Type"]) != 1 || name.LastIndexOf('/') <= 0)
+                throw new InvalidDataException("Invalid UsePass reference.");
+            if (guid.All(n => n == 0)) return null;
+            string? result = null;
+            foreach (var candidate in assets.Values)
+            {
+                if (candidate == shader || candidate.TypeName != "Shader" ||
+                    !candidate.Key.StartsWith("AvatarShader.", StringComparison.Ordinal) ||
+                    candidate.Fields.SingleOrDefault(f => f.Name == "m_AssetGUID") is not { } id ||
+                    !id.Children.Select(f => f.GetValue<ulong>()).SequenceEqual(guid)) continue;
+                string prefix = candidate["name"].GetValue<string>() + "/";
+                if (!candidate["passes"].Children.Any(p => !p.Children.Any(f => f.Name == "usePass") &&
+                    p.Children.Any(f => f.Name == "Vertex") && p.Children.Any(f => f.Name == "Fragment") &&
+                    prefix + p["m_State"]["m_Name"].GetValue<string>() == name)) continue;
+                if (result != null) return null;
+                result = candidate.Key;
+            }
+            return result;
+        }
+
+        internal static IEnumerable<string> ShaderDependencies(IReadOnlyDictionary<string, ObjectSnapshot> assets,
+            IEnumerable<string> roots)
+        {
+            var seen = new HashSet<string>(roots);
+            var pending = new Queue<string>(seen);
+            while (pending.Count != 0)
+            {
+                var shader = assets[pending.Dequeue()];
+                foreach (var pass in shader["passes"].Children)
+                    if (pass.Children.SingleOrDefault(f => f.Name == "usePass") is { } use &&
+                        PassSource(assets, shader, use) is { } key && seen.Add(key))
+                    {
+                        pending.Enqueue(key);
+                        yield return key;
+                    }
+            }
+        }
+
         static void CapturedShader(BinaryWriter w, ObjectSnapshot shader,
             IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds)
         {
@@ -42,24 +87,10 @@ namespace Unilacrum.AssetBundle
             // survived profile selection. Otherwise use the compiled fallback.
             bool LinkPass(SnapshotField use)
             {
-                string name = use["m_UseName"].GetValue<string>();
-                var guid = use["m_AssetGUID"].Children.Select(f => f.GetValue<ulong>()).ToArray();
-                if (guid.Length != 4 || CapturedInt(use["m_Type"]) != 1 || name.LastIndexOf('/') <= 0)
-                    throw new InvalidDataException("Invalid UsePass reference.");
-                foreach (var pair in shaderIds)
-                {
-                    var candidate = assets[pair.Key];
-                    if (candidate == shader ||
-                        candidate.Fields.SingleOrDefault(f => f.Name == "m_AssetGUID") is not { } id ||
-                        !id.Children.Select(f => f.GetValue<ulong>()).SequenceEqual(guid)) continue;
-                    string prefix = candidate["name"].GetValue<string>() + "/";
-                    if (!candidate["passes"].Children.Any(p => !p.Children.Any(f => f.Name == "usePass") &&
-                        p.Children.Any(f => f.Name == "Vertex") && prefix + p["m_State"]["m_Name"].GetValue<string>() == name))
-                        continue;
-                    if (!dependencies.Contains(pair.Value)) dependencies.Add(pair.Value);
-                    return true;
-                }
-                return false;
+                var key = PassSource(assets, shader, use);
+                if (key == null || !shaderIds.TryGetValue(key, out long path)) return false;
+                if (!dependencies.Contains(path)) dependencies.Add(path);
+                return true;
             }
             int count = 0;
             w.Write(1); // First subshader

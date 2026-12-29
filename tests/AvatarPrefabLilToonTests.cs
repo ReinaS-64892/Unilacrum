@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Numerics;
+using Unilacrum.AssetBundle;
 using Unilacrum;
 using Unilacrum.Prefabs;
 using Xunit;
@@ -34,6 +36,7 @@ public sealed partial class AvatarPrefabTests
                 UsePass "Hidden/ltspass_opaque/META"
             }}
             """);
+        File.WriteAllText(Path.Combine(shaders, "ltspass_opaque.shader.meta"), "guid: abcdef0123456789abcd123456780012");
         File.WriteAllText(Path.Combine(shaders, "ltspass_opaque.shader"), """
             Shader "Hidden/ltspass_opaque" {
             SubShader { Pass {
@@ -103,7 +106,7 @@ public sealed partial class AvatarPrefabTests
                 foreach (string suffix in new[] { ".vert", ".frag" })
                 {
                     string file = Path.Combine(dir, i + suffix);
-                    File.WriteAllText(file, "sampler lil_sampler_linear_clamp 0");
+                    File.WriteAllText(file, suffix == ".vert" ? "input POSITION 0" : "sampler lil_sampler_linear_clamp 0");
                     File.WriteAllBytes(file + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
@@ -113,7 +116,16 @@ public sealed partial class AvatarPrefabTests
         var snapshots = scene.Roots.Single().Snapshots;
         var material = snapshots["AvatarMaterial." + scene.Materials.Single().Key];
         Assert.Single(material["m_Floats"].Children);
-        Assert.Single(snapshots["AvatarShader.0"]["passes"].Children);
+        var pass = Assert.Single(snapshots["AvatarShader.0"]["passes"].Children);
+        Assert.Equal("Hidden/ltspass_opaque/FORWARD", pass["usePass"]["m_UseName"].GetValue<string>());
+        var deps = PrefabBundleWriter.ShaderDependencies(snapshots, ["AvatarShader.0"]);
+        Assert.Equal("AvatarShader.1", Assert.Single(deps));
+        Assert.Empty(PrefabBundleWriter.ShaderDependencies(snapshots, ["AvatarShader.0", "AvatarShader.1"]));
+        using var bundle = new MemoryStream();
+        PrefabBundleWriter.Write(bundle, scene, "fixture.prefab.unity3d", BundleTarget.StandaloneWindows64,
+            BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
+                new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
+        Assert.True(bundle.ToArray().AsSpan().IndexOf("Hidden/ltspass_opaque/FORWARD"u8) >= 0);
         var image = scene.Textures.Single().Value;
         Assert.True(image.Linear);
         Assert.Equal(TextureWrap.Clamp, image.WrapU);

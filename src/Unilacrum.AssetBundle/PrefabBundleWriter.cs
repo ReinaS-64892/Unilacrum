@@ -92,6 +92,8 @@ namespace Unilacrum.AssetBundle
                     string key = CapturedShaderKey(root, material);
                     if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
+                foreach (string key in ShaderDependencies(root.Snapshots, shaderIds.Keys))
+                    shaderIds.Add(key, next++);
             }
             int localCount = checked((int)(next - plan.BundleId - 1));
             int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);

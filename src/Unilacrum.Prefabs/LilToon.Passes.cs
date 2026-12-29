@@ -7,7 +7,7 @@ namespace Unilacrum.Prefabs;
 internal sealed partial class LilToon
 {
     sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false,
-        bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null);
+        bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null, string? Dependency = null);
     static string Quoted(string text, string key) => Regex.Match(text, @"\b" + key + "\\s+\"([^\"]+)\"").Groups[1].Value;
     static F Tags(string text)
     {
@@ -154,7 +154,7 @@ internal sealed partial class LilToon
             if (!sources.TryGetValue(file, out var body))
                 sources.Add(file, body = Source(Path.Combine(package, file + ".shader")));
             if (Quoted(body, "Shader") != "Hidden/" + parts[1]) throw new InvalidDataException("Inconsistent UsePass target.");
-            yield return ReadPass(body, parts[2]);
+            yield return ReadPass(body, parts[2]) with { Dependency = file };
         }
     }
 
@@ -177,6 +177,34 @@ internal sealed partial class LilToon
         #define UNITY_LIGHTMAP_FULL_HDR 1
         #define UNITY_PLATFORM_SUPPORTS_DEPTH_FETCH 1
         """;
+
+    // Preserve UsePass links only when every consumer agrees on the
+    // compile-time texture defines. Otherwise keep the specialized programs.
+    Dictionary<string, Shader> PassLibraries()
+    {
+        var libraries = new Dictionary<string, Shader>();
+        var uses = from shader in shaders.Values
+                   from pass in shader.Passes
+                   where pass.Dependency != null
+                   group (shader, pass) by pass.Dependency;
+        foreach (var group in uses)
+        {
+            string path = Path.Combine(package, group.Key + ".shader");
+            string meta = path + ".meta";
+            if (!File.Exists(meta) || (File.GetAttributes(meta) & FileAttributes.ReparsePoint) != 0) continue;
+            string? guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
+            if (!Guid.TryParseExact(guid, "N", out _) || guid!.Length != 32 ||
+                shaders.Values.Any(s => string.Equals(s.AssetGuid, guid, StringComparison.OrdinalIgnoreCase))) continue;
+            var features = group.First().shader.TextureFeatures!;
+            if (group.Any(u => !features.SetEquals(u.shader.TextureFeatures!))) continue;
+            string source = Source(path);
+            var passes = group.Select(u => u.pass).DistinctBy(p => p.Name)
+                .Select(p => p with { Dependency = null }).ToArray();
+            libraries.Add(group.Key!, new Shader($"AvatarShader.{shaders.Count + libraries.Count}", source,
+                [], passes, features, AssetGuid: guid));
+        }
+        return libraries;
+    }
 
     internal void Build()
     {
@@ -202,10 +230,12 @@ internal sealed partial class LilToon
                     File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
             }
             var jobs = new Dictionary<string, int>();
-            var tables = shaders.Values.ToDictionary(s => s,
+            var libraries = PassLibraries();
+            var all = shaders.Values.Concat(libraries.Values).ToArray();
+            var tables = all.ToDictionary(s => s,
                 s => Builtins.Concat(s.Passes.SelectMany(Dynamic).Distinct()).ToArray());
             var variants = new Dictionary<Pass, (int Id, int[] Keys)[]>(ReferenceEqualityComparer.Instance);
-            foreach (var shader in shaders.Values)
+            foreach (var shader in all)
             {
                 var keywords = tables[shader];
                 if (shader.Passes.Length == 0) throw new NotSupportedException("No supported BRP passes in shader.");
@@ -233,14 +263,21 @@ internal sealed partial class LilToon
                 }
             }
             compile(dir, jobs.Count);
-            foreach (var shader in shaders.Values)
+            foreach (var shader in all)
             {
                 var keywords = tables[shader];
                 var local = shader.Passes.SelectMany(p => p.Groups ?? []).Where(g => g.Local)
                     .SelectMany(g => g.Names).ToHashSet();
+                IEnumerable<F> Use(Pass pass)
+                {
+                    if (pass.Dependency == null || !libraries.TryGetValue(pass.Dependency, out var library)) yield break;
+                    string name = Quoted(library.Source, "Shader") + "/" + pass.Name;
+                    yield return F.Group("usePass", "UsePass", [.. ShaderGuid(library.AssetGuid),
+                        Int("m_Type", 1), Text("m_UseName", name), State("", "")]);
+                }
                 F Entry(Pass pass) => pass.Mode == "GrabPass"
                     ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(pass.Source))
-                    : Row("Pass", [pass.State, Tags(""),
+                    : Row("Pass", [pass.State, Tags(""), .. Use(pass),
                     Stage(dir, variants[pass], "Vertex"), Stage(dir, variants[pass], "Fragment"),
                     .. pass.Geometry ? new[] { Stage(dir, variants[pass], "Geometry") } : Array.Empty<F>()]);
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
