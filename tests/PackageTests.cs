@@ -69,6 +69,27 @@ public class PackageTests
         return buffer;
     }
 
+    [Fact]
+    public void EmptySceneRoundTrips()
+    {
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, new SceneDocument());
+        stream.Position = 0;
+        Assert.Empty(ScenePackage.Read(stream).Nodes);
+    }
+
+    [Fact]
+    public void RejectsNonzeroChecksumForEmptyScene()
+    {
+        using var fixture = Fixture(1, 0, []);
+        var bytes = fixture.ToArray();
+        int directory = bytes.AsSpan().LastIndexOf("PK\x01\x02"u8);
+        Assert.True(directory >= 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(directory + 16), 1);
+        using var stream = new MemoryStream(bytes);
+        Assert.Throws<InvalidDataException>(() => ScenePackage.Read(stream));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(10)]

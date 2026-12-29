@@ -61,6 +61,10 @@ namespace Unilacrum
         {
             var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"Missing {name}.");
             CheckSize(entry.Length, limit);
+            // .NET 10 can report EOF immediately for a declared zero length.
+            // Empty data always has CRC32 zero, even when deflated to nonzero bytes.
+            if (entry.Length == 0 && entry.Crc32 != 0)
+                throw new InvalidDataException($"Nonzero CRC32 for empty {name}.");
             // Parse directly from the bounded entry instead of retaining a
             // second full copy of the uncompressed scene during decoding.
             using var stream = entry.Open();
