@@ -7,10 +7,17 @@ if [[ ! -f assimp/CMakeLists.txt ]]; then
     exit 1
 fi
 
+# The bundled zlib redefines fdopen on Darwin, breaking the SDK's stdio.h.
+# Keep minizip bundled so the CLI does not depend on a Homebrew installation.
+bundled_zlib=ON
+if [[ $OSTYPE == darwin* ]]; then
+    bundled_zlib=OFF
+fi
+
 # Match the formats accepted by ModelImporter and FbxModel.
 cmake -S assimp -B obj/assimp -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_WARNINGS_AS_ERRORS=OFF \
-    -DASSIMP_BUILD_ZLIB=ON -DASSIMP_NO_EXPORT=ON \
+    -DASSIMP_BUILD_ZLIB="$bundled_zlib" -DASSIMP_BUILD_MINIZIP=ON -DASSIMP_NO_EXPORT=ON \
     -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF \
     -DASSIMP_BUILD_FBX_IMPORTER=ON -DASSIMP_BUILD_OBJ_IMPORTER=ON \
     -DASSIMP_BUILD_COLLADA_IMPORTER=ON
