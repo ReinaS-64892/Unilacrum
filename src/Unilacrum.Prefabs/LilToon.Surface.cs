@@ -6,28 +6,35 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
-    // Limited ForwardBase adapter for authored surface effects. Only
+    // Source programs are executable content. Only
     // the caller's opt-in preview path may compile a project CGPROGRAM.
-    readonly HashSet<string> unsupportedSurfaces = new(StringComparer.Ordinal);
+    readonly HashSet<string> unsupportedShaders = new(StringComparer.Ordinal);
 
-    internal bool TrySurfaceMaterial(string id, V mat, string guid)
+    internal bool TryAuthoredMaterial(string id, V mat, string guid)
     {
-        string key = "surface:" + guid;
-        if (unsupportedSurfaces.Contains(key)) return false;
+        if (unsupportedShaders.Contains(guid)) return false;
+        var file = resolve(guid);
+        if (!materialSources.TryGetValue(guid, out var source))
+        {
+            if (!file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return false;
+            materialSources.Add(guid, source = Source(file));
+        }
+        bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
+        string[] features = surface ? [] : ProgramFeatures(source, mat);
+        string key = "authored:" + guid + ":" + string.Join(" ", features);
         if (!shaders.TryGetValue(key, out var shader))
         {
-            var file = resolve(guid);
-            if (!file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return false;
-            var source = Source(file);
             try
             {
-                var passes = SurfacePasses(source);
-                if (passes == null) { unsupportedSurfaces.Add(key); return false; }
-                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes);
+                string? tags = null;
+                var directory = Path.GetDirectoryName(file)!;
+                var passes = surface ? SurfacePasses(source, directory) : ProgramPasses(source, directory, features, out tags);
+                if (passes == null) { unsupportedShaders.Add(guid); return false; }
+                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags);
             }
             catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
             {
-                unsupportedSurfaces.Add(key);
+                unsupportedShaders.Add(guid);
                 return false;
             }
             shaders.Add(key, shader);
@@ -36,7 +43,7 @@ internal sealed partial class LilToon
         return true;
     }
 
-    static Pass[]? SurfacePasses(string source)
+    static Pass[]? SurfacePasses(string source, string directory)
     {
         var sub = Regex.Match(source, @"\bSubShader\s*\{");
         if (!sub.Success || Regex.Matches(source, @"\bSubShader\s*\{").Count != 1) return null;
@@ -143,6 +150,7 @@ internal sealed partial class LilToon
         }
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[^\n]*", "");
         if (Regex.IsMatch(code, @"(?m)^[ \t]*#(?!(?:if|else|endif|define)\b|include[ \t]+""[\w.]+\.cginc""[ \t]*\r?$)")) return null;
+        code = ExpandIncludes(code, directory);
         // D3DReflect needs a named sampler for each material texture.
         code = Regex.Replace(code, @"\b(?:uniform\s+)?sampler2D\s+(\w+)\s*;", "Texture2D $1; SamplerState sampler$1;");
         code = Regex.Replace(code, @"\btex2D\s*\(\s*(\w+)\s*,", "$1.Sample(sampler$1,");

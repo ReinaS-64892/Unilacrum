@@ -67,12 +67,12 @@ public sealed partial class AvatarPrefabTests
             }
         });
         File.WriteAllText(file, source.Replace("float3 worldPos", "float3 unknown"));
-        Assert.False(importer.TrySurfaceMaterial("skip", mat, "unsupported"));
+        Assert.False(importer.TryAuthoredMaterial("skip", mat, "unsupported"));
         File.WriteAllText(file, source.Replace("#pragma surface", "#include \"../outside.cginc\"\n#pragma surface"));
-        Assert.False(importer.TrySurfaceMaterial("skip", mat, "include"));
+        Assert.False(importer.TryAuthoredMaterial("skip", mat, "include"));
         File.WriteAllText(file, source);
-        Assert.True(importer.TrySurfaceMaterial("one", mat, "source"));
-        Assert.True(importer.TrySurfaceMaterial("two", mat, "source"));
+        Assert.True(importer.TryAuthoredMaterial("one", mat, "source"));
+        Assert.True(importer.TryAuthoredMaterial("two", mat, "source"));
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
         var pass = Assert.Single(shader["passes"].Children);
@@ -130,7 +130,7 @@ public sealed partial class AvatarPrefabTests
             }
         });
         var mat = Mapping(("m_Name", Text("Glass")), ("m_SavedProperties", Mapping()));
-        Assert.True(importer.TrySurfaceMaterial("glass", mat, "source"));
+        Assert.True(importer.TryAuthoredMaterial("glass", mat, "source"));
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
         var passes = shader["passes"].Children;

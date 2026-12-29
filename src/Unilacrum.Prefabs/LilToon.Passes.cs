@@ -29,11 +29,21 @@ internal sealed partial class LilToon
             if (!commands.TryGetValue(command, out var values) || index >= values.Length) return Scalar(field, fallback);
             string text = values[index];
             if (text.StartsWith('[') && text.EndsWith(']')) return Scalar(field, 0, text[1..^1]);
+            if (command == "ColorMask" && text.All(c => "RGBA".Contains(c)))
+                return Scalar(field, text.Aggregate(0, (bits, c) => bits | 8 >> "RGBA".IndexOf(c)));
+            if (command == "BlendOp") return Scalar(field, text switch {
+                "Add" => 0, "Sub" => 1, "RevSub" => 2, "Min" => 3, "Max" => 4, _ => Real(text)
+            });
+            if (command.StartsWith("Pass") || command.StartsWith("Fail") || command.StartsWith("ZFail"))
+                return Scalar(field, text switch {
+                    "Keep" => 0, "Zero" => 1, "Replace" => 2, "IncrSat" => 3, "DecrSat" => 4,
+                    "Invert" => 5, "IncrWrap" => 6, "DecrWrap" => 7, _ => Real(text)
+                });
             return Scalar(field, text switch {
                 "Off" or "Zero" or "Keep" or "Add" => 0, "On" or "One" or "Front" => 1, "Back" => 2,
                 "DstColor" => 2, "SrcColor" => 3, "OneMinusDstColor" => 4, "SrcAlpha" => 5,
                 "OneMinusSrcColor" => 6, "DstAlpha" => 7, "OneMinusDstAlpha" => 8, "SrcAlphaSaturate" => 9,
-                "LEqual" => 4, "Always" => 8, "OneMinusSrcAlpha" => 10, _ => Real(text)
+                "Never" => 1, "Less" => 2, "Equal" => 3, "LEqual" => 4, "Greater" => 5, "NotEqual" => 6, "GEqual" => 7, "Always" => 8, "OneMinusSrcAlpha" => 10, _ => Real(text)
             });
         }
         var fields = new List<F> { Text("m_Name", name) };
@@ -226,7 +236,7 @@ internal sealed partial class LilToon
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
                     Text("name", Quoted(shader.Source, "Shader")),
                     F.Group("m_PropInfo", "SerializedProperties", [List("m_Props", "SerializedProperty", shader.Properties)]),
-                    Tags(shader.Source), Int("m_LOD", 0),
+                    Tags(shader.TagSource ?? shader.Source), Int("m_LOD", 0),
                     List("m_KeywordNames", "string", Keywords.Select(k => Text("data", k))),
                     List("m_KeywordFlags", "UInt8", Keywords.Select(_ => UInt("data", 0))),
                     Text("m_CustomEditorName", Quoted(shader.Source, "CustomEditor")),

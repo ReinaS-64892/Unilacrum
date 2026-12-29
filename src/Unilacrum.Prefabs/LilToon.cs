@@ -13,7 +13,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
     Func<V, string> texture, Action<string, int> compile)
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
-        SortedSet<string>? TextureFeatures = null);
+        SortedSet<string>? TextureFeatures = null, string? TagSource = null);
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
@@ -30,26 +30,21 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         v.Values(key).SingleOrDefault() is { } n ? int.Parse(n.Scalar, CultureInfo.InvariantCulture) : fallback;
 
     static readonly Regex Property = new("""
-        ^\s*(?<attrs>(?:\[[^\]]*\]\s*)*)(?<name>\w+)\s*\(\s*"(?<desc>[^"]*)"\s*,\s*(?<type>\w+)\s*(?:\(\s*(?<min>[^,]+),\s*(?<max>[^)]+)\))?\s*\)\s*=\s*(?<default>.*)$
+        \G\s*(?<attrs>(?:\[[^\]]*\]\s*)*)(?<name>\w+)\s*\(\s*"(?<desc>(?:\\.|[^"\\])*)"\s*,\s*(?<type>\w+)\s*(?:\(\s*(?<min>[^,]+),\s*(?<max>[^)]+)\))?\s*\)\s*=\s*(?<default>"[^"]*"\s*\{[^{}]*\}|\([^)]*\)|[0-9eE+.-]+)
         """, RegexOptions.CultureInvariant);
     static IEnumerable<F> Properties(string source)
     {
-        var block = Regex.Match(source, @"\bProperties\s*\{(.*?)\}\s*(?:HLSLINCLUDE|SubShader)\b", RegexOptions.Singleline);
+        var block = Regex.Match(source, @"\bProperties\s*\{(.*?)\}\s*(?:CGINCLUDE|HLSLINCLUDE|SubShader)\b", RegexOptions.Singleline);
         if (!block.Success) throw new InvalidDataException("Missing ShaderLab Properties.");
-        var seen = new HashSet<string>();
-        string pending = "";
-        foreach (string line in block.Groups[1].Value.Split('\n'))
+        string body = block.Groups[1].Value.Trim();
+        for (int pos = 0; pos < body.Length;)
         {
-            string s = pending + line.Trim();
-            if (s.Length == 0) continue;
-            if (s.StartsWith('[') && s.EndsWith(']')) { pending = s; continue; }
-            pending = "";
-            var match = Property.Match(s);
-            if (!match.Success) throw new NotSupportedException("Unsupported lilToon ShaderLab property declaration.");
+            var match = Property.Match(body, pos);
+            if (!match.Success) throw new NotSupportedException("Unsupported ShaderLab property declaration.");
+            pos += match.Length;
             string Part(string group) => match.Groups[group].Value;
             string name = Part("name");
             if (name == "_DummyProperty") continue;
-            if (!seen.Add(name)) throw new InvalidDataException("Duplicate ShaderLab property.");
             var attributes = new List<F>();
             uint flags = 0;
             foreach (Match attribute in Regex.Matches(Part("attrs"), @"\[([^\]]+)\]"))
@@ -62,23 +57,26 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                 if (bit == 0) attributes.Add(Text("data", label));
                 flags |= bit;
             }
-            string kind = Part("type"), raw = Part("default").Trim(), tex = "";
+            string kind = Part("type").ToLowerInvariant(), raw = Part("default").Trim(), tex = "";
             int type = kind switch {
-                "Color" => 0, "Vector" => 1, "Float" or "float" or "Int" => 2, "Range" => 3,
-                "2D" or "Cube" or "3D" or "2DArray" or "CubeArray" => 4, "Integer" => 5,
-                _ => throw new NotSupportedException("Unsupported lilToon property type.")
+                "color" => 0, "vector" => 1, "float" or "int" => 2, "range" => 3,
+                "2d" or "cube" or "3d" or "2darray" or "cubearray" => 4, "integer" => 5,
+                _ => throw new NotSupportedException("Unsupported ShaderLab property type.")
             };
             float[] values = new float[4];
             int dimension = 1;
             if (type == 4)
             {
-                tex = raw.Split('"')[1];
-                dimension = kind switch { "2D" => 2, "3D" => 3, "Cube" => 4, "2DArray" => 5, _ => 6 };
+                var texture = Regex.Match(raw, @"^""([^""]*)""\s*\{[^{}]*\}$");
+                if (!texture.Success) throw new NotSupportedException("Expected a ShaderLab texture default.");
+                tex = texture.Groups[1].Value;
+                dimension = kind switch { "2d" => 2, "3d" => 3, "cube" => 4, "2darray" => 5, _ => 6 };
             }
             else if (type <= 1)
             {
                 var parts = raw.Trim('(', ')').Split(',');
-                if (parts.Length != 4) throw new InvalidDataException("Expected four shader property components.");
+                if (parts.Length == 3) parts = [.. parts, "1"];
+                if (parts.Length != 4) throw new InvalidDataException("Expected three or four shader property components.");
                 values = parts.Select(Real).ToArray();
             }
             else
@@ -97,7 +95,9 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
     static string Source(string file)
     {
         if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked shader source.");
-        return Regex.Replace(File.ReadAllText(file), @"/\*.*?\*/|//[^\n]*", "", RegexOptions.Singleline);
+        // ShaderLab labels can span lines and contain URLs and comment delimiters.
+        return Regex.Replace(File.ReadAllText(file), """"("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*"""",
+            m => m.Groups[1].Success ? m.Value : " ", RegexOptions.Singleline);
     }
 
     internal void Material(string id, V mat) => Material(id, mat, previewFur: false);
