@@ -104,7 +104,9 @@ namespace Unilacrum.AssetBundle
         }
 
         static string Default(string owner, string name, string type) => (owner, name) switch {
-            ("VRCPhysBone", "ignoreOtherPhysBones" or "showGizmos" or "allowCollision" or "allowGrabbing" or "allowPosing") => "1",
+            // An older serialized PhysBone with no ignoreOtherPhysBones
+            // field loads as false. A newly added component sets it to true.
+            ("VRCPhysBone", "showGizmos" or "allowCollision" or "allowGrabbing" or "allowPosing") => "1",
             ("VRCPhysBone", "pull" or "spring" or "stiffness") => "0.2",
             ("VRCPhysBone", "maxAngleX" or "maxAngleZ") => "45",
             ("VRCPhysBone", "grabMovement" or "boneOpacity" or "limitOpacity") => "0.5",

@@ -65,7 +65,8 @@ public sealed partial class AvatarPrefabTests
                 ("m_Enabled", Text("0")), ("globalIgnoredPhysBones", Sequence(Reference(11))));
             child.AddComponent(114, 13, "MonoBehaviour", ("m_Script", Reference(-1631200402, DynamicsGuid)),
                 ("radius", Text("0.125")));
-            child.AddComponent(114, 14, "MonoBehaviour", ("m_Script", Reference(1661641543, DynamicsGuid)));
+            child.AddComponent(114, 14, "MonoBehaviour", ("m_Script", Reference(1661641543, DynamicsGuid)),
+                ("ignoreOtherPhysBones", Text("1")));
             child.AddComponent(114, 15, "MonoBehaviour", ("m_Script", Reference(1661641543, DynamicsGuid)));
         });
         var scene = Project(path);
@@ -74,7 +75,8 @@ public sealed partial class AvatarPrefabTests
         var bone = root.Snapshots.Values.Single(s => s.TypeName == "VRCPhysBone");
         Assert.Equal(face.Id, bone["rootTransform"].Value);
         Assert.Equal(root.Id, Assert.Single(bone["ignoreTransforms"].Children).Value);
-        Assert.True(bone["ignoreOtherPhysBones"].GetValue<bool>());
+        Assert.False(bone["ignoreOtherPhysBones"].GetValue<bool>());
+        Assert.Single(face.Snapshots.Values, s => s.TypeName == "VRCPhysBone" && s["ignoreOtherPhysBones"].GetValue<bool>());
         Assert.Equal(float.PositiveInfinity, Assert.Single(bone["pullCurve"]["m_Curve"].Children)["outSlope"].Value);
         var linked = bone["colliders"].Children.Select(c => face.Snapshots[c.GetValue<string>()]).ToArray();
         Assert.Equal(.125f, linked[0]["radius"].Value);
