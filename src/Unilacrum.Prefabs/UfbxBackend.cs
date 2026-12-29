@@ -1112,11 +1112,23 @@ public sealed class UfbxBackend : IModelImportBackend
 
         // Keep collinear triangles with distinct positions. A quad with a collapsed
         // edge becomes a triangle, while a collapsed diagonal removes the whole face.
-        static int RemoveCollapsedFaces(int[] raw, byte[] quadStart, Vector3[] positions)
+        int RemoveCollapsedFaces(int m, int[] raw, byte[] quadStart, Vector3[] positions,
+            int[] corners, SkinPalette? skin, bool shapes)
         {
-            Vector3 Point(int face, int corner) => positions[raw[face * 4 + corner]];
-            bool Triangle(int i) => Point(i, 1) != Point(i, 2) && Point(i, 2) != Point(i, 3)
-                && Point(i, 3) != Point(i, 1);
+            bool Collapsed(int i, int j)
+            {
+                if (positions[i] != positions[j]) return false;
+                int a = corners[i], b = corners[j];
+                // A seam may open in another pose. Only positional channels
+                // matter here, even when the UVs or normals are discontinuous.
+                return a == b || ((skin == null || SameSkin(m, skin, a, b, 1e-6f)) &&
+                    (!shapes || ul_same_shape_positions(scene, m, a, b) == 1));
+            }
+            bool Triangle(int i)
+            {
+                int a = raw[i * 4 + 1], b = raw[i * 4 + 2], c = raw[i * 4 + 3];
+                return !Collapsed(a, b) && !Collapsed(b, c) && !Collapsed(c, a);
+            }
             int written = 0;
             void Keep(int i, bool quad)
             {
@@ -1131,7 +1143,7 @@ public sealed class UfbxBackend : IModelImportBackend
                     continue;
                 }
                 // The native bridge emits ACD and ABC.
-                if (Point(i, 3) != Point(i + 1, 2))
+                if (!Collapsed(raw[i * 4 + 3], raw[(i + 1) * 4 + 2]))
                 {
                     bool second = Triangle(i + 1);
                     if (Triangle(i)) Keep(i, second);
@@ -1187,7 +1199,7 @@ public sealed class UfbxBackend : IModelImportBackend
             var quadStart = new byte[info[1]];
             if (ul_mesh_triangles(scene, m, raw, quadStart, info[1]) != info[1])
                 throw new InvalidDataException("Could not triangulate FBX polygons.");
-            int triangleCount = RemoveCollapsedFaces(raw, quadStart, positions);
+            int triangleCount = RemoveCollapsedFaces(m, raw, quadStart, positions, corners, skin, info[5] > 0);
             if (triangleCount == 0) return EmptyMesh();
             // Unity orders slots by first use in the polygon stream.
             bool keepQuads = FbxModel.GetSetting(meshSettings, "keepQuads") == "1";
@@ -1609,12 +1621,16 @@ public sealed class UfbxBackend : IModelImportBackend
             return kept;
         }
 
-        bool SameSkin(int mesh, SkinPalette skin, int a, int b)
+        bool SameSkin(int mesh, SkinPalette skin, int a, int b, float tolerance = 0)
         {
-            Span<(int, float)> left = stackalloc (int, float)[maxBones];
-            Span<(int, float)> right = stackalloc (int, float)[maxBones];
+            Span<(int Bone, float Weight)> left = stackalloc (int, float)[maxBones];
+            Span<(int Bone, float Weight)> right = stackalloc (int, float)[maxBones];
             int count = ReadInfluences(mesh, skin, a, left);
-            return count == ReadInfluences(mesh, skin, b, right) && left[..count].SequenceEqual(right[..count]);
+            if (count != ReadInfluences(mesh, skin, b, right)) return false;
+            for (int i = 0; i < count; i++)
+                if (left[i].Bone != right[i].Bone || MathF.Abs(left[i].Weight - right[i].Weight) > tolerance)
+                    return false;
+            return true;
         }
 
         sealed record SkinPalette(int[] Nodes, SceneBone[] Bones, int[] Remap, int Root);

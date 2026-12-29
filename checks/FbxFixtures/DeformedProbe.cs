@@ -1824,6 +1824,15 @@ public static class DeformedProbe
                     throw new InvalidDataException("Expected separate control points with weld disabled.");
             }
         }
+        foreach (string name in new[] { "EdgeStatic", "EdgeSkin", "EdgeTiny", "EdgeShape" })
+        {
+            var mesh = AssetDatabase.LoadAllAssetsAtPath($"Assets/{name}.fbx").OfType<Mesh>().Single();
+            using var input = File.OpenRead(name + ".ulac");
+            var restored = ScenePackage.Read(input).Meshes.Values.Single();
+            int count = name == "EdgeStatic" || name == "EdgeTiny" ? 9 : 12;
+            if (mesh.triangles.Length != count || restored.Triangles.Count != count)
+                throw new InvalidDataException(name + " lost a deformable face or kept a collapsed edge.");
+        }
         foreach (string name in new[] { "ShapeFallback", "ShapeWeights", "ShapeNamedWeights" })
         {
             string path = $"Assets/{name}.fbx";

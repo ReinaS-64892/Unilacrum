@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "attribute.h"
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -140,7 +141,11 @@ UL_API int ul_frame_normals(ufbx_scene *s, int m, int d, int shape, int frame,
 
 // Compare sparse offsets only for coincident control points that could weld.
 // Missing entries and explicit zero vectors are equivalent.
-static int same_offset(ufbx_vec3_list offsets, uint32_t a, uint32_t b) {
+static int negligible(ufbx_vec3 v) {
+    return fabs(v.x) <= 1e-6 && fabs(v.y) <= 1e-6 && fabs(v.z) <= 1e-6;
+}
+
+static int same_offset(ufbx_vec3_list offsets, uint32_t a, uint32_t b, int prune) {
     ufbx_vec3 x = {0}, y = {0};
     if (a != UFBX_NO_INDEX) {
         if (a >= offsets.count) return 0;
@@ -150,10 +155,11 @@ static int same_offset(ufbx_vec3_list offsets, uint32_t a, uint32_t b) {
         if (b >= offsets.count) return 0;
         y = offsets.data[b];
     }
+    if (prune && negligible(x) && negligible(y)) return 1;
     return x.x == y.x && x.y == y.y && x.z == y.z;
 }
 
-UL_API int ul_same_shapes(ufbx_scene *s, int m, int a, int b, int normals) {
+static int same_shapes(ufbx_scene *s, int m, int a, int b, int normals, int prune) {
     ufbx_mesh *mesh = mesh_at(s, m);
     if (!mesh || (size_t)a >= mesh->num_vertices || (size_t)b >= mesh->num_vertices) return 0;
     for (size_t d = 0; d < mesh->blend_deformers.count; d++) {
@@ -166,12 +172,23 @@ UL_API int ul_same_shapes(ufbx_scene *s, int m, int a, int b, int normals) {
                 uint32_t x = ufbx_get_blend_shape_offset_index(shape, a);
                 uint32_t y = ufbx_get_blend_shape_offset_index(shape, b);
                 if (x == y) continue;
-                if (!same_offset(shape->position_offsets, x, y)) return 0;
-                if (normals && shape->normal_offsets.count && !same_offset(shape->normal_offsets, x, y)) return 0;
+                if (!same_offset(shape->position_offsets, x, y, prune)) return 0;
+                if (normals && shape->normal_offsets.count && !same_offset(shape->normal_offsets, x, y, 0)) return 0;
             }
         }
     }
     return 1;
+}
+
+UL_API int ul_same_shapes(ufbx_scene *s, int m, int a, int b, int normals) {
+    return same_shapes(s, m, a, b, normals, 0);
+}
+
+// When removing collapsed edges the importer ignores tiny offsets in FBX
+// units before comparing the two entries. Two significant entries may
+// still differ by less than this threshold and open the face.
+UL_API int ul_same_shape_positions(ufbx_scene *s, int m, int a, int b) {
+    return same_shapes(s, m, a, b, 0, 1);
 }
 
 static ufbx_anim_stack *stack_at(ufbx_scene *s, int i) {
