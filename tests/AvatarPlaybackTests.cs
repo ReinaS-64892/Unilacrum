@@ -50,6 +50,15 @@ public sealed partial class AvatarPrefabTests
     }
 
     [Fact]
+    public void NetworkOwnerOrderUsesEditorWordOrderingAndStableTies()
+    {
+        string[] paths = ["Z", "a", "b", "C", "a1", "a2", "a10", "a_", "a/arm", "a/Arm", "!", "x",
+            "X", "z-stuff", "Z/root", "あ", "う", "い", "a", "A", "a/arm", "a-", "a.", "aX", "a!", "a 2", "a 10", "a/0"];
+        int[] expected = [10, 1, 18, 19, 21, 26, 25, 24, 22, 27, 8, 20, 9, 7, 4, 6, 5, 23, 2, 3, 11, 12, 0, 14, 13, 15, 17, 16];
+        Assert.Equal(expected, AvatarPlayback.OrderNetworkOwners(Enumerable.Range(0, paths.Length), index => paths[index]));
+    }
+
+    [Fact]
     public void PhysBonesRetainInstanceReferencesSettingsAndNetworkOwners()
     {
         var path = PlaybackFixture((root, child) =>

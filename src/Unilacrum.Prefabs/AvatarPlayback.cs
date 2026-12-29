@@ -167,7 +167,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
                 throw new InvalidDataException("Duplicate avatar network ID or owner.");
         }
         int next = 10;
-        foreach (var owner in owners.Distinct().OrderBy(PathOf, StringComparer.Ordinal))
+        foreach (var owner in OrderNetworkOwners(owners.Distinct(), PathOf))
         {
             if (!assigned.Add(owner.Id)) continue;
             while (used.Contains(next)) next++;
