@@ -245,6 +245,7 @@ internal sealed partial class LilToon
                     .. pass.Geometry ? new[] { Stage(dir, variants[pass], "Geometry") } : Array.Empty<F>()]);
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
                     Text("name", Quoted(shader.Source, "Shader")),
+                    .. ShaderGuid(shader.AssetGuid),
                     F.Group("m_PropInfo", "SerializedProperties", [List("m_Props", "SerializedProperty", shader.Properties)]),
                     Tags(shader.TagSource ?? shader.Source), Int("m_LOD", 0),
                     List("m_KeywordNames", "string", keywords.Select(k => Text("data", k))),

@@ -30,7 +30,7 @@ internal sealed partial class LilToon
                 var directory = Path.GetDirectoryName(file)!;
                 var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
                 if (passes == null) { unsupportedShaders.Add(guid); return false; }
-                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags);
+                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags, AssetGuid: guid);
             }
             catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
             {

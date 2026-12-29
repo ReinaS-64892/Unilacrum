@@ -81,7 +81,7 @@ namespace Unilacrum.AssetBundle
             Text(w, shader.Key);
             Text(w, ""); Text(w, ""); // No custom editor or fallback
             w.Write(0); w.Write(0); w.Write(0); // Dependencies, pipeline editors, flags
-            WriteShaderPrograms(w, blob, 2);
+            WriteShaderPrograms(w, blob, 2, shader.Key);
         }
 
         internal static ReadOnlyMemory<byte> CompressShader(byte[] blob)
@@ -110,7 +110,7 @@ namespace Unilacrum.AssetBundle
             return block;
         }
 
-        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, SnapshotField? guid = null,
+        static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, string name, SnapshotField? guid = null,
             IReadOnlyList<long>? dependencies = null)
         {
             var compressed = (w as RecordWriter)?.EncodeLocalShader?.Invoke(blob) ?? CompressShader(blob);
@@ -128,7 +128,15 @@ namespace Unilacrum.AssetBundle
                 foreach (long path in dependencies) Reference(w, path);
             w.Write(0); // No non-modifiable textures
             w.Write(1); // Baked
-            if (guid == null) w.Write(Guid.NewGuid().ToByteArray());
+            if (guid == null)
+            {
+                // Generated programs and older snapshots have no source .meta.
+                using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+                    System.Security.Cryptography.HashAlgorithmName.SHA256);
+                hash.AppendData(System.Text.Encoding.UTF8.GetBytes(name + "\0"));
+                hash.AppendData(blob);
+                w.Write(hash.GetHashAndReset(), 0, 16);
+            }
             else
             {
                 if (guid.TypeName != "GUID" || guid.Children.Count != 4)

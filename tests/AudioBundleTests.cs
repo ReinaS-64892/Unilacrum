@@ -6,9 +6,9 @@ using F = Unilacrum.SnapshotField;
 
 public class AudioBundleTests
 {
-    static ObjectSnapshot Clip(int index, int channels = 2, int rate = 48000, int bytes = 400, byte[] samples = null) =>
+    static ObjectSnapshot Clip(int index, int channels = 2, int rate = 48000, int bytes = 400, byte[] samples = null, string name = "Sample") =>
         new("AvatarAudio." + index, "AudioClip", [
-            F.Scalar("name", "string", "Sample"), F.Scalar("channels", "int", channels),
+            F.Scalar("name", "string", name), F.Scalar("channels", "int", channels),
             F.Scalar("frequency", "int", rate), F.Scalar("pcm16", "bytes", samples ?? new byte[bytes])
         ]);
 
@@ -28,6 +28,24 @@ public class AudioBundleTests
         Assert.Equal(0, Resolve("AudioResource", ""));
         Assert.Throws<InvalidDataException>(() => Resolve("AudioResource", root.Id));
         Assert.Throws<InvalidDataException>(() => Resolve("Mesh", "AvatarAudio.0"));
+    }
+
+    [Fact]
+    public void BankIdTracksNameAndFormatIndependently()
+    {
+        static byte[] Id(string name, int rate = 44100)
+        {
+            using var body = new BinaryWriter(Stream.Null);
+            using var data = new MemoryStream();
+            using var output = new BinaryWriter(data);
+            new AudioAsset(Clip(0, 1, rate, 8820, name: name), 1).Write(body, output, Guid.NewGuid());
+            return data.ToArray()[36..60];
+        }
+        var id = Id("音A");
+        Assert.Equal("2B984D5EB79F887E", Convert.ToHexString(id[..8]));
+        Assert.Equal(id, Id("音A"));
+        Assert.Equal(id[8..], Id("a")[8..]);
+        Assert.NotEqual(id[8..], Id("音A", 48000)[8..]);
     }
 
     [Fact]

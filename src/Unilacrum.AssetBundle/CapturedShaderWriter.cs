@@ -121,7 +121,7 @@ namespace Unilacrum.AssetBundle
             w.Write(0); w.Write(0); // Dependencies and pipeline-specific editors
             w.Write(Optional("m_DisableNoSubshadersMessage")?.GetValue<bool>() ?? false);
             Align(w, 4);
-            WriteShaderPrograms(w, programs.ToArray(), count, Optional("m_AssetGUID"), dependencies);
+            WriteShaderPrograms(w, programs.ToArray(), count, shader["name"].GetValue<string>(), Optional("m_AssetGUID"), dependencies);
         }
 
         static void CapturedPassState(BinaryWriter w, SnapshotField state)

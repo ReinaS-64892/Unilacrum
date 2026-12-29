@@ -13,7 +13,16 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
     Func<V, string> texture, Action<string, int> compile, Func<V, string?>? renderTarget = null)
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
-        SortedSet<string>? TextureFeatures = null, string? TagSource = null);
+        SortedSet<string>? TextureFeatures = null, string? TagSource = null, string? AssetGuid = null);
+
+    static IEnumerable<F> ShaderGuid(string? guid)
+    {
+        if (guid?.Length != 32 || !Guid.TryParseExact(guid, "N", out _)) yield break;
+        // Unity displays the least significant nibble of each word first.
+        yield return F.Group("m_AssetGUID", "GUID", Enumerable.Range(0, 4).Select(i =>
+            UInt($"data[{i}]", Convert.ToUInt32(new string(guid.Substring(i * 8, 8).Reverse().ToArray()), 16))));
+    }
+
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
@@ -121,7 +130,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                 ? SurfacePasses(source, family == "Hidden/lilToonMultiOutline", features)
                 : Passes(source);
             shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray(),
-                multi ? null : new SortedSet<string>(StringComparer.Ordinal));
+                multi ? null : new SortedSet<string>(StringComparer.Ordinal), AssetGuid: guid);
             shaders.Add(key, shader);
         }
         AddMaterial(id, mat, shader);

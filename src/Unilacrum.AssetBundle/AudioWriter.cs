@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using Field = Unilacrum.AssetBundle.TypeTree.PlayerField;
 using static Unilacrum.AssetBundle.TypeTree;
 
@@ -101,8 +103,14 @@ namespace Unilacrum.AssetBundle
             resources.Write(dataSize);
             resources.Write(2); // signed 16-bit PCM
             resources.Write(0L);
-            resources.Write(Guid.NewGuid().ToByteArray());
-            resources.Write(0L);
+            // Single-sound FSB5 banks identify the clip by the first eight
+            // bytes of MD5(UTF8(name)). The following 16 bytes vary with
+            // format and length, even for silence. Their exact encoding is
+            // unknown, so use a stable format identifier for generated PCM.
+            using var md5 = MD5.Create();
+            resources.Write(md5.ComputeHash(Encoding.UTF8.GetBytes(name)), 0, 8);
+            string format = FormattableString.Invariant($"PCM16:{channels}:{frequency}:{frames}");
+            resources.Write(md5.ComputeHash(Encoding.ASCII.GetBytes(format)));
             int flags = (channels - 1) << 5;
             resources.Write(flags | (rate < 0 ? 1 : rate << 1));
             resources.Write((uint)frames << 2);

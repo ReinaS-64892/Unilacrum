@@ -71,10 +71,13 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(file, source.Replace("#pragma surface", "#include \"../outside.cginc\"\n#pragma surface"));
         Assert.False(importer.TryAuthoredMaterial("skip", mat, "include"));
         File.WriteAllText(file, source);
-        Assert.True(importer.TryAuthoredMaterial("one", mat, "source"));
-        Assert.True(importer.TryAuthoredMaterial("two", mat, "source"));
+        const string guid = "12345678aabbccddeeff00112233ffab";
+        Assert.True(importer.TryAuthoredMaterial("one", mat, guid));
+        Assert.True(importer.TryAuthoredMaterial("two", mat, guid));
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        Assert.Equal(new ulong[] { 0x87654321, 0xddccbbaa, 0x1100ffee, 0xbaff3322 },
+            shader["m_AssetGUID"].Children.Select(f => f.GetValue<ulong>()));
         var pass = Assert.Single(shader["passes"].Children);
         var blend = pass["m_State"]["rtBlend0"];
         Assert.Equal(5f, blend["srcBlend"]["val"].GetValue<float>());
