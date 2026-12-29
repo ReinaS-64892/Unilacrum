@@ -178,8 +178,9 @@ internal sealed partial class LilToon
         #define UNITY_PLATFORM_SUPPORTS_DEPTH_FETCH 1
         """;
 
-    // Preserve UsePass links only when every consumer agrees on the
-    // compile-time texture defines. Otherwise keep the specialized programs.
+    // A shared pass sees the union of texture slots across its consumers,
+    // just as a material shader sees all of its materials. Multi and authored
+    // specializations never enter this path.
     Dictionary<string, Shader> PassLibraries()
     {
         var libraries = new Dictionary<string, Shader>();
@@ -195,8 +196,8 @@ internal sealed partial class LilToon
             string? guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
             if (!Guid.TryParseExact(guid, "N", out _) || guid!.Length != 32 ||
                 shaders.Values.Any(s => string.Equals(s.AssetGuid, guid, StringComparison.OrdinalIgnoreCase))) continue;
-            var features = group.First().shader.TextureFeatures!;
-            if (group.Any(u => !features.SetEquals(u.shader.TextureFeatures!))) continue;
+            var features = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var use in group) features.UnionWith(use.shader.TextureFeatures!);
             string source = Source(path);
             var passes = group.Select(u => u.pass).DistinctBy(p => p.Name)
                 .Select(p => p with { Dependency = null }).ToArray();
@@ -239,11 +240,13 @@ internal sealed partial class LilToon
             {
                 var keywords = tables[shader];
                 if (shader.Passes.Length == 0) throw new NotSupportedException("No supported BRP passes in shader.");
-                string textureDefines = shader.TextureFeatures == null ? "" :
-                    string.Concat(shader.TextureFeatures.Select(name => $"#ifndef {name}\n#define {name}\n#endif\n"));
                 foreach (var pass in shader.Passes)
                 {
                     if (pass.Mode == "GrabPass") continue;
+                    var slots = pass.Dependency != null && libraries.TryGetValue(pass.Dependency, out var library)
+                        ? library.TextureFeatures : shader.TextureFeatures;
+                    string textureDefines = slots == null ? "" :
+                        string.Concat(slots.Select(name => $"#ifndef {name}\n#define {name}\n#endif\n"));
                     variants[pass] = Options(pass, keywords).Select(keys =>
                     {
                         string defines = "#define UNITY_PASS_" + pass.Mode.ToUpperInvariant() + " 1\n";

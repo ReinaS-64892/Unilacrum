@@ -4,6 +4,7 @@ using Unilacrum.AssetBundle;
 using Unilacrum;
 using Unilacrum.Prefabs;
 using Xunit;
+using static Unilacrum.ComponentValue;
 
 public sealed partial class AvatarPrefabTests
 {
@@ -132,5 +133,25 @@ public sealed partial class AvatarPrefabTests
         Assert.Equal(TextureFilter.Trilinear, image.Filter);
         Assert.Equal(2, image.MipCount);
         Assert.Equal(new byte[] { 128, 0, 128, 255 }, image.Rgba32.ToArray()[8..]);
+
+        // Two different shader assets using one library must compile a
+        // single set of variants with the union of both texture features.
+        var shared = new SceneDocument();
+        var root = shared.CreateGameObject("Shared");
+        shared.AddTexture("mask", "Mask", 1, 1, [0, 0, 0, 255]);
+        var importer = new LilToon(shared, shaders, _ => Path.Combine(shaders, "test.shader"), _ => "mask", Compile);
+        void Add(string id, char guid, string slot)
+        {
+            var env = Mapping(("m_Texture", Reference(2800000, new string('3', 32), 3)),
+                ("m_Scale", Mapping(("x", Text("1")), ("y", Text("1")))),
+                ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0")))));
+            importer.Material(id, Mapping(("m_Shader", Reference(4800000, new string(guid, 32), 3)),
+                ("m_SavedProperties", Mapping(("m_TexEnvs", Sequence(Mapping((slot, env))))))));
+        }
+        Add("one", '1', "_EmissionMap");
+        Add("two", '2', "_MatCapTex");
+        importer.Build();
+        Assert.Equal("AvatarShader.2", Assert.Single(PrefabBundleWriter.ShaderDependencies(
+            root.Snapshots, ["AvatarShader.0", "AvatarShader.1"])));
     }
 }
