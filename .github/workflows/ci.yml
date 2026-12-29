@@ -50,6 +50,14 @@ jobs:
           dotnet-version: 10.0.x
       - if: runner.os == 'macOS'
         run: brew install coreutils
+      # Grpc.Tools 2.78.0's bundled linux_arm64 protoc exits with SIGSEGV.
+      - name: Use Ubuntu protoc on Linux Arm64
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          /usr/bin/protoc --version
+          echo "PROTOBUF_PROTOC=/usr/bin/protoc" >> "$GITHUB_ENV"
       - name: Publish CLI with FBX importer
         run: |
           CC=gcc bash native/ufbx/build.sh
