@@ -91,14 +91,17 @@ static int reflect(ID3D11ShaderReflection *s, FILE *out, int vertex)
     return !ferror(out);
 }
 
-static int compile(int id, int vertex, const void *text, UINT len)
+static int compile(int id, int stage, const void *text, UINT len)
 {
     char path[64];
-    const char *entry = vertex ? "vert" : "frag";
+    static const char *entries[] = {"vert", "frag", "geom"};
+    static const char *profiles[] = {"vs_5_0", "ps_5_0", "gs_5_0"};
+    static const char *macros[] = {"SHADER_STAGE_VERTEX", "SHADER_STAGE_FRAGMENT", "SHADER_STAGE_GEOMETRY"};
+    const char *entry = entries[stage];
     snprintf(path, sizeof path, "%d.%s", id, entry);
-    D3D_SHADER_MACRO defs[] = {{vertex ? "SHADER_STAGE_VERTEX" : "SHADER_STAGE_FRAGMENT", "1"}, {NULL, NULL}};
+    D3D_SHADER_MACRO defs[] = {{macros[stage], "1"}, {NULL, NULL}};
     ID3DBlob *code = NULL, *errors = NULL, *stripped = NULL;
-    HRESULT hr = D3DCompile(text, len, path, defs, &includes, entry, vertex ? "vs_5_0" : "ps_5_0",
+    HRESULT hr = D3DCompile(text, len, path, defs, &includes, entry, profiles[stage],
         D3DCOMPILE_ENABLE_BACKWARDS_COMPATIBILITY | D3DCOMPILE_PACK_MATRIX_COLUMN_MAJOR | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
     if (errors) {
         if (FAILED(hr)) fwrite(ID3D10Blob_GetBufferPointer(errors), 1, ID3D10Blob_GetBufferSize(errors), stderr);
@@ -110,7 +113,7 @@ static int compile(int id, int vertex, const void *text, UINT len)
     ID3D11ShaderReflection *shader = NULL;
     if (FAILED(D3DReflect(bytes, size, &IID_ID3D11ShaderReflection, (void **)&shader))) return 0;
     FILE *out = fopen(path, "wb");
-    if (!out || !reflect(shader, out, vertex) || fclose(out)) return 0;
+    if (!out || !reflect(shader, out, stage == 0) || fclose(out)) return 0;
     shader->lpVtbl->Release(shader);
     if (FAILED(D3DStripShader(bytes, size, D3DCOMPILER_STRIP_REFLECTION_DATA | D3DCOMPILER_STRIP_DEBUG_INFO, &stripped))) return 0;
     strcat(path, ".dxbc");
@@ -142,7 +145,10 @@ static DWORD WINAPI worker(void *unused)
             InterlockedExchange(&failed, 1);
             break;
         }
-        int ok = compile(id, 1, text, len) && compile(id, 0, text, len);
+        static const char marker[] = "// ULAC_GEOMETRY\n";
+        int geometry = len >= sizeof marker - 1 && !memcmp(text, marker, sizeof marker - 1);
+        int ok = compile(id, 0, text, len) && compile(id, 1, text, len) &&
+                 (!geometry || compile(id, 2, text, len));
         free((void *)text);
         if (!ok) {
             fprintf(stderr, "D3D11 compile or reflection failed on job %d.\n", id);

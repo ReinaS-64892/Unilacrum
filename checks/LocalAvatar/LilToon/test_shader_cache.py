@@ -33,12 +33,12 @@ class ShaderCacheTests(unittest.TestCase):
     @staticmethod
     def compile(jobs, workers):
         for job in jobs:
-            for ext in cache.OUTPUTS:
+            for ext in cache.outputs(job):
                 Path(f"{job}{ext}").write_text(Path(f"{job}.hlsl").read_text() + ext)
 
     def build(self, expected):
         for path in Path().iterdir():
-            if path.suffix in cache.OUTPUTS or path.suffix == ".dxbc":
+            if path.suffix in cache.OUTPUTS or path.suffix in (".dxbc", ".geom"):
                 path.unlink()
         self.compiler.reset_mock()
         cache.build(3)
@@ -49,8 +49,16 @@ class ShaderCacheTests(unittest.TestCase):
         else:
             self.compiler.assert_not_called()
         for job in range(3):
-            for ext in cache.OUTPUTS:
+            for ext in cache.outputs(job):
                 self.assertEqual(Path(f"{job}{ext}").read_text(), Path(f"{job}.hlsl").read_text() + ext)
+
+    def test_geometry_stage_roundtrip(self):
+        self.build([0, 1, 2])
+        Path("1.hlsl").write_text("// ULAC_GEOMETRY\njob 1")
+        self.build([1])
+        self.build([])
+        self.assertTrue(Path("1.geom.dxbc").is_file())
+        self.assertFalse(Path("0.geom").exists())
 
     def test_reorder_and_invalidation(self):
         self.build([0, 1, 2])

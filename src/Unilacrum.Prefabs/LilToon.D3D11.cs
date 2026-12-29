@@ -6,7 +6,7 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
-    static F Stage(string dir, (int Id, int[] Keys)[] variants, bool vertex)
+    static F Stage(string dir, (int Id, int[] Keys)[] variants, string stage)
     {
         var fields = new List<F>();
         var rows = new List<F>();
@@ -15,7 +15,7 @@ internal sealed partial class LilToon
         foreach (var (id, keys) in variants)
         {
             var variant = new List<F> { List("keywords", "int", keys.Select(i => Int("data", i))) };
-            string path = Path.Combine(dir, id + (vertex ? ".vert" : ".frag"));
+            string path = Path.Combine(dir, id + (stage switch { "Vertex" => ".vert", "Fragment" => ".frag", "Geometry" => ".geom", _ => throw new ArgumentException(nameof(stage)) }));
             var bindings = Bindings(path);
             // The writer uses the first program's layout unless a variant
             // supplies its own. Stereo can change buffer sizes and slots.
@@ -24,7 +24,7 @@ internal sealed partial class LilToon
             rows.Add(F.Group("data", "Variant", variant));
         }
         fields.Add(List("variants", "Variant", rows));
-        return F.Group(vertex ? "Vertex" : "Fragment", "D3D11", fields);
+        return F.Group(stage, "D3D11", fields);
     }
 
     // Read the helper's D3DReflect report only. Shader bytecode stays opaque.

@@ -6,7 +6,7 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
-    sealed record Pass(string Name, string Mode, F State, string Source);
+    sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false);
     static string Quoted(string text, string key) => Regex.Match(text, @"\b" + key + "\\s+\"([^\"]+)\"").Groups[1].Value;
     static F Tags(string text)
     {
@@ -89,14 +89,16 @@ internal sealed partial class LilToon
         return Features(source).Intersect(saved, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
-    // The Fur preview includes the source mesh, lighting and shadow passes.
-    // The additional *_FUR passes require a geometry stage.
     static IEnumerable<Pass> SurfacePasses(string source, bool outline, string[] features)
     {
-        yield return ReadPass(source, "FORWARD", features);
-        if (outline) yield return ReadPass(source, "FORWARD_OUTLINE", features);
-        yield return ReadPass(source, "FORWARD_ADD", features);
-        if (outline) yield return ReadPass(source, "FORWARD_ADD_OUTLINE", features);
+        foreach (string name in new[] { "FORWARD", "FORWARD_ADD" })
+        {
+            yield return ReadPass(source, name, features);
+            if (outline) yield return ReadPass(source, name + "_OUTLINE", features);
+            foreach (string suffix in new[] { "_FUR_PRE", "_FUR" })
+                if (Regex.IsMatch(source, @"\bName\s+""" + name + suffix + "\""))
+                    yield return ReadPass(source, name + suffix, features);
+        }
         yield return ReadPass(source, "SHADOW_CASTER", features);
     }
 
@@ -107,14 +109,16 @@ internal sealed partial class LilToon
         var match = Regex.Match(source, "\\bName\\s+\"" + Regex.Escape(name) + "\"(.*?)HLSLPROGRAM(.*?)ENDHLSL", RegexOptions.Singleline);
         string state = match.Groups[1].Value, program = match.Groups[2].Value;
         string mode = Regex.Match(state, "\"LightMode\"\\s*=\\s*\"(\\w+)\"").Groups[1].Value;
+        bool geometry = Regex.IsMatch(program, @"#pragma\s+geometry\s+geom\b");
         if (mode is not ("ForwardBase" or "ForwardAdd" or "ShadowCaster") ||
             !Regex.IsMatch(program, @"#pragma\s+vertex\s+vert\b") || !Regex.IsMatch(program, @"#pragma\s+fragment\s+frag\b") ||
-            Regex.IsMatch(program, @"#pragma\s+(geometry|hull|domain)\b"))
+            Regex.IsMatch(program, @"#pragma\s+(hull|domain)\b") ||
+            !geometry && Regex.IsMatch(program, @"#pragma\s+geometry\b"))
             throw new NotSupportedException($"Unsupported lilToon BRP pass {name}.");
         string defines = features is { Length: > 0 }
             ? string.Concat(Features(program).Intersect(features, StringComparer.Ordinal).Select(k => "#define " + k + " 1\n"))
             : "";
-        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program));
+        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program), geometry);
     }
 
     IEnumerable<Pass> Passes(string source)
@@ -128,13 +132,19 @@ internal sealed partial class LilToon
         foreach (Match use in Regex.Matches(source, "\\bUsePass\\s+\"([^\"]+)\""))
         {
             string[] parts = use.Groups[1].Value.Split('/');
-            if (parts.Length != 3 || parts[0] != "Hidden" ||
-                parts[1] is not ("ltspass_opaque" or "ltspass_cutout" or "ltspass_transparent" or
-                    "ltspass_lite_opaque" or "ltspass_lite_cutout" or "ltspass_lite_transparent"))
+            if (parts.Length != 3 || parts[0] != "Hidden")
                 throw new NotSupportedException("Unsupported lilToon UsePass family.");
+            string file = parts[1] switch {
+                "lilToonFur" => "lts_fur",
+                "lilToonFurCutout" => "lts_fur_cutout",
+                "lilToonFurTwoPass" => "lts_fur_two",
+                "ltspass_opaque" or "ltspass_cutout" or "ltspass_transparent" or
+                    "ltspass_lite_opaque" or "ltspass_lite_cutout" or "ltspass_lite_transparent" => parts[1],
+                _ => throw new NotSupportedException("Unsupported lilToon UsePass family.")
+            };
             if (parts[2] == "META") continue;
-            if (!sources.TryGetValue(parts[1], out var body))
-                sources.Add(parts[1], body = Source(Path.Combine(package, parts[1] + ".shader")));
+            if (!sources.TryGetValue(file, out var body))
+                sources.Add(file, body = Source(Path.Combine(package, file + ".shader")));
             if (Quoted(body, "Shader") != "Hidden/" + parts[1]) throw new InvalidDataException("Inconsistent UsePass target.");
             yield return ReadPass(body, parts[2]);
         }
@@ -217,6 +227,7 @@ internal sealed partial class LilToon
                         if (pass.Mode == "ForwardBase") defines += "#define LIGHTPROBE_SH 1\n";
                         foreach (int i in keys) defines += "#define " + Keywords[i] + " 1\n";
                         string source = Platform + "\n" + defines + textureDefines + pass.Source + "\n";
+                        if (pass.Geometry) source = "// ULAC_GEOMETRY\n" + source;
                         if (!jobs.TryGetValue(source, out int id))
                         {
                             jobs.Add(source, id = jobs.Count);
@@ -231,8 +242,9 @@ internal sealed partial class LilToon
             {
                 F Entry(Pass pass) => pass.Mode == "GrabPass"
                     ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(pass.Source))
-                    : Row("Pass", pass.State, Tags(""),
-                    Stage(dir, variants[pass], true), Stage(dir, variants[pass], false));
+                    : Row("Pass", [pass.State, Tags(""),
+                    Stage(dir, variants[pass], "Vertex"), Stage(dir, variants[pass], "Fragment"),
+                    .. pass.Geometry ? new[] { Stage(dir, variants[pass], "Geometry") } : Array.Empty<F>()]);
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
                     Text("name", Quoted(shader.Source, "Shader")),
                     F.Group("m_PropInfo", "SerializedProperties", [List("m_Props", "SerializedProperty", shader.Properties)]),

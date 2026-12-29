@@ -1904,8 +1904,8 @@ Multi と MultiOutline は
 マテリアルに保存されたローカルキーワードのうち、各パスで宣言されたものをコンパイル時に適用する。
 動的なキーワード変更、テッセレーション、独自シェーダーには対応しない。
 
-ビルドツールから `previewFur` を指定すると Fur、FurCutout、FurTwoPass の
-表面と影を出力する。ジオメトリシェーダーによる毛の描画と FurOnly は未対応。
+Fur、FurCutout、FurTwoPass、MultiFur では表面と影に加え、毛束用のジオメトリシェーダーを
+コンパイルする。FurOnly は UsePass で参照する毛束用のパスを出力する。
 
 ビルドツールから明示的に選べる簡易表示もある。
 `PreviewParticleMaterial` はメイン画像、UV、頂点色、色とブレンド状態を用いた

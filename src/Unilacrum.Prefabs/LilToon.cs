@@ -100,9 +100,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             m => m.Groups[1].Success ? m.Value : " ", RegexOptions.Singleline);
     }
 
-    internal void Material(string id, V mat) => Material(id, mat, previewFur: false);
-
-    internal bool Material(string id, V mat, bool previewFur)
+    internal bool Material(string id, V mat)
     {
         string guid = mat["m_Shader"]["guid"].Scalar;
         if (!materialSources.TryGetValue(guid, out var source))
@@ -113,9 +111,8 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             materialSources.Add(guid, source = Source(path));
         }
         string family = Quoted(source, "Shader");
-        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline";
-        bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass";
-        if (fur && !previewFur) throw new NotSupportedException("Fur requires a geometry shader.");
+        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur";
+        bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass" or "Hidden/lilToonMultiFur";
         string[] features = multi ? MaterialFeatures(source, mat) : [];
         string key = guid + ":" + string.Join(" ", features);
         if (!shaders.TryGetValue(key, out var shader))
@@ -128,7 +125,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             shaders.Add(key, shader);
         }
         AddMaterial(id, mat, shader);
-        return fur;
+        return shader.Passes.Any(pass => pass.Geometry);
     }
 
     void AddMaterial(string id, V mat, Shader shader, string colorProperty = "_Color")
