@@ -379,7 +379,9 @@ namespace Unilacrum.AssetBundle
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.
-            long pixels = plan.Textures.Keys.Sum(id => (long)images[id].Rgba32.Length);
+            var packedTextures = PackTextures(plan, images, root, avatar);
+            long pixels = plan.Textures.Keys.Sum(id =>
+                (long)(packedTextures?[id].Data?.Length ?? images[id].Rgba32.Length));
             if (pixels >= 1024 * 1024)
             {
                 long estimate = data.Length + pixels + 512L * plan.Textures.Count + 65536;
@@ -390,7 +392,7 @@ namespace Unilacrum.AssetBundle
                 {
                     ObjectSnapshot? settings = null;
                     if (avatar != null) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
-                    Texture(body, images[pair.Key], settings);
+                    Texture(body, images[pair.Key], settings, packedTextures?[pair.Key] ?? default);
                 });
             foreach (var surface in plan.RenderTargets.Values)
                 Record(surface.Path, 84, () => surface.Write(body));

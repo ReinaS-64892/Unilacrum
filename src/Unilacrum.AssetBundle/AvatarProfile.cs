@@ -37,6 +37,10 @@ namespace Unilacrum.AssetBundle
         // A check without an assigned blueprint still needs a unique filename.
         internal string ContainerId { get; } = "";
         internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader { get; set; }
+        /// <summary>Use desktop block compression for eligible player textures.
+        /// Enabled for upload and anonymous verification, opt-in for Local Test.</summary>
+        public bool CompressTextures { get; set; }
+        internal Func<SceneTexture, TextureBlockFormat, bool, byte[]>? EncodeTexture { get; set; }
         internal Script[] Scripts => TestMarker == null
             ? new[] { Descriptor, Pipeline }
             : new[] { Descriptor, Pipeline, TestMarker };
@@ -56,6 +60,7 @@ namespace Unilacrum.AssetBundle
         {
             ContainerId = containerId;
             BlueprintId = anonymous ? "" : containerId;
+            CompressTextures = true;
         }
 
         /// <summary>Bind a captured avatar to a separately supplied upload destination.

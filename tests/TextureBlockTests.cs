@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Numerics;
+using Unilacrum;
+using Unilacrum.AssetBundle;
+using Xunit;
+
+public class TextureBlockTests
+{
+    static AvatarProfile Profile() => new(new("Example.dll", "Example", "Descriptor"),
+        new("Example.dll", "Example", "Pipeline"), Vector3.Zero) { CompressTextures = true };
+
+    [Fact]
+    public void AuthorSuppliedLevelsHaveIndependentPaddedBlocks()
+    {
+        // 7x5, 3x2, 1x1. Red, green, blue levels must not be regenerated.
+        byte[] input = new byte[42 * 4];
+        for (int i = 0; i < 42; i++)
+        {
+            input[4 * i + (i < 35 ? 0 : i < 41 ? 1 : 2)] = 255;
+            input[4 * i + 3] = 255;
+        }
+        foreach (bool native in TextureBlockEncoder.NativeAvailable ? new[] { true, false } : new[] { false })
+        {
+            var encoded = TextureBlockEncoder.Encode(input, 7, 5, 3, TextureBlockFormat.BC1, true, native);
+            Assert.Equal(6 * 8, encoded.Length);
+            Assert.Equal(0xf800, BitConverter.ToUInt16(encoded, 0));
+            Assert.Equal(0x07e0, BitConverter.ToUInt16(encoded, 32));
+            Assert.Equal(0x001f, BitConverter.ToUInt16(encoded, 40));
+        }
+        Assert.Equal(96, TextureBlockEncoder.ByteCount(7, 5, 3, TextureBlockFormat.Astc4x4));
+        Assert.Equal(64, TextureBlockEncoder.ByteCount(7, 5, 3, TextureBlockFormat.Astc6x6));
+        Assert.Throws<ArgumentException>(() => TextureBlockEncoder.ByteCount(7, 5, 4, TextureBlockFormat.BC1));
+        Assert.Throws<InvalidDataException>(() => TextureBlockEncoder.Encode(input, 7, 5, 2, TextureBlockFormat.BC1, true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TextureBlockEncoder.ByteCount(4, 4, 1, (TextureBlockFormat)47));
+    }
+
+    [Fact]
+    public void SelectsFormatFromPlatformAndEntireMipChainWithoutChangingScene()
+    {
+        byte[] pixels = Enumerable.Repeat((byte)255, 4 * 21).ToArray();
+        var scene = new SceneDocument();
+        var opaque = scene.AddTexture("a", "A", 4, 4, pixels, 3);
+        pixels[^1] = 32;
+        var alpha = scene.AddTexture("b", "B", 4, 4, pixels, 3);
+        var tiny = scene.AddTexture("c", "C", 2, 2, new byte[16]);
+        static ObjectSnapshot Hint(int format, bool normal = false) => new("AvatarTexture.a", "Texture2D", [
+            SnapshotField.Scalar("m_TextureFormat", "int", format),
+            SnapshotField.Scalar("normalMap", "bool", normal)]);
+        static PrefabBundleWriter.PackedTexture Pack(SceneTexture img, ObjectSnapshot settings = null) =>
+            PrefabBundleWriter.PackTexture(img, settings, Profile());
+        Assert.Equal(TextureBlockFormat.BC1, Pack(opaque).Format);
+        Assert.Equal(TextureBlockFormat.BC3, Pack(alpha).Format);
+        Assert.Equal(TextureBlockFormat.BC7, Pack(opaque, Hint(25)).Format);
+        Assert.Equal(TextureBlockFormat.BC3, Pack(opaque, Hint(-1, true)).Format);
+        Assert.Null(Pack(opaque, Hint(4)).Data);
+        Assert.Null(Pack(opaque, Hint(50)).Data);
+        Assert.Null(Pack(tiny).Data);
+        Assert.True(alpha.Rgba32.SequenceEqual(pixels));
+        Assert.Equal(255, opaque.Rgba32[^1]);
+    }
+
+    [Fact]
+    public void WritesBothTextureSizesAndFormatBeforeBundleCompression()
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Sample");
+        node.MeshId = scene.AddMesh("mesh", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2],
+            normals: [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ], uv0: [Vector2.Zero, Vector2.UnitX, Vector2.UnitY]).Id;
+        var img = scene.AddTexture("image", "UniqueBlockTest", 32, 16, new byte[4 * (512 + 128)], 2);
+        node.MaterialId = scene.AddMaterial("paint", Vector3.One, [
+            new SceneTextureBinding("image", "DiffuseColor", "", "UV0", Matrix3x2.Identity, embedded: true)
+        ]).Id;
+        byte[] Write(bool compress)
+        {
+            using var output = new MemoryStream();
+            var profile = Profile();
+            profile.CompressTextures = compress;
+            PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, profile);
+            return output.ToArray();
+        }
+        var packed = Write(true);
+        var raw = Write(false);
+        Assert.True(raw.Length > packed.Length + 1500);
+        int offset = packed.AsSpan().IndexOf("UniqueBlockTest"u8);
+        Assert.True(offset > 0);
+        // Name + padding, optional-alpha flag, width, height, complete size, stripped, format, mips.
+        int start = offset + 20;
+        Assert.Equal([32, 16, 640, 0, 12, 2], Enumerable.Range(0, 6).Select(i => BitConverter.ToInt32(packed, start + 4 * i)));
+        var blocks = TextureBlockEncoder.Encode(img.Rgba32, 32, 16, 2, TextureBlockFormat.BC3, true);
+        int at = packed.AsSpan(start).IndexOf(blocks);
+        Assert.True(at > 24);
+        Assert.Equal(blocks.Length, BitConverter.ToInt32(packed, start + at - 4));
+    }
+}

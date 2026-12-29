@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<Project>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UnilacrumTexturePath Condition="'$(UnilacrumTexturePath)' == ''">$(MSBuildThisFileDirectory)../../native/texture/bin</UnilacrumTexturePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- A source-only package still supports PC builds without a native toolchain. -->
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
+    <None Include="$(UnilacrumTexturePath)/*unilacrum_texture.so;$(UnilacrumTexturePath)/*unilacrum_texture.dylib;$(UnilacrumTexturePath)/*unilacrum_texture.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          Condition="Exists('$(UnilacrumTexturePath)')" />
+    <None Include="$(UnilacrumTexturePath)/*-LICENSE" Link="licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

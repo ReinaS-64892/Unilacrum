@@ -1647,6 +1647,40 @@ Avatar を含む場合は下記の Local Test 用 Writer を使う。
 3. **可視化** — 外部で生成した三角形を Unity に表示し、頂点、面の向き、色、共有参照を検証する。
 4. **原本の往復と YAML 変換** — YAML、.mat、.asset、FBX、.meta のバイト一致を確認する。別途、対応する Unity YAML の型ごとに原本なしでの出力と再取り込みを検証する。
 
+### アバター用のテクスチャ圧縮
+
+SceneDocument と `.ulac` には、編集可能な RGBA8 のミップ列を保持します。
+`AvatarProfile.ForUpload` と `ForAnonymousCheck` はバンドル生成時に
+`CompressTextures` を既定で有効にします。Local Test は既定で RGBA32 のままです。
+`ULAC_LOCAL_TEXTURES=bc` を指定すると Local Test でも同じブロック圧縮を使えます。
+UnityFS 全体の圧縮とは独立した設定です。展開時の容量判定には圧縮後のテクスチャサイズが使われます。
+
+PC 向けに BC1・2・3・4・5・7 の指定を扱います。自動選択時は全ミップが不透明なら BC1、
+それ以外は BC3 を使います。取り込み時に通常の RGB 法線と記録された画像だけを
+BC3 のエンコード前に DXT5nm に変換します。変換済みのキャプチャでは再配置しません。
+基底レベルの縦横が 4 の倍数にならない画像、明示的な非圧縮指定、未対応の形式は RGBA32 のままです。
+格納形式はルートの `AvatarTexture.<id>` にある `m_TextureFormat` で指定します。
+Local Test では大きな画像の圧縮結果をユーザーキャッシュ配下の
+`Unilacrum/texture-blocks` に保存します。`ULAC_TEXTURE_CACHE=0` で無効化できます。
+
+任意のネイティブ版は CMake 3.22 以上と C++17 のコンパイラでビルドできます。
+次のコマンドを .NET のビルド前にリポジトリ直下で実行します。
+
+```sh
+bash native/texture/build.sh
+dotnet test tests -c Release --filter FullyQualifiedName~TextureBlockTests
+```
+
+[DirectXTex](https://github.com/microsoft/DirectXTex) の CPU 版と
+[Arm astcenc](https://github.com/ARM-software/astc-encoder) を依存元とし、
+[CMakeLists.txt](native/texture/CMakeLists.txt) でソースのリビジョンと SHA-256 を固定しています。
+ビルド後のライブラリとライセンスは `native/texture/bin` に出力します。
+別の場所でビルドしたときは MSBuild プロパティ `UnilacrumTexturePath` で出力ディレクトリを指定できます。
+ライブラリがない環境では [BCnEncoder.Net](https://github.com/Nominom/BCnEncoder.NET)
+2.3.0（MIT または Unlicense）で BC 圧縮します。
+`TextureBlockEncoder.Encode` の ASTC LDR（4・5・6・8・10・12 角）はネイティブ版専用で、
+PC 向け Writer は ASTC を選びません。モバイル向けバンドル出力は未対応です。
+
 ## Unity Editor から VRChat PC アバターをビルドして送信する（実験版）
 
 [Unilacrum Unity の導入手順と制限](packages/io.github.reinas-64892.unilacrum.unity/README.md)。

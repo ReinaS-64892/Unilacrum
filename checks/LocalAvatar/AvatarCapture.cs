@@ -120,6 +120,7 @@ public sealed class AvatarCapture
         // Read settings from the original image, before resizing it or
         // replacing its pixel format. Never traverse the serialized pixels.
         var fields = new List<SnapshotField> {
+            SnapshotField.Scalar("m_TextureFormat", "int", (int)image.format),
             SnapshotField.Scalar("m_WrapW", "int", (int)image.wrapModeW),
             SnapshotField.Scalar("m_IsReadable", "bool", image.isReadable)
         };

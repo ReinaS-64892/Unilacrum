@@ -73,7 +73,7 @@ namespace Unilacrum.AssetBundle
             Reference(w, 0); Reference(w, 0);
         }
 
-        static void Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings)
+        internal static void Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings, PackedTexture packed)
         {
             if (settings != null && settings.TypeName != "Texture2D")
                 throw new InvalidDataException("Invalid avatar texture settings.");
@@ -85,9 +85,10 @@ namespace Unilacrum.AssetBundle
                 throw new InvalidDataException("Invalid W texture wrap mode.");
             Text(w, image.Name);
             w.Write(Flag("m_IsAlphaChannelOptional")); Align(w, 4);
-            w.Write(image.Width); w.Write(image.Height); w.Write(image.Rgba32.Length);
-            w.Write(0); w.Write(4); w.Write(image.MipCount); // No stripped levels, RGBA32
-            w.Write(Flag("m_IsReadable", true)); w.Write(false); // Captured pixels are unprocessed RGBA32.
+            ReadOnlySpan<byte> pixels = packed.Data == null ? image.Rgba32 : packed.Data;
+            w.Write(image.Width); w.Write(image.Height); w.Write(pixels.Length);
+            w.Write(0); w.Write(packed.Data == null ? 4 : (int)packed.Format); w.Write(image.MipCount);
+            w.Write(Flag("m_IsReadable", true)); w.Write(false);
             w.Write(Flag("m_IgnoreMipmapLimit", true)); Align(w, 4);
             Text(w, Optional("m_MipmapLimitGroupName")?.GetValue<string>() ?? "");
             w.Write(image.MipCount > 1 && Flag("m_StreamingMipmaps")); Align(w, 4);
@@ -97,7 +98,7 @@ namespace Unilacrum.AssetBundle
             w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(wrap);
             w.Write(Number("m_LightmapFormat")); w.Write(image.Linear ? 0 : 1);
             w.Write(0); // No platform blob
-            w.Write(image.Rgba32.Length); w.Write(image.Rgba32);
+            w.Write(pixels.Length); w.Write(pixels);
             w.Write(0L); w.Write(0); Text(w, "");
         }
 

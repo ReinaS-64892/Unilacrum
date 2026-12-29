@@ -14,6 +14,23 @@ namespace Unilacrum.AssetBundle;
 // The caller owns the scene, output stream and publication of license notices.
 internal static class LocalAvatarWriter
 {
+    // Cache only the derived block stream. Sampler, names and other metadata
+    // can change without regenerating it. Never store the source pixels here.
+    internal static byte[] CachedTexture(SceneTexture image, TextureBlockFormat format, bool dxt5nm)
+    {
+        if (ImportCacheEntry.UserCache is not { } root || image.Rgba32.Length < 65536)
+            return PrefabBundleWriter.EncodeTexture(image, format, dxt5nm);
+        string key = FormattableString.Invariant(
+            $"blocks:v1:{TextureBlockEncoder.NativeAvailable}:{format}:{image.Width}:{image.Height}:{image.MipCount}:{image.Linear}:{dxt5nm}");
+        var cache = new ImportCacheEntry(Path.Combine(root, "Unilacrum", "texture-blocks"),
+            key, SHA256.HashData(image.Rgba32));
+        int bytes = TextureBlockEncoder.ByteCount(image.Width, image.Height, image.MipCount, format);
+        if (cache.Read(bytes) is { } hit) return hit;
+        var data = PrefabBundleWriter.EncodeTexture(image, format, dxt5nm);
+        cache.Write(data);
+        return data;
+    }
+
     static ReadOnlyMemory<byte> CachedShader(byte[] source)
     {
         if (ImportCacheEntry.UserCache is not { } root)
@@ -65,6 +82,14 @@ internal static class LocalAvatarWriter
             return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
         }
         var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
+        profile.CompressTextures = Environment.GetEnvironmentVariable("ULAC_LOCAL_TEXTURES") switch
+        {
+            null or "" or "rgba" => false,
+            "bc" => true,
+            _ => throw new ArgumentException("ULAC_LOCAL_TEXTURES must be rgba or bc.")
+        };
+        if (profile.CompressTextures && Environment.GetEnvironmentVariable("ULAC_TEXTURE_CACHE") != "0")
+            profile.EncodeTexture = CachedTexture;
 
         profile.EncodeLocalShader = Environment.GetEnvironmentVariable("ULAC_LOCAL_SHADER") switch
         {
