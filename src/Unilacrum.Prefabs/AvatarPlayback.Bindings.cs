@@ -37,6 +37,33 @@ internal sealed partial class AvatarPlayback
 
     static int Hash(string name) => unchecked((int)Crc32.HashToUInt32(Encoding.UTF8.GetBytes(name)));
 
+    // A curve created or retargeted after import needs the same player binding
+    // as a curve read from an .anim or an embedded model clip.
+    internal static F NumericTarget(int type, string property, string script = "") =>
+        PlayerBinding(type, property, script).Target();
+
+    static Binding PlayerBinding(int type, string property, string script = "")
+    {
+        if (type == 137 && property.StartsWith("blendShape.", StringComparison.Ordinal))
+            return new(type, Hash(property["blendShape.".Length..]), 20);
+        if (type is 23 or 25 or 96 or 120 or 137 or 199)
+        {
+            if (property is "m_SortingOrder" or "m_ReceiveShadows") return new(type, Hash(property), 26);
+            if (property.StartsWith("material.", StringComparison.Ordinal))
+            {
+                // The high nibble distinguishes scalar, vector and color
+                // components even when they share the same shader property.
+                string name = property["material.".Length..];
+                int dot = name.IndexOf('.');
+                int channel = dot < 0 ? 8 : dot == name.Length - 2 ? "xyzwrgba".IndexOf(name[^1]) : -1;
+                if (channel >= 0)
+                    return new(type, (Hash(dot < 0 ? name : name[..dot]) & 0x0fffffff) | (channel << 28), 22);
+            }
+        }
+        if (type == 198 && ParticleBindings.Contains(property)) return new(type, Hash(property), 27);
+        return new(type, Hash(property), type == 114 && property == "m_Enabled" ? 24 : 0, script);
+    }
+
     Binding NumericBinding(V curve, string property)
     {
         int type = Int(curve, "classID");
@@ -46,12 +73,10 @@ internal sealed partial class AvatarPlayback
                 return new(type, attribute, 8);
             case 95: // Animator float parameter
             case 1 when property == "m_IsActive":
-            case 137 when property == "m_Enabled":
-                return new(type, Hash(property), 0);
-            case 137 when property.StartsWith("blendShape.", StringComparison.Ordinal):
-                return new(type, Hash(property["blendShape.".Length..]), 20);
+            case 23 or 25 or 96 or 120 or 137 or 198 or 199:
+                return PlayerBinding(type, property);
             case 114 when Script(Field(curve, "script")) is "VRCPhysBone" or "VRCPhysBoneCollider":
-                return new(type, Hash(property), property == "m_Enabled" ? 24 : 0,
+                return PlayerBinding(type, property,
                     "VRC.SDK3.Dynamics.PhysBone.Components." + Script(curve["script"]));
             default:
                 throw new NotSupportedException($"Unsupported animation property on class {type}.");

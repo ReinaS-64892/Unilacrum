@@ -254,6 +254,18 @@ public sealed partial class AvatarPrefabTests
                 curve:
                   m_Curve:
                   - {time: 0, value: 25}
+              - classID: 23
+                attribute: material._Color.r
+                path: Face
+                curve:
+                  m_Curve:
+                  - {time: 0, value: 1}
+              - classID: 198
+                attribute: EmissionModule.rateOverTime.scalar
+                path: Effects
+                curve:
+                  m_Curve:
+                  - {time: 0, value: 2}
               m_ClipBindingConstant:
                 genericBindings: []
             """);
@@ -278,7 +290,41 @@ public sealed partial class AvatarPrefabTests
         Assert.Equal(-989082031L, curves[2]["target"]["attribute"].Value);
         Assert.Equal("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone", curves[2]["target"]["script"].Value);
         Assert.Equal(20L, curves[3]["target"]["custom"].Value);
+        Assert.Equal(22L, curves[4]["target"]["custom"].Value);
+        Assert.Equal(0x4daf8b71L, curves[4]["target"]["attribute"].Value);
+        Assert.Equal(27L, curves[5]["target"]["custom"].Value);
+        Assert.Equal((long)unchecked((int)0xabdf1c6f), curves[5]["target"]["attribute"].Value);
     }
+
+    [Theory]
+    [InlineData(137, "material._Color.a", 22, 0x7daf8b71u)]
+    [InlineData(25, "material._Color.x", 22, 0x0daf8b71u)]
+    [InlineData(199, "material._Color", 22, 0x8daf8b71u)]
+    [InlineData(23, "material._MainTex_ST.x", 22, 0x0686c589u)]
+    [InlineData(198, "InitialModule.startColor.maxColor.g", 27, 0x9ec348d4u)]
+    [InlineData(198, "EmissionModule.enabled", 27, 0x40ca81b5u)]
+    [InlineData(137, "m_SortingOrder", 26, 3762991556u)]
+    [InlineData(23, "m_ReceiveShadows", 26, 2539813375u)]
+    [InlineData(137, "m_Enabled", 0, 3305885265u)]
+    public void PlayerPropertyEncoding(int type, string name, int custom, uint attribute)
+    {
+        var target = AvatarPlayback.NumericTarget(type, name);
+        Assert.Equal((long)custom, target["custom"].Value);
+        Assert.Equal((long)unchecked((int)attribute), target["attribute"].Value);
+    }
+
+    [Theory]
+    [InlineData(137, "material._MainTex.offset.x")]
+    [InlineData(137, "material._Foo.xy")]
+    [InlineData(137, "material._Foo.R")]
+    [InlineData(23, "materials.Array.data[0]._Color.r")]
+    [InlineData(198, "EmissionModule.unknown")]
+    [InlineData(198, "InitialModule.enabled")]
+    [InlineData(198, "EmissionModule.m_Bursts.Array.data[8].probability")]
+    [InlineData(198, "startDelay.scalar")]
+    [InlineData(199, "EmissionModule.enabled")]
+    public void GenericFieldBindingForOtherPaths(int type, string name) =>
+        Assert.Equal(0L, AvatarPlayback.NumericTarget(type, name)["custom"].Value);
 
     [Fact]
     public void RejectsCyclicBlendTrees()

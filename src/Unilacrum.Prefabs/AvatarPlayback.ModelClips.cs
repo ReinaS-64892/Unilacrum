@@ -126,7 +126,7 @@ internal sealed partial class AvatarPlayback
             var (type, name) = ModelProperty(property, nodes[property.NodeId]);
             var keys = property.Frames.Count == 0 ? Grid(property.Samples) : property.Frames.Select((frame, i) =>
                 new AnimatorKey(Time(frame), property.Samples[i], property.Slopes[i], property.Slopes[i])).ToArray();
-            Add(paths[property.NodeId], name, new(type, Hash(name), 0), keys);
+            Add(paths[property.NodeId], name, PlayerBinding(type, name), keys);
         }
         foreach (var channel in clip.AnimatorCurves)
             Add("", channel.Name, new(95, Hash(channel.Name), 0), channel.Keys.ToArray());
