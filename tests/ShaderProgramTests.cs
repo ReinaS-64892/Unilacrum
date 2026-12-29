@@ -150,12 +150,21 @@ public sealed partial class AvatarPrefabTests
         var root = scene.CreateGameObject("Model");
         var importer = new LilToon(scene, folder, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
         {
-            Assert.Equal(3, count);
+            Assert.Equal(6, count);
+            int particles = 0;
             for (int i = 0; i < count; i++)
             {
                 var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
-                Assert.Contains("#define _EMISSION 1", job);
-                Assert.Contains("UnityStandardParticles.cginc", job);
+                if (job.Contains("UnityStandardParticles.cginc"))
+                {
+                    particles++;
+                    Assert.Contains("#define _EMISSION 1", job);
+                }
+                else
+                {
+                    Assert.Contains("ShadeVertexLightsFull", job);
+                    Assert.DoesNotContain("#define _EMISSION 1", job);
+                }
                 Assert.DoesNotContain("UNKNOWN", job);
                 foreach (string stage in new[] { ".vert", ".frag" })
                 {
@@ -164,6 +173,7 @@ public sealed partial class AvatarPrefabTests
                     File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
+            Assert.Equal(3, particles);
         });
         ComponentValue Material(string keywords) => Mapping(("m_Name", Text("Test")),
             ("m_ShaderKeywords", Text(keywords)), ("m_SavedProperties", Mapping()));
@@ -171,7 +181,9 @@ public sealed partial class AvatarPrefabTests
         Assert.True(importer.TryStandardParticles("one", Material("_EMISSION UNKNOWN")));
         Assert.True(importer.TryStandardParticles("two", Material("_EMISSION")));
         importer.Build();
-        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        Assert.Equal(2, root.Snapshots.Values.Count(s => s.TypeName == "Shader"));
+        var shader = root.Snapshots["AvatarShader.0"];
+        Assert.Equal("VertexLit", shader["m_FallbackName"].Value);
         var pass = Assert.Single(shader["passes"].Children);
         Assert.Equal("_SrcBlend", pass["m_State"]["rtBlend0"]["srcBlend"]["name"].GetValue<string>());
         Assert.Equal("_ZWrite", pass["m_State"]["zWrite"]["name"].GetValue<string>());

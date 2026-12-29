@@ -45,6 +45,7 @@ internal sealed partial class LilToon
                     _Cull ("Cull", Float) = 2
                 }
                 SubShader { Tags { "RenderType"="Opaque" "IgnoreProjector"="True" } }
+                Fallback "VertexLit"
                 """;
             const string state = """
                 Tags { "LightMode"="ForwardBase" }

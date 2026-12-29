@@ -232,7 +232,8 @@ internal sealed partial class LilToon
             }
             var jobs = new Dictionary<string, int>();
             var libraries = PassLibraries();
-            var all = shaders.Values.Concat(libraries.Values).ToArray();
+            var inputs = shaders.Values.Concat(libraries.Values).ToArray();
+            var all = inputs.Concat(BuiltinFallbacks(inputs)).ToArray();
             var tables = all.ToDictionary(s => s,
                 s => Builtins.Concat(s.Passes.SelectMany(Dynamic).Distinct()).ToArray());
             var variants = new Dictionary<Pass, (int Id, int[] Keys)[]>(ReferenceEqualityComparer.Instance);

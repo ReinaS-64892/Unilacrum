@@ -8,6 +8,57 @@ using static Unilacrum.ComponentValue;
 
 public sealed partial class AvatarPrefabTests
 {
+    [Theory]
+    [InlineData("Unlit/Texture", "Unlit/Texture")]
+    [InlineData("VertexLit", "Legacy Shaders/VertexLit")]
+    [InlineData("Unknown/Unavailable", null)]
+    public void FallbackIsSharedAcrossParticleAndMaterialShaders(string fallback, string expected)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        string file = Path.Combine(folder, "custom.shader");
+        File.WriteAllText(file, $$"""
+            Shader "Example/Glass" {
+            Properties { _Color ("Color", Color) = (1,1,1,1) }
+            SubShader {
+                Pass {
+                    Name "BASE"
+                    Tags { "LightMode"="ForwardBase" }
+                    CGPROGRAM
+                    #pragma vertex vert
+                    #pragma fragment frag
+                    float4 vert(float4 v:POSITION):SV_POSITION { return v; }
+                    float4 frag():SV_Target { return 1; }
+                    ENDCG
+                }
+            }
+            Fallback "{{fallback}}"
+            }
+            """);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Root");
+        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            for (int i = 0; i < count; i++)
+                foreach (string suffix in new[] { ".vert", ".frag" })
+                {
+                    string path = Path.Combine(dir, i + suffix);
+                    File.WriteAllText(path, suffix == ".vert" ? "input POSITION 0" : "");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+        });
+        var mat = Mapping(("m_Name", Text("Test")), ("m_SavedProperties", Mapping()));
+        Assert.True(importer.TryAuthoredMaterial("glass", mat, "custom"));
+        Assert.True(importer.TryStandardParticles("particle", mat));
+        importer.Build();
+        var deps = PrefabBundleWriter.ShaderDependencies(root.Snapshots, ["AvatarShader.0"]);
+        if (expected == null) Assert.Empty(deps);
+        else Assert.Equal(expected, root.Snapshots[Assert.Single(deps)]["name"].Value);
+        var all = PrefabBundleWriter.ShaderDependencies(root.Snapshots, ["AvatarShader.0", "AvatarShader.1"]);
+        Assert.Equal(fallback == "Unlit/Texture" ? 2 : 1, all.Count());
+    }
+
     [Fact]
     public void ResolvesUsePassAndPreservesMaterialAndTextureSettings()
     {

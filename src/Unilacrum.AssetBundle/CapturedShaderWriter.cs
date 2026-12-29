@@ -35,6 +35,23 @@ namespace Unilacrum.AssetBundle
             return result;
         }
 
+        static string? FallbackSource(IReadOnlyDictionary<string, ObjectSnapshot> assets, ObjectSnapshot shader)
+        {
+            string? name = shader.Fields.SingleOrDefault(f => f.Name == "m_FallbackName")?.GetValue<string>();
+            if (string.IsNullOrEmpty(name)) return null;
+            string? key = null;
+            foreach (var candidate in assets.Values)
+            {
+                if (candidate.TypeName != "Shader" || !candidate.Key.StartsWith("AvatarShader.", StringComparison.Ordinal))
+                    continue;
+                string? label = candidate.Fields.SingleOrDefault(f => f.Name == "name")?.GetValue<string>();
+                if (label != name && !(name == "VertexLit" && label == "Legacy Shaders/VertexLit")) continue;
+                if (candidate == shader || key != null) return null;
+                key = candidate.Key;
+            }
+            return key;
+        }
+
         internal static IEnumerable<string> ShaderDependencies(IReadOnlyDictionary<string, ObjectSnapshot> assets,
             IEnumerable<string> roots)
         {
@@ -43,6 +60,11 @@ namespace Unilacrum.AssetBundle
             while (pending.Count != 0)
             {
                 var shader = assets[pending.Dequeue()];
+                if (FallbackSource(assets, shader) is { } fallback && seen.Add(fallback))
+                {
+                    pending.Enqueue(fallback);
+                    yield return fallback;
+                }
                 foreach (var pass in shader["passes"].Children)
                     if (pass.Children.SingleOrDefault(f => f.Name == "usePass") is { } use &&
                         PassSource(assets, shader, use) is { } key && seen.Add(key))
@@ -83,6 +105,8 @@ namespace Unilacrum.AssetBundle
 
             var programs = new ShaderProgramTable();
             var dependencies = new List<long>();
+            if (FallbackSource(assets, shader) is { } fallback && shaderIds.TryGetValue(fallback, out long id))
+                dependencies.Add(id);
             // Only link a pass if the exact source asset and its named pass
             // survived profile selection. Otherwise use the compiled fallback.
             bool LinkPass(SnapshotField use)
