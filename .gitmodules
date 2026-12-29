@@ -1,0 +1,3 @@
+[submodule "native/vkd3d"]
+	path = native/vkd3d
+	url = https://github.com/ReinaS-64892/vkd3d.git
