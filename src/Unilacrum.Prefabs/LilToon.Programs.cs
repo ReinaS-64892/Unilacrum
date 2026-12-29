@@ -31,6 +31,9 @@ internal sealed partial class LilToon
         var sub = Regex.Match(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase);
         // Select the first built-in subshader. Later fallback subshaders may use fixed function passes.
         if (!sub.Success) return null;
+        // A Category can wrap a SubShader. Do not drop inherited render state.
+        var category = Regex.Match(source[..sub.Index], @"\bCategory\s*\{");
+        if (category.Success && !string.IsNullOrWhiteSpace(source[(category.Index + category.Length)..sub.Index])) return null;
         var common = new List<string>();
         foreach (Match include in Regex.Matches(source[..sub.Index], @"\b(?:CGINCLUDE|HLSLINCLUDE)\b(.*?)\b(?:ENDCG|ENDHLSL)\b", RegexOptions.Singleline))
             common.Add(include.Groups[1].Value);
@@ -122,10 +125,15 @@ internal sealed partial class LilToon
             if (key == "GrabPass")
             {
                 Expect("{");
-                string texture = Read();
-                if (texture == "}") texture = "";
-                else { if (!texture.StartsWith('"')) return null; Expect("}"); }
-                passes.Add(new Pass(texture.Trim('"'), "GrabPass", State("", ""), ""));
+                string? texture = null;
+                string grabTags = "";
+                for (string part = Read(); part != "}"; part = Read())
+                {
+                    if (part == "Tags") grabTags = "Tags " + Block();
+                    else if (texture == null && part.StartsWith('"')) texture = part.Trim('"');
+                    else return null;
+                }
+                passes.Add(new Pass(texture ?? "", "GrabPass", State("", grabTags), grabTags));
                 continue;
             }
             if (key != "Pass") { Command(key, defaults); continue; }
@@ -151,7 +159,7 @@ internal sealed partial class LilToon
                 else Command(command, state);
             }
             string mode = Regex.Match(passTags, @"""LightMode""\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase).Groups[1].Value;
-            if (mode == "Meta") continue;
+            if (mode is "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
             if (mode == "") mode = "Always";
             if (mode is not ("Always" or "ForwardBase" or "ForwardAdd" or "ShadowCaster") || program == null) return null;
             var hlsl = VertexFragment(ExpandIncludes(program, directory), features);
@@ -201,6 +209,9 @@ internal sealed partial class LilToon
         }
         string vertex = Entry("vertex"), fragment = Entry("fragment");
         if (vertex == "" || fragment == "" || vertex == fragment) return null;
+        // Compile the non-procedural particle variant. This preview does
+        // not enable procedural GPU instancing.
+        code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");
         if (Regex.IsMatch(code, @"#\s*pragma\s+(?:geometry|hull|domain|surface|instancing_options|require)\b")) return null;
         var active = FeatureDirective.Matches(code).SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Intersect(features, StringComparer.Ordinal);

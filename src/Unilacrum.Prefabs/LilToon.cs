@@ -10,7 +10,7 @@ namespace Unilacrum.Prefabs;
 // Project BRP ShaderLab properties and .mat values into the same snapshot
 // contract as the public Editor adapter. Compilation is batched across materials.
 internal sealed partial class LilToon(SceneDocument scene, string package, Func<string, string> resolve,
-    Func<V, string> texture, Action<string, int> compile)
+    Func<V, string> texture, Action<string, int> compile, Func<V, string?>? renderTarget = null)
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
         SortedSet<string>? TextureFeatures = null, string? TagSource = null);
@@ -34,7 +34,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         """, RegexOptions.CultureInvariant);
     static IEnumerable<F> Properties(string source)
     {
-        var block = Regex.Match(source, @"\bProperties\s*\{(.*?)\}\s*(?:CGINCLUDE|HLSLINCLUDE|SubShader)\b", RegexOptions.Singleline);
+        var block = Regex.Match(source, @"\bProperties\s*\{(.*?)\}\s*(?:CGINCLUDE|HLSLINCLUDE|Category|SubShader)\b", RegexOptions.Singleline);
         if (!block.Success) throw new InvalidDataException("Missing ShaderLab Properties.");
         string body = block.Groups[1].Value.Trim();
         for (int pos = 0; pos < body.Length;)
@@ -140,6 +140,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                 .Where(p => declared.Contains(p.Key.Scalar)).Select(p => (p.Key.Scalar, p.Value));
         var bindings = new List<SceneTextureBinding>();
         var slots = new List<F>();
+        var targets = new List<F>();
         foreach (var (property, v) in Entries("m_TexEnvs"))
         {
             var pointer = v["m_Texture"];
@@ -148,14 +149,21 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             var uv = new Vector4(Real(scale["x"].Scalar), Real(scale["y"].Scalar), Real(offset["x"].Scalar), Real(offset["y"].Scalar));
             if (pointer["fileID"].Scalar != "0")
             {
-                string image = texture(pointer);
                 // Regular lilToon passes guard optional samples with LIL_FEATURE_<slot>.
                 // Collect the union across materials sharing this shader, including
                 // textures generated during the build. Multi uses its own keywords.
                 if (shader.TextureFeatures != null && Regex.IsMatch(property, @"\A_[A-Za-z][A-Za-z0-9_]*\z"))
                     shader.TextureFeatures.Add("LIL_FEATURE" + property);
-                bindings.Add(new(image, property, scene.Textures[image].Name, "",
-                    new Matrix3x2(uv.X, 0, 0, uv.Y, uv.Z, uv.W), uv));
+                if (renderTarget?.Invoke(pointer) is { } target)
+                    targets.Add(Row("RenderTarget", Text("property", property),
+                        F.Reference("texture", "PPtr<RenderTexture>", target),
+                        Float("scaleX", uv.X), Float("scaleY", uv.Y), Float("offsetX", uv.Z), Float("offsetY", uv.W)));
+                else
+                {
+                    string image = texture(pointer);
+                    bindings.Add(new(image, property, scene.Textures[image].Name, "",
+                        new Matrix3x2(uv.X, 0, 0, uv.Y, uv.Z, uv.W), uv));
+                }
             }
             slots.Add(Row("TextureSlot", Text("property", property),
                 F.Group("m_Scale", "Vector2", [Float("x", uv.X), Float("y", uv.Y)]),
@@ -175,6 +183,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             Flag("m_DoubleSidedGI", Number(mat, "m_DoubleSidedGI") != 0),
             List("stringTagMap", "pair", tags), List("disabledShaderPasses", "string", disabled),
             List("textureSlots", "TextureSlot", slots),
+            .. targets.Count == 0 ? Array.Empty<F>() : [List("renderTargets", "RenderTarget", targets)],
             List("m_Floats", "pair", Entries("m_Floats").Select(p => Pair(p.Key, Float("second", Real(p.Value.Scalar))))),
             List("m_Ints", "pair", Entries("m_Ints").Select(p => Pair(p.Key, Int("second", int.Parse(p.Value.Scalar, CultureInfo.InvariantCulture))))),
             List("m_Colors", "pair", colors.Select(p => Pair(p.Key, F.Group("second", "ColorRGBA",

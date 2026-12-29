@@ -230,7 +230,7 @@ internal sealed partial class LilToon
             foreach (var shader in shaders.Values)
             {
                 F Entry(Pass pass) => pass.Mode == "GrabPass"
-                    ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(""))
+                    ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(pass.Source))
                     : Row("Pass", pass.State, Tags(""),
                     Stage(dir, variants[pass], true), Stage(dir, variants[pass], false));
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [

@@ -6,18 +6,21 @@ using static Unilacrum.ComponentValue;
 
 public sealed partial class AvatarPrefabTests
 {
-    [Fact]
-    public void ExplicitProgramsKeepStateScopeFeaturesAndIncludeBoundaries()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitProgramsKeepStateScopeFeaturesAndIncludeBoundaries(bool category)
     {
         string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
         Directory.CreateDirectory(Path.Combine(folder, "Includes"));
         File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
         string file = Path.Combine(assets, "paint.shader");
-        const string source = """
+        string source = """
             Shader "Example/Paint" {
             Properties {
                 _Tint ("https://example.invalid/
                 Label", color) = (1,0,0) _Size ("Size",vector) = (1,2,3)
+                _CameraTex ("Camera", 2D) = "black" {}
             }
             SubShader {
                 Tags { "Queue"="Transparent" }
@@ -44,6 +47,14 @@ public sealed partial class AvatarPrefabTests
             SubShader { Pass { } }
             }
             """;
+        if (category)
+            source = source.Insert(source.IndexOf("SubShader", StringComparison.Ordinal), "Category { ")
+                .Replace("Pass { Name \"Mask\"", """
+                    GrabPass { Tags { "LightMode"="Always" } "_Screen" }
+                    Pass { Tags { "LightMode"="SceneSelectionPass" } }
+                    Pass { Name "Mask"
+                    """)
+                .Replace("#pragma vertex Draw", "#pragma vertex Draw\n#pragma instancing_options procedural:Setup") + "}";
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
         var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
@@ -57,6 +68,7 @@ public sealed partial class AvatarPrefabTests
                 Assert.Contains("#define Paint frag", job);
                 Assert.Contains("float4 Paint(", job);
                 Assert.DoesNotContain("Paint.hlsl", job);
+                Assert.DoesNotContain("procedural:Setup", job);
                 if (job.Contains("#define BRIGHT 1")) bright++;
                 foreach (string stage in new[] { ".vert", ".frag" })
                 {
@@ -66,8 +78,12 @@ public sealed partial class AvatarPrefabTests
                 }
             }
             Assert.Equal(3, bright);
-        });
-        var mat = Mapping(("m_Name", Text("Paint")), ("m_SavedProperties", Mapping()));
+        }, p => p["fileID"].Scalar == "8400000" ? "camera.target" : null);
+        var slot = Mapping(("m_Texture", Mapping(("fileID", Text("8400000")))),
+            ("m_Scale", Mapping(("x", Text("2")), ("y", Text("1")))),
+            ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0.25")))));
+        var mat = Mapping(("m_Name", Text("Paint")), ("m_SavedProperties",
+            Mapping(("m_TexEnvs", Sequence(Mapping(("_CameraTex", slot)))))));
         string header = Path.Combine(assets, "Paint.hlsl");
         File.WriteAllText(header, "#include \"Paint.hlsl\"");
         File.WriteAllText(file, source);
@@ -82,6 +98,11 @@ public sealed partial class AvatarPrefabTests
         Assert.False(importer.TryAuthoredMaterial("bad", mat, "geometry"));
         File.WriteAllText(file, source);
         Assert.True(importer.TryAuthoredMaterial("plain", mat, "paint"));
+        var target = Assert.Single(root.Snapshots["AvatarMaterial.plain"]["renderTargets"].Children);
+        Assert.True(target["texture"].IsReference);
+        Assert.Equal("camera.target", target["texture"].GetValue<string>());
+        Assert.Equal(2f, target["scaleX"].GetValue<float>());
+        Assert.Equal(.25f, target["offsetY"].GetValue<float>());
         Assert.True(importer.TryAuthoredMaterial("bright", Mapping(("m_Name", Text("Bright")),
             ("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("BRIGHT")))), "paint"));
         importer.Build();
@@ -90,12 +111,17 @@ public sealed partial class AvatarPrefabTests
         foreach (var shader in shaders)
         {
             var props = shader["m_PropInfo"]["m_Props"].Children;
-            Assert.Equal(2, props.Count);
-            Assert.All(props, p => Assert.Equal(1f, p["m_DefValue[3]"].GetValue<float>()));
+            Assert.Equal(3, props.Count);
+            Assert.All(props.Take(2), p => Assert.Equal(1f, p["m_DefValue[3]"].GetValue<float>()));
             var passes = shader["passes"].Children;
-            Assert.Equal(2, passes.Count);
-            var mask = passes[0]["m_State"];
-            var show = passes[1]["m_State"];
+            Assert.Equal(category ? 3 : 2, passes.Count);
+            if (category)
+            {
+                Assert.Equal("_Screen", passes[0]["m_TextureName"].GetValue<string>());
+                Assert.Single(passes[0]["m_Tags"]["tags"].Children);
+            }
+            var mask = passes[^2]["m_State"];
+            var show = passes[^1]["m_State"];
             Assert.Equal(14f, mask["rtBlend0"]["colMask"]["val"].GetValue<float>());
             Assert.Equal(1f, mask["rtBlend0"]["srcBlend"]["val"].GetValue<float>());
             Assert.Equal(5f, show["rtBlend0"]["srcBlend"]["val"].GetValue<float>());
