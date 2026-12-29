@@ -398,7 +398,7 @@ namespace Unilacrum.AssetBundle
             }
             foreach (var surface in plan.RenderTargets.Values)
                 Record(surface.Path, 84, () => surface.Write(body));
-            var archiveId = upload ? UnityFsWriter.ArchiveId(bundleName) : Guid.NewGuid();
+            var archiveId = UnityFsWriter.ArchiveId(bundleName);
             using var resources = new MemoryStream();
             using var audio = new BinaryWriter(resources, Encoding.UTF8, true);
             foreach (var clip in plan.Audio.Values.OrderBy(c => body.PathId(c.Path)))

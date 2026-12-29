@@ -7,6 +7,20 @@ using Xunit;
 public class UnityFsWriterTests
 {
     [Fact]
+    public void StandaloneArchiveUsesTheBundleNameAcrossDifferentContents()
+    {
+        const string expected = "CAB-acc4d5991ef52ee9ced7ae04a3e79dbb";
+        foreach (string root in new[] { "One", "Two" })
+        {
+            var scene = new Unilacrum.SceneDocument();
+            scene.CreateGameObject(root);
+            using var output = new MemoryStream();
+            PrefabBundleWriter.Write(output, scene, "sample", BundleTarget.StandaloneWindows64);
+            Assert.Contains(expected, System.Text.Encoding.ASCII.GetString(output.ToArray()));
+        }
+    }
+
+    [Fact]
     public void UploadArchiveAndResourceUseTheCompleteBundleFilenameInDigestOrder()
     {
         const string name = "prefab-id-v1_avtr_12345678-abcd-4321-8765-abcdef123456_3837272332.prefab.unity3d";
