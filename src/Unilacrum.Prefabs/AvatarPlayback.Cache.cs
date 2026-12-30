@@ -163,7 +163,8 @@ internal sealed partial class AvatarPlayback
 
     void SaveClip(Entry entry, ObjectSnapshot snapshot)
     {
-        if (entry.Projection is not { } projection) return;
+        // Do not cache a repaired curve or a clip sampled from a repaired pose.
+        if (repairedTangents != 0 || entry.Projection is not { } projection) return;
         var fields = entry.Fields;
         var settings = fields["m_AnimationClipSettings"];
         var reference = Field(settings, "m_AdditiveReferencePoseClip");

@@ -14,6 +14,7 @@ internal sealed partial class AvatarPlayback
 {
     internal Func<string, (SceneDocument Scene, FbxObjectIds Ids)>? ModelSource { get; init; }
     internal Func<string, string, ObjectSnapshot?>? FallbackClip { get; init; }
+    internal Func<string, bool>? MissingMotionAsset { get; init; }
     internal Action<UnresolvedMotion>? MissingMotion { get; init; }
 
     string AssetPath(string path)
@@ -36,8 +37,9 @@ internal sealed partial class AvatarPlayback
 
         // Import errors and unknown subasset IDs are never recovered as empty clips.
         var reason = mismatch ? MotionReferenceError.ReferenceTypeMismatch : MotionReferenceError.MissingAsset;
-        if (MissingMotion == null || id.Local != 7400000 || !Guid.TryParseExact(id.Guid, "N", out var guid) ||
-            guid == Guid.Empty || owner.Guid == id.Guid)
+        if (MissingMotion == null || !Guid.TryParseExact(id.Guid, "N", out var guid) ||
+            guid == Guid.Empty || owner.Guid == id.Guid ||
+            id.Local != 7400000 && (found || MissingMotionAsset?.Invoke(id.Guid) != true))
             throw new InvalidDataException($"Unresolved motion {id.Guid}:{id.Local} (type {type}, {reason}).");
         MissingMotion(new(owner.Guid, owner.Local, id.Guid, id.Local, type, reason));
         // Only the in-memory controller document is changed. A second traversal

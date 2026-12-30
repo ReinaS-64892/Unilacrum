@@ -180,6 +180,49 @@ namespace Unilacrum
             return new SceneHumanoidAvatar(rig);
         }
 
+        /// <summary>Remove stale non-human subtrees from an importer description
+        /// against the original model, before applying any prefab edits.</summary>
+        public SceneHumanoidAvatar WithoutMissingBranches(SceneDocument model)
+        {
+            try { ResolveSkeleton(model); return this; }
+            catch (InvalidDataException) { }
+            var human = Human.Select(h => h.BoneName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var ancestors = new Stack<(string Name, SceneNode? Node)>();
+            ancestors.Push((Skeleton[0].Name, model.Roots.Single()));
+            var missing = new List<int>();
+            for (int i = 1; i < Skeleton.Count; i++)
+            {
+                var bone = Skeleton[i];
+                if (bone.ParentName.Length == 0) return this;
+                while (ancestors.Count > 0 && ancestors.Peek().Name != bone.ParentName) ancestors.Pop();
+                if (ancestors.Count == 0) return this;
+                var parent = ancestors.Peek().Node;
+                var matches = parent?.Children.Where(c => string.Equals(c.Name, bone.Name,
+                    StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                if (matches?.Length > 1) return this;
+                var node = matches?.FirstOrDefault();
+                if (node == null)
+                {
+                    // Never orphan or silently drop a mapped bone, even when
+                    // only an unmapped ancestor has disappeared.
+                    if (human.Contains(bone.Name)) return this;
+                    missing.Add(i);
+                }
+                ancestors.Push((bone.Name, node));
+            }
+            if (missing.Count == 0) return this;
+            var data = Data.Clone();
+            for (int i = missing.Count - 1; i >= 0; i--)
+            {
+                data.Skeleton.RemoveAt(missing[i]);
+                if (data.DefaultPose.Count != 0) data.DefaultPose.RemoveAt(missing[i]);
+            }
+            var result = new SceneHumanoidAvatar(data);
+            try { result.ResolveSkeleton(model); }
+            catch (InvalidDataException) { return this; }
+            return result;
+        }
+
         // ModelImporter skeletons are depth first. Prefab children can be reordered,
         // renamed at the root, or augmented with unrelated accessory transforms.
         public (SceneNode[] Nodes, int[] Parents, string[] Paths) ResolveSkeleton(SceneDocument scene)

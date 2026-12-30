@@ -246,6 +246,29 @@ public class HumanoidRigBuilderTests
     }
 
     [Fact]
+    public void PreviewDropsOnlyMissingAccessorySubtreesAndTheirDefaultPoses()
+    {
+        var scene = Sample();
+        var root = scene.Roots.Single();
+        var rig = root.HumanoidAvatar;
+        var branch = scene.AddNode("Old", "Old", "Spine");
+        scene.AddNode("Tip", "Tip", branch.Id);
+        var bones = rig.Skeleton.ToList();
+        bones.Insert(3, new SceneSkeletonBone("Old", Vector3.Zero, Quaternion.Identity, Vector3.One, "Spine"));
+        bones.Insert(4, new SceneSkeletonBone("Tip", Vector3.Zero, Quaternion.Identity, Vector3.One, "Old"));
+        var stale = new SceneHumanoidAvatar("Stale", rig.Human, bones).WithModelPose(scene);
+        branch.Name = "Different";
+        Assert.Throws<InvalidDataException>(() => stale.ResolveSkeleton(scene));
+        var repaired = stale.WithoutMissingBranches(scene);
+        Assert.Equal(rig.Skeleton.Select(b => b.Name), repaired.Skeleton.Select(b => b.Name));
+        Assert.Equal(repaired.Skeleton.Count, repaired.DefaultPose.Count);
+        Assert.Equal(rig.Skeleton.Count + 2, stale.Skeleton.Count);
+        HumanoidRigBuilder.Build(scene, repaired);
+        scene.Nodes.Single(n => n.Name == "Helper").Name = "Missing";
+        Assert.Same(stale, stale.WithoutMissingBranches(scene));
+    }
+
+    [Fact]
     public void RejectsMissingTransform()
     {
         var scene = Sample();

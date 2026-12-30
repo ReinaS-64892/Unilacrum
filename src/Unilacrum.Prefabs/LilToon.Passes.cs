@@ -90,6 +90,26 @@ internal sealed partial class LilToon
         return Features(source).Intersect(saved, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
+    // These families define their own passes. The second grab in the blur
+    // variant must capture the result of FORWARD_BLUR, not the initial image.
+    static IEnumerable<Pass> RefractivePasses(string source, string[] features)
+    {
+        bool forward = false;
+        foreach (Match part in Regex.Matches(source, @"\bGrabPass\s*\{\s*(?:""(\w+)"")?\s*\}|\bName\s+""(\w+)"""))
+        {
+            if (!part.Groups[2].Success)
+            {
+                yield return new Pass(part.Groups[1].Value, "GrabPass", State("", ""), "");
+                continue;
+            }
+            string name = part.Groups[2].Value;
+            if (name == "META") continue;
+            forward |= name == "FORWARD";
+            yield return ReadPass(source, name, features);
+        }
+        if (!forward) throw new NotSupportedException("Missing lilToon forward pass.");
+    }
+
     static IEnumerable<Pass> SurfacePasses(string source, bool outline, string[] features)
     {
         foreach (string name in new[] { "FORWARD", "FORWARD_ADD" })

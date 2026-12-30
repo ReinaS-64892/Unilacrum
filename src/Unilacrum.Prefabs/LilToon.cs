@@ -122,13 +122,17 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
         }
         usesLilToon = true;
         string family = Quoted(source, "Shader");
-        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur";
+        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur"
+            or "Hidden/lilToonMultiGem" or "Hidden/lilToonMultiRefraction";
         bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass" or "Hidden/lilToonMultiFur";
         string[] features = multi ? MaterialFeatures(source, mat) : [];
         string key = guid + ":" + string.Join(" ", features.Where(k => k != "_EMISSION"));
         if (!shaders.TryGetValue(key, out var shader))
         {
-            var passes = multi || fur
+            var passes = family is "Hidden/lilToonGem" or "Hidden/lilToonMultiGem" or "Hidden/lilToonRefraction"
+                or "Hidden/lilToonRefractionBlur" or "Hidden/lilToonMultiRefraction"
+                ? RefractivePasses(source, features)
+                : multi || fur
                 ? SurfacePasses(source, family == "Hidden/lilToonMultiOutline", features)
                 : Passes(source);
             shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray(),

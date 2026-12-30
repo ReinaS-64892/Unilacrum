@@ -174,7 +174,10 @@ internal sealed partial class AvatarPlayback
         return values;
     }
 
-    static AnimatorKey[] ReadKeys(V curve, string? axis, float? rate)
+    internal Action<string>? WarnInvalidTangent { get; init; }
+    int repairedTangents;
+
+    AnimatorKey[] ReadKeys(V curve, string? axis, float? rate)
     {
         var keys = new List<AnimatorKey>();
         bool weighted = false;
@@ -191,8 +194,23 @@ internal sealed partial class AvatarPlayback
                 throw new InvalidDataException("Unordered or oversized animation curve.");
             var mode = (CurveWeights)Int(frame, "weightedMode");
             weighted |= mode != CurveWeights.None;
-            keys.Add(new AnimatorKey(time, Value("value"), Value("inSlope"), Value("outSlope"), weights: mode,
-                inWeight: Value("inWeight", 1f / 3), outWeight: Value("outWeight", 1f / 3)));
+            float value = Value("value");
+            if (!float.IsFinite(time) || !float.IsFinite(value) || (mode & ~CurveWeights.Both) != 0)
+                throw new InvalidDataException($"Invalid Animator key at index {keys.Count}: " +
+                    (!float.IsFinite(time) ? "time" : !float.IsFinite(value) ? "value" : "weightedMode"));
+            float Tangent(string name, float fallback, bool weight)
+            {
+                float v = Value(name, fallback);
+                // Infinity encodes a stepped slope. NaN cannot be sampled.
+                if (float.IsFinite(v) || !weight && float.IsInfinity(v)) return v;
+                if (WarnInvalidTangent == null)
+                    throw new InvalidDataException($"Invalid Animator key at index {keys.Count}: {name}");
+                if (repairedTangents++ == 0)
+                    WarnInvalidTangent($"Invalid Animator key {name} at index {keys.Count}. Using zero for NaN slopes and 1/3 for non-finite weights.");
+                return fallback;
+            }
+            keys.Add(new AnimatorKey(time, value, Tangent("inSlope", 0, false), Tangent("outSlope", 0, false), weights: mode,
+                inWeight: Tangent("inWeight", 1f / 3, true), outWeight: Tangent("outWeight", 1f / 3, true)));
         }
         if (keys.Count == 0) throw new InvalidDataException("Empty animation curve.");
         return weighted && keys.Count > 1 && rate.HasValue ? Resample(keys, rate.Value) : keys.ToArray();

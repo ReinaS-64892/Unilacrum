@@ -31,6 +31,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
         Field(v, name) is { } n ? int.Parse(n.Scalar, CultureInfo.InvariantCulture) : fallback;
     static float Real(string value) => value switch
     {
+        ".nan" or ".NaN" or ".NAN" => float.NaN,
         ".inf" or "+.inf" => float.PositiveInfinity, "-.inf" => float.NegativeInfinity,
         _ => float.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture)
     };
@@ -180,7 +181,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             descriptor.TypeNamespace, descriptor.AssemblyName, descriptor.MonoScriptAssemblyName);
     }
 
-    internal Func<V, bool>? MissingSubmenu { get; init; }
+    internal Func<string, V, bool>? MissingScriptAsset { get; init; }
 
     string Link(string type, V ptr) => Link(type, ptr, "");
 
@@ -189,13 +190,23 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
         var id = Pointer(ptr, owner);
         if (id.Guid.Length == 0 && local.TryGetValue(id.Local, out var obj) && type == $"PPtr<${obj.Type}>")
             return obj.Key;
+        if (owner.Length != 0 && id.Local != 0)
+        {
+            if (id.Guid == owner && Field(ptr, "guid") == null && type == "PPtr<$Texture2D>" &&
+                documents.TryGetValue(owner, out var assets))
+            {
+                if (assets.TryGetValue(id.Local, out var image) && image.Type == "Texture2D")
+                    return texture(V.Reference(id.Local, owner, 2));
+                if (!assets.ContainsKey(id.Local) && MissingScriptAsset?.Invoke(type, ptr) == true) return "";
+            }
+            if (!files.ContainsKey(id.Guid) && type is "PPtr<$VRCExpressionsMenu>" or "PPtr<$VRCExpressionParameters>" &&
+                MissingScriptAsset?.Invoke(type, ptr) == true) return "";
+        }
         return type switch
         {
             "PPtr<$RuntimeAnimatorController>" => Asset(id, "AnimatorController"),
             "PPtr<$AvatarMask>" => Asset(id, "AvatarMask"),
             "PPtr<$VRCExpressionParameters>" => Asset(id, "VRCExpressionParameters"),
-            "PPtr<$VRCExpressionsMenu>" when owner.Length != 0 && !files.ContainsKey(id.Guid) &&
-                MissingSubmenu?.Invoke(ptr) == true => "",
             "PPtr<$VRCExpressionsMenu>" => Asset(id, "VRCExpressionsMenu"),
             "PPtr<$Texture2D>" => texture(ptr),
             _ => throw new InvalidDataException($"Unresolved {type} in avatar script.")
