@@ -15,6 +15,23 @@ public class ModelIdTests
     }
 
     [Fact]
+    public void LegacyModelTableCanIncludeEditorImportLogs()
+    {
+        const string metadata = """
+            ModelImporter:
+              fileIDToRecycleName:
+                100000: //RootNode
+                2186277476908879412: ImportLogs
+                4300002: Body
+            """;
+        var ids = Read(metadata);
+        Assert.Equal(100000, ids.GameObject(""));
+        Assert.Equal(4300002, ids.Mesh("Body"));
+        Assert.Throws<InvalidDataException>(() => Read(metadata.Replace("ImportLogs", "Body")));
+        Assert.Throws<InvalidDataException>(() => Read(metadata.Replace("2186277476908879412", "1")));
+    }
+
+    [Fact]
     public void SavedModelIdentitiesOverrideGeneratedKeysPerTypeAndName()
     {
         var ids = Read("""

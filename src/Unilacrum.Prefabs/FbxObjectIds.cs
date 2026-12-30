@@ -66,6 +66,8 @@ public sealed class FbxObjectIds
             foreach (var (key, value) in legacy.Entries)
             {
                 long id = FileId(key);
+                // Editor import diagnostics have a fixed ID outside the class-based legacy range.
+                if (id == 2186277476908879412L && value is YamlScalar { Value: "ImportLogs" }) continue;
                 if (value is not YamlScalar name || id / 100000 is < 1 or > int.MaxValue)
                     throw new InvalidDataException("Invalid recycled model identity.");
                 named.TryAdd(((int)(id / 100000), name.Value), id);
