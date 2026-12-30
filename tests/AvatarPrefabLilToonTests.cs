@@ -193,7 +193,14 @@ public sealed partial class AvatarPrefabTests
                 foreach (string suffix in new[] { ".vert", ".frag" })
                 {
                     string file = Path.Combine(dir, i + suffix);
-                    File.WriteAllText(file, suffix == ".vert" ? "input POSITION 0" : "sampler lil_sampler_linear_clamp 0");
+                    File.WriteAllText(file, suffix == ".vert" ? "input POSITION 0" : """
+                        sampler sampler_point_repeat 0
+                        sampler sampler_linear_repeat 1
+                        sampler lil_sampler_trilinear_repeat 2
+                        sampler sampler_point_clamp 3
+                        sampler lil_sampler_linear_clamp 4
+                        sampler sampler_trilinear_clamp 5
+                        """);
                     File.WriteAllBytes(file + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
@@ -213,6 +220,9 @@ public sealed partial class AvatarPrefabTests
             BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
                 new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
         Assert.True(bundle.ToArray().AsSpan().IndexOf("Hidden/ltspass_opaque/FORWARD"u8) >= 0);
+        // Count followed by (state, slot) pairs from a synthetic Windows shader.
+        int[] bindings = [6, 0, 0, 1, 1, 2, 2, 0x54, 3, 0x55, 4, 0x56, 5];
+        Assert.True(bundle.ToArray().AsSpan().IndexOf(bindings.SelectMany(BitConverter.GetBytes).ToArray()) >= 0);
         var image = scene.Textures.Single().Value;
         Assert.True(image.Linear);
         Assert.Equal(TextureWrap.Clamp, image.WrapU);

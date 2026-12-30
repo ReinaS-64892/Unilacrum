@@ -318,7 +318,7 @@ ShadowCaster ではさらに `SHADOWS_DEPTH` と `SHADOWS_CUBE` を組み合わ�
 1 ステージあたり最大 128 通りを扱い、マテリアルの `m_ValidKeywords` を初期状態として保存する。
 バリアント表を持たない以前のキャプチャでは 1 プログラムを使う。
 定数バッファーはコンパイラーが返す順に割り当てる。単独のサンプラーは `inlineSamplers` の
-スロットと状態を使う。この表がない従来のキャプチャでは、検証した lilToon の
+スロットと状態を使う。Point・Linear・Trilinear と全軸 Repeat・Clamp の組み合わせに対応する。この表がない従来のキャプチャでは、検証した lilToon の
 宣言順（trilinear repeat、linear clamp）を前提に、画像に対応しないスロットを補う。
 任意のシェーダーのバインド表を推定する機能はない。
 

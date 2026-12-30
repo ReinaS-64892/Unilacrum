@@ -80,8 +80,16 @@ internal sealed partial class LilToon
         {
             // Legacy combined samplers (including non-array screen textures) reflect under the texture name.
             if (textures.Any(t => "sampler" + t.Name == name || t.Name == name)) continue;
-            int state = name switch {
-                "lil_sampler_trilinear_repeat" => 2, "lil_sampler_linear_clamp" => 0x55,
+            // Unity D3D11 encodes the filter in the low two bits and
+            // the U/V/W clamp flags in bits 2, 4 and 6.
+            int state = name.ToLowerInvariant() switch {
+                "sampler_point_repeat" => 0,
+                "sampler_linear_repeat" or "sampler_bilinear_repeat" => 1,
+                "lil_sampler_trilinear_repeat" or "sampler_trilinear_repeat" => 2,
+                "sampler_point_clamp" => 0x54,
+                "lil_sampler_linear_clamp" or "sampler_linear_clamp" or "sampler_bilinear_clamp"
+                    or "inlinesampler_bilinear_clamp_sampler" => 0x55,
+                "sampler_trilinear_clamp" or "sampler_ltcgi_trilinear_clamp_sampler" => 0x56,
                 _ => throw new NotSupportedException($"Unknown standalone sampler {name}.")
             };
             inline.Add(Row("Sampler", Int("slot", slot), Int("state", state)));

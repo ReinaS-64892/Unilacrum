@@ -41,7 +41,7 @@ internal sealed partial class LilToon
                     "Invert" => 5, "IncrWrap" => 6, "DecrWrap" => 7, _ => Real(text)
                 });
             return Scalar(field, text switch {
-                "Off" or "Zero" or "Keep" or "Add" => 0, "On" or "One" or "Front" => 1, "Back" => 2,
+                "Off" or "OFF" or "Zero" or "Keep" or "Add" => 0, "On" or "ON" or "One" or "Front" or "FRONT" => 1, "Back" or "BACK" => 2,
                 "DstColor" => 2, "SrcColor" => 3, "OneMinusDstColor" => 4, "SrcAlpha" => 5,
                 "OneMinusSrcColor" => 6, "DstAlpha" => 7, "OneMinusDstAlpha" => 8, "SrcAlphaSaturate" => 9,
                 "Never" => 1, "Less" => 2, "Equal" => 3, "LEqual" => 4, "Greater" => 5, "NotEqual" => 6, "GEqual" => 7, "Always" => 8, "OneMinusSrcAlpha" => 10, _ => Real(text)

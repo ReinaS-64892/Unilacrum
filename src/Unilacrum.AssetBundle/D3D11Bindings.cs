@@ -83,7 +83,7 @@ namespace Unilacrum.AssetBundle
                     Samplers = inline.Children.Select(s =>
                     {
                         int slot = CapturedInt(s["slot"]), state = CapturedInt(s["state"]);
-                        if ((uint)slot >= 16 || !samplers.Add(slot) || state is not (2 or 0x55))
+                        if ((uint)slot >= 16 || !samplers.Add(slot) || state is not (0 or 1 or 2 or 0x54 or 0x55 or 0x56))
                             throw new InvalidDataException("Invalid inline sampler.");
                         return (state, slot);
                     }).ToArray();

@@ -10,7 +10,7 @@ internal sealed partial class LilToon
     // the caller's opt-in preview path may compile a project CGPROGRAM.
     readonly HashSet<string> unsupportedShaders = new(StringComparer.Ordinal);
 
-    internal bool TryAuthoredMaterial(string id, V mat, string guid)
+    internal bool TryAuthoredMaterial(string id, V mat, string guid, Action<string>? diagnostic = null)
     {
         if (unsupportedShaders.Contains(guid)) return false;
         var file = resolve(guid);
@@ -29,11 +29,17 @@ internal sealed partial class LilToon
                 string? tags = null;
                 var directory = Path.GetDirectoryName(file)!;
                 var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
-                if (passes == null) { unsupportedShaders.Add(guid); return false; }
+                if (passes == null)
+                {
+                    diagnostic?.Invoke(surface ? "Unsupported surface program." : "Unsupported pass layout or program.");
+                    unsupportedShaders.Add(guid);
+                    return false;
+                }
                 shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags, AssetGuid: guid);
             }
             catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
             {
+                diagnostic?.Invoke(e.Message);
                 unsupportedShaders.Add(guid);
                 return false;
             }
@@ -84,7 +90,7 @@ internal sealed partial class LilToon
         // variants need their own generation rules.
         var input = Regex.Match(code, @"\bstruct\s+Input\s*\{([^{}]+)\}");
         var groups = Choices(code).ToArray();
-        var defines = FeatureDefines(code, features.Except(groups.SelectMany(g => g.Names)).ToArray());
+        var defines = FeatureDefines(code, FixedFeatures(code, features, groups));
         var skip = Skipped(code);
         if (!input.Success || Regex.IsMatch(FeatureDirective.Replace(code, ""), @"(?m)^[ \t]*#pragma\s+(?!target\b|surface\b|skip_variants\b)")) return null;
         var varying = new List<string>();

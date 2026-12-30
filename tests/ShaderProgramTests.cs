@@ -27,14 +27,21 @@ public sealed partial class AvatarPrefabTests
                 Stencil { Ref 7 Comp Always Pass Replace }
                 Blend SrcAlpha OneMinusSrcAlpha
                 HLSLINCLUDE
+                #if defined(USE_SRP)
+                #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+                #endif
                 #include "./Shader/Includes/Paint.hlsl"
                 float4 Draw(float4 p:POSITION):SV_POSITION { return p; }
                 ENDHLSL
-                Pass { Name "Mask" ColorMask RGB Blend Off
+                UsePass "Other/META"
+                Pass { Name "Mask" ColorMask RGB Blend OFF Cull FRONT
                     HLSLPROGRAM
                     #pragma vertex Draw
                     #pragma fragment Paint
+                    #pragma geometry OutlineStream
                     #pragma shader_feature_local _ BRIGHT
+                    #pragma multi_compile FIRST SECOND THIRD
+                    #pragma multi_compile _ OPTIONAL_A OPTIONAL_B
                     #pragma dynamic_branch_local_fragment _ USE_TINT
                     ENDHLSL
                 }
@@ -69,7 +76,7 @@ public sealed partial class AvatarPrefabTests
         var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(15, count);
-            int bright = 0, enabled = 0, disabled = 0;
+            int bright = 0, enabled = 0, disabled = 0, first = 0, second = 0;
             for (int i = 0; i < count; i++)
             {
                 var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
@@ -81,13 +88,20 @@ public sealed partial class AvatarPrefabTests
                 if (job.Contains("static const bool USE_TINT = false;")) disabled++;
                 Assert.DoesNotContain("procedural:Setup", job);
                 if (job.Contains("#define BRIGHT 1")) bright++;
-                foreach (string stage in new[] { ".vert", ".frag" })
+                Assert.DoesNotContain("#define OPTIONAL_", job);
+                bool geometry = job.StartsWith("// ULAC_GEOMETRY", StringComparison.Ordinal);
+                if (geometry) Assert.Contains("#define OutlineStream geom", job);
+                if (job.Contains("#define FIRST 1")) first++;
+                if (job.Contains("#define SECOND 1")) second++;
+                foreach (string stage in geometry ? new[] { ".vert", ".frag", ".geom" } : new[] { ".vert", ".frag" })
                 {
                     string path = Path.Combine(dir, i + stage);
-                    File.WriteAllText(path, "");
+                    File.WriteAllText(path, stage == ".geom" ? "sampler sampler_linear_repeat 0\nsampler inlineSampler_bilinear_clamp_sampler 1" : "");
                     File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
+            Assert.Equal(6, first);
+            Assert.Equal(6, second);
             Assert.Equal(6, bright);
             Assert.Equal(6, enabled);
             Assert.Equal(6, disabled);
@@ -126,7 +140,7 @@ public sealed partial class AvatarPrefabTests
         Assert.Equal(2f, target["scaleX"].GetValue<float>());
         Assert.Equal(.25f, target["offsetY"].GetValue<float>());
         Assert.True(importer.TryAuthoredMaterial("bright", Mapping(("m_Name", Text("Bright")),
-            ("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("BRIGHT"), Text("USE_TINT")))), "paint"));
+            ("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("BRIGHT"), Text("USE_TINT"), Text("SECOND")))), "paint"));
         importer.Build();
         var shaders = root.Snapshots.Values.Where(s => s.TypeName == "Shader").ToArray();
         Assert.Equal(2, shaders.Length);
@@ -150,6 +164,9 @@ public sealed partial class AvatarPrefabTests
             Assert.Equal(6, variants.Count);
             Assert.Equal(3, variants.Count(v => v["keywords"].Children.Any(k => k.GetValue<long>() == keyword)));
             Assert.Equal(3, passes[^1]["Fragment"]["variants"].Children.Count);
+            var samplers = passes[^2]["Geometry"]["inlineSamplers"].Children;
+            Assert.Equal(1, samplers[0]["state"].GetValue<long>());
+            Assert.Equal(0x55, samplers[1]["state"].GetValue<long>());
             var mask = passes[^2]["m_State"];
             var show = passes[^1]["m_State"];
             Assert.Equal(14f, mask["rtBlend0"]["colMask"]["val"].GetValue<float>());

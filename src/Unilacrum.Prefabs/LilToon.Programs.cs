@@ -96,7 +96,7 @@ internal sealed partial class LilToon
                     string rgb = Read();
                     if (command == "Blend")
                     {
-                        if (rgb == "Off") { state.Remove(command); break; }
+                        if (rgb.Equals("Off", StringComparison.OrdinalIgnoreCase)) { state.Remove(command); break; }
                         rgb += " " + Read();
                     }
                     state[command] = rgb + ", " + (Comma() ? Pair() : rgb);
@@ -136,6 +136,12 @@ internal sealed partial class LilToon
                 passes.Add(new Pass(texture ?? "", "GrabPass", State("", grabTags), grabTags));
                 continue;
             }
+            if (key == "UsePass")
+            {
+                // Imported baking passes are not part of the avatar player.
+                if (Read().EndsWith("/META\"", StringComparison.OrdinalIgnoreCase)) continue;
+                throw new NotSupportedException("External UsePass requires a shader library.");
+            }
             if (key != "Pass") { Command(key, defaults); continue; }
             Expect("{");
             var state = new Dictionary<string,string>(defaults);
@@ -166,14 +172,14 @@ internal sealed partial class LilToon
             // A mobile shader may explicitly strip both shadow caster variants.
             if (mode == "ShadowCaster" && skipped.Contains("SHADOWS_DEPTH") && skipped.Contains("SHADOWS_CUBE")) continue;
             var groups = Choices(program).ToArray();
-            var fixedFeatures = features.Except(groups.SelectMany(g => g.Names)).ToArray();
-            var hlsl = VertexFragment(ExpandIncludes(program, directory), fixedFeatures);
+            var fixedFeatures = FixedFeatures(program, features, groups);
+            var hlsl = VertexFragment(ExpandIncludes(program, directory), fixedFeatures, out bool geometry);
             if (hlsl == null) return null;
             string commands = string.Join("\n", state.Select(p => p.Key + " " + p.Value));
             bool baseLights = program.Contains("multi_compile_fwdbase");
             var declared = FeatureDirective.Matches(program)
                 .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
-            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl,
+            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl, Geometry: geometry,
                 VertexLights: baseLights || declared.Contains("VERTEXLIGHT_ON"),
                 Shadows: baseLights || declared.Contains("SHADOWS_SCREEN") || program.Contains("multi_compile_fwdadd_fullshadows"),
                 Groups: groups, Skip: skipped));
@@ -192,6 +198,10 @@ internal sealed partial class LilToon
             var m = Regex.Match(directive.Value, @"#[ \t]*include[ \t]*""((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:cginc|hlsl))""\s*$");
             if (!m.Success) throw new NotSupportedException("Expected a relative shader include filename.");
             string name = m.Groups[1].Value;
+            // A shared include can also target SRPs in inactive branches. Leave
+            // the branch decision to the preprocessor without opening packages.
+            if (name.StartsWith("Packages/com.unity.render-pipelines.", StringComparison.Ordinal))
+                return "#error Scriptable render pipeline headers require an SRP shader";
             string path = folder;
             var parts = name.Split('/');
             for (int i = 0; i < parts.Length - 1; i++)
@@ -223,6 +233,24 @@ internal sealed partial class LilToon
         return Expand(source, directory);
     }
 
+    static string[] FixedFeatures(string program, string[] features, Choice[] groups)
+    {
+        var expanded = groups.SelectMany(g => g.Names).Concat(Builtins).ToHashSet(StringComparer.Ordinal);
+        var selected = features.Except(expanded).ToHashSet(StringComparer.Ordinal);
+        // A required choice outside the variant budget still needs one keyword.
+        // Preserve the first alternative when the material has no saved selection.
+        foreach (Match match in FeatureDirective.Matches(program))
+        {
+            if (match.Groups["kind"].Value == "dynamic_branch") continue;
+            var names = match.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (names.Length == 0 || (names.Length == 1 && match.Groups["kind"].Value == "shader_feature")) continue;
+            if (names.Any(n => n.All(c => c == '_') || expanded.Contains(n) || selected.Contains(n) ||
+                !Regex.IsMatch(n, @"^[a-zA-Z_]\w*$"))) continue;
+            selected.Add(names[0]);
+        }
+        return selected.ToArray();
+    }
+
     static string FeatureDefines(string code, string[] features)
     {
         var declarations = FeatureDirective.Matches(code);
@@ -244,23 +272,32 @@ internal sealed partial class LilToon
         return defines.ToString();
     }
 
-    static string? VertexFragment(string code, string[] features)
+    static string? VertexFragment(string code, string[] features, out bool geometry)
     {
         string Entry(string stage)
         {
             var m = Regex.Matches(code, @"(?m)^[ \t]*#\s*pragma\s+" + stage + @"\s+([a-zA-Z_]\w*)\s*$");
             return m.Count == 1 ? m[0].Groups[1].Value : "";
         }
-        string vertex = Entry("vertex"), fragment = Entry("fragment");
+        geometry = Regex.IsMatch(code, @"(?m)^[ \t]*#\s*pragma\s+geometry\b");
+        string vertex = Entry("vertex"), fragment = Entry("fragment"), stream = Entry("geometry");
+        if (geometry && (stream == "" || stream == vertex || stream == fragment)) return null;
         if (vertex == "" || fragment == "" || vertex == fragment) return null;
         // Compile the non-procedural particle variant. This preview does
         // not enable procedural GPU instancing.
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");
-        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:geometry|hull|domain|surface|instancing_options|require)\b")) return null;
+        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:hull|domain|surface|instancing_options|require)\b")) return null;
         // The native driver reads entry-point aliases directly after Headers.
         string defines = "";
         if (vertex != "vert") defines += "#define " + vertex + " vert\n";
         if (fragment != "frag") defines += "#define " + fragment + " frag\n";
+        if (geometry && stream != "geom")
+        {
+            // The geometry stage has a fixed entry in the native driver. Only
+            // alias a custom name if it won't shadow an existing identifier.
+            if (Regex.IsMatch(code, @"\bgeom\b")) return null;
+            defines += "#define " + stream + " geom\n";
+        }
         return Headers + "\n" + defines + FeatureDefines(code, features) + Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[^\r\n]*", "");
     }
 }
