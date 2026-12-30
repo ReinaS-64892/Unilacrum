@@ -241,6 +241,12 @@ namespace Unilacrum
             paths[0] = "";
             var used = new HashSet<string> { nodes[0].Id };
 
+            // Keep walking the description in its original order if an accessory
+            // was moved. Runtime paths and parent indices follow the model.
+            var declaredParents = new int[n];
+            declaredParents[0] = -1;
+            var moved = new bool[n];
+
             // A case-only rename can leave an old accessory name in the importer.
             // Unity retains that description but hashes the actual Transform path.
             // Never guess a human bone, a branch, or an ambiguous sibling.
@@ -258,14 +264,32 @@ namespace Unilacrum
                 var bone = Skeleton[i];
                 if (bone.Name.Contains('/')) throw new NotSupportedException("Ambiguous humanoid path.");
                 int p = i - 1;
-                for (; p >= 0; p = parents[p])
+                for (; p >= 0; p = declaredParents[p])
                 {
                     if (bone.ParentName.Length != 0 && bone.ParentName != Skeleton[p].Name &&
                         bone.ParentName != nodes[p].Name) continue;
                     var matches = children[(nodes[p].Id, bone.Name)].ToArray();
                     if (matches.Length > 1) throw new InvalidDataException("Duplicate sibling in humanoid skeleton.");
                     var match = matches.Length == 1 ? matches[0] : RenamedLeaf(bone, nodes[p]);
+                    int actual = p;
+                    if (match == null && bone.ParentName.Length != 0 &&
+                        Skeleton.Count(b => b.Name == bone.Name) == 1 &&
+                        Skeleton.Count(b => b.Name == bone.ParentName) == 1)
+                    {
+                        // A relocated accessory must have a unique exact name
+                        // and an already resolved parent within this rig.
+                        var candidates = scene.Nodes.Where(x => x.Name == bone.Name).Take(2).ToArray();
+                        if (candidates.Length != 1) continue;
+                        match = candidates[0];
+                        actual = Array.FindIndex(nodes, 0, i, x => x.Id == match.ParentId);
+                        if (actual < 0) continue;
+                    }
                     if (match == null || !used.Add(match.Id)) continue;
+                    moved[i] = actual != p || moved[p] || moved[actual];
+                    if (moved[i] && Human.Any(h => string.Equals(h.BoneName, bone.Name, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException($"Moved humanoid skeleton entry affects mapped bone {i}.");
+                    declaredParents[i] = p;
+                    p = actual;
                     nodes[i] = match;
                     parents[i] = p;
                     paths[i] = p == 0 ? match.Name : paths[p] + "/" + match.Name;

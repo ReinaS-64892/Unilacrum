@@ -291,6 +291,33 @@ public class HumanoidRigBuilderTests
     }
 
     [Fact]
+    public void MovedAccessoryKeepsDeclaredSiblingsAndRequiresUniqueIdentity()
+    {
+        var scene = Sample();
+        var rig = scene.Roots.Single().HumanoidAvatar;
+        var bones = rig.Skeleton.ToList();
+        bones.Insert(4, new SceneSkeletonBone("Charm", Vector3.Zero, Quaternion.Identity, Vector3.One, "Helper"));
+        bones.Insert(5, new SceneSkeletonBone("Tip", Vector3.Zero, Quaternion.Identity, Vector3.One, "Charm"));
+        scene.AddNode("Charm", "Charm", "Hips").CreateChild("Tip");
+        var stale = new SceneHumanoidAvatar("Stale", rig.Human, bones);
+        var resolved = stale.ResolveSkeleton(scene);
+        Assert.Equal("Hips/Charm/Tip", resolved.Paths[5]);
+        Assert.Equal("Hips/Spine/Helper/Head", resolved.Paths[6]);
+        scene.AddNode("Other", "Charm", "Spine");
+        Assert.Throws<InvalidDataException>(() => stale.ResolveSkeleton(scene));
+    }
+
+    [Theory]
+    [InlineData("Head")]
+    [InlineData("Helper")]
+    public void MovingMappedBoneOrItsAncestorRemainsInvalid(string name)
+    {
+        var scene = Sample();
+        scene.Nodes.Single(n => n.Name == name).SetParent(scene.Nodes.Single(n => n.Name == "Hips"));
+        Assert.Throws<InvalidDataException>(() => scene.Roots.Single().HumanoidAvatar.ResolveSkeleton(scene));
+    }
+
+    [Fact]
     public void RejectsMissingTransform()
     {
         var scene = Sample();

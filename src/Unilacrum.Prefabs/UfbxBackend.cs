@@ -1887,6 +1887,23 @@ public sealed class UfbxBackend : IModelImportBackend
                 if (ul_mikk_faces(p.Length, corners.Length, corners, starts.Length - 1,
                         starts, p, n, texcoords, result) != 1)
                     throw new InvalidDataException("Cannot generate blend shape tangents.");
+                // An edge can retain a tiny component while its squared length
+                // rounds to zero. Mikk normalizes it to NaN instead of handling
+                // the face as degenerate. Retry on coincident positions only in
+                // the tangent input, preserving the authored vertex deltas.
+                if (Array.Exists(result, t => !float.IsFinite(t.LengthSquared())))
+                {
+                    var welded = (Vector3[])p.Clone();
+                    for (int k = 0; k < corners.Length; k++)
+                    {
+                        int a = corners[k], b = corners[k % 3 == 2 ? k - 2 : k + 1];
+                        if (p[a] != p[b] && Vector3.DistanceSquared(p[a], p[b]) == 0)
+                            welded[b] = welded[a];
+                    }
+                    if (ul_mikk_faces(welded.Length, corners.Length, corners, starts.Length - 1,
+                            starts, welded, n, texcoords, result) != 1)
+                        throw new InvalidDataException("Cannot regenerate blend shape tangents.");
+                }
                 CleanTangents(result);
                 return result;
             }
