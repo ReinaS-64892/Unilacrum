@@ -7,6 +7,21 @@ using Xunit;
 public sealed partial class AvatarPrefabTests
 {
     [Fact]
+    public void RectTransformHierarchyIsOnlyAvailableToDiscovery()
+    {
+        var scene = new SceneDocument();
+        scene.CreateGameObject("Root").CreateChild("Panel");
+        var text = Unilacrum.Yaml.SceneYaml.Export(scene, "demo.prefab").First().Content.Source
+            .Replace("--- !u!4 &", "--- !u!224 &").Replace("Transform:", "RectTransform:");
+        var cache = new YamlAssetCache();
+        MemoryStream Read() => new(Encoding.UTF8.GetBytes(text));
+        var root = Assert.Single(cache.ReadScene(Read(), hierarchyOnly: true).Roots);
+        Assert.Equal("Panel", Assert.Single(root.Children).Name);
+        Assert.Throws<NotSupportedException>(() => cache.ReadScene(Read()));
+        Assert.Throws<NotSupportedException>(() => cache.ReadScene(Read(), _ => { }));
+    }
+
+    [Fact]
     public void UnattachedPreviewDocumentsNeverPopulateStrictCache()
     {
         var scene = new SceneDocument();

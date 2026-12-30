@@ -8,7 +8,7 @@ using System.Numerics;
 
 namespace Unilacrum.Yaml
 {
-    public enum OmissionKind { Settings, Component, Unattached, Active, Layer, Tag, StaticFlags, Rendering }
+    public enum OmissionKind { Settings, Component, Unattached, Active, Layer, Tag, StaticFlags, Rendering, RectTransformLayout }
 
     public sealed class SceneOmission
     {
@@ -226,7 +226,10 @@ namespace Unilacrum.Yaml
                         objects.Add(id, doc);
                         break;
                     case 4:
-                        var tr = Body(doc, "Transform");
+                    case 224:
+                        if (doc.ClassId == 224)
+                            Loss(OmissionKind.RectTransformLayout, doc, $"RectTransform {id} layout cannot be represented by Transform.");
+                        var tr = Body(doc, doc.ClassId == 224 ? "RectTransform" : "Transform");
                         transforms.Add(id, tr);
                         owners.Add(id, Local(Field(tr, "m_GameObject")));
                         parents.Add(id, Local(Field(tr, "m_Father")));

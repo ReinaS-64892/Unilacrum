@@ -49,7 +49,7 @@ internal sealed class YamlAssetCache
         return result;
     }
 
-    internal SceneDocument ReadScene(Stream input, Action<string>? warnUnattached = null)
+    internal SceneDocument ReadScene(Stream input, Action<string>? warnUnattached = null, bool hierarchyOnly = false)
     {
         var cache = Entry("prefabs", Digest(input));
         if (cache?.Read() is { } bytes)
@@ -63,9 +63,11 @@ internal sealed class YamlAssetCache
             }
             catch (InvalidProtocolBufferException) { }
         }
-        var imported = SceneYaml.Import(UnityImportReader.Read(input), allowLoss: warnUnattached != null);
+        var imported = SceneYaml.Import(UnityImportReader.Read(input), allowLoss: hierarchyOnly || warnUnattached != null);
         foreach (var omission in imported.Omissions)
         {
+            // Discovery needs ownership and parent links, never UI layout.
+            if (hierarchyOnly && omission.Kind == OmissionKind.RectTransformLayout) continue;
             if (omission.Kind != OmissionKind.Unattached || warnUnattached == null)
                 throw new NotSupportedException(omission.Description);
             warnUnattached(omission.Description);
