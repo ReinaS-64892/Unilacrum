@@ -193,6 +193,19 @@ namespace Unilacrum
             parents[0] = -1;
             paths[0] = "";
             var used = new HashSet<string> { nodes[0].Id };
+
+            // A case-only rename can leave an old accessory name in the importer.
+            // Unity retains that description but hashes the actual Transform path.
+            // Never guess a human bone, a branch, or an ambiguous sibling.
+            SceneNode? RenamedLeaf(SceneSkeletonBone bone, SceneNode parent)
+            {
+                bool Same(string name) => string.Equals(name, bone.Name, StringComparison.OrdinalIgnoreCase);
+                if (bone.ParentName.Length == 0 || Human.Any(h => Same(h.BoneName)) ||
+                    Skeleton.Any(b => Same(b.ParentName)) || Skeleton.Count(b => Same(b.Name)) != 1 ||
+                    Skeleton.Count(b => b.Name == bone.ParentName) > 1) return null;
+                var candidates = parent.Children.Where(c => Same(c.Name)).Take(2).ToArray();
+                return candidates.Length == 1 && !candidates[0].Children.Any() ? candidates[0] : null;
+            }
             for (int i = 1; i < n; i++)
             {
                 var bone = Skeleton[i];
@@ -204,10 +217,11 @@ namespace Unilacrum
                         bone.ParentName != nodes[p].Name) continue;
                     var matches = children[(nodes[p].Id, bone.Name)].ToArray();
                     if (matches.Length > 1) throw new InvalidDataException("Duplicate sibling in humanoid skeleton.");
-                    if (matches.Length == 0 || !used.Add(matches[0].Id)) continue;
-                    nodes[i] = matches[0];
+                    var match = matches.Length == 1 ? matches[0] : RenamedLeaf(bone, nodes[p]);
+                    if (match == null || !used.Add(match.Id)) continue;
+                    nodes[i] = match;
                     parents[i] = p;
-                    paths[i] = p == 0 ? bone.Name : paths[p] + "/" + bone.Name;
+                    paths[i] = p == 0 ? match.Name : paths[p] + "/" + match.Name;
                     break;
                 }
                 if (p < 0) throw new InvalidDataException($"Cannot resolve humanoid skeleton entry {i} in hierarchy.");

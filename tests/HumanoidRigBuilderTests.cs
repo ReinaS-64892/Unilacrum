@@ -138,6 +138,36 @@ public class HumanoidRigBuilderTests
     }
 
     [Fact]
+    public void AccessoryCaseFallbackRequiresOneUnmappedLeafUnderItsDeclaredParent()
+    {
+        var scene = Sample();
+        var root = scene.Roots.Single();
+        var rig = root.HumanoidAvatar;
+        var parent = scene.Nodes.Single(n => n.Name == "RightFoot");
+        var child = scene.AddNode("leaf", "Badge", parent.Id);
+        SceneHumanoidAvatar WithLeaf(string parentName) => new("Variant", rig.Human,
+            rig.Skeleton.Append(new SceneSkeletonBone("badge", Vector3.Zero, Quaternion.Identity, Vector3.One, parentName)));
+        var description = WithLeaf("RightFoot");
+        Assert.EndsWith("/RightFoot/Badge", description.WithModelPose(scene).ResolveSkeleton(scene).Paths.Last());
+        Assert.Throws<InvalidDataException>(() => WithLeaf("").ResolveSkeleton(scene));
+        Assert.Throws<InvalidDataException>(() => WithLeaf("Hips").ResolveSkeleton(scene));
+        child.Name = "Other";
+        Assert.Throws<InvalidDataException>(() => description.ResolveSkeleton(scene));
+        child.Name = "Badge";
+        var sibling = scene.AddNode("second", "BADGE", parent.Id);
+        Assert.Throws<InvalidDataException>(() => description.ResolveSkeleton(scene));
+        sibling.Name = "badge";
+        Assert.Equal("second", description.ResolveSkeleton(scene).Nodes.Last().Id);
+        sibling.Name = "Other";
+        scene.AddNode("tip", "Tip", child.Id);
+        Assert.Throws<InvalidDataException>(() => description.ResolveSkeleton(scene));
+
+        var human = Sample();
+        human.Nodes.Single(n => n.Name == "Head").Name = "head";
+        Assert.Throws<InvalidDataException>(() => HumanoidRigBuilder.Build(human));
+    }
+
+    [Fact]
     public void PreservesThreeDistinctPosesAcrossPackageRoundTrip()
     {
         var prefab = Sample();
