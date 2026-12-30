@@ -97,6 +97,26 @@ public class AvatarNativeComponentTests
     }
 
     [Fact]
+    public void ClothResolvesOnlyMatchingColliderTypes()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Root");
+        var sphere = Component(0, "SphereCollider");
+        var capsule = Component(1, "CapsuleCollider");
+        root.AddSnapshot(sphere);
+        root.AddSnapshot(capsule);
+        var plan = Plan(scene);
+        var layout = ComponentLayout.Native(183)!;
+        Assert.Equal("UnityEngine.ClothModule.dll", layout.Identity.Assembly);
+        var pairs = layout.Fields.Single(f => f.Name == "m_SphereColliders").Element!;
+        var first = pairs.Members[0];
+        var item = layout.Fields.Single(f => f.Name == "m_CapsuleColliders").Element!;
+        Assert.NotEqual(0, plan.Components.Resolve(plan, F.Reference(first.Name, first.Type, sphere.Key)));
+        Assert.NotEqual(0, plan.Components.Resolve(plan, F.Reference(item.Name, item.Type, capsule.Key)));
+        Assert.Throws<InvalidDataException>(() => plan.Components.Resolve(plan, F.Reference(first.Name, first.Type, capsule.Key)));
+    }
+
+    [Fact]
     public void SpringRequiresAnOwningBodyAndResolvesOnlyRigidbodies()
     {
         var scene = new SceneDocument();

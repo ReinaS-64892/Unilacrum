@@ -152,6 +152,8 @@ namespace Unilacrum.AssetBundle
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
                     ("PPtr<$AudioSource>", "AudioSource") => true,
+                    ("PPtr<CapsuleCollider>", "CapsuleCollider") => true,
+                    ("PPtr<SphereCollider>", "SphereCollider") => true,
                     ("PPtr<Rigidbody>", "Rigidbody") => true,
                     ("PPtr<Light>", "Light") => true,
                     ("PPtr<ParticleSystem>", "ParticleSystem") => true,

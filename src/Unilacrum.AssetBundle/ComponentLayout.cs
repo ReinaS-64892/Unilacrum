@@ -90,7 +90,26 @@ namespace Unilacrum.AssetBundle
                 }.Concat(dimensions).Append(V3("m_Center")).ToArray(), id, version, fixedSize: true);
             yield return Collider("BoxCollider", 65, 3, V3("m_Size"));
             yield return Collider("SphereCollider", 135, 3, Float("m_Radius"));
-            yield return Collider("CapsuleCollider", 136, 2, Float("m_Radius"), Float("m_Height"), Int("m_Direction"));
+            yield return Collider("CapsuleCollider", 136, 2, Float("m_Radius"), Float("m_Height"), Int("m_Direction", 0x800000));
+            yield return new ComponentLayout("UnityEngine.ClothModule", "UnityEngine", "Cloth", new[] {
+                Enabled(), Float("m_StretchingStiffness"), Float("m_BendingStiffness"),
+                Bool("m_UseTethers", 0), Bool("m_UseGravity"), Float("m_Damping"),
+                V3("m_ExternalAcceleration"), V3("m_RandomAcceleration"),
+                Float("m_WorldVelocityScale"), Float("m_WorldAccelerationScale"),
+                Float("m_Friction"), Float("m_CollisionMassScale"),
+                Bool("m_UseContinuousCollision", 0), Bool("m_UseVirtualParticles", Align | 0x800000),
+                Float("m_SolverFrequency").WithFlags(0x800000), Float("m_SleepThreshold"),
+                List("m_Coefficients", Group("data", "ClothConstrainCoefficients",
+                    Float("maxDistance"), Float("collisionSphereDistance"))).WithFlags(Align | 1, descendants: 1),
+                List("m_CapsuleColliders", Link("data", "CapsuleCollider")),
+                List("m_SphereColliders", Group("data", "ClothSphereColliderPair",
+                    Link("first", "SphereCollider"), Link("second", "SphereCollider"))),
+                Float("m_SelfCollisionDistance").WithFlags(0x800000),
+                Float("m_SelfCollisionStiffness").WithFlags(0x800000),
+                List("m_SelfAndInterCollisionIndices", new Field("unsigned int", "data", 4)),
+                List("m_VirtualParticleWeights", V3("data")),
+                List("m_VirtualParticleIndices", new Field("unsigned int", "data", 4))
+            }, 183);
             yield return NativeConstraint("Position", 1818360608);
             yield return NativeConstraint("Rotation", 1818360609);
             yield return NativeConstraint("Scale", 1818360610);

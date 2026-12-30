@@ -248,7 +248,7 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
 - [VRCStation](ComponentLayout.cs) は乗降位置をノード ID で、AnimatorController を
   [アニメーションの共有表](PlaybackPlan.cs) で参照する。Station 専用のコントローラーも収録する。
 - Rigidbody、SpringJoint、BoxCollider、SphereCollider、CapsuleCollider は個別に採番する。Joint から接続先の Rigidbody を参照し、
-  破断しない設定の正の無限大を保持する。
+  破断しない設定の正の無限大を保持する。Cloth は頂点の制約係数、衝突インデックス、仮想粒子、球とカプセルのコライダー参照を保持する。
 - Unity の制約が参照する外部アセットの Transform は `AvatarConstraintSource.*` に保存する。
   [ConstraintAnchor](ConstraintAnchor.cs) は参照先とその祖先をプリロード対象に含める。
   通常の Prefab が Transform のみで構成されるときは子を含む階層を記録し、
