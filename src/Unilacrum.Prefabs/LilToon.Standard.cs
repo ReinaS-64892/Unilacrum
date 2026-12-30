@@ -8,10 +8,25 @@ internal sealed partial class LilToon
     // SceneMaterial carries the metallic workflow's smoothness, main map,
     // normal map and emission. Compile the BRP forward and shadow entry points.
     internal void StandardMaterial(SceneMaterial material, V fields)
+        => StandardMaterial(material.Id, fields, material.IsTransparent, material.NormalScale.HasValue, material.EmitsLight, false);
+
+    // Local Test maps the mobile metallic workflow to BRP forward lighting.
+    // Only fixed feature switches enter the program, never project shader text.
+    internal void MobileStandardLite(string id, V fields)
     {
-        bool fade = material.IsTransparent;
-        string flags = (material.NormalScale.HasValue ? "#define _NORMALMAP 1\n" : "") +
-            (material.EmitsLight ? "#define _EMISSION 1\n" : "") +
+        var saved = fields["m_SavedProperties"];
+        bool Bound(string name) => saved.Values("m_TexEnvs").SingleOrDefault()?.Items
+            .SelectMany(item => item.Values(name)).Any(slot => slot["m_Texture"]["fileID"].Scalar != "0") == true;
+        bool emit = saved.Values("m_Floats").SingleOrDefault()?.Items.SelectMany(item => item.Values("_EnableEmission"))
+            .Any(value => Real(value.Scalar) != 0) == true;
+        StandardMaterial(id, fields, false, Bound("_BumpMap"), emit, Bound("_MetallicGlossMap"));
+    }
+
+    void StandardMaterial(string id, V fields, bool fade, bool normal, bool emit, bool metallicMap)
+    {
+        string flags = (normal ? "#define _NORMALMAP 1\n" : "") +
+            (emit ? "#define _EMISSION 1\n" : "") +
+            (metallicMap ? "#define _METALLICGLOSSMAP 1\n" : "") +
             (fade ? "#define _ALPHABLEND_ON 1\n" : "");
         string key = "standard:" + flags;
         if (!shaders.TryGetValue(key, out var shader))
@@ -27,6 +42,9 @@ internal sealed partial class LilToon
                     [Normal] _BumpMap ("Normal", 2D) = "bump" {}
                     _EmissionMap ("Emission", 2D) = "white" {}
                     [HDR] _EmissionColor ("Emission color", Color) = (0,0,0,1)
+                    _MetallicGlossMap ("Metallic", 2D) = "white" {}
+                    _GlossMapScale ("Smoothness scale", Float) = 1
+                    _OcclusionMap ("Occlusion", 2D) = "white" {}
                     _OcclusionStrength ("Occlusion strength", Float) = 1
                     _Cutoff ("Alpha cutoff", Range(0,1)) = 0.5
                 }
@@ -52,6 +70,6 @@ internal sealed partial class LilToon
                 AssetGuid: "65df84028e671ab45a8d627525c43364");
             shaders.Add(key, shader);
         }
-        AddMaterial(material.Id, fields, shader);
+        AddMaterial(id, fields, shader);
     }
 }

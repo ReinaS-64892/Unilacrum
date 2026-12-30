@@ -10,7 +10,9 @@ internal sealed partial class LilToon
 
     // Batch an opt-in preview with the regular BRP passes and stereo variants.
     // Only fixed property names and our own HLSL can enter the compiler here.
-    void Preview(string id, V mat, bool particles)
+    internal void MobileAdditive(string id, V mat) => Preview(id, mat, true, additive: true);
+
+    void Preview(string id, V mat, bool particles, bool additive = false)
     {
         var saved = mat["m_SavedProperties"];
         V? Property(string group, string name) => saved.Values(group).SingleOrDefault()?.Items
@@ -28,7 +30,7 @@ internal sealed partial class LilToon
         bool transparent = particles || !cutout && (queue > 2500 || renderType == "Transparent" ||
             Setting("_Surface") == 1 || Setting("_Mode") >= 2 || Setting("_DstBlend") > 0);
         string mode = cutout ? "TransparentCutout" : transparent ? "Transparent" : "Opaque";
-        string key = particles ? "Unilacrum/ParticlePreview" : $"Unilacrum/SurfacePreview/{mode}{textureName}{colorName}";
+        string key = additive ? "Unilacrum/MobileParticleAdditive" : particles ? "Unilacrum/ParticlePreview" : $"Unilacrum/SurfacePreview/{mode}{textureName}{colorName}";
         if (!shaders.TryGetValue(key, out var shader))
         {
             string properties = $$"""
@@ -87,7 +89,9 @@ internal sealed partial class LilToon
                     return result;
                 }
                 """;
-            var pass = new Pass("FORWARD", "ForwardBase", State("FORWARD", state), program);
+            var pass = new Pass("FORWARD", "ForwardBase", State("FORWARD", additive
+                ? "Tags { \"LightMode\"=\"ForwardBase\" }\nBlend SrcAlpha One\nZWrite Off\nCull Off"
+                : state), program);
             shader = new Shader($"AvatarShader.{shaders.Count}", properties, Properties(properties).ToArray(), [pass]);
             shaders.Add(key, shader);
         }

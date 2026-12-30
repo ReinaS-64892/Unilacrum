@@ -15,8 +15,7 @@ public sealed partial class AvatarPrefabTests
     public void FallbackIsSharedAcrossParticleAndMaterialShaders(string fallback, string expected)
     {
         string folder = Directory.CreateDirectory(Path.Combine(assets, "Shader")).FullName;
-        Directory.CreateDirectory(Path.Combine(folder, "Includes"));
-        File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
+        // Built-in and authored shaders must work without a lilToon installation.
         string file = Path.Combine(folder, "custom.shader");
         File.WriteAllText(file, $$"""
             Shader "Example/Glass" {
@@ -52,6 +51,8 @@ public sealed partial class AvatarPrefabTests
         Assert.True(importer.TryAuthoredMaterial("glass", mat, "custom"));
         Assert.True(importer.TryStandardParticles("particle", mat));
         importer.StandardMaterial(new SceneDocument().AddStandardMaterial("standard", Vector3.One, 0.5f), mat);
+        importer.MobileStandardLite("mobile", mat);
+        importer.MobileAdditive("add", mat);
         importer.Build();
         var deps = PrefabBundleWriter.ShaderDependencies(root.Snapshots, ["AvatarShader.0"]);
         // Observed with Unity 6000.0.67f1 in independent Windows and Linux builds.

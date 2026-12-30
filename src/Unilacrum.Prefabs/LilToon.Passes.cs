@@ -207,29 +207,34 @@ internal sealed partial class LilToon
         return libraries;
     }
 
+    void CopyLilToonFiles(string dir)
+    {
+        string includes = Path.Combine(package, "Includes");
+        File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
+        string notices = Path.Combine(package, "..", "Third Party Notices.md");
+        if (File.Exists(notices))
+            File.Copy(notices, Path.Combine(dir, "liltoon-notices.md"));
+        foreach (string path in Directory.EnumerateFiles(includes, "*.hlsl"))
+        {
+            string file = Path.GetFileName(path);
+            if (file.StartsWith("lil_", StringComparison.Ordinal) || file == "openlit_core.hlsl")
+                File.Copy(path, Path.Combine(dir, file));
+        }
+        string volumes = "VRC Light Volumes";
+        if (Directory.Exists(Path.Combine(includes, volumes)))
+        {
+            Directory.CreateDirectory(Path.Combine(dir, volumes));
+            foreach (string file in new[] { "LightVolumes.cginc", "LightVolumesBuildConfig.cginc", "license.txt" })
+                File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
+        }
+    }
+
     internal void Build()
     {
         string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
         try
         {
-            string includes = Path.Combine(package, "Includes");
-            File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
-            string notices = Path.Combine(package, "..", "Third Party Notices.md");
-            if (File.Exists(notices))
-                File.Copy(notices, Path.Combine(dir, "liltoon-notices.md"));
-            foreach (string path in Directory.EnumerateFiles(includes, "*.hlsl"))
-            {
-                string file = Path.GetFileName(path);
-                if (file.StartsWith("lil_", StringComparison.Ordinal) || file == "openlit_core.hlsl")
-                    File.Copy(path, Path.Combine(dir, file));
-            }
-            string volumes = "VRC Light Volumes";
-            if (Directory.Exists(Path.Combine(includes, volumes)))
-            {
-                Directory.CreateDirectory(Path.Combine(dir, volumes));
-                foreach (string file in new[] { "LightVolumes.cginc", "LightVolumesBuildConfig.cginc", "license.txt" })
-                    File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
-            }
+            if (usesLilToon) CopyLilToonFiles(dir);
             var jobs = new Dictionary<string, int>();
             var libraries = PassLibraries();
             var inputs = shaders.Values.Concat(libraries.Values).ToArray();

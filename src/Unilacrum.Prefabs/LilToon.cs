@@ -23,6 +23,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             UInt($"data[{i}]", Convert.ToUInt32(new string(guid.Substring(i * 8, 8).Reverse().ToArray()), 16))));
     }
 
+    bool usesLilToon;
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
@@ -119,6 +120,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                 throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
             materialSources.Add(guid, source = Source(path));
         }
+        usesLilToon = true;
         string family = Quoted(source, "Shader");
         bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur";
         bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass" or "Hidden/lilToonMultiFur";
