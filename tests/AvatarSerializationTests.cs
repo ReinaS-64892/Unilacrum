@@ -22,6 +22,32 @@ public class AvatarSerializationTests
     }
 
     [Fact]
+    public void OlderDescriptorKeepsBodyCollidersAndDefaultsMissingFingers()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        var defaults = Project(new SceneDocument().CreateGameObject("Defaults")).Values;
+        var body = ComponentLayout.DescriptorColliders()
+            .Where(field => !field.Name.StartsWith("collider_finger", StringComparison.Ordinal))
+            .Select(field => defaults[field.Name]);
+        root.AddSnapshot(Descriptor(body.Select(c => c.Name == "collider_head"
+            ? F.Group(c.Name, c.TypeName, c.Children.Select(f => f.Name == "radius" ? F.Scalar("radius", "float", .17f) : f))
+            : c).ToArray()));
+
+        var fields = Project(root).Values;
+        Assert.Equal(.17f, fields["collider_head"]["radius"].Value);
+        var finger = fields["collider_fingerIndexL"];
+        Assert.True(finger["isMirrored"].GetValue<bool>());
+        Assert.Equal(0L, finger["state"].Value);
+        Assert.Equal("", finger["transform"].Value);
+        Assert.Equal(0f, finger["radius"].Value);
+        Assert.Equal(1f, finger["rotation"]["w"].Value);
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "avatar", BundleTarget.StandaloneWindows64, BundleCompression.None, Profile);
+        Assert.True(output.Length > 0);
+    }
+
+    [Fact]
     public void PlayAudioPreservesClipSlotsAndPlaybackDefaults()
     {
         var fields = ComponentValue.Mapping(("SourcePath", ComponentValue.Text("Voice")),

@@ -186,9 +186,6 @@ namespace Unilacrum.AssetBundle
             if (fields.TryGetValue("customExpressions", out var expressions) && expressions.GetValue<bool>() &&
                 (!fields.ContainsKey("expressionsMenu") || !fields.ContainsKey("expressionParameters")))
                 throw new InvalidDataException("Missing custom expression fields.");
-            if (fields.ContainsKey("collider_head"))
-                foreach (var field in ComponentLayout.DescriptorColliders())
-                    if (!fields.ContainsKey(field.Name)) throw new InvalidDataException($"Missing {field.Name}.");
 
             bool custom = fields.TryGetValue("customizeAnimationLayers", out var flag) && flag.GetValue<bool>();
             void Layers(string name, params int[] types)
@@ -220,6 +217,8 @@ namespace Unilacrum.AssetBundle
             if (!fields.ContainsKey("animationHashSet") &&
                 AnimationHashes(root, fields["baseAnimationLayers"]) is { } hashes)
                 Add(fields, hashes);
+            // Older descriptors can include body colliders without finger colliders.
+            // Apply SDK defaults to absent fields while validating every supplied value.
             var schema = ComponentLayout.DescriptorFields().ToArray();
             foreach (var field in schema)
                 if (!fields.ContainsKey(field.Name))
