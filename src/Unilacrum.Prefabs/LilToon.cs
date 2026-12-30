@@ -159,6 +159,8 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             var scale = v["m_Scale"];
             var offset = v["m_Offset"];
             var uv = new Vector4(Real(scale["x"].Scalar), Real(scale["y"].Scalar), Real(offset["x"].Scalar), Real(offset["y"].Scalar));
+            bool builtin = pointer["fileID"].Scalar == "10300" &&
+                Value(pointer, "guid") == "0000000000000000f000000000000000";
             if (pointer["fileID"].Scalar != "0")
             {
                 // Regular lilToon passes guard optional samples with LIL_FEATURE_<slot>.
@@ -170,16 +172,18 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                     targets.Add(Row("RenderTarget", Text("property", property),
                         F.Reference("texture", "PPtr<RenderTexture>", target),
                         Float("scaleX", uv.X), Float("scaleY", uv.Y), Float("offsetX", uv.Z), Float("offsetY", uv.W)));
-                else
+                else if (!builtin)
                 {
                     string image = texture(pointer);
                     bindings.Add(new(image, property, scene.Textures[image].Name, "",
                         new Matrix3x2(uv.X, 0, 0, uv.Y, uv.Z, uv.W), uv));
                 }
             }
-            slots.Add(Row("TextureSlot", Text("property", property),
+            // Keep the player resource pointer, without importing an image.
+            slots.Add(Row("TextureSlot", [Text("property", property),
+                .. builtin ? new[] { Int("builtinTextureId", 10300) } : Array.Empty<F>(),
                 F.Group("m_Scale", "Vector2", [Float("x", uv.X), Float("y", uv.Y)]),
-                F.Group("m_Offset", "Vector2", [Float("x", uv.Z), Float("y", uv.W)])));
+                F.Group("m_Offset", "Vector2", [Float("x", uv.Z), Float("y", uv.W)])]));
         }
         var colors = Entries("m_Colors").ToDictionary(p => p.Key, p => p.Value);
         var color = colors.GetValueOrDefault(colorProperty);

@@ -133,7 +133,7 @@ namespace Unilacrum.AssetBundle
             }
             else
             {
-                Reference(w, new PlayerReference(standard ? 46L : 10755L, plan.BuiltinShaderFile));
+                Reference(w, new PlayerReference(standard ? 46L : 10755L, plan.BuiltinExtraFile));
             }
             w.Write((transparent ? 1 : 0) + (material.EmitsLight ? 1 : 0) + (material.NormalScale.HasValue ? 1 : 0));
             if (transparent) Text(w, "_ALPHAPREMULTIPLY_ON");

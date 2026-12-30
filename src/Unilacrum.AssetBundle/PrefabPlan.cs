@@ -91,7 +91,7 @@ namespace Unilacrum.AssetBundle
         internal bool IsAvatar { get; }
         internal IReadOnlyDictionary<string, long> ComponentMeshes { get; }
         internal IReadOnlyList<long> DefaultMeshIds { get; }
-        internal int BuiltinShaderFile => DefaultMeshIds.Count == 0 ? 1 : 2;
+        internal int BuiltinExtraFile => DefaultMeshIds.Count == 0 ? 1 : 2;
         readonly Dictionary<string, long> defaultMeshes = new();
 
         internal PlayerReference ComponentReference(SnapshotField field) =>

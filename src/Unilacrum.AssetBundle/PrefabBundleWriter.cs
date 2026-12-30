@@ -412,7 +412,7 @@ namespace Unilacrum.AssetBundle
                 records.Sort((a, b) => body.PathId(a.Path).CompareTo(body.PathId(b.Path)));
             else Align(body, 16);
             var (length, writeFile) = SerializedFile(plan, classes, records, body, first, scriptTrees,
-                shader == null && !compiled && plan.Materials.Count != 0);
+                body.UsesBuiltinTextures || shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
             if (upload && (long)length + resources.Length > 500L * 1024 * 1024)
@@ -449,6 +449,7 @@ namespace Unilacrum.AssetBundle
         internal sealed class RecordWriter : BinaryWriter
         {
             internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader;
+            internal bool UsesBuiltinTextures;
             internal readonly MemoryStream Data;
             readonly bool avatar;
             readonly IReadOnlyDictionary<long, long>? packedIds;

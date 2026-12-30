@@ -3,12 +3,38 @@ using System.Numerics;
 using Unilacrum;
 using Unilacrum.AssetBundle;
 using Xunit;
+using static Unilacrum.ComponentValue;
 
 public class AvatarMaterialTests
 {
     const string MaterialType = "PPtr<Material>";
     static readonly AvatarProfile Profile = new(new("Example.dll", "Example", "Descriptor"),
         new("Example.dll", "Example", "Manager"), Vector3.Zero);
+
+    [Fact]
+    public void ParticleTextureKeepsBuiltinExtraPointerAndScale()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Particles");
+        var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
+        var importer = new Unilacrum.Prefabs.LilToon(scene, "", _ => throw new InvalidOperationException(),
+            _ => throw new InvalidOperationException(), (_, _) => { });
+        var slot = Mapping(("m_Texture", Reference(10300, "0000000000000000f000000000000000", 0)),
+            ("m_Scale", Mapping(("x", Text("2")), ("y", Text("1")))),
+            ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0")))));
+        var saved = Mapping(("m_TexEnvs", Sequence(Mapping(("_MainTex", slot)))));
+        Assert.True(importer.TryStandardParticles("dust", Mapping(("m_Name", Text("Dust")), ("m_SavedProperties", saved))));
+        var slots = root.Snapshots["AvatarMaterial.dust"]["textureSlots"];
+        using var stream = new MemoryStream();
+        using var writer = new PrefabBundleWriter.RecordWriter(stream, true);
+        PrefabBundleWriter.MaterialTextures(writer, scene.Materials["dust"], plan, null, slots, false);
+        Assert.True(writer.UsesBuiltinTextures);
+        var bytes = stream.ToArray();
+        Assert.Equal(1, BitConverter.ToInt32(bytes, 0));
+        Assert.Equal(1, BitConverter.ToInt32(bytes, 16));
+        Assert.Equal(10300L, BitConverter.ToInt64(bytes, 20));
+        Assert.Equal(2f, BitConverter.ToSingle(bytes, 28));
+    }
 
     [Fact]
     public void PreloadsEachDefaultMeshOnceWithoutAllocatingLocalMeshRecords()
@@ -28,7 +54,7 @@ public class AvatarMaterialTests
         var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
         Assert.Empty(plan.Meshes);
         Assert.Equal([10202L, 10210L], plan.DefaultMeshIds);
-        Assert.Equal(2, plan.BuiltinShaderFile);
+        Assert.Equal(2, plan.BuiltinExtraFile);
         foreach (var child in scene.Nodes.Where(n => n.MeshId != ""))
         {
             var filter = plan.Nodes[child.Id].FilterReference;

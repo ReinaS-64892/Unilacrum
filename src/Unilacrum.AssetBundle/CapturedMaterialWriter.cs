@@ -85,10 +85,10 @@ namespace Unilacrum.AssetBundle
             w.Write(0); // Texture stacks
         }
 
-        static void MaterialTextures(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
+        internal static void MaterialTextures(BinaryWriter w, SceneMaterial material, PrefabPlan plan,
             SnapshotField? targets, SnapshotField? slots, bool diffuse)
         {
-            var bindings = new Dictionary<string, (long Path, Vector4 UV)>(StringComparer.Ordinal);
+            var bindings = new Dictionary<string, (PlayerReference Path, Vector4 UV)>(StringComparer.Ordinal);
             foreach (var binding in material.Textures)
             {
                 var uv = binding.MaterialUVTransform;
@@ -127,7 +127,15 @@ namespace Unilacrum.AssetBundle
                         var scale = slot["m_Scale"];
                         var offset = slot["m_Offset"];
                         const string scalePath = "Material.m_TexEnvs.m_Scale", offsetPath = "Material.m_TexEnvs.m_Offset";
-                        bindings.Add(name, (0, new Vector4(CapturedFloat(scale["x"], scalePath), CapturedFloat(scale["y"], scalePath),
+                        PlayerReference reference = default;
+                        if (slot.Children.SingleOrDefault(f => f.Name == "builtinTextureId") is { } builtin)
+                        {
+                            int id = CapturedInt(builtin);
+                            if (id != 10300) throw new InvalidDataException("Unsupported built-in texture ID.");
+                            reference = new PlayerReference(id, plan.BuiltinExtraFile);
+                            if (w is RecordWriter body) body.UsesBuiltinTextures = true;
+                        }
+                        bindings.Add(name, (reference, new Vector4(CapturedFloat(scale["x"], scalePath), CapturedFloat(scale["y"], scalePath),
                             CapturedFloat(offset["x"], offsetPath), CapturedFloat(offset["y"], offsetPath))));
                     }
                     order.Add(name);
