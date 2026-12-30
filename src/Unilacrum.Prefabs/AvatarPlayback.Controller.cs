@@ -23,21 +23,31 @@ internal sealed partial class AvatarPlayback
 
     static Id Target(Entry entry, string field) => Pointer(Field(entry.Fields, field), entry.Id.Guid);
 
+    internal Action<string>? WarnMissingBehaviour { get; init; }
+
     F BehaviourLinks(IEnumerable<Id> ids)
     {
         IEnumerable<F> Links()
         {
             foreach (var id in ids)
             {
-                if (id.Local == 0) throw new InvalidDataException("Missing state behaviour.");
-                // Editor adapters may already have prepared an SDK or tool behaviour.
-                // Only omit a missing external script confirmed by the project resolver.
-                if (MissingScriptAsset != null && !keys.ContainsKey(id) &&
-                    Read(id) is { Type: "MonoBehaviour" } behaviour &&
-                    Field(behaviour.Fields, "m_Script") is { } pointer &&
-                    Pointer(pointer) is { Local: not 0, Guid.Length: > 0 } script &&
-                    !files.ContainsKey(script.Guid) && MissingScriptAsset("StateMachineBehaviour script", pointer))
+                if (id.Local == 0)
+                {
+                    if (WarnMissingBehaviour == null) throw new InvalidDataException("Missing state behaviour.");
+                    WarnMissingBehaviour("Skipping a null StateMachineBehaviour slot.");
                     continue;
+                }
+                // Prepared SDK and tool behaviours have their own editor adapters.
+                // Keep decoding errors on recognized scripts visible.
+                if (WarnMissingBehaviour != null && !keys.ContainsKey(id) &&
+                    Read(id) is { Type: "MonoBehaviour" } behaviour &&
+                    Script(Field(behaviour.Fields, "m_Script")) == null)
+                {
+                    var script = Pointer(Field(behaviour.Fields, "m_Script"));
+                    WarnMissingBehaviour($"Treating StateMachineBehaviour {id.Guid}:{id.Local} as missing " +
+                        $"({ScriptIssue(script)}, script {script.Guid}:{script.Local}). Skipping this behaviour.");
+                    continue;
+                }
                 yield return Ref("data", "StateMachineBehaviour", Asset(id, "StateMachineBehaviour"));
             }
         }

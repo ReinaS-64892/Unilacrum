@@ -52,6 +52,9 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
     static F Row(string type, params F[] fields) => F.Group("data", type, fields);
     static F Ref(string name, string type, string key) => F.Reference(name, $"PPtr<{type}>", key);
 
+    string ScriptIssue(Id source) => source.Local == 0 ? "null script" :
+        files.ContainsKey(source.Guid) ? "unrecognized script" : "script outside the asset index";
+
     // MonoScript references reported by AssetDatabase.TryGetGUIDAndLocalFileIdentifier
     // on the SDK types. Resolve GUIDs via .meta only. No assemblies are loaded.
     string? Script(V? ptr)
@@ -265,9 +268,7 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
                     or "VRCPhysBone" or "VRCPhysBoneCollider" or "VRCStation" : type != script))
             {
                 var source = Pointer(Field(entry.Fields, "m_Script"));
-                string reason = source.Local == 0 ? "null script" :
-                    files.ContainsKey(source.Guid) ? "unrecognized script" : "script outside the asset index";
-                throw new NotSupportedException($"Unsupported script for {type} (object {id.Local}, {reason}, fileID {source.Local}).");
+                throw new NotSupportedException($"Unsupported script for {type} (object {id.Local}, {ScriptIssue(source)}, fileID {source.Local}).");
             }
             data = AvatarScriptBuilder.Build(key, script, entry.Fields, (target, ptr) => Link(target, ptr, id.Guid));
         }
