@@ -147,6 +147,8 @@ internal sealed partial class AvatarPlayback
         if (Field(bindings, "pose") is { } reference)
         {
             pose = Pointer(reference, owner.Guid);
+            // Reimport from source if a previously sampled pose disappeared.
+            if (!files.ContainsKey(pose.Guid)) return false;
             if (PoseDigest(pose) != Str(bindings, "digest")) return false;
         }
         var tracks = clip.Fields.Single(f => f.Name == "materialCurves").Children;

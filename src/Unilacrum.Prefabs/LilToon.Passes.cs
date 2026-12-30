@@ -227,7 +227,7 @@ internal sealed partial class LilToon
         return libraries;
     }
 
-    void CopyLilToonFiles(string dir)
+    internal static void CopyLilToonFiles(string package, string dir)
     {
         string includes = Path.Combine(package, "Includes");
         File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
@@ -243,9 +243,17 @@ internal sealed partial class LilToon
         string volumes = "VRC Light Volumes";
         if (Directory.Exists(Path.Combine(includes, volumes)))
         {
-            Directory.CreateDirectory(Path.Combine(dir, volumes));
-            foreach (string file in new[] { "LightVolumes.cginc", "LightVolumesBuildConfig.cginc", "license.txt" })
-                File.Copy(Path.Combine(includes, volumes, file), Path.Combine(dir, volumes, file));
+            string source = Path.Combine(includes, volumes);
+            string target = Directory.CreateDirectory(Path.Combine(dir, volumes)).FullName;
+            string header = Path.Combine(source, "LightVolumes.cginc");
+            File.Copy(header, Path.Combine(target, "LightVolumes.cginc"));
+            File.Copy(Path.Combine(source, "license.txt"), Path.Combine(target, "license.txt"));
+            // Older Light Volumes headers are self-contained.
+            const string config = "LightVolumesBuildConfig.cginc";
+            string path = Path.Combine(source, config);
+            if (File.Exists(path) || new FileInfo(path).LinkTarget != null ||
+                File.ReadAllText(header).Contains(config, StringComparison.Ordinal))
+                File.Copy(path, Path.Combine(target, config));
         }
     }
 
@@ -254,7 +262,7 @@ internal sealed partial class LilToon
         string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
         try
         {
-            if (usesLilToon) CopyLilToonFiles(dir);
+            if (usesLilToon) CopyLilToonFiles(package, dir);
             var jobs = new Dictionary<string, int>();
             var libraries = PassLibraries();
             var inputs = shaders.Values.Concat(libraries.Values).ToArray();

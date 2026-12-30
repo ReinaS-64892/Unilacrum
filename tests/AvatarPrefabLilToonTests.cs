@@ -9,6 +9,31 @@ using static Unilacrum.ComponentValue;
 public sealed partial class AvatarPrefabTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void LightVolumesConfigDependsOnHeader(bool required, bool present)
+    {
+        const string volumes = "VRC Light Volumes", config = "LightVolumesBuildConfig.cginc";
+        string package = Path.Combine(assets, "Shader");
+        string source = Directory.CreateDirectory(Path.Combine(package, "Includes", volumes)).FullName;
+        string output = Directory.CreateDirectory(Path.Combine(assets, "Output")).FullName;
+        File.WriteAllText(Path.Combine(assets, "LICENSE"), "license");
+        File.WriteAllText(Path.Combine(source, "license.txt"), "notice");
+        File.WriteAllText(Path.Combine(source, "LightVolumes.cginc"), required ? $"#include \"{config}\"" : "float value;");
+        if (present) File.WriteAllText(Path.Combine(source, config), "config");
+        if (required && !present)
+        {
+            Assert.Throws<FileNotFoundException>(() => LilToon.CopyLilToonFiles(package, output));
+            return;
+        }
+        LilToon.CopyLilToonFiles(package, output);
+        Assert.Equal(present, File.Exists(Path.Combine(output, volumes, config)));
+        Assert.True(File.Exists(Path.Combine(output, volumes, "LightVolumes.cginc")));
+        Assert.Equal("notice", File.ReadAllText(Path.Combine(output, volumes, "license.txt")));
+    }
+
+    [Theory]
     [InlineData("Unlit/Texture", "Unlit/Texture")]
     [InlineData("VertexLit", "Legacy Shaders/VertexLit")]
     [InlineData("Unknown/Unavailable", null)]
