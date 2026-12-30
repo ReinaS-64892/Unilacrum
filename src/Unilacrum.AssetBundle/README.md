@@ -267,7 +267,8 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   SkinnedMeshRenderer を直接参照する。粒子とスキンが同じメッシュを参照していて、
   変形の割り当てが一意なら Mesh も共有する。サブエミッターは別の ParticleSystem を参照する。
 - [音声](AudioWriter.cs) は AudioSource と VRCSpatialAudioSource の設定を保持する。
-  同じクリップを参照する音源は AudioClip を共有する。モノラルとステレオのインターリーブ PCM16 を
+  `VRCAnimatorPlayAudio` の再生設定、音源へのパス、クリップの順序と空の参照も保持する。
+  AudioSource と同じクリップを参照する場合は AudioClip を共有する。モノラルとステレオのインターリーブ PCM16 を
   クリップの本文と同じ順に配置し、アーカイブ内の開始位置と長さを記録する。
   再生フレームの後に 8 フレーム分のゼロを追加してから 32 バイト境界に揃える。
 

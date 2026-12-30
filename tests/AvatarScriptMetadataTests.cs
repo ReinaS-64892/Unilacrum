@@ -70,6 +70,7 @@ public class AvatarScriptMetadataTests
     [InlineData("VRCAnimatorLayerControl", "30ca54ba0f3729fe6e7cad355644a42f", "33446045e65f747020e7a361847dfd27")]
     [InlineData("VRCAnimatorLocomotionControl", "14ceece650c980540d76ed16e96f7134", "989b96eb1ed0b1e4da517bc8e942b5d1")]
     [InlineData("VRCAnimatorTemporaryPoseSpace", "93fe5dd22b4de254d8419bee25941947", "43646ad5511b01907363ce33c22037a2")]
+    [InlineData("VRCAnimatorPlayAudio", "6c7d433786ba8b38b2871c215f92901d", "02cceddd2dd5f33d58978b3137e4b17c")]
     [InlineData("VRCAnimatorTrackingControl", "beb3f861d298f92f960c26bac7cd0286", "91287618f5688423221f70f9c5d9f99b")]
     [InlineData("VRCAvatarParameterDriver", "a02062468d7ab73732d32193bebeb9d7", "917641b8d848f252434a8f6c71e88004")]
     [InlineData("VRCPlayableLayerControl", "106150bc557164afcb9ef7c23f128b57", "6b9b54da1fbf2120393aac8b23c9128c")]

@@ -225,6 +225,7 @@ namespace Unilacrum.AssetBundle
                             Text(body, asset.ScriptName ?? asset.Data.TypeName);
                             asset.Script!.Encode(body, asset.Data, field => field.TypeName switch
                             {
+                                "PPtr<$AudioSource>" or "PPtr<$AudioClip>" => plan.Components.Resolve(plan, field),
                                 "PPtr<$Texture2D>" => field.GetValue<string>() is { Length: > 0 } icon ? plan.Textures[icon] : 0,
                                 "PPtr<$VRCExpressionsMenu>" => playback.Link(field, "$VRCExpressionsMenu"),
                                 "PPtr<$VRCExpressionParameters>" => playback.Link(field, "$VRCExpressionParameters"),

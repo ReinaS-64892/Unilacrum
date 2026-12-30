@@ -24,6 +24,10 @@ public class AudioBundleTests
             plan.Components.Resolve(plan, F.Reference("m_Resource", "PPtr<" + type + ">", clip));
         Assert.Equal(2, plan.Audio.Count);
         Assert.Equal(Resolve("AudioResource", "AvatarAudio.0"), Resolve("AudioClip", "AvatarAudio.0"));
+        Assert.Equal(Resolve("AudioResource", "AvatarAudio.0"), Resolve("$AudioClip", "AvatarAudio.0"));
+        Assert.Equal(0, Resolve("$AudioClip", ""));
+        Assert.Throws<InvalidDataException>(() => Resolve("$AudioClip", "AvatarAudio.missing"));
+        Assert.Throws<InvalidDataException>(() => Resolve("$AudioSource", "AvatarAudio.0"));
         Assert.NotEqual(Resolve("AudioResource", "AvatarAudio.0"), Resolve("AudioResource", "AvatarAudio.1"));
         Assert.Equal(0, Resolve("AudioResource", ""));
         Assert.Throws<InvalidDataException>(() => Resolve("AudioResource", root.Id));

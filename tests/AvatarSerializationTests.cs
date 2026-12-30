@@ -22,6 +22,24 @@ public class AvatarSerializationTests
     }
 
     [Fact]
+    public void PlayAudioPreservesClipSlotsAndPlaybackDefaults()
+    {
+        var fields = ComponentValue.Mapping(("SourcePath", ComponentValue.Text("Voice")),
+            ("Clips", ComponentValue.Sequence(ComponentValue.Reference(5), ComponentValue.Reference(0),
+                ComponentValue.Reference(5))));
+        var audio = AvatarScriptBuilder.Build("AvatarBehaviour.0", "VRCAnimatorPlayAudio", fields,
+            (type, ptr) => type == "PPtr<$AudioClip>" ? "AvatarAudio." + ptr["fileID"].Scalar : throw new InvalidDataException());
+        Assert.Equal("Voice", audio["SourcePath"].Value);
+        Assert.Equal(1f, audio["Pitch"]["x"].Value);
+        Assert.Equal(1f, audio["Volume"]["y"].Value);
+        Assert.True(audio["PlayOnEnter"].GetValue<bool>());
+        Assert.True(audio["StopOnEnter"].GetValue<bool>());
+        Assert.False(audio["Loop"].GetValue<bool>());
+        Assert.Equal(new[] { "AvatarAudio.5", "", "AvatarAudio.5" },
+            audio["Clips"].Children.Select(f => f.GetValue<string>()));
+    }
+
+    [Fact]
     public void DescribesNestedScriptLayoutsEvenForDefaultsAndEmptyCollections()
     {
         var descriptor = ComponentLayout.DescriptorFields().ToArray();

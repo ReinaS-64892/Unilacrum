@@ -143,7 +143,7 @@ namespace Unilacrum.AssetBundle
                 plan.RenderTargets.TryGetValue(id, out var surface))
                 return surface.Path;
             else if (field.TypeName is "PPtr<Texture2D>" or "PPtr<Texture>") plan.Textures.TryGetValue(id, out path);
-            else if (field.TypeName is "PPtr<AudioClip>" or "PPtr<AudioResource>")
+            else if (field.TypeName is "PPtr<$AudioClip>" or "PPtr<AudioClip>" or "PPtr<AudioResource>")
             {
                 if (plan.Audio.TryGetValue(id, out var audio)) path = audio.Path;
             }
@@ -151,6 +151,7 @@ namespace Unilacrum.AssetBundle
             {
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
+                    ("PPtr<$AudioSource>", "AudioSource") => true,
                     ("PPtr<Rigidbody>", "Rigidbody") => true,
                     ("PPtr<Light>", "Light") => true,
                     ("PPtr<ParticleSystem>", "ParticleSystem") => true,

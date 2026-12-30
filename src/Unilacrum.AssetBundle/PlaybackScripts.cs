@@ -19,6 +19,12 @@ namespace Unilacrum.AssetBundle
                 new("VRCSDK3A", "VRC.SDK3.Avatars.ScriptableObjects", name, fields);
             Field Parameter(string name) => Group(name, "Parameter", String("name"));
             return new[] {
+                Behaviour("VRCAnimatorPlayAudio", Link("Source", "$AudioSource", 1), String("SourcePath"),
+                    EnumValue("PlaybackOrder"), String("ParameterName"), V2("Volume"), EnumValue("VolumeApplySettings"),
+                    V2("Pitch"), EnumValue("PitchApplySettings"), ManagedList("Clips", Link("data", "$AudioClip")),
+                    EnumValue("ClipsApplySettings"), AvatarFlag("Loop"), EnumValue("LoopApplySettings"),
+                    Float("DelayInSeconds"), AvatarFlag("PlayOnEnter"), AvatarFlag("StopOnEnter"),
+                    AvatarFlag("PlayOnExit"), AvatarFlag("StopOnExit"), Int("playbackIndex").WithFlags(1)),
                 Behaviour("VRCAnimatorTrackingControl",
                     EnumValue("trackingHead"), EnumValue("trackingLeftHand"), EnumValue("trackingRightHand"),
                     EnumValue("trackingHip"), EnumValue("trackingLeftFoot"), EnumValue("trackingRightFoot"),

@@ -81,6 +81,8 @@ namespace Unilacrum.AssetBundle
                 return F.Reference(name, type, value == null || value["fileID"].Scalar == "0" ? "" : resolve(type, value));
             if (field.Members.Length > 0)
             {
+                if (owner == "VRCAnimatorPlayAudio" && name is "Volume" or "Pitch" && value == null)
+                    value = ComponentValue.Mapping(("x", ComponentValue.Text("1")), ("y", ComponentValue.Text("1")));
                 var members = field.Members.Select(child => Read(child, value?.Values(child.Name).SingleOrDefault(),
                     resolve, field.Type));
                 return F.Group(name, type, members);
@@ -104,6 +106,8 @@ namespace Unilacrum.AssetBundle
         }
 
         static string Default(string owner, string name, string type) => (owner, name) switch {
+            ("VRCAnimatorPlayAudio", "VolumeApplySettings" or "PitchApplySettings" or "ClipsApplySettings"
+                or "LoopApplySettings" or "PlayOnEnter" or "StopOnEnter") => "1",
             // An older serialized PhysBone with no ignoreOtherPhysBones
             // field loads as false. A newly added component sets it to true.
             ("VRCPhysBone", "showGizmos" or "allowCollision" or "allowGrabbing" or "allowPosing") => "1",
