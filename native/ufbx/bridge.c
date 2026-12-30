@@ -73,15 +73,22 @@ UL_API void UL_CALL ul_prepare_animation(ufbx_scene *scene)
     }
 }
 
-static void *load_scene(const void *bytes, size_t length, char *error, size_t errorCapacity, bool retain_dom)
+static void *load_scene(const void *bytes, size_t length, char *error, size_t errorCapacity, bool retain_dom, ufbx_file_format format)
 {
     if (error && errorCapacity) error[0] = '\0';
     if (!bytes || !length) {
-        if (error && errorCapacity) snprintf(error, errorCapacity, "Empty FBX input.");
+        if (error && errorCapacity) snprintf(error, errorCapacity, "Empty model input.");
         return NULL;
     }
     ufbx_load_opts opts = {0};
-    opts.file_format = UFBX_FILE_FORMAT_FBX;
+    opts.file_format = format;
+    if (format == UFBX_FILE_FORMAT_OBJ) {
+        opts.obj_axes = ufbx_axes_right_handed_y_up;
+        opts.obj_unit_meters = 1.0;
+        // Unity groups OBJ faces by g, ignoring Blender's o declarations.
+        opts.obj_merge_objects = true;
+        opts.obj_split_groups = true;
+    }
     opts.load_external_files = false;
     opts.retain_dom = retain_dom;
     opts.generate_missing_normals = true;
@@ -96,7 +103,7 @@ static void *load_scene(const void *bytes, size_t length, char *error, size_t er
             for (size_t j = 0; j < props.count; j++) {
                 if (props.data[j].element->type != UFBX_ELEMENT_MATERIAL) continue;
                 ufbx_free_scene(scene);
-                return load_scene(bytes, length, error, errorCapacity, true);
+                return load_scene(bytes, length, error, errorCapacity, true, format);
             }
         }
     }
@@ -109,12 +116,17 @@ static void *load_scene(const void *bytes, size_t length, char *error, size_t er
 
 UL_API void *UL_CALL ul_load(const void *bytes, size_t length, char *error, size_t errorCapacity)
 {
-    return load_scene(bytes, length, error, errorCapacity, false);
+    return load_scene(bytes, length, error, errorCapacity, false, UFBX_FILE_FORMAT_FBX);
 }
 
 UL_API void *UL_CALL ul_load_custom(const void *bytes, size_t length, char *error, size_t errorCapacity)
 {
-    return load_scene(bytes, length, error, errorCapacity, true);
+    return load_scene(bytes, length, error, errorCapacity, true, UFBX_FILE_FORMAT_FBX);
+}
+
+UL_API void *UL_CALL ul_load_obj(const void *bytes, size_t length, char *error, size_t errorCapacity)
+{
+    return load_scene(bytes, length, error, errorCapacity, false, UFBX_FILE_FORMAT_OBJ);
 }
 
 UL_API void UL_CALL ul_free(void *handle)

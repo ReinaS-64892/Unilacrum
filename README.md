@@ -257,7 +257,7 @@ dotnet run --project src/Unilacrum.Cli -- scene-to-yaml lamp.ulac OtherProject/A
 | バックエンド | 形式 | 検証範囲 |
 | --- | --- | --- |
 | assimp（既定） | FBX、OBJ、Collada (.dae) | 静的 FBX の Unity 比較、単体の OBJ・DAE の三角形と面の向きの .NET テスト |
-| ufbx（任意） | FBX | 静的モデルに加え、スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform・シェイプ・Humanoid のアニメーション |
+| ufbx（任意） | FBX、OBJ | OBJ のグループ、UV、マテリアルスロット、FBX の静的モデル、スキン、バインドポーズ、ボーンウェイト、BlendShape、Transform・シェイプ・Humanoid のアニメーション |
 
 ```csharp
 var importer = new Unilacrum.Prefabs.ModelImporter();
@@ -265,6 +265,7 @@ var model = importer.Import("Character.fbx", "ufbx");
 ```
 
 追加実装は `IModelImportBackend` を実装し、`new ModelImporter(first, second)` に登録順で渡す。
+ufbx は OBJ の `g` をルートの子に変換し、グループ名がない面は `default` にまとめる。`usemtl` の名前で ModelImporter の外部マテリアル指定を解決する。
 OBJ と DAE は自己完結したファイルを想定し、外部の MTL・画像ファイルは解決しない。
 
 ソースから実行する場合、初回とサブモジュールの更新後に次の準備を行う。AssimpNetter 6.0.6 は C# バインディングに使い、ネイティブライブラリは CMake と C++ コンパイラで Assimp v6.0.6 からビルドする。FBX・OBJ・Collada のインポーターを有効にし、生成したライブラリとライセンスを .NET のビルド・配布先へコピーする。

@@ -7,11 +7,11 @@ using static Unilacrum.Prefabs.UfbxNative;
 
 namespace Unilacrum.Prefabs;
 
-/// <summary>Optional, explicitly selected FBX backend. Native scene memory never leaves Import.</summary>
+/// <summary>Optional, explicitly selected FBX and Wavefront OBJ backend. Native scene memory never leaves Import.</summary>
 public sealed class UfbxBackend : IModelImportBackend
 {
     public string Name => "ufbx";
-    public IReadOnlyCollection<string> Extensions { get; } = Array.AsReadOnly(new[] { ".fbx" });
+    public IReadOnlyCollection<string> Extensions { get; } = Array.AsReadOnly(new[] { ".fbx", ".obj" });
 
     public SceneDocument Import(string file) => Import(file, geometryOnly: false);
 
@@ -34,19 +34,20 @@ public sealed class UfbxBackend : IModelImportBackend
 
     static SceneDocument Import(string file, bool geometryOnly)
     {
-        if (!Path.GetExtension(file).Equals(".fbx", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected .fbx.");
+        string extension = Path.GetExtension(file).ToLowerInvariant();
+        if (extension is not (".fbx" or ".obj")) throw new ArgumentException("Expected .fbx or .obj.");
         var options = FbxModel.ImportSettings(file, readModelExtras: true, geometryOnly: geometryOnly);
         var bytes = File.ReadAllBytes(file);
         var error = new byte[1024];
         IntPtr handle;
         try
         {
-            handle = options.Animation is { Enabled: true, CustomProperties: true }
+            handle = extension == ".obj" ? ul_load_obj(bytes, (nuint)bytes.Length, error, (nuint)error.Length)
+                : options.Animation is { Enabled: true, CustomProperties: true }
                 ? ul_load_custom(bytes, (nuint)bytes.Length, error, (nuint)error.Length)
                 : ul_load(bytes, (nuint)bytes.Length, error, (nuint)error.Length);
         }
-        catch (DllNotFoundException e)
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {
             throw new NotSupportedException("Build native/ufbx/build.sh and add native/ufbx/bin to LD_LIBRARY_PATH.", e);
         }
@@ -129,7 +130,9 @@ public sealed class UfbxBackend : IModelImportBackend
             swapUVs = Setting("swapUVChannels") == "1";
             weld = Setting("weldVertices") != "0";
             sort = Setting("sortHierarchyByName") != "0";
-            preserve = Setting("preserveHierarchy") == "1";
+            // OBJ groups are children even when the file has only one group.
+            bool obj = Path.GetExtension(file).Equals(".obj", StringComparison.OrdinalIgnoreCase);
+            preserve = obj || Setting("preserveHierarchy") == "1";
             normals = FbxModel.GetSetting(basis, "normalImportMode") != "2";
             addColliders = Setting("addColliders") == "1";
             importVisibility = Setting("importVisibility") != "0";
@@ -155,6 +158,7 @@ public sealed class UfbxBackend : IModelImportBackend
                 var info = new int[4];
                 var trs = new float[10];
                 string label = Text(ul_node(scene, i, info, trs));
+                if (obj && info[1] >= 0 && label.Length == 0) label = "default";
                 if (importCameras && ReadCamera(i, physical) is { } camera) cameras.Add(i, camera);
                 if (importLights)
                 {

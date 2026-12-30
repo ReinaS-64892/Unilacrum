@@ -40,7 +40,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         {
             var path = meta[..^5];
             var extension = Path.GetExtension(path).ToLowerInvariant();
-            if (extension is not (".fbx" or ".mat" or ".png" or ".jpg" or ".jpeg" or ".tga") &&
+            if (extension is not (".fbx" or ".obj" or ".mat" or ".png" or ".jpg" or ".jpeg" or ".tga") &&
                 !(includePlayback && extension is (".controller" or ".anim" or ".mask" or ".asset" or ".dll")) &&
                 !(compileLilToon != null && extension == ".shader")) continue;
             var guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
@@ -72,8 +72,8 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         {
             if (models.TryGetValue(guid, out var model)) return model;
             string path = Resolve(guid);
-            if (!path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("Expected an external FBX model.");
+            if (Path.GetExtension(path).ToLowerInvariant() is not (".fbx" or ".obj"))
+                throw new NotSupportedException("Expected an external FBX or OBJ model.");
             model = ((backend ?? new UfbxBackend()).Import(path), FbxObjectIds.Read(path));
             models.Add(guid, model);
             return model;
