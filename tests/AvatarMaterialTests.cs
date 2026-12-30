@@ -12,14 +12,36 @@ public class AvatarMaterialTests
         new("Example.dll", "Example", "Manager"), Vector3.Zero);
 
     [Fact]
-    public void ParticleTextureKeepsBuiltinExtraPointerAndScale()
+    public void DefaultParticlesUseTransparentBlendingAndPlayerTexture()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Particles");
+        var importer = new Unilacrum.Prefabs.LilToon(scene, "", _ => throw new InvalidOperationException(),
+            _ => throw new InvalidOperationException(), (_, _) => { });
+        var material = Unilacrum.Prefabs.LilToon.DefaultParticleMaterial();
+        Assert.True(importer.TryStandardParticles("default", material));
+        var snapshot = root.Snapshots["AvatarMaterial.default"];
+        Assert.Equal(3000, snapshot["queue"].GetValue<long>());
+        var slot = Assert.Single(snapshot["textureSlots"].Children);
+        Assert.Equal("_MainTex", slot["property"].GetValue<string>());
+        Assert.Equal(10307, slot["builtinTextureId"].GetValue<long>());
+        var floats = snapshot["m_Floats"].Children.ToDictionary(f => f["first"].GetValue<string>(), f => f["second"].GetValue<float>());
+        Assert.Equal(5f, floats["_SrcBlend"]);
+        Assert.Equal(10f, floats["_DstBlend"]);
+        Assert.Equal(0f, floats["_ZWrite"]);
+    }
+
+    [Theory]
+    [InlineData(10300)]
+    [InlineData(10307)]
+    public void ParticleTextureKeepsBuiltinExtraPointerAndScale(int textureId)
     {
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Particles");
         var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
         var importer = new Unilacrum.Prefabs.LilToon(scene, "", _ => throw new InvalidOperationException(),
             _ => throw new InvalidOperationException(), (_, _) => { });
-        var slot = Mapping(("m_Texture", Reference(10300, "0000000000000000f000000000000000", 0)),
+        var slot = Mapping(("m_Texture", Reference(textureId, "0000000000000000f000000000000000", 0)),
             ("m_Scale", Mapping(("x", Text("2")), ("y", Text("1")))),
             ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0")))));
         var saved = Mapping(("m_TexEnvs", Sequence(Mapping(("_MainTex", slot)))));
@@ -32,7 +54,7 @@ public class AvatarMaterialTests
         var bytes = stream.ToArray();
         Assert.Equal(1, BitConverter.ToInt32(bytes, 0));
         Assert.Equal(1, BitConverter.ToInt32(bytes, 16));
-        Assert.Equal(10300L, BitConverter.ToInt64(bytes, 20));
+        Assert.Equal((long)textureId, BitConverter.ToInt64(bytes, 20));
         Assert.Equal(2f, BitConverter.ToSingle(bytes, 28));
     }
 

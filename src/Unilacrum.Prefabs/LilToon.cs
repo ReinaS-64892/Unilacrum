@@ -159,8 +159,8 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             var scale = v["m_Scale"];
             var offset = v["m_Offset"];
             var uv = new Vector4(Real(scale["x"].Scalar), Real(scale["y"].Scalar), Real(offset["x"].Scalar), Real(offset["y"].Scalar));
-            bool builtin = pointer["fileID"].Scalar == "10300" &&
-                Value(pointer, "guid") == "0000000000000000f000000000000000";
+            int builtin = Value(pointer, "guid") == "0000000000000000f000000000000000"
+                ? pointer["fileID"].Scalar switch { "10300" => 10300, "10307" => 10307, _ => 0 } : 0;
             if (pointer["fileID"].Scalar != "0")
             {
                 // Regular lilToon passes guard optional samples with LIL_FEATURE_<slot>.
@@ -172,7 +172,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
                     targets.Add(Row("RenderTarget", Text("property", property),
                         F.Reference("texture", "PPtr<RenderTexture>", target),
                         Float("scaleX", uv.X), Float("scaleY", uv.Y), Float("offsetX", uv.Z), Float("offsetY", uv.W)));
-                else if (!builtin)
+                else if (builtin == 0)
                 {
                     string image = texture(pointer);
                     bindings.Add(new(image, property, scene.Textures[image].Name, "",
@@ -181,7 +181,7 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             }
             // Keep the player resource pointer, without importing an image.
             slots.Add(Row("TextureSlot", [Text("property", property),
-                .. builtin ? new[] { Int("builtinTextureId", 10300) } : Array.Empty<F>(),
+                .. builtin != 0 ? new[] { Int("builtinTextureId", builtin) } : Array.Empty<F>(),
                 F.Group("m_Scale", "Vector2", [Float("x", uv.X), Float("y", uv.Y)]),
                 F.Group("m_Offset", "Vector2", [Float("x", uv.Z), Float("y", uv.W)])]));
         }

@@ -131,7 +131,7 @@ namespace Unilacrum.AssetBundle
                         if (slot.Children.SingleOrDefault(f => f.Name == "builtinTextureId") is { } builtin)
                         {
                             int id = CapturedInt(builtin);
-                            if (id != 10300) throw new InvalidDataException("Unsupported built-in texture ID.");
+                            if (id is not (10300 or 10307)) throw new InvalidDataException("Unsupported built-in texture ID.");
                             reference = new PlayerReference(id, plan.BuiltinExtraFile);
                             if (w is RecordWriter body) body.UsesBuiltinTextures = true;
                         }

@@ -5,6 +5,23 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class LilToon
 {
+    // Default-ParticleSystem (builtin_extra 10308). Keep the texture as
+    // a player resource and use the same program as authored particles.
+    internal static V DefaultParticleMaterial()
+    {
+        const string extra = "0000000000000000f000000000000000";
+        static V Pair(string property, string value) => V.Mapping((property, V.Text(value)));
+        static V UV(string value) => V.Mapping(("x", V.Text(value)), ("y", V.Text(value)));
+        var main = V.Mapping(("m_Texture", V.Reference(10307, extra, 0)),
+            ("m_Scale", UV("1")), ("m_Offset", UV("0")));
+        var saved = V.Mapping(("m_TexEnvs", V.Sequence(V.Mapping(("_MainTex", main)))),
+            ("m_Floats", V.Sequence(Pair("_Mode", "2"), Pair("_SrcBlend", "5"), Pair("_DstBlend", "10"),
+                Pair("_ZWrite", "0"), Pair("_Cull", "2"))));
+        return V.Mapping(("m_Name", V.Text("Default-ParticleSystem")), ("m_Shader", V.Reference(211, extra, 0)),
+            ("m_CustomRenderQueue", V.Text("3000")), ("m_ValidKeywords", V.Sequence(V.Text("_ALPHABLEND_ON"))),
+            ("stringTagMap", V.Mapping(("RenderType", V.Text("Transparent")))), ("m_SavedProperties", saved));
+    }
+
     // Use the MIT-licensed BRP include already supplied to the compiler.
     // Only known keywords can reach the preprocessor from a material.
     internal bool TryStandardParticles(string id, V mat)
