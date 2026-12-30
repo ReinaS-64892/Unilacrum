@@ -94,6 +94,35 @@ public class TextureBlockTests
     }
 
     [Fact]
+    public void LinearHalfPanoramaPreservesRadianceWithoutBlockCompression()
+    {
+        var scene = new SceneDocument();
+        var image = scene.AddTexture("sky", "Sky", 4, 2, new byte[40], 2, linear: true);
+        var pixels = new byte[80];
+        for (int i = 0; i < 10; i++)
+        {
+            BitConverter.TryWriteBytes(pixels.AsSpan(8 * i), (Half)(i < 8 ? 4f : 2f));
+            BitConverter.TryWriteBytes(pixels.AsSpan(8 * i + 6), (Half)1f);
+        }
+        ObjectSnapshot Settings(string type, byte[] data) => new("AvatarTexture.sky", type,
+            [SnapshotField.Scalar("rgbaHalf", "bytes", data)]);
+        var settings = Settings("Cubemap", pixels);
+        var packed = PrefabBundleWriter.PackTexture(image, settings, Profile());
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        PrefabBundleWriter.Texture(writer, image, settings, packed);
+        var payload = bytes.ToArray();
+        Assert.Equal([2, 2, 40, 0, 17, 2], Enumerable.Range(0, 6).Select(i => BitConverter.ToInt32(payload, 12 + 4 * i)));
+        for (int face = 0; face < 6; face++)
+        {
+            Assert.Equal((Half)4f, BitConverter.ToHalf(payload, 100 + face * 40));
+            Assert.Equal((Half)2f, BitConverter.ToHalf(payload, 132 + face * 40));
+        }
+        Assert.Equal(pixels, PrefabBundleWriter.PackTexture(image, Settings("Texture2D", pixels), Profile()).Data);
+        Assert.Throws<InvalidDataException>(() => PrefabBundleWriter.PackTexture(image, Settings("Cubemap", pixels[..^1]), Profile()));
+    }
+
+    [Fact]
     public void PanoramaUsesPlayerFaceOrderAndIndependentMipChains()
     {
         var pixels = new List<byte>();

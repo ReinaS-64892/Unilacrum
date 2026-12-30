@@ -49,7 +49,7 @@ internal sealed class YamlAssetCache
         return result;
     }
 
-    internal SceneDocument ReadScene(Stream input)
+    internal SceneDocument ReadScene(Stream input, Action<string>? warnUnattached = null)
     {
         var cache = Entry("prefabs", Digest(input));
         if (cache?.Read() is { } bytes)
@@ -63,8 +63,16 @@ internal sealed class YamlAssetCache
             }
             catch (InvalidProtocolBufferException) { }
         }
-        var result = SceneYaml.Import(UnityImportReader.Read(input)).Document;
-        if (cache != null)
+        var imported = SceneYaml.Import(UnityImportReader.Read(input), allowLoss: warnUnattached != null);
+        foreach (var omission in imported.Omissions)
+        {
+            if (omission.Kind != OmissionKind.Unattached || warnUnattached == null)
+                throw new NotSupportedException(omission.Description);
+            warnUnattached(omission.Description);
+        }
+        var result = imported.Document;
+        // Strict readers must never see a lossy cache hit. Repeat diagnostics on every scan.
+        if (cache != null && imported.Omissions.Count == 0)
         {
             using var buffer = new MemoryStream();
             result.Manifest.WriteDelimitedTo(buffer);

@@ -13,7 +13,9 @@ namespace Unilacrum.AssetBundle
         {
             internal readonly TextureBlockFormat Format;
             internal readonly byte[]? Data;
-            internal PackedTexture(TextureBlockFormat format, byte[] data) => (Format, Data) = (format, data);
+            internal readonly bool Half;
+            internal PackedTexture(TextureBlockFormat format, byte[] data, bool half = false) =>
+                (Format, Data, Half) = (format, data, half);
         }
 
         // Only encode resources actually selected by PrefabPlan. Avoid modifying
@@ -22,16 +24,18 @@ namespace Unilacrum.AssetBundle
             IReadOnlyDictionary<string, SceneTexture> images, SceneNode root, AvatarProfile? profile)
         {
             if (profile == null || plan.Textures.Count == 0) return null;
-            if (!profile.CompressTextures && !plan.Textures.Keys.Any(id =>
-                root.Snapshots.TryGetValue("AvatarTexture." + id, out var s) && s.TypeName == "Cubemap")) return null;
+            bool NeedsPacking(ObjectSnapshot? s) => profile.CompressTextures || s?.TypeName == "Cubemap" ||
+                s?.Fields.Any(f => f.Name == "rgbaHalf") == true;
             var snapshots = root.Snapshots;
+            if (!profile.CompressTextures && !plan.Textures.Keys.Any(id =>
+                snapshots.TryGetValue("AvatarTexture." + id, out var s) && NeedsPacking(s))) return null;
             var keys = plan.Textures.Keys.OrderByDescending(id => images[id].Rgba32.Length).ToArray();
             var result = new PackedTexture[keys.Length];
             Parallel.For(0, keys.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
             {
                 var id = keys[i];
                 snapshots.TryGetValue("AvatarTexture." + id, out var settings);
-                if (settings?.TypeName == "Cubemap" || profile.CompressTextures)
+                if (NeedsPacking(settings))
                     result[i] = PackTexture(images[id], settings, profile);
             });
             var table = new Dictionary<string, PackedTexture>(keys.Length, StringComparer.Ordinal);
@@ -42,6 +46,13 @@ namespace Unilacrum.AssetBundle
         internal static PackedTexture PackTexture(SceneTexture image, ObjectSnapshot? settings, AvatarProfile profile)
         {
             bool cube = settings?.TypeName == "Cubemap";
+            if (settings?.Fields.SingleOrDefault(f => f.Name == "rgbaHalf") is { } hdr)
+            {
+                var pixels = hdr.GetValue<ReadOnlyMemory<byte>>();
+                if (!image.Linear || pixels.Length != 2L * image.Rgba32.Length)
+                    throw new InvalidDataException("Invalid linear RGBAHalf mip chain.");
+                return cube ? PackCube(image, profile, default, pixels.Span) : new PackedTexture(default, pixels.ToArray(), true);
+            }
             if (cube && (!profile.CompressTextures || image.Height % 4 != 0))
                 return PackCube(image, profile, default);
             // D3D11 needs a block-aligned base level. Smaller mips still use a

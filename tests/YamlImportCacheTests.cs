@@ -7,6 +7,21 @@ using Xunit;
 public sealed partial class AvatarPrefabTests
 {
     [Fact]
+    public void UnattachedPreviewDocumentsNeverPopulateStrictCache()
+    {
+        var scene = new SceneDocument();
+        scene.CreateGameObject("Root");
+        var text = Unilacrum.Yaml.SceneYaml.Export(scene, "demo.prefab").First().Content.Source +
+            "\n--- !u!43 &4300000\nMesh:\n  m_Name: Orphan\n";
+        var cache = new YamlAssetCache();
+        MemoryStream Read() => new(Encoding.UTF8.GetBytes(text));
+        var warnings = new List<string>();
+        Assert.Single(cache.ReadScene(Read(), warnings.Add).Nodes);
+        Assert.Contains("Unattached document", Assert.Single(warnings));
+        Assert.Throws<NotSupportedException>(() => cache.ReadScene(Read()));
+    }
+
+    [Fact]
     public void ReusedClipRebindsPathAndLoopingAndInvalidatesOnEdit()
     {
         const string yaml = """

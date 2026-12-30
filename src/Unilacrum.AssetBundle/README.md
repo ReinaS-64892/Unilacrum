@@ -228,7 +228,11 @@ Transform は .anim または `SerializedObject` から取得した同期後の�
 各面には元画像の各ミップを投影し、1×1 までを格納する。出力はクラス ID 89 の Cubemap で、
 RGBA32 と PC 用ブロック圧縮に対応する。反射用の畳み込みや面境界の補正は行わない。
 
-Texture2D の画像データは変換後の寸法とミップ数で RGBA32 として格納する。
+リニアの Texture2D と Cubemap では、`AvatarTexture.<id>` の `rgbaHalf`（bytes）に、
+RGBA32 と同じ寸法・ミップ順の半精度浮動小数点データ（リトルエンディアン）を指定できる。
+この場合は RGBA32 の代わりにこの値から各面を生成し、圧縮設定にかかわらず RGBAHalf（17）で出力する。
+
+通常の Texture2D の画像データは変換後の寸法とミップ数で RGBA32 として格納する。
 変換前の形式やサイズに依存する圧縮データやプラットフォーム用の付加情報は転用しない。
 
 通常の Prefab でも `SceneNode.Constraints` と `SceneNode.LookAt` は

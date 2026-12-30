@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using Float16 = BCnEncoder.Shared.Half;
 
 namespace Unilacrum.AssetBundle
 {
@@ -18,12 +20,16 @@ namespace Unilacrum.AssetBundle
             return levels;
         }
 
-        static PackedTexture PackCube(SceneTexture source, AvatarProfile profile, TextureBlockFormat format)
+        static PackedTexture PackCube(SceneTexture source, AvatarProfile profile, TextureBlockFormat format,
+            ReadOnlySpan<byte> rgbaHalf = default)
         {
+            bool hdr = !rgbaHalf.IsEmpty;
+            int pixelSize = hdr ? 8 : 4;
+            var panorama = hdr ? rgbaHalf : source.Rgba32;
             int levels = CubeLevels(source);
             int size = source.Height;
             int bytes = 0;
-            for (int n = size, i = 0; i < levels; n >>= 1, i++) bytes = checked(bytes + n * n * 4);
+            for (int n = size, i = 0; i < levels; n >>= 1, i++) bytes = checked(bytes + n * n * pixelSize);
             int stride = format == 0 ? bytes : TextureBlockEncoder.ByteCount(size, size, levels, format);
             var output = new byte[checked(6 * stride)];
             var pixels = new byte[bytes];
@@ -32,8 +38,8 @@ namespace Unilacrum.AssetBundle
                 int offset = 0;
                 for (int n = size, i = 0; i < levels; n >>= 1, i++)
                 {
-                    ProjectFace(source.Rgba32.Slice(2 * offset, 8 * n * n), pixels.AsSpan(offset), face, n);
-                    offset += n * n * 4;
+                    ProjectFace(panorama.Slice(2 * offset, 2 * pixelSize * n * n), pixels.AsSpan(offset), face, n, hdr);
+                    offset += n * n * pixelSize;
                 }
                 var data = pixels;
                 if (format != 0)
@@ -44,11 +50,13 @@ namespace Unilacrum.AssetBundle
                 }
                 data.CopyTo(output, face * stride);
             }
-            return new PackedTexture(format, output);
+            return new PackedTexture(format, output, hdr);
         }
 
-        static void ProjectFace(ReadOnlySpan<byte> src, Span<byte> dst, int face, int n)
+        static void ProjectFace(ReadOnlySpan<byte> src, Span<byte> dst, int face, int n, bool hdr)
         {
+            var linear = MemoryMarshal.Cast<byte, Float16>(src);
+            var half = MemoryMarshal.Cast<byte, Float16>(dst);
             // Player rows start at the top. The importer samples on the integer grid,
             // clamping the panorama edges at the -Z seam and at the poles.
             int width = n * 2;
@@ -71,9 +79,21 @@ namespace Unilacrum.AssetBundle
                 int bottom = low * width, top = Math.Min(low + 1, n - 1) * width;
                 for (int c = 0; c < 4; c++)
                 {
-                    float lo = src[4 * (bottom + left) + c] * (1 - a) + src[4 * (bottom + x1) + c] * a;
-                    float hi = src[4 * (top + left) + c] * (1 - a) + src[4 * (top + x1) + c] * a;
-                    dst[4 * (row * n + col) + c] = (byte)(lo * (1 - b) + hi * b + .5f);
+                    int i = 4 * (bottom + left) + c, j = 4 * (bottom + x1) + c;
+                    int k = 4 * (top + left) + c, l = 4 * (top + x1) + c;
+                    int at = 4 * (row * n + col) + c;
+                    if (hdr)
+                    {
+                        float lo = (float)linear[i] * (1 - a) + (float)linear[j] * a;
+                        float hi = (float)linear[k] * (1 - a) + (float)linear[l] * a;
+                        half[at] = new Float16(lo * (1 - b) + hi * b);
+                    }
+                    else
+                    {
+                        float lo = src[i] * (1 - a) + src[j] * a;
+                        float hi = src[k] * (1 - a) + src[l] * a;
+                        dst[at] = (byte)(lo * (1 - b) + hi * b + .5f);
+                    }
                 }
             }
         }

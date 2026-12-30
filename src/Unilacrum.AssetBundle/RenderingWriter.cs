@@ -91,7 +91,7 @@ namespace Unilacrum.AssetBundle
             int count = cube ? 6 : 1;
             int levels = cube ? CubeLevels(image) : image.MipCount;
             w.Write(cube ? image.Height : image.Width); w.Write(image.Height); w.Write(pixels.Length / count);
-            w.Write(0); w.Write(packed.Format == 0 ? 4 : (int)packed.Format); w.Write(levels);
+            w.Write(0); w.Write(packed.Half ? 17 : packed.Format == 0 ? 4 : (int)packed.Format); w.Write(levels);
             w.Write(Flag("m_IsReadable", true)); w.Write(false);
             w.Write(Flag("m_IgnoreMipmapLimit", true)); Align(w, 4);
             Text(w, Optional("m_MipmapLimitGroupName")?.GetValue<string>() ?? "");
