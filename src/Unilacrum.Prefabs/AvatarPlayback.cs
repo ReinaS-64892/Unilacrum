@@ -263,7 +263,12 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             if (script == null || (type == "StateMachineBehaviour" ?
                 script is "VRCExpressionsMenu" or "VRCExpressionParameters" or "VRCAvatarDescriptor"
                     or "VRCPhysBone" or "VRCPhysBoneCollider" or "VRCStation" : type != script))
-                throw new NotSupportedException($"Unsupported script for {type}.");
+            {
+                var source = Pointer(Field(entry.Fields, "m_Script"));
+                string reason = source.Local == 0 ? "null script" :
+                    files.ContainsKey(source.Guid) ? "unrecognized script" : "script outside the asset index";
+                throw new NotSupportedException($"Unsupported script for {type} (object {id.Local}, {reason}, fileID {source.Local}).");
+            }
             data = AvatarScriptBuilder.Build(key, script, entry.Fields, (target, ptr) => Link(target, ptr, id.Guid));
         }
         else if (entry.Type != type)

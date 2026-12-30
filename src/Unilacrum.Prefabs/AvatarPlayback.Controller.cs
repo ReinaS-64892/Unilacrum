@@ -23,6 +23,27 @@ internal sealed partial class AvatarPlayback
 
     static Id Target(Entry entry, string field) => Pointer(Field(entry.Fields, field), entry.Id.Guid);
 
+    F BehaviourLinks(IEnumerable<Id> ids)
+    {
+        IEnumerable<F> Links()
+        {
+            foreach (var id in ids)
+            {
+                if (id.Local == 0) throw new InvalidDataException("Missing state behaviour.");
+                // Editor adapters may already have prepared an SDK or tool behaviour.
+                // Only omit a missing external script confirmed by the project resolver.
+                if (MissingScriptAsset != null && !keys.ContainsKey(id) &&
+                    Read(id) is { Type: "MonoBehaviour" } behaviour &&
+                    Field(behaviour.Fields, "m_Script") is { } pointer &&
+                    Pointer(pointer) is { Local: not 0, Guid.Length: > 0 } script &&
+                    !files.ContainsKey(script.Guid) && MissingScriptAsset("StateMachineBehaviour script", pointer))
+                    continue;
+                yield return Ref("data", "StateMachineBehaviour", Asset(id, "StateMachineBehaviour"));
+            }
+        }
+        return Items("behaviours", "PPtr<StateMachineBehaviour>", Links());
+    }
+
     F Layer(V layer, string owner, List<F> clips)
     {
         if (Int(layer, "m_SyncedLayerIndex", -1) >= 0)
@@ -66,13 +87,8 @@ internal sealed partial class AvatarPlayback
         var rootMachine = Read(Pointer(layer["m_StateMachine"], owner), "AnimatorStateMachine");
         Visit(rootMachine, -1, name, 0);
 
-        F Behaviours(Entry entry) => Items("behaviours", "PPtr<StateMachineBehaviour>",
-            List(entry.Fields, "m_StateMachineBehaviours").Select(v =>
-            {
-                var id = Pointer(v, entry.Id.Guid);
-                if (id.Local == 0) throw new InvalidDataException("Missing state behaviour.");
-                return Ref("data", "StateMachineBehaviour", Asset(id, "StateMachineBehaviour"));
-            }));
+        F Behaviours(Entry entry) => BehaviourLinks(List(entry.Fields, "m_StateMachineBehaviours")
+            .Select(v => Pointer(v, entry.Id.Guid)));
 
         F Transitions(string field, IEnumerable<V> refs, string guid, string type)
         {
