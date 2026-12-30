@@ -20,12 +20,44 @@ internal sealed partial class LilToon
         var saved = mat.Values("m_ValidKeywords").SingleOrDefault()?.Items.Select(i => i.Scalar)
             ?? mat.Values("m_ShaderKeywords").SingleOrDefault()?.Scalar.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             ?? [];
+        // A referenced pass may declare additional keywords. Keep saved
+        // names in the cache key. FeatureDefines and AddMaterial still filter
+        // against declarations on the actual passes.
+        if (Regex.IsMatch(source, @"\bUsePass\s+"""))
+            return saved.Where(k => Regex.IsMatch(k, @"^[A-Za-z_]\w*$") && !k.All(c => c == '_'))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return FeatureDirective.Matches(source).SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Where(k => Regex.IsMatch(k, @"^[A-Za-z_]\w*$") && k is not ("_" or "__"))
             .Intersect(saved, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
-    static Pass[]? ProgramPasses(string source, string directory, string[] features, out string? tags)
+    readonly Dictionary<string, Dictionary<string, string?>> passLibrariesByDirectory = new(StringComparer.Ordinal);
+
+    string PassLibrary(string directory, string shaderName)
+    {
+        // UsePass names are ShaderLab identifiers, never filesystem paths.
+        if (!passLibrariesByDirectory.TryGetValue(directory, out var paths))
+        {
+            paths = new(StringComparer.Ordinal);
+            long budget = 32 * 1024 * 1024;
+            int count = 0;
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.shader"))
+            {
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (++count > 512 || (budget -= file.Length) < 0)
+                    throw new NotSupportedException("Shader directory exceeds UsePass index limits.");
+                string name = Quoted(Source(file.FullName), "Shader");
+                if (name != "" && !paths.TryAdd(name, file.FullName)) paths[name] = null;
+            }
+            passLibrariesByDirectory.Add(directory, paths);
+        }
+        if (!paths.TryGetValue(shaderName, out string? path) || path == null)
+            throw new NotSupportedException("Missing or ambiguous local UsePass shader.");
+        return Source(path);
+    }
+
+    Pass[]? ProgramPasses(string source, string directory, string[] features, out string? tags,
+        string? selectedPass = null)
     {
         tags = "";
         var sub = Regex.Match(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase);
@@ -133,14 +165,23 @@ internal sealed partial class LilToon
                     else if (texture == null && part.StartsWith('"')) texture = part.Trim('"');
                     else return null;
                 }
+                if (selectedPass != null) continue;
                 passes.Add(new Pass(texture ?? "", "GrabPass", State("", grabTags), grabTags));
                 continue;
             }
             if (key == "UsePass")
             {
                 // Imported baking passes are not part of the avatar player.
-                if (Read().EndsWith("/META\"", StringComparison.OrdinalIgnoreCase)) continue;
-                throw new NotSupportedException("External UsePass requires a shader library.");
+                string target = Read().Trim('"');
+                if (target.EndsWith("/META", StringComparison.OrdinalIgnoreCase)) continue;
+                if (selectedPass != null) continue; // Only directly declared passes are eligible.
+                int split = target.LastIndexOf('/');
+                if (split <= 0 || split == target.Length - 1) return null;
+                string library = PassLibrary(directory, target[..split]);
+                var matches = ProgramPasses(library, directory, features, out _, target[(split + 1)..].ToUpperInvariant());
+                if (matches?.Length != 1) throw new NotSupportedException("Missing or ambiguous named pass in UsePass shader.");
+                passes.Add(matches[0]);
+                continue;
             }
             if (key != "Pass") { Command(key, defaults); continue; }
             Expect("{");
@@ -164,6 +205,7 @@ internal sealed partial class LilToon
                 else if (command == "Name") name = Read().Trim('"').ToUpperInvariant();
                 else Command(command, state);
             }
+            if (selectedPass != null && name != selectedPass) continue;
             string mode = Regex.Match(passTags, @"""LightMode""\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase).Groups[1].Value;
             if (mode is "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
             if (mode == "") mode = "Always";
@@ -283,6 +325,8 @@ internal sealed partial class LilToon
         string vertex = Entry("vertex"), fragment = Entry("fragment"), stream = Entry("geometry");
         if (geometry && (stream == "" || stream == vertex || stream == fragment)) return null;
         if (vertex == "" || fragment == "" || vertex == fragment) return null;
+        if (geometry)
+            code = Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[ \t]+require[ \t]+geometry[ \t]*\r?$", "");
         // Compile the non-procedural particle variant. This preview does
         // not enable procedural GPU instancing.
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");

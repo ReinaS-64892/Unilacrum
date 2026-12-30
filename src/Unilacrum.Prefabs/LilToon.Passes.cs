@@ -30,21 +30,22 @@ internal sealed partial class LilToon
             if (!commands.TryGetValue(command, out var values) || index >= values.Length) return Scalar(field, fallback);
             string text = values[index];
             if (text.StartsWith('[') && text.EndsWith(']')) return Scalar(field, 0, text[1..^1]);
+            text = text.ToUpperInvariant();
             if (command == "ColorMask" && text.All(c => "RGBA".Contains(c)))
                 return Scalar(field, text.Aggregate(0, (bits, c) => bits | 8 >> "RGBA".IndexOf(c)));
             if (command == "BlendOp") return Scalar(field, text switch {
-                "Add" => 0, "Sub" => 1, "RevSub" => 2, "Min" => 3, "Max" => 4, _ => Real(text)
+                "ADD" => 0, "SUB" => 1, "REVSUB" => 2, "MIN" => 3, "MAX" => 4, _ => Real(text)
             });
             if (command.StartsWith("Pass") || command.StartsWith("Fail") || command.StartsWith("ZFail"))
                 return Scalar(field, text switch {
-                    "Keep" => 0, "Zero" => 1, "Replace" => 2, "IncrSat" => 3, "DecrSat" => 4,
-                    "Invert" => 5, "IncrWrap" => 6, "DecrWrap" => 7, _ => Real(text)
+                    "KEEP" => 0, "ZERO" => 1, "REPLACE" => 2, "INCRSAT" => 3, "DECRSAT" => 4,
+                    "INVERT" => 5, "INCRWRAP" => 6, "DECRWRAP" => 7, _ => Real(text)
                 });
             return Scalar(field, text switch {
-                "Off" or "OFF" or "Zero" or "Keep" or "Add" => 0, "On" or "ON" or "One" or "Front" or "FRONT" => 1, "Back" or "BACK" => 2,
-                "DstColor" => 2, "SrcColor" => 3, "OneMinusDstColor" => 4, "SrcAlpha" => 5,
-                "OneMinusSrcColor" => 6, "DstAlpha" => 7, "OneMinusDstAlpha" => 8, "SrcAlphaSaturate" => 9,
-                "Never" => 1, "Less" => 2, "Equal" => 3, "LEqual" => 4, "Greater" => 5, "NotEqual" => 6, "GEqual" => 7, "Always" => 8, "OneMinusSrcAlpha" => 10, _ => Real(text)
+                "OFF" or "ZERO" or "KEEP" or "ADD" => 0, "ON" or "ONE" or "FRONT" => 1, "BACK" => 2,
+                "DSTCOLOR" => 2, "SRCCOLOR" => 3, "ONEMINUSDSTCOLOR" => 4, "SRCALPHA" => 5,
+                "ONEMINUSSRCCOLOR" => 6, "DSTALPHA" => 7, "ONEMINUSDSTALPHA" => 8, "SRCALPHASATURATE" => 9,
+                "NEVER" => 1, "LESS" => 2, "EQUAL" => 3, "LEQUAL" => 4, "GREATER" => 5, "NOTEQUAL" => 6, "GEQUAL" => 7, "ALWAYS" => 8, "ONEMINUSSRCALPHA" => 10, _ => Real(text)
             });
         }
         var fields = new List<F> { Text("m_Name", name) };

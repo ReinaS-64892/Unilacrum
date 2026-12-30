@@ -24,7 +24,7 @@ public sealed partial class AvatarPrefabTests
             }
             SubShader {
                 Tags { "Queue"="Transparent" }
-                Stencil { Ref 7 Comp Always Pass Replace }
+                Stencil { Ref 7 Comp Always Pass replace }
                 Blend SrcAlpha OneMinusSrcAlpha
                 HLSLINCLUDE
                 #if defined(USE_SRP)
@@ -39,13 +39,14 @@ public sealed partial class AvatarPrefabTests
                     #pragma vertex Draw
                     #pragma fragment Paint
                     #pragma geometry OutlineStream
+                    #pragma require geometry
                     #pragma shader_feature_local _ BRIGHT
                     #pragma multi_compile FIRST SECOND THIRD
                     #pragma multi_compile _ OPTIONAL_A OPTIONAL_B
                     #pragma dynamic_branch_local_fragment _ USE_TINT
                     ENDHLSL
                 }
-                Pass { Name "Show" Stencil { Comp Equal Pass Keep } ZWrite Off
+                Pass { Name "Show" Stencil { Comp notEqual Pass Keep } ZWrite Off
                     HLSLPROGRAM
                     #pragma vertex Draw
                     #pragma fragment Paint
@@ -132,6 +133,8 @@ public sealed partial class AvatarPrefabTests
         }
         File.WriteAllText(file, source.Replace("#pragma vertex", "#pragma geometry Geo\n#pragma vertex"));
         Assert.False(importer.TryAuthoredMaterial("bad", mat, "geometry"));
+        File.WriteAllText(file, source.Replace("require geometry", "require geometry tessellation"));
+        Assert.False(importer.TryAuthoredMaterial("bad", mat, "tessellation"));
         File.WriteAllText(file, source);
         Assert.True(importer.TryAuthoredMaterial("plain", mat, "paint"));
         var target = Assert.Single(root.Snapshots["AvatarMaterial.plain"]["renderTargets"].Children);
@@ -174,9 +177,72 @@ public sealed partial class AvatarPrefabTests
             Assert.Equal(5f, show["rtBlend0"]["srcBlend"]["val"].GetValue<float>());
             Assert.Equal(2f, mask["stencilOp"]["pass"]["val"].GetValue<float>());
             Assert.Equal(7f, show["stencilRef"]["val"].GetValue<float>());
-            Assert.Equal(3f, show["stencilOp"]["comp"]["val"].GetValue<float>());
+            Assert.Equal(6f, show["stencilOp"]["comp"]["val"].GetValue<float>());
             Assert.Equal(0f, show["zWrite"]["val"].GetValue<float>());
         }
+    }
+
+    [Fact]
+    public void UsePassResolvesOnlyUnambiguousSiblingPassesAndRetainsKeywords()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(assets, "LocalLibrary")).FullName;
+        File.WriteAllText(Path.Combine(folder, "LICENSE"), "fixture");
+        var file = Path.Combine(folder, "material.shader");
+        var donor = Path.Combine(folder, "shared.shader");
+        const string library = """
+            Shader "Example/Shared" { Properties {} SubShader {
+                CGINCLUDE
+                float4 helper() { return 1; }
+                ENDCG
+                Pass { Name "Ignored" }
+                Pass { Name "Depth" Cull Front
+                    CGPROGRAM
+                    #pragma vertex vert
+                    #pragma fragment frag
+                    #pragma shader_feature_local _ BRIGHT
+                    float4 vert(float4 p:POSITION):SV_POSITION { return p; }
+                    float4 frag():SV_Target { return helper(); }
+                    ENDCG
+                }
+            }}
+            """;
+        File.WriteAllText(donor, library);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Probe");
+        LilToon Importer() => new(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(6, count);
+            for (int i = 0; i < count; i++)
+            {
+                Assert.Contains("float4 helper()", File.ReadAllText(Path.Combine(dir, i + ".hlsl")));
+                foreach (string stage in new[] { ".vert", ".frag" })
+                {
+                    var path = Path.Combine(dir, i + stage);
+                    File.WriteAllText(path, "");
+                    File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        });
+        var mat = Mapping(("m_Name", Text("Probe")), ("m_SavedProperties", Mapping()),
+            ("m_ValidKeywords", Sequence(Text("BRIGHT"), Text("NOT_DECLARED"))));
+        void Use(string pass) => File.WriteAllText(file,
+            $$$"""Shader "Example/Main" { Properties {} SubShader { UsePass "{{{pass}}}" }}""");
+        foreach (var target in new[] { "NoSuchShader/Depth", "Example/Shared/Missing", "Example/Main/Depth" })
+        {
+            Use(target);
+            Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
+        }
+        Use("Example/Shared/DEPTH");
+        File.WriteAllText(Path.Combine(folder, "duplicate.shader"), library);
+        Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
+        File.Delete(Path.Combine(folder, "duplicate.shader"));
+        var importer = Importer();
+        Assert.True(importer.TryAuthoredMaterial("good", mat, "source"));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        var pass = Assert.Single(shader["passes"].Children);
+        Assert.Equal(1f, pass["m_State"]["culling"]["val"].GetValue<float>());
+        Assert.Equal("BRIGHT", Assert.Single(root.Snapshots["AvatarMaterial.good"]["m_ValidKeywords"].Children).GetValue<string>());
     }
 
     [Fact]
