@@ -27,6 +27,8 @@ public class ConstraintBundleTests
         var anchors = plan.Components.Anchors;
         Assert.Equal(2, anchors.Count);
         var source = F.Reference("sourceTransform", "PPtr<Transform>", "AvatarConstraintSource.child");
+        var sdk = F.Reference("SourceTransform", "PPtr<$Transform>", "AvatarConstraintSource.child");
+        Assert.Equal(anchors["AvatarConstraintSource.child"].Transform, plan.Components.Resolve(plan, sdk));
         Assert.Equal(anchors["AvatarConstraintSource.child"].Transform, plan.Components.Resolve(plan, source));
         using var w = new BinaryWriter(Stream.Null);
         foreach (var anchor in anchors.Values)
