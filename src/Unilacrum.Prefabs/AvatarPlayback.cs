@@ -180,6 +180,8 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             descriptor.TypeNamespace, descriptor.AssemblyName, descriptor.MonoScriptAssemblyName);
     }
 
+    internal Func<V, bool>? MissingSubmenu { get; init; }
+
     string Link(string type, V ptr) => Link(type, ptr, "");
 
     string Link(string type, V ptr, string owner)
@@ -192,6 +194,8 @@ internal sealed partial class AvatarPlayback(string assets, IReadOnlyDictionary<
             "PPtr<$RuntimeAnimatorController>" => Asset(id, "AnimatorController"),
             "PPtr<$AvatarMask>" => Asset(id, "AvatarMask"),
             "PPtr<$VRCExpressionParameters>" => Asset(id, "VRCExpressionParameters"),
+            "PPtr<$VRCExpressionsMenu>" when owner.Length != 0 && !files.ContainsKey(id.Guid) &&
+                MissingSubmenu?.Invoke(ptr) == true => "",
             "PPtr<$VRCExpressionsMenu>" => Asset(id, "VRCExpressionsMenu"),
             "PPtr<$Texture2D>" => texture(ptr),
             _ => throw new InvalidDataException($"Unresolved {type} in avatar script.")
