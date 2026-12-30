@@ -81,6 +81,22 @@ public class AvatarNativeComponentTests
     }
 
     [Fact]
+    public void SphereColliderHasOneRadiusBeforeItsCenter()
+    {
+        var sphere = ComponentLayout.Native(135)!;
+        var box = ComponentLayout.Native(65)!;
+        Assert.Equal(box.Fields.Take(7).Select(f => f.Name), sphere.Fields.Take(7).Select(f => f.Name));
+        Assert.Equal(box.NativeSize - 8, sphere.NativeSize);
+        Assert.Equal("m_Radius", sphere.Fields[^2].Name);
+        Assert.Equal("m_Center", sphere.Fields[^1].Name);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Root");
+        root.AddSnapshot(Component(0, "SphereCollider", F.Scalar("m_Radius", "float", .25f)));
+        var plan = Plan(scene);
+        Assert.Single(plan.Components.ByOwner[plan.Nodes[root.Id].GameObject]);
+    }
+
+    [Fact]
     public void SpringRequiresAnOwningBodyAndResolvesOnlyRigidbodies()
     {
         var scene = new SceneDocument();

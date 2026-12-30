@@ -9,6 +9,7 @@ namespace Unilacrum
 {
     public sealed class SceneBone
     {
+        /// <summary>An empty ID represents an explicit null Transform in the bone palette.</summary>
         public string NodeId { get; }
         public Matrix4x4 BindPose { get; }
 
@@ -196,7 +197,7 @@ namespace Unilacrum
                     throw new InvalidDataException($"Invalid root bone '{root}' on '{node.Id}'.");
                 foreach (var bone in deformation.Bones)
                 {
-                    if (!nodeIds.Contains(bone.NodeId))
+                    if (bone.NodeId.Length != 0 && !nodeIds.Contains(bone.NodeId))
                         throw new InvalidDataException($"Unresolved bone '{bone.NodeId}' on '{node.Id}'.");
                     if (!Finite(bone.BindPose))
                         throw new InvalidDataException($"Non-finite bind pose for '{bone.NodeId}' on '{node.Id}'.");

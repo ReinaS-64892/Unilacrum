@@ -247,7 +247,7 @@ SDK のビルドコールバックで対象を先にすべて採番し、所有�
   PhysBone の表示設定、VRCAvatarDescriptor の身体のコライダー設定とネットワーク ID も保持する。
 - [VRCStation](ComponentLayout.cs) は乗降位置をノード ID で、AnimatorController を
   [アニメーションの共有表](PlaybackPlan.cs) で参照する。Station 専用のコントローラーも収録する。
-- Rigidbody、SpringJoint、BoxCollider は個別に採番する。Joint から接続先の Rigidbody を参照し、
+- Rigidbody、SpringJoint、BoxCollider、SphereCollider、CapsuleCollider は個別に採番する。Joint から接続先の Rigidbody を参照し、
   破断しない設定の正の無限大を保持する。
 - Unity の制約が参照する外部アセットの Transform は `AvatarConstraintSource.*` に保存する。
   [ConstraintAnchor](ConstraintAnchor.cs) は参照先とその祖先をプリロード対象に含める。

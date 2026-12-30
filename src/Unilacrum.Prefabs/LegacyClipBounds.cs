@@ -68,8 +68,8 @@ internal static class LegacyClipBounds
             var n = nodes[i];
             if (string.IsNullOrEmpty(n.MeshId)) continue;
             var skin = n.Deformation;
-            var bones = skin is { Influences.Count: > 0 } ? skin.Bones.Select(b => ids[b.NodeId]).ToArray() : [];
-            if (bones.Length == 0 ? !moving[i] : !bones.Any(b => moving[b])) continue;
+            var bones = skin is { Influences.Count: > 0 } ? skin.Bones.Select(b => b.NodeId.Length == 0 ? -1 : ids[b.NodeId]).ToArray() : [];
+            if (bones.Length == 0 ? !moving[i] : !bones.Any(b => b >= 0 && moving[b])) continue;
             var mesh = meshes[n.MeshId];
             targets.Add((i, mesh, bones));
             cost += mesh.Vertices.Count + bones.Length + (skin?.Influences.Count ?? 0);
@@ -114,7 +114,7 @@ internal static class LegacyClipBounds
                 }
                 var skin = nodes[index].Deformation!;
                 for (int b = 0; b < bones.Length; b++)
-                    matrices[b] = skin.Bones[b].BindPose * world[bones[b]];
+                    matrices[b] = bones[b] < 0 ? default : skin.Bones[b].BindPose * world[bones[b]];
                 Array.Clear(positions, 0, mesh.Vertices.Count);
                 foreach (var w in skin.Influences)
                     positions[w.Vertex] += Vector3.Transform(mesh.Vertices[w.Vertex], matrices[w.Bone]) * w.Weight;

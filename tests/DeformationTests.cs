@@ -16,6 +16,21 @@ public class DeformationTests
     }
 
     [Fact]
+    public void NullBoneSlotRetainsWeightsAndPaletteOrder()
+    {
+        var scene = CreateScene(out var node);
+        scene.AddNode("bone", "Bone");
+        node.SetDeformation([new("", Matrix4x4.Identity), new("bone", Matrix4x4.Identity)],
+            [new(0, 0, .25f), new(0, 1, .75f), new(1, 0, 1), new(2, 1, 1)], []);
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        var restored = ScenePackage.Read(stream).Nodes.Single(n => n.Id == "model").Deformation!;
+        Assert.Equal(new[] { "", "bone" }, restored.Bones.Select(b => b.NodeId));
+        Assert.Equal(node.Deformation!.Influences, restored.Influences);
+    }
+
+    [Fact]
     public void DuplicateShapeNamesRetainIndependentFrameSequencesAndWeights()
     {
         var scene = CreateScene(out var node);

@@ -82,11 +82,15 @@ namespace Unilacrum.AssetBundle
                 Bool("m_EnablePreprocessing"), Float("m_MassScale").WithFlags(0x800000),
                 Float("m_ConnectedMassScale").WithFlags(0x800000)
             }, 145, 4, fixedSize: true);
-            yield return new ComponentLayout(physics, "UnityEngine", "BoxCollider", new[] {
-                Link("m_Material", "PhysicsMaterial"), PhysicsMask("m_IncludeLayers"), PhysicsMask("m_ExcludeLayers"),
-                Int("m_LayerOverridePriority", 0x800000), Bool("m_IsTrigger", 0), Bool("m_ProvidesContacts", Align | 0x800000),
-                Bool("m_Enabled", Align | 0x101), V3("m_Size"), V3("m_Center")
-            }, 65, 3, fixedSize: true);
+            ComponentLayout Collider(string name, int id, ushort version, params Field[] dimensions) =>
+                new ComponentLayout(physics, "UnityEngine", name, new[] {
+                    Link("m_Material", "PhysicsMaterial"), PhysicsMask("m_IncludeLayers"), PhysicsMask("m_ExcludeLayers"),
+                    Int("m_LayerOverridePriority", 0x800000), Bool("m_IsTrigger", 0), Bool("m_ProvidesContacts", Align | 0x800000),
+                    Bool("m_Enabled", Align | 0x101)
+                }.Concat(dimensions).Append(V3("m_Center")).ToArray(), id, version, fixedSize: true);
+            yield return Collider("BoxCollider", 65, 3, V3("m_Size"));
+            yield return Collider("SphereCollider", 135, 3, Float("m_Radius"));
+            yield return Collider("CapsuleCollider", 136, 2, Float("m_Radius"), Float("m_Height"), Int("m_Direction"));
             yield return NativeConstraint("Position", 1818360608);
             yield return NativeConstraint("Rotation", 1818360609);
             yield return NativeConstraint("Scale", 1818360610);

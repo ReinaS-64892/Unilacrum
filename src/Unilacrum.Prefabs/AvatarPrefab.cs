@@ -185,7 +185,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
                 }
                 node.SetMaterials(Enumerable.Range(0, count).Select(i => slots[Math.Min(i, slots.Length - 1)]));
                 node.RendererEnabled = Integer(p["m_Enabled"]) != 0;
-                var bones = p["m_Bones"].Items.Select(Transform).ToArray();
+                var bones = p["m_Bones"].Items.Select(ptr => Integer(ptr["fileID"]) == 0 ? "" : Transform(ptr)).ToArray();
                 if (bones.Length != skin.Bones.Count) throw new InvalidDataException("Bone palette size mismatch.");
                 var weights = p["m_BlendShapeWeights"].Items.Select(w => float.Parse(w.Scalar, CultureInfo.InvariantCulture)).ToArray();
                 var channels = skin.Frames.GroupBy(f => (f.Name, f.NameOccurrence)).ToArray();

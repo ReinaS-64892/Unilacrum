@@ -19,7 +19,7 @@ namespace Unilacrum.AssetBundle
             Align(w, 4);
             Reference(w, item.MeshReference);
             w.Write(skin.Bones.Count);
-            foreach (var bone in skin.Bones) Reference(w, plan.Nodes[bone.NodeId].Transform);
+            foreach (var bone in skin.Bones) Reference(w, bone.NodeId.Length == 0 ? 0 : plan.Nodes[bone.NodeId].Transform);
             ObjectSnapshot? stored = null;
             if (plan.IsAvatar) node.Snapshots.TryGetValue("SkinnedMeshRenderer.settings", out stored);
             if (stored != null && stored.TypeName != "SkinnedMeshRenderer")
