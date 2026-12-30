@@ -207,8 +207,6 @@ internal static class FbxHumanoid
         var mapping = RequiredBones.Concat(OptionalBones.Where(n => nodes.ContainsKey(n) && Below(n, "Hips")))
             .Select(n => new SceneHumanBone(nodes[n].Name, n)).ToList();
         if (!MapTorso(nodes, byId, mapping)) return false;
-        // Undo the FBX root axis compensation at the pelvis in the avatar pose
-        // only. The imported Transform hierarchy keeps its original orientation.
         var parentRotation = Quaternion.Identity;
         var parentWorld = Matrix4x4.Identity;
         for (var parent = byId[hips.ParentId]; ; parent = byId[parent.ParentId])
@@ -219,32 +217,44 @@ internal static class FbxHumanoid
             if (parent.ParentId == null) break;
         }
         if (!Matrix4x4.Invert(parentWorld, out var worldToParent)) return false;
-        var inverse = Quaternion.Inverse(parentRotation);
-        var pelvis = hips.LocalPosition;
+        Vector3 Relative(SceneNode n)
+        {
+            var p = n.LocalPosition;
+            for (var parent = byId[n.ParentId!]; parent != hips; parent = byId[parent.ParentId!])
+                p = parent.LocalPosition + Vector3.Transform(p * parent.LocalScale, parent.LocalRotation);
+            return p;
+        }
+        // Some exporters already counter-rotate the pelvis. Compare the actual
+        // torso direction with and without the parent rotation. Keep the existing
+        // axis correction on ties (including pure yaw) and degenerate offsets.
+        var torso = Vector3.Transform(Relative(nodes["Head"]) * hips.LocalScale, hips.LocalRotation);
+        bool upright = Vector3.Transform(torso, parentRotation).Y > torso.Y + 1e-5f * torso.Length();
+        var pelvis = Vector3.Transform(hips.LocalPosition, parentWorld);
+        float scale = Vector3.TransformNormal(Vector3.UnitY, parentWorld).Length();
+        float height = upright ? pelvis.Y : hips.LocalPosition.Y * scale;
         // On upright T-poses the Editor places the toes 3% of the vertical
         // upper-leg-to-toe span above the ground, excluding the pelvis offset.
         if (nodes.ContainsKey("LeftToes") && nodes.ContainsKey("RightToes") &&
             Below("LeftToes", "LeftFoot") && Below("RightToes", "RightFoot"))
         {
-            Vector3 Relative(SceneNode n)
+            float Vertical(string name)
             {
-                var p = n.LocalPosition;
-                for (var parent = byId[n.ParentId!]; parent != hips; parent = byId[parent.ParentId!])
-                    p = parent.LocalPosition + Vector3.Transform(p * parent.LocalScale, parent.LocalRotation);
-                return p;
+                var offset = Relative(nodes[name]);
+                if (!upright) return offset.Y * scale;
+                var local = Vector3.Transform(offset * hips.LocalScale, hips.LocalRotation);
+                return Vector3.TransformNormal(local, parentWorld).Y;
             }
             float Height(string side)
             {
-                float toe = Relative(nodes[side+"Toes"]).Y;
-                return -toe + .03f * (Relative(nodes[side+"UpperLeg"]).Y - toe);
+                float toe = Vertical(side+"Toes");
+                return -toe + .03f * (Vertical(side+"UpperLeg") - toe);
             }
-            pelvis.Y = (Height("Left") + Height("Right")) * .5f;
+            height = (Height("Left") + Height("Right")) * .5f;
         }
         // Centre the pose laterally and ground it vertically, preserving depth.
-        float height = pelvis.Y * Vector3.TransformNormal(Vector3.UnitY, parentWorld).Length();
-        float depth = Vector3.Transform(hips.LocalPosition, parentWorld).Z;
-        var target = new Vector3(0, height, depth);
-        var rotations = new Dictionary<SceneNode, Quaternion> { [hips] = inverse * hips.LocalRotation };
+        var target = new Vector3(0, height, pelvis.Z);
+        var rotations = new Dictionary<SceneNode, Quaternion>();
+        if (!upright) rotations[hips] = Quaternion.Inverse(parentRotation) * hips.LocalRotation;
         Quaternion Local(SceneNode n) => rotations.GetValueOrDefault(n, n.LocalRotation);
 
         // Correct the upper arm first so the elbow sees its updated parent pose.

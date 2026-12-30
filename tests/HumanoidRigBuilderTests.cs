@@ -2,6 +2,7 @@
 using System.Numerics;
 using Unilacrum;
 using Unilacrum.AssetBundle;
+using Unilacrum.Prefabs;
 using Xunit;
 
 public class HumanoidRigBuilderTests
@@ -75,6 +76,43 @@ public class HumanoidRigBuilderTests
 
     static Quaternion Rotation(SnapshotField q) => new(q["x"].GetValue<float>(), q["y"].GetValue<float>(),
         q["z"].GetValue<float>(), q["w"].GetValue<float>());
+
+    [Theory]
+    [InlineData(90, true, true)]
+    [InlineData(-90, true, false)]
+    [InlineData(90, false, true)]
+    [InlineData(30, false, false)]
+    [InlineData(0, false, true)]
+    public void AutoMappingCompensatesParentTiltOnlyOnce(int degrees, bool counterRotated, bool toes)
+    {
+        var scene = Sample();
+        var root = scene.Roots.Single();
+        root.HumanoidAvatar = null;
+        var anchor = scene.AddNode("anchor", "Anchor", root.Id);
+        anchor.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, degrees * MathF.PI / 180);
+        var hips = scene.Nodes.Single(n => n.Name == "Hips");
+        hips.SetParent(anchor);
+        if (counterRotated)
+        {
+            hips.LocalRotation = Quaternion.Inverse(anchor.LocalRotation);
+            hips.LocalPosition = Vector3.Transform(Vector3.UnitY, hips.LocalRotation);
+        }
+        if (toes)
+            foreach (string side in new[] { "Left", "Right" })
+                scene.AddNode(side + "Toes", side + "Toes", side + "Foot").LocalPosition = new(0, -.05f, .12f);
+
+        var original = hips.LocalRotation;
+        var rig = FbxHumanoid.ReadAvatar(null, scene, "Auto", false);
+        Assert.NotNull(rig);
+        var bone = rig.Skeleton.Single(b => b.Name == "Hips");
+        var up = Vector3.Transform(Vector3.UnitY, anchor.LocalRotation * bone.Rotation);
+        Assert.True(Vector3.Distance(up, Vector3.UnitY) < 1e-5f);
+        Assert.Equal(toes ? .95f * 1.03f : 1f, Vector3.Transform(bone.Position, anchor.LocalRotation).Y, 5);
+        Assert.Equal(original, hips.LocalRotation);
+        var human = HumanoidRigBuilder.Build(scene, rig)["m_Avatar"]["m_Human"]["data"];
+        var rotation = Rotation(human["m_SkeletonPose"]["data"]["m_X"].Children[1]["q"]);
+        Assert.True(Vector3.Distance(Vector3.Transform(Vector3.UnitY, rotation), Vector3.UnitY) < 1e-5f);
+    }
 
     [Fact]
     public void ForearmsHaveMirroredNeutralSwingAndDifferentBendAndTwistLimits()
