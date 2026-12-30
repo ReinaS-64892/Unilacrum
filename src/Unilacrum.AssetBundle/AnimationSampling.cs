@@ -49,7 +49,7 @@ namespace Unilacrum.AssetBundle
             // slopes in editor keys denote a step, i.e. a constant polynomial.
             internal (float a, float b, float c) Coefficients(Key next)
             {
-                if (next.Time <= Time || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
+                if (next.Time < Time || float.IsInfinity(Out) || float.IsInfinity(next.In)) return default;
                 // Hermite coefficients on the unit interval, then convert
                 // back to seconds. Keep each subtraction at player precision.
                 // The player limits the inverse duration of tightly spaced keys.
@@ -81,8 +81,11 @@ namespace Unilacrum.AssetBundle
             for (int i = 0; i < keys.Length; i++)
             {
                 keys[i] = new Key(source.Slice(i * 16), allowHiddenScale);
-                if (keys[i].Time == float.MinValue || i > 0 && keys[i].Time <= keys[i - 1].Time)
-                    throw new InvalidDataException("Expected strictly increasing animation key times.");
+                // A player frame can contain several keys for one channel.
+                // Keep their order: the first controls the preceding segment,
+                // and the last supplies the value at the frame itself.
+                if (keys[i].Time == float.MinValue || i > 0 && keys[i].Time < keys[i - 1].Time)
+                    throw new InvalidDataException("Expected nondecreasing animation key times above float.MinValue.");
             }
             return keys;
         }
@@ -121,14 +124,16 @@ namespace Unilacrum.AssetBundle
             for (int i = 0; i < keys.Length; i++)
             {
                 if (float.IsInfinity(keys[i].In) || float.IsInfinity(keys[i].Out)) return false;
-                if (i > 0 && (float)(period - (float)(keys[i].Time - keys[i - 1].Time)) > .0005f) return false;
+                if (i == 0) continue;
+                float interval = keys[i].Time - keys[i - 1].Time;
+                if (interval == 0 || (float)(period - interval) > .0005f) return false;
             }
             return true;
         }
 
         internal static float Sample(Key[] keys, ref int index, float time)
         {
-            if (time <= keys[0].Time) return keys[0].Value;
+            if (time < keys[0].Time) return keys[0].Value;
             if (time >= keys[^1].Time) return keys[^1].Value;
             while (time >= keys[index + 1].Time) index++;
             var key = keys[index];

@@ -51,8 +51,57 @@ public class AnimationBundleTests
         Reject(0, float.NaN, 0, 0);
         Reject(0, float.NegativeInfinity, 0, 0);
         Reject(0, 1, float.NaN, 0);
-        Reject(0, 1, 0, 0, 0, 1, 0, 0);
+        Reject(float.MinValue, 1, 0, 0);
         Reject(1, 1, 0, 0, 0, 1, 0, 0);
+    }
+
+    [Fact]
+    public void CoincidentKeysPreserveBothSidesOfAJump()
+    {
+        // Unity's player keeps both records at t=1. The first ends the
+        // incoming segment, the last starts the outgoing segment.
+        var field = Keys(0, 1, 0, 0, 1, 3, 0, 0, 1, 7, 0, 0, 3, 9, 0, 0);
+        var keys = AnimationSampling.Keys(field);
+        int cursor = 0;
+        Assert.Equal(2f, AnimationSampling.Sample(keys, ref cursor, .5f));
+        Assert.Equal(7f, AnimationSampling.Sample(keys, ref cursor, 1f));
+        Assert.Equal(8f, AnimationSampling.Sample(keys, ref cursor, 2f));
+
+        var original = WithMaterialCurve("alternate").Roots.Single().Snapshots["AvatarClip.3"];
+        var track = F.Group("data", "Curve", [
+            Text("path", ""), Text("property", "m_Intensity"),
+            F.Group("target", "Property", [Number("class", 108), Number("custom", 0),
+                Number("attribute", 898800009), Text("script", "")]), field
+        ]);
+        var fields = original.Fields.Where(f => f.Name is not ("curves" or "materialCurves"))
+            .Append(F.Group("curves", "vector", [track], "Curve"));
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        AnimationWriter.Clip(writer, new ObjectSnapshot(original.Key, original.TypeName, fields),
+            _ => 0, new Dictionary<string, long>());
+        using var expected = new MemoryStream();
+        using var frame = new BinaryWriter(expected);
+        frame.Write(1f);
+        frame.Write(2);
+        // Zero-duration segments use the same 0.0001 s minimum as
+        // short segments. Both entries target channel zero.
+        frame.Write(0); frame.Write(-8e12f); frame.Write(1.2e9f); frame.Write(0f); frame.Write(3f);
+        frame.Write(0); frame.Write(-.5f); frame.Write(1.5f); frame.Write(0f); frame.Write(7f);
+        Assert.True(output.ToArray().AsSpan().IndexOf(expected.ToArray()) >= 0);
+    }
+
+    [Fact]
+    public void CoincidentBoundaryKeysSelectTheLastValueAtTheBoundary()
+    {
+        var keys = AnimationSampling.Keys(Keys(0, 1, 0, 0, 0, 3, 0, 0, 1, 7, 0, 0, 1, 9, 0, 0));
+        int cursor = 0;
+        Assert.Equal(1f, AnimationSampling.Sample(keys, ref cursor, -1f));
+        Assert.Equal(3f, AnimationSampling.Sample(keys, ref cursor, 0f));
+        Assert.Equal(5f, AnimationSampling.Sample(keys, ref cursor, .5f));
+        Assert.Equal(9f, AnimationSampling.Sample(keys, ref cursor, 1f));
+        var instant = AnimationSampling.Keys(Keys(0, 1, 0, 0, 0, 3, 0, 0, 0, 7, 0, 0, 0, 9, 0, 0));
+        Assert.False(AnimationSampling.CanSample(instant, 3000));
+        Assert.Equal(9f, AnimationSampling.Sample(instant, ref cursor, 0f));
     }
 
     [Fact]
