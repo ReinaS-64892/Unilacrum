@@ -639,7 +639,9 @@ public sealed record FbxModel(SceneDocument Scene, IReadOnlyList<ModelObject> Ob
                     throw new InvalidDataException("Invalid ModelImporter avatar reference.");
                 avatar = new RigSettings("", "", guid, id, type, generic ? null : importer);
             }
-            else if (rigType == "3" && GetSetting(importer, "avatarSetup") == "1")
+            // Unity 6000 treats NoAvatar and an omitted setup as CreateFromThisModel
+            // for Humanoid only. CopyFromOther still requires its source.
+            else if (rigType == "3" && GetSetting(importer, "avatarSetup") is null or "0" or "1")
                 avatar = new RigSettings(Path.GetFileNameWithoutExtension(file) + "Avatar", "", Humanoid: importer);
             var options = importer.Values("animations").SingleOrDefault() as YamlMapping;
             if (avatar is { SourceGuid: null } && GetSetting(options, "optimizeGameObjects") == "1")

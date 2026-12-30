@@ -6,6 +6,28 @@ using Xunit;
 
 public class FbxHumanMotionTests
 {
+    [Theory]
+    [InlineData(3, null, true)]
+    [InlineData(3, "0", true)]
+    [InlineData(3, "1", true)]
+    [InlineData(3, "2", false)]
+    [InlineData(2, null, false)]
+    [InlineData(2, "0", false)]
+    [InlineData(2, "1", true)]
+    [InlineData(2, "2", false)]
+    public void AvatarSetupDefaultsDependOnRigType(int type, string setup, bool local)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "Model.fbx");
+            File.WriteAllText(path + ".meta", $"ModelImporter:\n  animationType: {type}\n" +
+                (setup == null ? "" : $"  avatarSetup: {setup}\n"));
+            Assert.Equal(local, FbxModel.ImportSettings(path).Avatar != null);
+        }
+        finally { dir.Delete(true); }
+    }
+
     static SceneDocument Model()
     {
         var model = new SceneDocument();
