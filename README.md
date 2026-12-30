@@ -1519,7 +1519,7 @@ documents/<sha256>.pb       対応する YAML の構文木
 ## Unity 固有の扱い
 
 - 拡張子と内容を照合する。`.yaml` は通常の YAML も許容し、`.asset` と `.mat` は Unity のテキスト形式を対象にする。バイナリ版 `.asset` は初期対象外。FBX は初期版ではバイナリ FBX に限定する。
-- [UnityYAML](https://docs.unity3d.com/6000.0/Documentation/Manual/UnityYAML.html) のディレクティブ、複数文書、`--- !u!21 &2100000` などのヘッダーを分離して扱う。YamlDotNet のイベントを使い、Unity が生成したファイルで検証する。未対応構文を黙って捨てない。
+- [UnityYAML](https://docs.unity3d.com/6000.0/Documentation/Manual/UnityYAML.html) のディレクティブ、複数文書、`--- !u!21 &2100000` などのヘッダーを分離して扱う。原文の範囲を保持する構文解析は YamlDotNet のイベントを使う。Prefab や依存アセットのインポートでは UTF-8 を VYaml で読み、ブロックスカラーなどの未対応構文は YamlDotNet で読み直す。未対応構文を黙って捨てない。
 - [アセットのメタデータ](https://docs.unity3d.com/2022.3/Documentation/Manual/AssetMetadata.html)には GUID とインポート設定がある。アセットと親フォルダーの `.meta` も独立した原本として保存する。欠落時は pack で警告し、復元時に欠落分を勝手に生成しない。
 - 参照は同一ファイル内の fileID と、外部の GUID + fileID を区別する。たとえば `.mat` が FBX 内のサブアセットを指す場合、GUID だけでは対象を特定できない。参照候補の抽出は診断用とし、文字列の一括置換はしない。
 

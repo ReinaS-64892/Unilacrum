@@ -30,6 +30,9 @@ namespace Unilacrum.Yaml
         public int Length { get; }
         public string? Tag { get; }
 
+        // Import projections are never used for source edits or byte ranges.
+        internal YamlNode(int line) { Line = line; Column = 1; }
+
         internal YamlNode(NodeEvent start, ParsingEvent end, int sourceOffset)
         {
             Line = checked((int)start.Start.Line);
@@ -45,6 +48,12 @@ namespace Unilacrum.Yaml
         public string Value { get; }
         public ScalarStyle Style { get; }
 
+        internal YamlScalar(int line, string value, ScalarStyle style) : base(line)
+        {
+            Value = value;
+            Style = style;
+        }
+
         internal YamlScalar(Scalar scalar, int offset) : base(scalar, scalar, offset)
         {
             Value = scalar.Value;
@@ -56,6 +65,12 @@ namespace Unilacrum.Yaml
     {
         public bool Flow { get; }
         public IReadOnlyList<YamlNode> Items { get; }
+        internal YamlSequence(int line, bool flow, List<YamlNode> items) : base(line)
+        {
+            Flow = flow;
+            Items = items;
+        }
+
         internal YamlSequence(SequenceStart start, SequenceEnd end, int offset, List<YamlNode> items)
             : base(start, end, offset)
         {
@@ -69,6 +84,12 @@ namespace Unilacrum.Yaml
         public bool Flow { get; }
         // A list preserves order and duplicate keys in legacy serialized fields.
         public IReadOnlyList<(YamlNode Key, YamlNode Value)> Entries { get; }
+        internal YamlMapping(int line, bool flow, List<(YamlNode, YamlNode)> items) : base(line)
+        {
+            Flow = flow;
+            Entries = items;
+        }
+
         internal YamlMapping(MappingStart start, MappingEnd end, int offset, List<(YamlNode, YamlNode)> entries)
             : base(start, end, offset)
         {

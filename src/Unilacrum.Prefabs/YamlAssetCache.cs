@@ -12,7 +12,7 @@ internal sealed class YamlAssetCache
 {
     readonly string? root;
     readonly string version = $"{typeof(YamlAssetCache).Module.ModuleVersionId}:{typeof(SceneYaml).Module.ModuleVersionId}:" +
-        $"{typeof(SceneDocument).Module.ModuleVersionId}:{typeof(YamlDotNet.Core.Parser).Module.ModuleVersionId}:{Environment.Version}";
+        $"{typeof(SceneDocument).Module.ModuleVersionId}:{typeof(VYaml.Parser.YamlParser).Module.ModuleVersionId}:{typeof(YamlDotNet.Core.Parser).Module.ModuleVersionId}:{Environment.Version}";
 
     internal YamlAssetCache(bool enabled = true)
     {
@@ -44,7 +44,7 @@ internal sealed class YamlAssetCache
             }
             catch (InvalidProtocolBufferException) { }
         }
-        var result = YamlProtobuf.ToMessage(UnityYamlFile.Read(input), includeSource: false);
+        var result = YamlProtobuf.ToMessage(UnityImportReader.Read(input), includeSource: false);
         cache?.Write(result.ToByteArray());
         return result;
     }
@@ -63,7 +63,7 @@ internal sealed class YamlAssetCache
             }
             catch (InvalidProtocolBufferException) { }
         }
-        var result = SceneYaml.Import(UnityYamlFile.Read(input)).Document;
+        var result = SceneYaml.Import(UnityImportReader.Read(input)).Document;
         if (cache != null)
         {
             using var buffer = new MemoryStream();

@@ -11,6 +11,8 @@
     <ProjectReference Include="../Unilacrum.Yaml/Unilacrum.Yaml.csproj" />
     <ProjectReference Include="../Unilacrum.AssetBundle/Unilacrum.AssetBundle.csproj" />
     <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <PackageReference Include="VYaml" Version="1.6.2" ExcludeAssets="analyzers" />
+    <None Update="VYaml-LICENSE" Link="licenses/VYaml-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="AssimpNetter" Version="6.0.6" ExcludeAssets="native;build" GeneratePathProperty="true" />
     <None Include="../../native/bin/assimp/*assimp.*"
           Condition="Exists('../../native/bin/assimp')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

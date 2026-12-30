@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Unilacrum/Unilacrum.csproj" />
+    <InternalsVisibleTo Include="Unilacrum.Prefabs" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Google.Protobuf" Version="3.33.5" />
   </ItemGroup>

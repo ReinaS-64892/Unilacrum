@@ -12,14 +12,14 @@ namespace Unilacrum.Yaml
 {
     public sealed class UnityYamlFile
     {
-        private static readonly Regex Header = new Regex(
+        internal static readonly Regex Header = new Regex(
             @"^---[ \t]+!u!([0-9]+)[ \t]+&(-?[0-9]+)([ \t]+stripped)?[ \t]*(?:#.*)?$",
             RegexOptions.CultureInvariant);
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         public string Source { get; }
         public IReadOnlyList<UnityDocument> Documents { get; }
 
-        private UnityYamlFile(string source, List<UnityDocument> documents)
+        internal UnityYamlFile(string source, List<UnityDocument> documents)
         {
             Source = source;
             Documents = documents.AsReadOnly();
