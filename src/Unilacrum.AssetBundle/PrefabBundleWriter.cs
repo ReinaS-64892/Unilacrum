@@ -177,6 +177,9 @@ namespace Unilacrum.AssetBundle
                 for (short i = 0; i < scripts.Length; i++) AddScript(i, scripts[i]);
                 if (rig != null)
                     Record(rigId, 90, () => TypeTree.WriteRig(body, rig, humanoid));
+                foreach (var child in nodes)
+                    if (plan.Components.ChildRigs.TryGetValue(child.Id, out long childRig))
+                        Record(childRig, 90, () => TypeTree.WriteRig(body, child.Snapshots["Animator.avatar"], child.HumanoidAvatar));
                 Record(animator, 95, () =>
                 {
                     root.Snapshots.TryGetValue("Animator.settings", out var settings);

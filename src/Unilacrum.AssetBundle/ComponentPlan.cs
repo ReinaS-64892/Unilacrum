@@ -32,6 +32,7 @@ namespace Unilacrum.AssetBundle
         internal IReadOnlyList<Instance> All => all;
         internal readonly ILookup<long, Instance> ByOwner;
         internal readonly ComponentLayout[] Scripts;
+        internal readonly Dictionary<string, long> ChildRigs = new();
         internal readonly IReadOnlyDictionary<string, ConstraintAnchor> Anchors;
 
         internal static long[] Order(ObjectSnapshot snapshot, IReadOnlyList<(string Key, long Path)> components)
@@ -60,6 +61,14 @@ namespace Unilacrum.AssetBundle
             foreach (var node in nodes)
             {
                 long owner = paths[node.Id].GameObject;
+                bool hasRig = node.ParentId != null && (node.GenericAvatar != null || node.HumanoidAvatar != null);
+                if (hasRig)
+                {
+                    if (!node.Snapshots.ContainsKey("Animator.avatar"))
+                        throw new InvalidDataException("Missing child Animator.avatar snapshot.");
+                    ChildRigs.Add(node.Id, next++);
+                }
+                bool animator = false;
                 foreach (var constraint in node.Constraints)
                     all.Add(new Instance(ComponentLayout.ConstraintSnapshot(constraint, null, all.Count), owner, next++));
                 if (node.LookAt is { } lookAt)
@@ -77,6 +86,13 @@ namespace Unilacrum.AssetBundle
                     if (!snapshot.Key.StartsWith("AvatarComponent.", StringComparison.Ordinal)) continue;
                     if (!avatar) throw new NotSupportedException("Avatar components require an avatar profile.");
                     var instance = new Instance(snapshot, owner, next++);
+                    if (instance.Layout.ClassId == 95)
+                    {
+                        if (node.ParentId == null || animator ||
+                            snapshot["m_Avatar"].GetValue<string>() != (hasRig ? node.Id : ""))
+                            throw new InvalidDataException("Expected a child Animator referencing its own rig.");
+                        animator = true;
+                    }
                     if (instance.Layout.ClassId == 20 && node.Camera != null ||
                         instance.Layout.ClassId == 108 && node.Light != null)
                         throw new InvalidDataException("Ambiguous camera or light on the same node.");
@@ -84,6 +100,7 @@ namespace Unilacrum.AssetBundle
                         throw new InvalidDataException($"Ambiguous component key {snapshot.Key}.");
                     all.Add(instance);
                 }
+                if (hasRig && !animator) throw new InvalidDataException("Missing Animator for child rig.");
             }
             ConstraintAnchor.Connect(anchors);
             ByOwner = All.ToLookup(i => i.Owner);
@@ -138,6 +155,7 @@ namespace Unilacrum.AssetBundle
                 return anchor.Transform;
             else if (field.TypeName == "PPtr<$RuntimeAnimatorController>")
                 return plan.Playback.Link(field, "$RuntimeAnimatorController");
+            else if (field.TypeName == "PPtr<Avatar>") ChildRigs.TryGetValue(id, out path);
             else if (field.TypeName == "PPtr<Mesh>") plan.ComponentMeshes.TryGetValue(id, out path);
             else if (field.TypeName is ("PPtr<RenderTexture>" or "PPtr<Texture>") &&
                 plan.RenderTargets.TryGetValue(id, out var surface))

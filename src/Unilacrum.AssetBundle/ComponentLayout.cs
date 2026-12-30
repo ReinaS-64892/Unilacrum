@@ -63,6 +63,16 @@ namespace Unilacrum.AssetBundle
             const string core = "UnityEngine.CoreModule";
             yield return new ComponentLayout(core, "UnityEngine", "Camera", Camera(), 20, 2, fixedSize: true);
             yield return new ComponentLayout(core, "UnityEngine", "Light", Light(), 108, 11, fixedSize: true);
+            const int animator = 0x800000;
+            yield return new ComponentLayout("UnityEngine.AnimationModule", "UnityEngine", "Animator", new[] {
+                new Field("UInt8", "m_Enabled", 1, Align | 0x101, source: "bool"), Link("m_Avatar", "Avatar"),
+                new Field("PPtr<RuntimeAnimatorController>", "m_Controller", 12, source: "PPtr<$RuntimeAnimatorController>"),
+                Int("m_CullingMode"), Int("m_UpdateMode"), Bool("m_ApplyRootMotion", animator),
+                Bool("m_LinearVelocityBlending", animator), Bool("m_StabilizeFeet", animator),
+                Bool("m_AnimatePhysics", animator | Align), Bool("m_HasTransformHierarchy", animator),
+                Bool("m_AllowConstantClipSamplingOptimization", animator), Bool("m_KeepAnimatorStateOnDisable", animator),
+                Bool("m_WriteDefaultValuesOnDisable", animator | Align)
+            }, 95, 7, fixedSize: true);
             const string physics = "UnityEngine.PhysicsModule";
             Field PhysicsMask(string name) => LayerMask(name).WithFlags(0x800000, descendants: 0x800000);
             yield return new ComponentLayout(physics, "UnityEngine", "Rigidbody", new[] {

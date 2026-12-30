@@ -240,7 +240,7 @@ public class AvatarBundleTests
     }
 
     [Fact]
-    public void HumanoidNeedsItsOwnMatchingBuiltAvatarOnTheRoot()
+    public void HumanoidNeedsItsOwnMatchingBuiltAvatar()
     {
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Humanoid");
@@ -251,7 +251,7 @@ public class AvatarBundleTests
         void Write() => PrefabBundleWriter.Write(output, scene, "human", BundleTarget.StandaloneWindows64,
             BundleCompression.Lz4HC, Profile(true));
         child.HumanoidAvatar = rig;
-        Assert.Throws<NotSupportedException>(Write);
+        Assert.Contains("Animator.avatar", Assert.Throws<InvalidDataException>(Write).Message);
         child.HumanoidAvatar = null;
         root.HumanoidAvatar = rig;
         Assert.Throws<NotSupportedException>(() => new PrefabPlan(scene, BundleTarget.StandaloneWindows64));

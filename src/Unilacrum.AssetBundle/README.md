@@ -108,6 +108,10 @@ Unity Editor で読み込み、両サブメッシュに対するレイの交点�
 対象は材質ごとに DiffuseColor 1枚で、UV0 の拡縮とオフセットを _MainTex に設定する。
 外部マテリアルと `SceneDocument.Animations` からのクリップ生成には対応しない。
 
+子 Animator は自身のノードに `Animator.avatar` を保持し、`AvatarComponent.*` の
+`m_Avatar` にそのノード ID を指定する。リグなしの参照は空にする。
+子の Humanoid には `HumanoidRigBuilder.BuildForAnimator` で子を起点とした骨のパスを使う。
+
 ルートの Generic / Humanoid Avatar は、`AvatarProfile` を指定し、`Animator.avatar` のスナップショットを
 保存したシーンから生成できる。Win64 Local Test 用の Humanoid では
 [`HumanoidRigBuilder.Build(scene)`](HumanoidRigBuilder.cs) が HumanDescription、

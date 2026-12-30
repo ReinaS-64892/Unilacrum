@@ -7,7 +7,7 @@ using Xunit;
 
 public class HumanoidRigBuilderTests
 {
-    static SceneDocument Sample(bool accessories = false)
+    static SceneDocument Sample(bool accessories = false, bool nested = false)
     {
         var scene = new SceneDocument();
         var bones = new List<SceneHumanBone>();
@@ -20,7 +20,7 @@ public class HumanoidRigBuilderTests
             if (mapped) bones.Add(new SceneHumanBone(name, name));
             return node;
         }
-        var root = Add("Avatar", null, Vector3.Zero, false);
+        var root = Add("Avatar", nested ? scene.AddNode("Outer", "Outer") : null, Vector3.Zero, false);
         var hips = Add("Hips", root, Vector3.UnitY);
         var spine = Add("Spine", hips, new(0,.2f,0));
         var helper = Add("Helper", spine, new(0,.1f,0), false);
@@ -46,6 +46,28 @@ public class HumanoidRigBuilderTests
         }
         root.HumanoidAvatar = new SceneHumanoidAvatar("Sample", bones, skeleton);
         return scene;
+    }
+
+    [Fact]
+    public void AnimatorRigPathsStartAtTheChild()
+    {
+        var scene = Sample(nested: true);
+        var child = scene.Nodes.Single(n => n.Id == "Avatar");
+        scene.AddNode("Other", "Hips", "Outer");
+        var rig = HumanoidRigBuilder.BuildForAnimator(child, child.HumanoidAvatar);
+        child.AddSnapshot(rig);
+        var paths = rig["m_TOS"].Children.Select(p => p["second"].GetValue<string>()).ToArray();
+        Assert.Contains("Hips/Spine", paths);
+        Assert.DoesNotContain("Avatar/Hips", paths);
+        PrefabPlan Plan() => new(scene, BundleTarget.StandaloneWindows64, true);
+        Assert.Throws<InvalidDataException>(() => Plan());
+        var link = SnapshotField.Reference("m_Avatar", "PPtr<Avatar>", child.Id);
+        child.AddSnapshot(new ObjectSnapshot("AvatarComponent.1", "Animator", new[] { link },
+            "UnityEngine", "UnityEngine.AnimationModule.dll"));
+        var plan = Plan();
+        Assert.Equal(plan.Components.ChildRigs[child.Id], plan.Components.Resolve(plan, link));
+        Assert.Throws<InvalidDataException>(() => plan.Components.Resolve(plan,
+            SnapshotField.Reference("m_Avatar", "PPtr<Avatar>", "Outer")));
     }
 
     [Fact]

@@ -115,9 +115,11 @@ namespace Unilacrum.AssetBundle
             internal readonly Vector3 Center;
             internal readonly Quaternion Rotation;
 
-            internal Calibration(SceneDocument scene, SceneHumanoidAvatar rig)
+            internal Calibration(SceneDocument scene, SceneHumanoidAvatar rig) : this(scene.Roots.Single(), rig) { }
+
+            internal Calibration(SceneNode root, SceneHumanoidAvatar rig)
             {
-                (Nodes, Parents, Paths) = rig.ResolveSkeleton(scene);
+                (Nodes, Parents, Paths) = rig.ResolveSkeletonAt(root);
                 Defaults = rig.DefaultPose.Count != 0 ? rig.DefaultPose.ToArray() :
                     Nodes.Select((n, i) => new SceneSkeletonBone(rig.Skeleton[i].Name, n.LocalPosition, n.LocalRotation,
                         n.LocalScale, rig.Skeleton[i].ParentName)).ToArray();
@@ -184,9 +186,12 @@ namespace Unilacrum.AssetBundle
 
         /// <summary>Resolve the edited avatar description against its source
         /// hierarchy, including skeleton nodes omitted from the final prefab.</summary>
-        public static ObjectSnapshot Build(SceneDocument scene, SceneHumanoidAvatar rig)
+        public static ObjectSnapshot Build(SceneDocument scene, SceneHumanoidAvatar rig) =>
+            BuildForAnimator(scene.Roots.Single(), rig);
+
+        public static ObjectSnapshot BuildForAnimator(SceneNode animatorRoot, SceneHumanoidAvatar rig)
         {
-            var calibration = new Calibration(scene, rig);
+            var calibration = new Calibration(animatorRoot, rig);
             var nodes = calibration.Nodes;
             var parents = calibration.Parents;
             var paths = calibration.Paths;

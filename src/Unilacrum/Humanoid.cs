@@ -225,14 +225,18 @@ namespace Unilacrum
 
         // ModelImporter skeletons are depth first. Prefab children can be reordered,
         // renamed at the root, or augmented with unrelated accessory transforms.
-        public (SceneNode[] Nodes, int[] Parents, string[] Paths) ResolveSkeleton(SceneDocument scene)
+        public (SceneNode[] Nodes, int[] Parents, string[] Paths) ResolveSkeleton(SceneDocument scene) =>
+            ResolveSkeletonAt(scene.Roots.Single());
+
+        public (SceneNode[] Nodes, int[] Parents, string[] Paths) ResolveSkeletonAt(SceneNode root)
         {
+            var scene = root.Scene;
             int n = Skeleton.Count;
             var nodes = new SceneNode[n];
             var parents = new int[n];
             var paths = new string[n];
             var children = scene.Nodes.ToLookup(x => (x.ParentId, x.Name));
-            nodes[0] = scene.Roots.Single();
+            nodes[0] = root;
             parents[0] = -1;
             paths[0] = "";
             var used = new HashSet<string> { nodes[0].Id };

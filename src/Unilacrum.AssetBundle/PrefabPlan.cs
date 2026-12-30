@@ -136,9 +136,8 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("Legacy animation export requires UnityScene.Export.");
             if (ordered.Any(n => n.Lods.Count != 0))
                 throw new NotSupportedException("LOD group export requires UnityScene.Export.");
-            if (ordered.Any(n => (n.GenericAvatar != null || n.HumanoidAvatar != null) &&
-                (!allowAvatarRoot || n.ParentId != null)))
-                throw new NotSupportedException("An Animator rig requires an avatar profile and must be on the root.");
+            if (!allowAvatarRoot && ordered.Any(n => n.GenericAvatar != null || n.HumanoidAvatar != null))
+                throw new NotSupportedException("An Animator rig requires an avatar profile.");
             if (scene.Animations.Count != 0)
                 throw new NotSupportedException("Animation export is unsupported.");
             if (scene.Settings.Count != 0 || scene.PrefabInstances.Count != 0)
