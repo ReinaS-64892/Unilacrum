@@ -84,7 +84,7 @@ internal sealed partial class LilToon
         // variants need their own generation rules.
         var input = Regex.Match(code, @"\bstruct\s+Input\s*\{([^{}]+)\}");
         var groups = Choices(code).ToArray();
-        var fixedFeatures = features.Except(groups.SelectMany(g => g.Names));
+        var defines = FeatureDefines(code, features.Except(groups.SelectMany(g => g.Names)).ToArray());
         var skip = Skipped(code);
         if (!input.Success || Regex.IsMatch(FeatureDirective.Replace(code, ""), @"(?m)^[ \t]*#pragma\s+(?!target\b|surface\b|skip_variants\b)")) return null;
         var varying = new List<string>();
@@ -175,12 +175,12 @@ internal sealed partial class LilToon
             modify = $"Input customInput; {vertex}(v, customInput);";
         }
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[^\n]*", "");
-        if (Regex.IsMatch(code, @"(?m)^[ \t]*#(?!(?:if|else|endif|define)\b|include[ \t]+""[\w.]+\.cginc""[ \t]*\r?$)")) return null;
+        if (Regex.IsMatch(code, @"(?m)^[ \t]*#(?!(?:if|else|endif|define)\b|include[ \t]+""[\w./-]+\.(?:cginc|hlsl)""[ \t]*\r?$)")) return null;
         code = ExpandIncludes(code, directory);
         // D3DReflect needs a named sampler for each material texture.
         code = Regex.Replace(code, @"\b(?:uniform\s+)?sampler2D\s+(\w+)\s*;", "Texture2D $1; SamplerState sampler$1;");
         code = Regex.Replace(code, @"\btex2D\s*\(\s*(\w+)\s*,", "$1.Sample(sampler$1,");
-        code = string.Concat(fixedFeatures.Select(k => "#define " + k + " 1\n")) + code;
+        code = defines + code;
         string output = standard ? "SurfaceOutputStandard" : "SurfaceOutput";
         string lighting = standard ? $$"""
             UnityGI gi;

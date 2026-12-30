@@ -26,7 +26,8 @@ public sealed partial class AvatarPrefabTests
                 CGINCLUDE
                 struct Input { float2 uv_Wave; float3 worldPos; float4 tint : COLOR; };
                 sampler2D _Wave;
-                float _Gain;
+                #include "./Shader/Includes/Gain.cginc"
+                #pragma dynamic_branch _ APPLY_GAIN
                 void Bend(inout appdata_full v, out Input o) {
                     UNITY_INITIALIZE_OUTPUT(Input,o);
                     v.vertex.x += sin(_Time.y + v.vertex.y);
@@ -42,6 +43,7 @@ public sealed partial class AvatarPrefabTests
                 ENDCG
             }}
             """;
+        File.WriteAllText(Path.Combine(folder, "Includes", "Gain.cginc"), "float _Gain;");
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
         var mat = Mapping(("m_Name", Text("Effect")), ("m_SavedProperties", Mapping()));
@@ -51,6 +53,8 @@ public sealed partial class AvatarPrefabTests
             for (int i = 0; i < count; i++)
             {
                 var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("float _Gain;", job);
+                Assert.Contains("static const bool APPLY_GAIN = false;", job);
                 Assert.Contains("Bend(v, customInput)", job);
                 Assert.Contains("Paint(data, s)", job);
                 Assert.Contains("result.rgb += s.Emission", job);

@@ -13,7 +13,7 @@ internal sealed partial class LilToon
         """, RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     static readonly Regex FeatureDirective = new(
-        @"(?m)^[ \t]*#\s*pragma[ \t]+(?<kind>shader_feature|multi_compile)(?<local>_local)?(?:_vertex|_fragment)?[ \t]+([^\r\n]+)");
+        @"(?m)^[ \t]*#\s*pragma[ \t]+(?<kind>shader_feature|multi_compile|dynamic_branch)(?<local>_local)?(?:_vertex|_fragment)?[ \t]+([^\r\n]+)");
 
     static string[] ProgramFeatures(string source, V mat)
     {
@@ -162,6 +162,9 @@ internal sealed partial class LilToon
             if (mode is "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
             if (mode == "") mode = "Always";
             if (mode is not ("Always" or "ForwardBase" or "ForwardAdd" or "ShadowCaster") || program == null) return null;
+            var skipped = Skipped(program);
+            // A mobile shader may explicitly strip both shadow caster variants.
+            if (mode == "ShadowCaster" && skipped.Contains("SHADOWS_DEPTH") && skipped.Contains("SHADOWS_CUBE")) continue;
             var groups = Choices(program).ToArray();
             var fixedFeatures = features.Except(groups.SelectMany(g => g.Names)).ToArray();
             var hlsl = VertexFragment(ExpandIncludes(program, directory), fixedFeatures);
@@ -173,23 +176,35 @@ internal sealed partial class LilToon
             passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl,
                 VertexLights: baseLights || declared.Contains("VERTEXLIGHT_ON"),
                 Shadows: baseLights || declared.Contains("SHADOWS_SCREEN") || program.Contains("multi_compile_fwdadd_fullshadows"),
-                Groups: groups, Skip: Skipped(program)));
+                Groups: groups, Skip: skipped));
         }
         return passes.Any(p => p.Mode != "GrabPass") ? passes.ToArray() : null;
     }
 
-    // Inline adjacent project headers so the downstream compiler needs no
+    // Inline project headers below the shader directory so the downstream compiler needs no
     // access to the project. Their contents are part of the shader cache key.
     static string ExpandIncludes(string source, string directory)
     {
         var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int remaining = 4 * 1024 * 1024;
-        string Expand(string code) => Regex.Replace(code, @"(?m)^[ \t]*#[ \t]*include[^\r\n]*", directive =>
+        string Expand(string code, string folder) => Regex.Replace(code, @"(?m)^[ \t]*#[ \t]*include[^\r\n]*", directive =>
         {
-            var m = Regex.Match(directive.Value, @"#[ \t]*include[ \t]*""([a-zA-Z0-9_-]+\.(?:cginc|hlsl))""\s*$");
-            if (!m.Success) throw new NotSupportedException("Expected a simple shader include filename.");
+            var m = Regex.Match(directive.Value, @"#[ \t]*include[ \t]*""((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:cginc|hlsl))""\s*$");
+            if (!m.Success) throw new NotSupportedException("Expected a relative shader include filename.");
             string name = m.Groups[1].Value;
-            string path = Path.Combine(directory, name);
+            string path = folder;
+            var parts = name.Split('/');
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                if (i == 0 && parts[i] == ".") continue;
+                if (parts[i] is "." or ".." || parts[i].EndsWith('.'))
+                    throw new NotSupportedException("Unsupported shader include directory.");
+                path = Path.Combine(path, parts[i]);
+                var child = new DirectoryInfo(path);
+                if (!child.Exists || (child.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new NotSupportedException("Missing or linked shader include directory.");
+            }
+            path = Path.Combine(path, parts[^1]);
             var file = new FileInfo(path);
             if (!file.Exists)
             {
@@ -197,15 +212,36 @@ internal sealed partial class LilToon
                     return directive.Value;
                 throw new NotSupportedException("Unavailable shader header.");
             }
-            if (active.Count >= 16 || !active.Add(name) || file.Length > remaining ||
+            if (active.Count >= 16 || !active.Add(path) || file.Length > remaining ||
                 (file.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new NotSupportedException("Unsupported recursive, linked or oversized shader include.");
             remaining -= (int)file.Length;
-            string body = Expand(Source(path));
-            active.Remove(name);
+            string body = Expand(Source(path), Path.GetDirectoryName(path)!);
+            active.Remove(path);
             return "\n" + body + "\n";
         });
-        return Expand(source);
+        return Expand(source, directory);
+    }
+
+    static string FeatureDefines(string code, string[] features)
+    {
+        var declarations = FeatureDirective.Matches(code);
+        IEnumerable<string> Names(bool branch) => declarations
+            .Where(m => (m.Groups["kind"].Value == "dynamic_branch") == branch)
+            .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Distinct(StringComparer.Ordinal);
+        var defines = new System.Text.StringBuilder();
+        foreach (string name in Names(false).Intersect(features, StringComparer.Ordinal))
+            defines.Append("#define ").Append(name).Append(" 1\n");
+        // Specialize dynamic_branch booleans on the saved material keywords.
+        foreach (string name in Names(true))
+        {
+            if (name.All(c => c == '_')) continue;
+            if (!Regex.IsMatch(name, @"^[a-zA-Z_]\w*$"))
+                throw new NotSupportedException("Invalid dynamic branch keyword.");
+            defines.Append("static const bool ").Append(name).Append(features.Contains(name) ? " = true;\n" : " = false;\n");
+        }
+        return defines.ToString();
     }
 
     static string? VertexFragment(string code, string[] features)
@@ -221,11 +257,10 @@ internal sealed partial class LilToon
         // not enable procedural GPU instancing.
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");
         if (Regex.IsMatch(code, @"#\s*pragma\s+(?:geometry|hull|domain|surface|instancing_options|require)\b")) return null;
-        var active = FeatureDirective.Matches(code).SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Intersect(features, StringComparer.Ordinal);
-        string defines = string.Concat(active.Select(k => "#define " + k + " 1\n"));
+        // The native driver reads entry-point aliases directly after Headers.
+        string defines = "";
         if (vertex != "vert") defines += "#define " + vertex + " vert\n";
         if (fragment != "frag") defines += "#define " + fragment + " frag\n";
-        return Headers + "\n" + defines + Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[^\r\n]*", "");
+        return Headers + "\n" + defines + FeatureDefines(code, features) + Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[^\r\n]*", "");
     }
 }

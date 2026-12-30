@@ -18,6 +18,7 @@ internal sealed partial class LilToon
         var used = new HashSet<string>(Builtins, StringComparer.Ordinal);
         foreach (Match match in FeatureDirective.Matches(code))
         {
+            if (match.Groups["kind"].Value == "dynamic_branch") continue;
             var names = match.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => k.All(c => c == '_') ? "" : k).Distinct().ToArray();
             if (names.Length == 1 && names[0] != "" && match.Groups["kind"].Value == "shader_feature") names = ["", names[0]];

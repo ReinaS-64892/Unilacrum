@@ -27,7 +27,7 @@ public sealed partial class AvatarPrefabTests
                 Stencil { Ref 7 Comp Always Pass Replace }
                 Blend SrcAlpha OneMinusSrcAlpha
                 HLSLINCLUDE
-                #include "Paint.hlsl"
+                #include "./Shader/Includes/Paint.hlsl"
                 float4 Draw(float4 p:POSITION):SV_POSITION { return p; }
                 ENDHLSL
                 Pass { Name "Mask" ColorMask RGB Blend Off
@@ -35,12 +35,21 @@ public sealed partial class AvatarPrefabTests
                     #pragma vertex Draw
                     #pragma fragment Paint
                     #pragma shader_feature_local _ BRIGHT
+                    #pragma dynamic_branch_local_fragment _ USE_TINT
                     ENDHLSL
                 }
                 Pass { Name "Show" Stencil { Comp Equal Pass Keep } ZWrite Off
                     HLSLPROGRAM
                     #pragma vertex Draw
                     #pragma fragment Paint
+                    ENDHLSL
+                }
+                Pass { Tags { "LightMode"="ShadowCaster" }
+                    HLSLPROGRAM
+                    #pragma vertex Draw
+                    #pragma fragment Paint
+                    #pragma multi_compile_shadowcaster
+                    #pragma skip_variants SHADOWS_DEPTH SHADOWS_CUBE
                     ENDHLSL
                 }
             }
@@ -59,8 +68,8 @@ public sealed partial class AvatarPrefabTests
         var root = scene.CreateGameObject("Model");
         var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
-            Assert.Equal(9, count);
-            int bright = 0;
+            Assert.Equal(15, count);
+            int bright = 0, enabled = 0, disabled = 0;
             for (int i = 0; i < count; i++)
             {
                 var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
@@ -68,6 +77,8 @@ public sealed partial class AvatarPrefabTests
                 Assert.Contains("#define Paint frag", job);
                 Assert.Contains("float4 Paint(", job);
                 Assert.DoesNotContain("Paint.hlsl", job);
+                if (job.Contains("static const bool USE_TINT = true;")) enabled++;
+                if (job.Contains("static const bool USE_TINT = false;")) disabled++;
                 Assert.DoesNotContain("procedural:Setup", job);
                 if (job.Contains("#define BRIGHT 1")) bright++;
                 foreach (string stage in new[] { ".vert", ".frag" })
@@ -77,22 +88,33 @@ public sealed partial class AvatarPrefabTests
                     File.WriteAllBytes(path + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
-            Assert.Equal(3, bright);
+            Assert.Equal(6, bright);
+            Assert.Equal(6, enabled);
+            Assert.Equal(6, disabled);
         }, p => p["fileID"].Scalar == "8400000" ? "camera.target" : null);
         var slot = Mapping(("m_Texture", Mapping(("fileID", Text("8400000")))),
             ("m_Scale", Mapping(("x", Text("2")), ("y", Text("1")))),
             ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0.25")))));
         var mat = Mapping(("m_Name", Text("Paint")), ("m_SavedProperties",
             Mapping(("m_TexEnvs", Sequence(Mapping(("_CameraTex", slot)))))));
-        string header = Path.Combine(assets, "Paint.hlsl");
+        string header = Path.Combine(folder, "Includes", "Paint.hlsl");
         File.WriteAllText(header, "#include \"Paint.hlsl\"");
         File.WriteAllText(file, source);
         Assert.False(importer.TryAuthoredMaterial("bad", mat, "cycle"));
-        File.WriteAllText(header, "float4 Paint():SV_Target { return 1; }");
-        foreach (string invalid in new[] { "../Paint.hlsl", "/Paint.hlsl", "missing.hlsl" })
+        File.WriteAllText(header, "#include \"Color.cginc\"");
+        File.WriteAllText(Path.Combine(folder, "Includes", "Color.cginc"), "float4 Paint():SV_Target { return 1; }");
+        foreach (string invalid in new[] { "../Paint.hlsl", "/Paint.hlsl", "missing.hlsl", "Shader/../Shader/Includes/Paint.hlsl" })
         {
-            File.WriteAllText(file, source.Replace("Paint.hlsl", invalid));
+            File.WriteAllText(file, source.Replace("./Shader/Includes/Paint.hlsl", invalid));
             Assert.False(importer.TryAuthoredMaterial("bad", mat, invalid));
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            string linked = Path.Combine(assets, "Linked");
+            Directory.CreateSymbolicLink(linked, folder);
+            File.WriteAllText(file, source.Replace("./Shader/Includes/", "Linked/Includes/"));
+            Assert.False(importer.TryAuthoredMaterial("bad", mat, "linked"));
+            Directory.Delete(linked);
         }
         File.WriteAllText(file, source.Replace("#pragma vertex", "#pragma geometry Geo\n#pragma vertex"));
         Assert.False(importer.TryAuthoredMaterial("bad", mat, "geometry"));
@@ -104,7 +126,7 @@ public sealed partial class AvatarPrefabTests
         Assert.Equal(2f, target["scaleX"].GetValue<float>());
         Assert.Equal(.25f, target["offsetY"].GetValue<float>());
         Assert.True(importer.TryAuthoredMaterial("bright", Mapping(("m_Name", Text("Bright")),
-            ("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("BRIGHT")))), "paint"));
+            ("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("BRIGHT"), Text("USE_TINT")))), "paint"));
         importer.Build();
         var shaders = root.Snapshots.Values.Where(s => s.TypeName == "Shader").ToArray();
         Assert.Equal(2, shaders.Length);
