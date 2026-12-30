@@ -152,6 +152,7 @@ namespace Unilacrum.AssetBundle
                 bool matches = (field.TypeName, instance.Snapshot.TypeName) switch
                 {
                     ("PPtr<$AudioSource>", "AudioSource") => true,
+                    ("PPtr<Component>", "BoxCollider" or "CapsuleCollider" or "SphereCollider") => true,
                     ("PPtr<CapsuleCollider>", "CapsuleCollider") => true,
                     ("PPtr<SphereCollider>", "SphereCollider") => true,
                     ("PPtr<Rigidbody>", "Rigidbody") => true,
@@ -167,7 +168,9 @@ namespace Unilacrum.AssetBundle
             else if (plan.Nodes.TryGetValue(id, out var node))
                 path = field.TypeName switch
                 {
-                    "PPtr<$Transform>" or "PPtr<Transform>" => node.Transform,
+                    // Particle trigger slots use the node key for Transform references
+                    // and an instance key for each collider on the same node.
+                    "PPtr<$Transform>" or "PPtr<Transform>" or "PPtr<Component>" => node.Transform,
                     "PPtr<$GameObject>" or "PPtr<GameObject>" => node.GameObject,
                     "PPtr<$Renderer>" => node.SkinnedMeshRenderer != 0 ? node.SkinnedMeshRenderer : node.MeshRenderer,
                     "PPtr<$SkinnedMeshRenderer>" or "PPtr<SkinnedMeshRenderer>" => node.SkinnedMeshRenderer,

@@ -13,6 +13,25 @@ public class ParticleBundleTests
 
     static PrefabPlan Plan(SceneDocument scene) => new(scene, BundleTarget.StandaloneWindows64, true);
 
+    [Fact]
+    public void TriggerSlotsDistinguishTransformAndColliderInstancesOnTheSameNode()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Emitter");
+        root.AddSnapshot(Component(0, false));
+        foreach (string type in new[] { "BoxCollider", "SphereCollider", "CapsuleCollider" })
+            root.AddSnapshot(new ObjectSnapshot("AvatarComponent." + type, type, [],
+                "UnityEngine", "UnityEngine.PhysicsModule.dll"));
+        var plan = Plan(scene);
+        long Resolve(string id) => plan.Components.Resolve(plan, F.Reference("data", "PPtr<Component>", id));
+        Assert.Equal(0, Resolve(""));
+        Assert.Equal(plan.Nodes[root.Id].Transform, Resolve(root.Id));
+        foreach (var collider in plan.Components.All.Skip(1))
+            Assert.Equal(collider.Path, Resolve(collider.Snapshot.Key));
+        Assert.Throws<InvalidDataException>(() => Resolve("missing"));
+        Assert.Throws<InvalidDataException>(() => Resolve("AvatarComponent.0"));
+    }
+
     [Theory]
     [InlineData(0, false, false)]
     [InlineData(1, true, false)]
