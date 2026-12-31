@@ -60,6 +60,17 @@ class ShaderCacheTests(unittest.TestCase):
         self.assertTrue(Path("1.geom.dxbc").is_file())
         self.assertFalse(Path("0.geom").exists())
 
+    def test_tessellation_stage_roundtrip(self):
+        Path("1.hlsl").write_text("// ULAC_TESSELLATION\njob 1")
+        Path("2.hlsl").write_text("// ULAC_GEOMETRY\n// ULAC_TESSELLATION\njob 2")
+        self.build([0, 1, 2])
+        self.build([])
+        for job in (1, 2):
+            for suffix in (".hull", ".hull.dxbc", ".domain", ".domain.dxbc"):
+                self.assertTrue(Path(str(job) + suffix).is_file())
+        self.assertFalse(Path("1.geom").exists())
+        self.assertTrue(Path("2.geom.dxbc").is_file())
+
     def test_reorder_and_invalidation(self):
         self.build([0, 1, 2])
         Path("0.hlsl").write_text("job 2")

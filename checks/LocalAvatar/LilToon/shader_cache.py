@@ -15,9 +15,14 @@ COMPILER = Path(__file__).with_name("Compile.c")
 
 def outputs(job):
     with Path(f"{job}.hlsl").open("rb") as source:
-        if source.readline() == b"// ULAC_GEOMETRY\n":
-            return OUTPUTS + (".geom", ".geom.dxbc")
-    return OUTPUTS
+        stages = OUTPUTS
+        marker = source.readline()
+        if marker == b"// ULAC_GEOMETRY\n":
+            stages += (".geom", ".geom.dxbc")
+            marker = source.readline()
+        if marker == b"// ULAC_TESSELLATION\n":
+            stages += (".hull", ".hull.dxbc", ".domain", ".domain.dxbc")
+        return stages
 
 
 def cache_dir():

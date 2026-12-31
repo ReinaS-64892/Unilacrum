@@ -15,7 +15,8 @@ internal sealed partial class ShaderLabCompiler
         foreach (var (id, keys) in variants)
         {
             var variant = new List<F> { List("keywords", "int", keys.Select(i => Int("data", i))) };
-            string path = Path.Combine(dir, id + (stage switch { "Vertex" => ".vert", "Fragment" => ".frag", "Geometry" => ".geom", _ => throw new ArgumentException(nameof(stage)) }));
+            string path = Path.Combine(dir, id + (stage switch { "Vertex" => ".vert", "Fragment" => ".frag", "Geometry" => ".geom",
+                "Hull" => ".hull", "Domain" => ".domain", _ => throw new ArgumentException(nameof(stage)) }));
             var bindings = Bindings(path);
             // The writer uses the first program's layout unless a variant
             // supplies its own. Stereo can change buffer sizes and slots.

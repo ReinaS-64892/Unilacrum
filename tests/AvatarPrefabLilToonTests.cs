@@ -94,8 +94,11 @@ public sealed partial class AvatarPrefabTests
         Assert.Equal(fallback == "Unlit/Texture" ? 2 : 1, all.Count());
     }
 
-    [Fact]
-    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings(bool tessellation, bool geometry)
     {
         string path = Fixture(2);
         string project = Path.Combine(assets, "project");
@@ -125,6 +128,8 @@ public sealed partial class AvatarPrefabTests
             }}
             """);
         File.WriteAllText(Path.Combine(shaders, "shared-passes.shader.meta"), "guid: abcdef0123456789abcd123456780012");
+        var directives = tessellation ? "#pragma hull hull\n#pragma domain domain\n#pragma require tesshw tessellation\n" : "";
+        if (geometry) directives += "#pragma geometry geom\n";
         File.WriteAllText(Path.Combine(shaders, "shared-passes.shader"), """
             Shader "Fixture/Shared" {
             SubShader { Pass {
@@ -137,7 +142,7 @@ public sealed partial class AvatarPrefabTests
                 #include "lil_test.hlsl"
                 ENDHLSL
             }}}
-            """);
+            """.Replace("#pragma vertex", directives + "#pragma vertex"));
         File.WriteAllBytes(Path.Combine(source, "mask.tga"), [
             0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 24, 32,
             0, 0, 255, 255, 0, 0]);
@@ -178,7 +183,7 @@ public sealed partial class AvatarPrefabTests
             """);
 
         // Stub the external compiler at the reflection report boundary.
-        static void Compile(string dir, int count)
+        void Compile(string dir, int count)
         {
             Assert.Equal("Test fixture", File.ReadAllText(Path.Combine(dir, "liltoon-license.txt")));
             Assert.Equal("Fixture third-party credits", File.ReadAllText(Path.Combine(dir, "liltoon-notices.md")));
@@ -191,7 +196,12 @@ public sealed partial class AvatarPrefabTests
                 Assert.Contains("#define LIL_FEATURE_MatCapTex", beforeInclude);
                 Assert.Contains("#define LIL_FEATURE_EmissionMap", beforeInclude);
                 Assert.DoesNotContain("LIL_FEATURE_BumpMap", job);
-                foreach (string suffix in new[] { ".vert", ".frag" })
+                Assert.Equal(tessellation, job.Contains("// ULAC_TESSELLATION"));
+                Assert.Equal(geometry, job.StartsWith("// ULAC_GEOMETRY", StringComparison.Ordinal));
+                var stages = new List<string> { ".vert", ".frag" };
+                if (geometry) stages.Add(".geom");
+                if (tessellation) stages.AddRange([".hull", ".domain"]);
+                foreach (string suffix in stages)
                 {
                     string file = Path.Combine(dir, i + suffix);
                     File.WriteAllText(file, suffix == ".vert" ? "input POSITION 0" : """
@@ -221,6 +231,16 @@ public sealed partial class AvatarPrefabTests
             BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
                 new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
         Assert.True(bundle.ToArray().AsSpan().IndexOf("Fixture/Shared/FORWARD"u8) >= 0);
+        if (tessellation)
+        {
+            // Stage masks, SM5 program types and requirements from our triangle in Unity 6000.0.
+            var data = bundle.ToArray();
+            bool ContainsWords(params int[] words) => data.AsSpan().IndexOf(words.SelectMany(BitConverter.GetBytes).ToArray()) >= 0;
+            Assert.True(ContainsWords(geometry ? 62 : 54, 0, 4, 0, 0, 0, 3));
+            int requirements = geometry ? 0x13dfeb : 0x13cfeb;
+            foreach (int type in new[] { 16, 18, 21, 22 }) Assert.True(ContainsWords(requirements, 0, type));
+            Assert.Equal(geometry, ContainsWords(requirements, 0, 20));
+        }
         // Count followed by (state, slot) pairs from a synthetic Windows shader.
         int[] bindings = [6, 0, 0, 1, 1, 2, 2, 0x54, 3, 0x55, 4, 0x56, 5];
         Assert.True(bundle.ToArray().AsSpan().IndexOf(bindings.SelectMany(BitConverter.GetBytes).ToArray()) >= 0);

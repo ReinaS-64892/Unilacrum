@@ -13,7 +13,7 @@ internal sealed partial class ShaderLabCompiler
         """, RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     static readonly Regex FeatureDirective = new(
-        @"(?m)^[ \t]*#\s*pragma[ \t]+(?<kind>shader_feature|multi_compile|dynamic_branch)(?<local>_local)?(?:_vertex|_fragment)?[ \t]+([^\r\n]+)");
+        @"(?m)^[ \t]*#\s*pragma[ \t]+(?<kind>shader_feature|multi_compile|dynamic_branch)(?<local>_local)?(?:_vertex|_fragment|_geometry|_hull|_domain)?[ \t]+([^\r\n]+)");
 
     static string[] ProgramFeatures(string source, V mat)
     {
@@ -221,13 +221,13 @@ internal sealed partial class ShaderLabCompiler
             var groups = staged ? LilToonChoices(program) : Choices(program).ToArray();
             var fixedFeatures = FixedFeatures(program, features, groups);
             var hlsl = VertexFragment(staged ? program : ExpandIncludes(program, directory),
-                fixedFeatures, out bool geometry, staged ? (string.Join("\n", common), body) : null);
+                fixedFeatures, out bool geometry, out bool tessellation, staged ? (string.Join("\n", common), body) : null);
             if (hlsl == null) return null;
             string commands = string.Join("\n", state.Select(p => p.Key + " " + p.Value));
             bool baseLights = program.Contains("multi_compile_fwdbase");
             var declared = FeatureDirective.Matches(program)
                 .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
-            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl, Geometry: geometry,
+            passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl, Geometry: geometry, Tessellation: tessellation,
                 VertexLights: staged ? program.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT")
                     : baseLights || declared.Contains("VERTEXLIGHT_ON"),
                 Shadows: baseLights || declared.Contains("SHADOWS_SCREEN") || program.Contains("multi_compile_fwdadd_fullshadows"),
@@ -321,7 +321,7 @@ internal sealed partial class ShaderLabCompiler
         return defines.ToString();
     }
 
-    static string? VertexFragment(string code, string[] features, out bool geometry,
+    static string? VertexFragment(string code, string[] features, out bool geometry, out bool tessellation,
         (string Shared, string Body)? staged = null)
     {
         string Entry(string stage)
@@ -331,20 +331,32 @@ internal sealed partial class ShaderLabCompiler
         }
         geometry = Regex.IsMatch(code, @"(?m)^[ \t]*#\s*pragma\s+geometry\b");
         string vertex = Entry("vertex"), fragment = Entry("fragment"), stream = Entry("geometry");
-        if (geometry && (stream == "" || stream == vertex || stream == fragment)) return null;
-        if (vertex == "" || fragment == "" || vertex == fragment) return null;
-        if (geometry || staged != null)
-            code = Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[ \t]+require[ \t]+geometry[ \t]*\r?$", "");
+        tessellation = Regex.IsMatch(code, @"(?m)^[ \t]*#\s*pragma\s+(?:hull|domain)\b");
+        string hull = Entry("hull"), domain = Entry("domain");
+        if (tessellation && (hull == "" || domain == ""))
+            throw new NotSupportedException("Tessellation requires one hull and one domain entry point.");
+        var entries = new List<string> { vertex, fragment };
+        if (geometry) entries.Add(stream);
+        if (tessellation) entries.AddRange([hull, domain]);
+        if (entries.Contains("") || entries.Distinct().Count() != entries.Count) return null;
+        bool allowGeometry = geometry || staged != null, allowTessellation = tessellation;
+        code = Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[ \t]+require[ \t]+([^\r\n]+)", m =>
+            m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).All(feature => feature switch
+            {
+                "geometry" => allowGeometry,
+                "tesshw" or "tessellation" => allowTessellation,
+                _ => false
+            }) ? "" : m.Value);
         // Compile the non-procedural particle variant. This preview does
         // not enable procedural GPU instancing.
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");
-        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:hull|domain)\b"))
-            throw new NotSupportedException("Tessellation shader stages are not supported.");
         if (Regex.IsMatch(code, @"#\s*pragma\s+(?:surface|instancing_options|require)\b")) return null;
         // The native driver reads entry-point aliases directly after Headers.
         string defines = "";
         if (vertex != "vert") defines += "#define " + vertex + " vert\n";
         if (fragment != "frag") defines += "#define " + fragment + " frag\n";
+        if (tessellation && hull != "hull") defines += "#define " + hull + " hull\n";
+        if (tessellation && domain != "domain") defines += "#define " + domain + " domain\n";
         if (geometry && stream != "geom")
         {
             // The geometry stage has a fixed entry in the native driver. Only

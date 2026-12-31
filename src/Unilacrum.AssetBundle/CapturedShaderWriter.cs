@@ -139,10 +139,14 @@ namespace Unilacrum.AssetBundle
                     ShaderTags(w, pass["m_Tags"]["tags"]);
                     continue;
                 }
-                var vertex = new D3D11Stage(pass["Vertex"], names, keywords);
-                var fragment = new D3D11Stage(pass["Fragment"], names, keywords);
                 var geometry = pass.Children.SingleOrDefault(s => s.Name == "Geometry");
-                var extra = geometry == null ? null : new D3D11Stage(geometry, names, keywords);
+                var hull = pass.Children.SingleOrDefault(s => s.Name == "Hull");
+                var domain = pass.Children.SingleOrDefault(s => s.Name == "Domain");
+                if ((hull == null) != (domain == null))
+                    throw new InvalidDataException("Tessellation requires both hull and domain programs.");
+                bool tessellation = hull != null;
+                var stages = new[] { pass["Vertex"], pass["Fragment"], geometry, hull, domain }
+                    .Select(stage => stage == null ? null : new D3D11Stage(stage, names, keywords, tessellation)).ToArray();
                 w.Write(names.Count);
                 foreach (var entry in names.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
@@ -151,14 +155,15 @@ namespace Unilacrum.AssetBundle
                 }
                 w.Write(0); // Normal pass
                 CapturedPassState(w, pass["m_State"]);
-                int stages = extra == null ? 2 : 3;
-                count = Math.Max(count, stages);
-                w.Write(extra == null ? 6 : 14); // vertex, fragment and optional geometry
-                long requirements = extra == null ? 0xfeb : 0x1feb;
-                vertex.Write(w, programs, requirements);
-                fragment.Write(w, programs, requirements);
-                extra?.Write(w, programs, requirements);
-                for (int i = stages; i < 6; i++) w.Write(new byte[12 * 4]);
+                count = Math.Max(count, stages.Count(stage => stage != null));
+                w.Write(6 | (geometry == null ? 0 : 8) | (tessellation ? 48 : 0));
+                // Unity 6000.0, D3D11 target 5.0 with tesshw and tessellation.
+                long requirements = (tessellation ? 0x13cfeb : 0xfeb) | (geometry == null ? 0 : 0x1000);
+                // Program slots are positional even when geometry is absent.
+                foreach (var stage in stages)
+                    if (stage == null) w.Write(new byte[12 * 4]);
+                    else stage.Write(w, programs, requirements);
+                w.Write(new byte[12 * 4]); // Ray tracing
                 w.Write(0);
                 Text(w, ""); Text(w, ""); Text(w, "");
                 ShaderTags(w, pass["m_Tags"]["tags"]);

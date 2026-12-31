@@ -58,20 +58,22 @@ namespace Unilacrum.AssetBundle
             readonly D3D11Bindings common;
             readonly List<(ReadOnlyMemory<byte> Program, ushort[] Indices, int[] Attributes, D3D11Bindings Bindings)> variants = new();
 
-            public D3D11Stage(SnapshotField stage, Dictionary<string, int> names, string[] keywords)
+            public D3D11Stage(SnapshotField stage, Dictionary<string, int> names, string[] keywords, bool tessellation)
             {
                 this.names = names;
                 this.keywords = keywords;
+                // Tessellation uses the SM5 program types for the entire pass.
                 type = stage.Name switch
                 {
-                    "Vertex" => VertexProgram, "Fragment" => FragmentProgram, "Geometry" => GeometryProgram,
+                    "Vertex" => tessellation ? 16 : VertexProgram, "Fragment" => tessellation ? 18 : FragmentProgram,
+                    "Geometry" => tessellation ? 20 : GeometryProgram, "Hull" => 21, "Domain" => 22,
                     _ => throw new InvalidDataException("Unsupported D3D11 stage.")
                 };
                 int[] Attributes(SnapshotField field)
                 {
                     var inputs = field.Children.Select(CapturedInt).ToArray();
                     if (inputs.Any(a => a < 0 || a > 11) || inputs.Distinct().Count() != inputs.Length ||
-                        (type == VertexProgram ? !inputs.Contains(0) : inputs.Length > 0))
+                        (stage.Name == "Vertex" ? !inputs.Contains(0) : inputs.Length > 0))
                         throw new InvalidDataException("Invalid D3D11 vertex attributes.");
                     return inputs;
                 }

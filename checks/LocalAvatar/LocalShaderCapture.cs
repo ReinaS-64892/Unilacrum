@@ -218,8 +218,7 @@ public sealed class LocalShaderCapture
             }
             if (mode is not ("" or "FORWARDBASE" or "FORWARDADD" or "SHADOWCASTER") ||
                 !pass.HasShaderStage(ShaderType.Vertex) || !pass.HasShaderStage(ShaderType.Fragment) ||
-                pass.HasShaderStage(ShaderType.Hull) ||
-                pass.HasShaderStage(ShaderType.Domain))
+                pass.HasShaderStage(ShaderType.Hull) != pass.HasShaderStage(ShaderType.Domain))
                 throw new NotSupportedException($"Unsupported pass {pass.Name}.");
             // Explicit shadow passes may declare the pass macro itself as a
             // required multi_compile option. Select it for every shader stage.
@@ -236,6 +235,11 @@ public sealed class LocalShaderCapture
             if (usePass != null) stages.Add(usePass);
             if (pass.HasShaderStage(ShaderType.Geometry))
                 stages.Add(Compile(pass, rawPass, ShaderType.Geometry, keywords, keywordNames));
+            if (pass.HasShaderStage(ShaderType.Hull))
+            {
+                stages.Add(Compile(pass, rawPass, ShaderType.Hull, keywords, keywordNames));
+                stages.Add(Compile(pass, rawPass, ShaderType.Domain, keywords, keywordNames));
+            }
             captured.Add(Field.Group("data", "Pass", stages));
         }
         if (!captured.Any(p => p.Children.Any(f => f.Name == "Vertex"))) throw new InvalidDataException("No supported shader passes.");

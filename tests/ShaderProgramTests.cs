@@ -199,6 +199,9 @@ public sealed partial class AvatarPrefabTests
                     CGPROGRAM
                     #pragma vertex vert
                     #pragma fragment frag
+                    #pragma hull MakeHull
+                    #pragma domain EvalPatch
+                    #pragma require tesshw tessellation
                     #pragma shader_feature_local _ BRIGHT
                     float4 vert(float4 p:POSITION):SV_POSITION { return p; }
                     float4 frag():SV_Target { return helper(); }
@@ -214,8 +217,12 @@ public sealed partial class AvatarPrefabTests
             Assert.Equal(6, count);
             for (int i = 0; i < count; i++)
             {
-                Assert.Contains("float4 helper()", File.ReadAllText(Path.Combine(dir, i + ".hlsl")));
-                foreach (string stage in new[] { ".vert", ".frag" })
+                var job = File.ReadAllText(Path.Combine(dir, i + ".hlsl"));
+                Assert.Contains("float4 helper()", job);
+                Assert.StartsWith("// ULAC_TESSELLATION\n", job);
+                Assert.Contains("#define MakeHull hull", job);
+                Assert.Contains("#define EvalPatch domain", job);
+                foreach (string stage in new[] { ".vert", ".frag", ".hull", ".domain" })
                 {
                     var path = Path.Combine(dir, i + stage);
                     File.WriteAllText(path, "");
@@ -237,6 +244,8 @@ public sealed partial class AvatarPrefabTests
         string? reason = null;
         Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source", message => reason = message));
         Assert.Contains("Tessellation", reason);
+        File.WriteAllText(donor, library.Replace("#pragma domain EvalPatch", ""));
+        Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
         File.WriteAllText(donor, library);
         File.WriteAllText(Path.Combine(folder, "duplicate.shader"), library);
         Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
@@ -246,6 +255,8 @@ public sealed partial class AvatarPrefabTests
         importer.Build();
         var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
         var pass = Assert.Single(shader["passes"].Children);
+        Assert.Equal(6, pass["Hull"]["variants"].Children.Count);
+        Assert.Equal(6, pass["Domain"]["variants"].Children.Count);
         Assert.Equal(1f, pass["m_State"]["culling"]["val"].GetValue<float>());
         Assert.Equal("BRIGHT", Assert.Single(root.Snapshots["AvatarMaterial.good"]["m_ValidKeywords"].Children).GetValue<string>());
     }

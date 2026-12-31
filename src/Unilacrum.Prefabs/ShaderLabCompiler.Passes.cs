@@ -7,7 +7,8 @@ namespace Unilacrum.Prefabs;
 internal sealed partial class ShaderLabCompiler
 {
     sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false,
-        bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null, string? Dependency = null);
+        bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null, string? Dependency = null,
+        bool Tessellation = false);
     static string Quoted(string text, string key) => Regex.Match(text, @"\b" + key + "\\s+\"([^\"]+)\"").Groups[1].Value;
     static F Tags(string text)
     {
@@ -153,6 +154,7 @@ internal sealed partial class ShaderLabCompiler
                         if (pass.Mode == "ForwardBase") defines += "#define LIGHTPROBE_SH 1\n";
                         foreach (int i in keys) defines += "#define " + keywords[i] + " 1\n";
                         string source = Platform + "\n" + defines + textureDefines + pass.Source + "\n";
+                        if (pass.Tessellation) source = "// ULAC_TESSELLATION\n" + source;
                         if (pass.Geometry) source = "// ULAC_GEOMETRY\n" + source;
                         if (!jobs.TryGetValue(source, out int id))
                         {
@@ -182,7 +184,8 @@ internal sealed partial class ShaderLabCompiler
                     ? Row("Pass", Int("m_Type", 2), Text("m_TextureName", pass.Name), pass.State, Tags(pass.Source))
                     : Row("Pass", [pass.State, Tags(""), .. Use(pass),
                     Stage(dir, variants[pass], "Vertex"), Stage(dir, variants[pass], "Fragment"),
-                    .. pass.Geometry ? new[] { Stage(dir, variants[pass], "Geometry") } : Array.Empty<F>()]);
+                    .. pass.Geometry ? new[] { Stage(dir, variants[pass], "Geometry") } : Array.Empty<F>(),
+                    .. pass.Tessellation ? new[] { Stage(dir, variants[pass], "Hull"), Stage(dir, variants[pass], "Domain") } : Array.Empty<F>()]);
                 scene.Roots.Single().AddSnapshot(new ObjectSnapshot(shader.Key, "Shader", [
                     Text("name", Quoted(shader.Source, "Shader")),
                     .. ShaderGuid(shader.AssetGuid),
