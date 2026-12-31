@@ -45,9 +45,9 @@ internal sealed partial class ShaderLabCompiler
         // Keep the accepted interface narrow. Unknown interpolators or
         // variants need their own generation rules.
         var input = Regex.Match(code, @"\bstruct\s+Input\s*\{([^{}]+)\}");
-        var groups = Choices(code).ToArray();
-        var defines = FeatureDefines(code, FixedFeatures(code, features, groups));
         var skip = Skipped(code);
+        var groups = Choices(code, skip).ToArray();
+        var defines = FeatureDefines(code, FixedFeatures(code, features, groups, skip));
         if (!input.Success || Regex.IsMatch(FeatureDirective.Replace(code, ""), @"(?m)^[ \t]*#pragma\s+(?!target\b|surface\b|skip_variants\b)")) return null;
         var varying = new List<string>();
         var send = new List<string>();

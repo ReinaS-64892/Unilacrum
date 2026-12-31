@@ -218,8 +218,8 @@ internal sealed partial class ShaderLabCompiler
             var skipped = Skipped(program);
             // A mobile shader may explicitly strip both shadow caster variants.
             if (mode == "ShadowCaster" && skipped.Contains("SHADOWS_DEPTH") && skipped.Contains("SHADOWS_CUBE")) continue;
-            var groups = staged ? LilToonChoices(program) : Choices(program).ToArray();
-            var fixedFeatures = FixedFeatures(program, features, groups);
+            var groups = staged ? LilToonChoices(program) : Choices(program, skipped).ToArray();
+            var fixedFeatures = FixedFeatures(program, features, groups, skipped);
             var hlsl = VertexFragment(staged ? program : ExpandIncludes(program, directory),
                 fixedFeatures, out bool geometry, out bool tessellation, staged ? (string.Join("\n", common), body) : null);
             if (hlsl == null) return null;
@@ -282,12 +282,12 @@ internal sealed partial class ShaderLabCompiler
         return Expand(source, directory);
     }
 
-    static string[] FixedFeatures(string program, string[] features, Choice[] groups)
+    static string[] FixedFeatures(string program, string[] features, Choice[] groups, string[] skipped)
     {
         var expanded = groups.SelectMany(g => g.Names).Concat(Builtins).ToHashSet(StringComparer.Ordinal);
-        var selected = features.Except(expanded).ToHashSet(StringComparer.Ordinal);
+        var selected = features.Except(expanded).Except(skipped).ToHashSet(StringComparer.Ordinal);
         // A required choice outside the variant budget still needs one keyword.
-        // Preserve the first alternative when the material has no saved selection.
+        // Preserve the first remaining alternative when the material has no saved selection.
         foreach (Match match in FeatureDirective.Matches(program))
         {
             if (match.Groups["kind"].Value == "dynamic_branch") continue;
@@ -295,7 +295,7 @@ internal sealed partial class ShaderLabCompiler
             if (names.Length == 0 || (names.Length == 1 && match.Groups["kind"].Value == "shader_feature")) continue;
             if (names.Any(n => n.All(c => c == '_') || expanded.Contains(n) || selected.Contains(n) ||
                 !Regex.IsMatch(n, @"^[a-zA-Z_]\w*$"))) continue;
-            selected.Add(names[0]);
+            if (names.FirstOrDefault(n => !skipped.Contains(n)) is { } first) selected.Add(first);
         }
         return selected.ToArray();
     }

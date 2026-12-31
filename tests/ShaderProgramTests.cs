@@ -7,6 +7,57 @@ using static Unilacrum.ComponentValue;
 public sealed partial class AvatarPrefabTests
 {
     [Theory]
+    [InlineData("A B", "", 3, false)]
+    [InlineData("A B", "#pragma multi_compile _ KEEP", 6, false)]
+    [InlineData("A", "#pragma multi_compile _ KEEP", 6, true)]
+    [InlineData("A B C D E F G", "#pragma multi_compile_local C D E F G", 3, false)]
+    [InlineData("A B", "#pragma multi_compile _ KEEP\n#pragma multi_compile _ EXTRA", 12, false)]
+    public void SkippedKeywordGroupsPreserveOtherVariants(string skip, string more, int expected, bool requireB)
+    {
+        string file = Path.Combine(assets, "Skip.shader");
+        File.WriteAllText(file, $$"""
+            Shader "Example/Skip" { Properties {} SubShader { Pass {
+                HLSLPROGRAM
+                #pragma skip_variants {{skip}}
+                #pragma vertex vert
+                #pragma fragment frag
+                #pragma multi_compile A B
+                {{more}}
+                float4 vert(float4 p:POSITION):SV_Position { return p; }
+                float4 frag():SV_Target { return 1; }
+                ENDHLSL
+            } } }
+            """);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Model");
+        var importer = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(expected, count);
+            int kept = 0;
+            for (int i = 0; i < count; i++)
+            {
+                string job = Path.Combine(dir, i.ToString());
+                string source = File.ReadAllText(job + ".hlsl");
+                foreach (string name in skip.Split(' ')) Assert.DoesNotContain("#define " + name + " 1", source);
+                Assert.Equal(requireB, source.Contains("#define B 1"));
+                if (source.Contains("#define KEEP 1")) kept++;
+                foreach (string suffix in new[] { ".vert", ".frag" })
+                {
+                    File.WriteAllText(job + suffix, suffix == ".vert" ? "input POSITION 0" : "");
+                    File.WriteAllBytes(job + suffix + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+            Assert.Equal(more.Contains("KEEP") ? expected / 2 : 0, kept);
+        });
+        var mat = Mapping(("m_SavedProperties", Mapping()), ("m_ValidKeywords", Sequence(Text("A"), Text("D"))));
+        Assert.True(importer.TryAuthoredMaterial("test", mat, "shader"));
+        importer.Build();
+        var shader = Assert.Single(root.Snapshots.Values, s => s.TypeName == "Shader");
+        var pass = Assert.Single(shader["passes"].Children);
+        Assert.Equal(expected, pass["Fragment"]["variants"].Children.Count);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ExplicitProgramsKeepStateScopeFeaturesAndIncludeBoundaries(bool category)

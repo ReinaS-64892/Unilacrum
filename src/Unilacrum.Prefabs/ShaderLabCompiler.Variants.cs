@@ -10,7 +10,7 @@ internal sealed partial class ShaderLabCompiler
         "POINT", "SPOT", "POINT_COOKIE", "DIRECTIONAL_COOKIE"];
 
     sealed record Choice(bool Local, string[] Names);
-    static IEnumerable<Choice> Choices(string code)
+    static IEnumerable<Choice> Choices(string code, string[] skipped)
     {
         // Bound the cross product before multiplying by lights and stereo.
         // Larger declarations stay specialized on the material's saved state.
@@ -22,7 +22,11 @@ internal sealed partial class ShaderLabCompiler
             var names = match.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => k.All(c => c == '_') ? "" : k).Distinct().ToArray();
             if (names.Length == 1 && names[0] != "" && match.Groups["kind"].Value == "shader_feature") names = ["", names[0]];
-            if (names.Length < 2 || names.Length > budget ||
+            if (names.Length < 2) continue;
+            // Unity removes stripped alternatives before forming the cross product.
+            // An empty group contributes no keyword and consumes no variant budget.
+            names = names.Except(skipped).ToArray();
+            if (names.Length == 0 || names.Length > budget ||
                 names.Any(n => n != "" && (used.Contains(n) || !Regex.IsMatch(n, @"^[a-zA-Z_]\w*$")))) continue;
             used.UnionWith(names);
             budget /= names.Length;
