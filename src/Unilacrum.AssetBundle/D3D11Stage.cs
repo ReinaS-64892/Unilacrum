@@ -78,6 +78,15 @@ namespace Unilacrum.AssetBundle
                     return inputs;
                 }
 
+                if (stage.TypeName == "FailedD3D11" && stage["variants"].Children.Count == 0 &&
+                    stage["attributes"].Children.Count == 0 && stage.Children.Count == 4 &&
+                    stage["buffers"].Children.Count == 0 && stage["textures"].Children.Count == 0)
+                {
+                    // Unity writes two empty hardware tier lists and no parameters.
+                    keywordMask = Array.Empty<ushort>();
+                    common = new D3D11Bindings(stage["buffers"], stage["textures"]);
+                    return;
+                }
                 var program = stage["program"].GetValue<ReadOnlyMemory<byte>>();
                 if (stage.TypeName != "D3D11" || program.IsEmpty)
                     throw new InvalidDataException("Invalid D3D11 program.");

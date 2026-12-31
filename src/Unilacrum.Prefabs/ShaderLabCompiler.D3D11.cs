@@ -8,6 +8,10 @@ internal sealed partial class ShaderLabCompiler
 {
     static F Stage(string dir, (int Id, int[] Keys)[] variants, string stage)
     {
+        // A failed pass still occupies its original stage slots in Unity's player shader.
+        if (variants.Length == 0)
+            return F.Group(stage, "FailedD3D11", [List("attributes", "int", []), List("variants", "Variant", []),
+                List("buffers", "Buffer", []), List("textures", "Texture", [])]);
         var fields = new List<F>();
         var rows = new List<F>();
         fields.Add(List("m_SerializedKeywordStateMask", "UInt16",

@@ -124,7 +124,7 @@ internal sealed partial class ShaderLabCompiler
         return libraries;
     }
 
-    internal void Build()
+    internal void Build(IReadOnlySet<int>? failedJobs = null, Action<string>? warning = null)
     {
         string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
         try
@@ -170,6 +170,17 @@ internal sealed partial class ShaderLabCompiler
             compile(dir, jobs.Count);
             foreach (var shader in all)
             {
+                if (failedJobs is { Count: > 0 })
+                {
+                    foreach (var pass in shader.Passes.Where(p => p.Mode != "GrabPass"))
+                    {
+                        var original = variants[pass];
+                        var kept = original.Where(v => !failedJobs.Contains(v.Id)).ToArray();
+                        if (kept.Length == original.Length) continue;
+                        variants[pass] = kept;
+                        warning?.Invoke($"Shader {shader.AssetGuid ?? shader.Key} {pass.Mode} pass kept {kept.Length}/{original.Length} variants.");
+                    }
+                }
                 var keywords = tables[shader];
                 var local = shader.Passes.SelectMany(p => p.Groups ?? []).Where(g => g.Local)
                     .SelectMany(g => g.Names).ToHashSet();

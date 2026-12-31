@@ -1,11 +1,77 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Numerics;
 using Unilacrum;
+using Unilacrum.AssetBundle;
 using Unilacrum.Prefabs;
 using Xunit;
 using static Unilacrum.ComponentValue;
 
 public sealed partial class AvatarPrefabTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    public void RetainsStageTablesWhenAdditionalLightProgramsFail(int failures)
+    {
+        string file = Path.Combine(assets, "Lights.shader");
+        File.WriteAllText(file, """
+            Shader "Example/Lights" { Properties {} SubShader {
+                Pass { Tags { "LightMode"="ForwardBase" }
+                    HLSLPROGRAM
+                    #pragma vertex vert
+                    #pragma fragment frag
+                    ENDHLSL
+                }
+                Pass { Tags { "LightMode"="ForwardAdd" }
+                    HLSLPROGRAM
+                    #pragma vertex vert
+                    #pragma fragment frag
+                    ENDHLSL
+                }
+            } }
+            """);
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Root");
+        var failed = new HashSet<int>();
+        var compiler = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        {
+            Assert.Equal(18, count);
+            for (int i = 0; i < count; i++)
+            {
+                string path = Path.Combine(dir, i.ToString());
+                if (failed.Count < failures && File.ReadAllText(path + ".hlsl").Contains("UNITY_PASS_FORWARDADD"))
+                {
+                    failed.Add(i);
+                    continue;
+                }
+                foreach (string ext in new[] { ".vert", ".frag" })
+                {
+                    File.WriteAllText(path + ext, ext == ".vert" ? "input POSITION 0" : "");
+                    File.WriteAllBytes(path + ext + ".dxbc", "DXBC"u8.ToArray());
+                }
+            }
+        });
+        Assert.True(compiler.TryAuthoredMaterial("test", Mapping(("m_SavedProperties", Mapping())), "lights"));
+        var warnings = new List<string>();
+        compiler.Build(failed, warnings.Add);
+        Assert.Contains("ForwardAdd", Assert.Single(warnings));
+        var passes = root.Snapshots["AvatarShader.0"]["passes"].Children;
+        foreach (string stage in new[] { "Vertex", "Fragment" })
+        {
+            Assert.Equal(3, passes[0][stage]["variants"].Children.Count);
+            Assert.Equal(15 - failures, passes[1][stage]["variants"].Children.Count);
+        }
+        root.MeshId = scene.AddMesh("tri", [Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]).Id;
+        root.MaterialId = "test";
+        using var output = new MemoryStream();
+        PrefabBundleWriter.Write(output, scene, "fixture.prefab.unity3d", BundleTarget.StandaloneWindows64,
+            BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
+                new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
+        // Unity 6000.0 retains stage mask 6 and the hardware tier table even with no programs.
+        int[] header = [6, 0, 4, 0, 0, 0, 15 - failures];
+        Assert.True(output.ToArray().AsSpan().IndexOf(header.SelectMany(BitConverter.GetBytes).ToArray()) >= 0);
+    }
+
     [Theory]
     [InlineData("A B", "", 3, false)]
     [InlineData("A B", "#pragma multi_compile _ KEEP", 6, false)]
