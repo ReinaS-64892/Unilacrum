@@ -1,54 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 using System.Text.RegularExpressions;
-using V = Unilacrum.ComponentValue;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
-    // Source programs are executable content. Only
-    // the caller's opt-in preview path may compile a project CGPROGRAM.
-    readonly HashSet<string> unsupportedShaders = new(StringComparer.Ordinal);
-
-    internal bool TryAuthoredMaterial(string id, V mat, string guid, Action<string>? diagnostic = null)
-    {
-        if (unsupportedShaders.Contains(guid)) return false;
-        var file = resolve(guid);
-        if (!materialSources.TryGetValue(guid, out var source))
-        {
-            if (!file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return false;
-            materialSources.Add(guid, source = Source(file));
-        }
-        bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
-        string[] features = ProgramFeatures(source, mat);
-        string key = "authored:" + guid + ":" + string.Join(" ", features);
-        if (!shaders.TryGetValue(key, out var shader))
-        {
-            try
-            {
-                string? tags = null;
-                var directory = Path.GetDirectoryName(file)!;
-                var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
-                if (passes == null)
-                {
-                    diagnostic?.Invoke(surface ? "Unsupported surface program." : "Unsupported pass layout or program.");
-                    unsupportedShaders.Add(guid);
-                    return false;
-                }
-                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes, TagSource: tags, AssetGuid: guid);
-            }
-            catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
-            {
-                diagnostic?.Invoke(e.Message);
-                unsupportedShaders.Add(guid);
-                return false;
-            }
-            shaders.Add(key, shader);
-        }
-        AddMaterial(id, mat, shader);
-        return true;
-    }
-
     static Pass[]? SurfacePasses(string source, string directory, string[] features)
     {
         var sub = Regex.Match(source, @"\bSubShader\s*\{");

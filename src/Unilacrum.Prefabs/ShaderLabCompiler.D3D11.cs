@@ -4,7 +4,7 @@ using F = Unilacrum.SnapshotField;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     static F Stage(string dir, (int Id, int[] Keys)[] variants, string stage)
     {

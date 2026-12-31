@@ -47,7 +47,7 @@ public sealed partial class AvatarPrefabTests
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
         var mat = Mapping(("m_Name", Text("Effect")), ("m_SavedProperties", Mapping()));
-        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(3, count);
             for (int i = 0; i < count; i++)
@@ -120,7 +120,7 @@ public sealed partial class AvatarPrefabTests
             """);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(bases + adds, count);
             for (int i = 0; i < count; i++)
@@ -196,7 +196,7 @@ public sealed partial class AvatarPrefabTests
             """);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(36, count);
             int casters = 0;

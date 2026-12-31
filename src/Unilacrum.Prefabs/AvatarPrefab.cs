@@ -79,7 +79,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             return model;
         }
 
-        var lilToon = compileLilToon == null ? null : new LilToon(scene,
+        var shaderCompiler = compileLilToon == null ? null : new ShaderLabCompiler(scene,
             Path.GetFullPath(Path.Combine(packages, "jp.lilxyzw.liltoon", "Shader")), Resolve, Texture, compileLilToon);
 
         string Material(ComponentValue reference)
@@ -93,9 +93,14 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             using var stream = File.OpenRead(path);
             var doc = yaml.ReadDocuments(stream).Documents.Single(d => d.FileId == Integer(reference["fileID"]));
             var material = ComponentValue.FromDocument(doc)["Material"];
-            if (lilToon != null)
+            if (shaderCompiler != null)
             {
-                lilToon.Material(id, material);
+                string shaderGuid = material["m_Shader"]["guid"].Scalar;
+                if (!shaderCompiler.IsLilToonShader(Resolve(shaderGuid)))
+                    throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
+                string? reason = null;
+                if (!shaderCompiler.TryAuthoredMaterial(id, material, shaderGuid, message => reason = message))
+                    throw new NotSupportedException(reason ?? "Unsupported lilToon shader.");
                 return id;
             }
             var saved = material["m_SavedProperties"];
@@ -208,7 +213,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             {
                 YamlCache = yaml, ModelSource = Model, MissingMotion = onUnresolvedMotion
             }.Import(source, scene);
-        lilToon?.Build();
+        shaderCompiler?.Build();
         scene.Validate();
         return new(scene, scripts);
     }

@@ -3,7 +3,7 @@ using V = Unilacrum.ComponentValue;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     internal void PreviewParticleMaterial(string id, V mat) => Preview(id, mat, true);
     internal void PreviewSurfaceMaterial(string id, V mat) => Preview(id, mat, false);

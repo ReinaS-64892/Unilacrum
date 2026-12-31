@@ -3,7 +3,7 @@ using V = Unilacrum.ComponentValue;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     // SceneMaterial carries the metallic workflow's smoothness, main map,
     // normal map and emission. Compile the BRP forward and shadow entry points.

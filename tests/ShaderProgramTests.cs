@@ -74,7 +74,7 @@ public sealed partial class AvatarPrefabTests
                 .Replace("#pragma vertex Draw", "#pragma vertex Draw\n#pragma instancing_options procedural:Setup") + "}";
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(15, count);
             int bright = 0, enabled = 0, disabled = 0, first = 0, second = 0;
@@ -209,7 +209,7 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(donor, library);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Probe");
-        LilToon Importer() => new(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        ShaderLabCompiler Importer() => new(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(6, count);
             for (int i = 0; i < count; i++)
@@ -233,6 +233,11 @@ public sealed partial class AvatarPrefabTests
             Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
         }
         Use("Example/Shared/DEPTH");
+        File.WriteAllText(donor, library.Replace("#pragma vertex vert", "#pragma vertex vert\n#pragma hull hull"));
+        string? reason = null;
+        Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source", message => reason = message));
+        Assert.Contains("Tessellation", reason);
+        File.WriteAllText(donor, library);
         File.WriteAllText(Path.Combine(folder, "duplicate.shader"), library);
         Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source"));
         File.Delete(Path.Combine(folder, "duplicate.shader"));
@@ -253,7 +258,7 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new LilToon(scene, folder, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, folder, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(6, count);
             int particles = 0;

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     static readonly string[] Builtins = ["STEREO_INSTANCING_ON", "UNITY_SINGLE_PASS_STEREO",
         "DIRECTIONAL", "VERTEXLIGHT_ON", "SHADOWS_DEPTH", "SHADOWS_CUBE", "SHADOWS_SCREEN",

@@ -1912,7 +1912,10 @@ D3D11 の初回コンパイルでは、利用可能な CPU 数を上限に最大
 `ULAC_SHADER_CACHE=0` ではどちらも読み書きしない。
 `python3 -B checks/LocalAvatar/LilToon/test_shader_cache.py` でキャッシュの単体テストを実行できる。
 
-lilToon 2.4.1 の Built-in Render Pipeline 向け。マテリアルの色、数値、画像と UV、
+lilToon 2.4.1 の Built-in Render Pipeline 向け。共通の `ShaderLabCompiler` が
+`Pass`、`UsePass`、`GrabPass` を宣言順に読み、描画に使わない `LightMode=Never` は省く。
+lilToon のパッケージでは共有ヘッダーとライセンスをステージし、共有パスの GUID と画像の使用状況を保持する。
+マテリアルの色、数値、画像と UV、
 描画順、ShaderLab の Properties と UsePass を取り込む。画像は最長辺 1024 の RGBA8 で、
 メタデータに応じてミップマップを生成する。対象は通常、カットアウト、透過系の対応パスと
 FakeShadow。輪郭、ForwardBase、ForwardAdd、ShadowCaster とステレオ用の

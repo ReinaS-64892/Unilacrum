@@ -9,7 +9,7 @@ namespace Unilacrum.Prefabs;
 
 // Project BRP ShaderLab properties and .mat values into the same snapshot
 // contract as the public Editor adapter. Compilation is batched across materials.
-internal sealed partial class LilToon(SceneDocument scene, string package, Func<string, string> resolve,
+internal sealed partial class ShaderLabCompiler(SceneDocument scene, string package, Func<string, string> resolve,
     Func<V, string> texture, Action<string, int> compile, Func<V, string?>? renderTarget = null)
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
@@ -110,37 +110,56 @@ internal sealed partial class LilToon(SceneDocument scene, string package, Func<
             m => m.Groups[1].Success ? m.Value : " ", RegexOptions.Singleline);
     }
 
-    internal bool Material(string id, V mat)
+    // The caller controls whether project programs are permitted.
+    readonly HashSet<string> unsupportedShaders = new(StringComparer.Ordinal);
+
+    internal bool TryAuthoredMaterial(string id, V mat, string guid, Action<string>? diagnostic = null)
+        => TryAuthoredMaterial(id, mat, guid, out _, diagnostic);
+
+    internal bool TryAuthoredMaterial(string id, V mat, string guid, out bool geometry, Action<string>? diagnostic = null)
     {
-        string guid = mat["m_Shader"]["guid"].Scalar;
+        geometry = false;
+        if (unsupportedShaders.Contains(guid)) return false;
+        var file = resolve(guid);
         if (!materialSources.TryGetValue(guid, out var source))
         {
-            string path = resolve(guid);
-            if (Path.GetDirectoryName(path) != package || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
-            materialSources.Add(guid, source = Source(path));
+            if (!file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return false;
+            materialSources.Add(guid, source = Source(file));
         }
-        usesLilToon = true;
-        string family = Quoted(source, "Shader");
-        bool multi = family is "_lil/lilToonMulti" or "Hidden/lilToonMultiOutline" or "Hidden/lilToonMultiFur"
-            or "Hidden/lilToonMultiGem" or "Hidden/lilToonMultiRefraction";
-        bool fur = family is "Hidden/lilToonFur" or "Hidden/lilToonFurCutout" or "Hidden/lilToonFurTwoPass" or "Hidden/lilToonMultiFur";
-        string[] features = multi ? MaterialFeatures(source, mat) : [];
-        string key = guid + ":" + string.Join(" ", features.Where(k => k != "_EMISSION"));
+        bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
+        var directory = Path.GetDirectoryName(file)!;
+        bool staged = IsPackageDirectory(directory);
+        bool multi = staged && Regex.IsMatch(source, @"(?m)^[ \t]*#define[ \t]+LIL_MULTI\b");
+        string[] features = staged && !multi ? [] : ProgramFeatures(source, mat);
+        if (multi) features = features.Where(k => k != "_EMISSION").ToArray();
+        string key = "authored:" + guid + ":" + string.Join(" ", features);
         if (!shaders.TryGetValue(key, out var shader))
         {
-            var passes = family is "Hidden/lilToonGem" or "Hidden/lilToonMultiGem" or "Hidden/lilToonRefraction"
-                or "Hidden/lilToonRefractionBlur" or "Hidden/lilToonMultiRefraction"
-                ? RefractivePasses(source, features)
-                : multi || fur
-                ? SurfacePasses(source, family == "Hidden/lilToonMultiOutline", features)
-                : Passes(source);
-            shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes.ToArray(),
-                multi ? null : new SortedSet<string>(StringComparer.Ordinal), AssetGuid: guid);
+            try
+            {
+                string? tags = null;
+                var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
+                if (passes == null)
+                {
+                    diagnostic?.Invoke(surface ? "Unsupported surface program." : "Unsupported pass layout or program.");
+                    unsupportedShaders.Add(guid);
+                    return false;
+                }
+                shader = new Shader($"AvatarShader.{shaders.Count}", source, Properties(source).ToArray(), passes,
+                    staged && !multi ? new SortedSet<string>(StringComparer.Ordinal) : null, tags, guid);
+            }
+            catch (Exception e) when (e is NotSupportedException or InvalidDataException or FormatException or OverflowException)
+            {
+                diagnostic?.Invoke(e.Message);
+                unsupportedShaders.Add(guid);
+                return false;
+            }
             shaders.Add(key, shader);
         }
+        usesLilToon |= staged;
+        geometry = shader.Passes.Any(p => p.Geometry);
         AddMaterial(id, mat, shader);
-        return shader.Passes.Any(pass => pass.Geometry);
+        return true;
     }
 
     void AddMaterial(string id, V mat, Shader shader, string colorProperty = "_Color")

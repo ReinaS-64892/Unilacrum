@@ -4,7 +4,7 @@ using V = Unilacrum.ComponentValue;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     // Work on ShaderLab tokens only. Keep program bodies opaque, including
     // HLSL braces, preprocessor branches and names that resemble pass commands.
@@ -53,12 +53,13 @@ internal sealed partial class LilToon
         }
         if (!paths.TryGetValue(shaderName, out string? path) || path == null)
             throw new NotSupportedException("Missing or ambiguous local UsePass shader.");
-        return Source(path);
+        return path;
     }
 
     Pass[]? ProgramPasses(string source, string directory, string[] features, out string? tags,
         string? selectedPass = null)
     {
+        bool staged = IsPackageDirectory(directory);
         tags = "";
         var sub = Regex.Match(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase);
         // Select the first built-in subshader. Later fallback subshaders may use fixed function passes.
@@ -178,9 +179,11 @@ internal sealed partial class LilToon
                 int split = target.LastIndexOf('/');
                 if (split <= 0 || split == target.Length - 1) return null;
                 string library = PassLibrary(directory, target[..split]);
-                var matches = ProgramPasses(library, directory, features, out _, target[(split + 1)..].ToUpperInvariant());
+                var matches = ProgramPasses(Source(library), directory, features, out _, target[(split + 1)..].ToUpperInvariant());
                 if (matches?.Length != 1) throw new NotSupportedException("Missing or ambiguous named pass in UsePass shader.");
-                passes.Add(matches[0]);
+                // Preserve the package library GUID and the union of texture
+                // slots across its consumers when the .meta file is present.
+                passes.Add(staged ? matches[0] with { Dependency = Path.GetFileNameWithoutExtension(library) } : matches[0]);
                 continue;
             }
             if (key != "Pass") { Command(key, defaults); continue; }
@@ -196,7 +199,7 @@ internal sealed partial class LilToon
                     var block = item.Groups["block"].Value;
                     if (program != null || !block.EndsWith("PROGRAM") ||
                         item.Groups["end"].Value != (block == "CGPROGRAM" ? "ENDCG" : "ENDHLSL")) return null;
-                    program = string.Join("\n", common.Append(item.Groups["body"].Value));
+                    program = item.Groups["body"].Value;
                     continue;
                 }
                 string command = item.Value.Trim();
@@ -207,22 +210,26 @@ internal sealed partial class LilToon
             }
             if (selectedPass != null && name != selectedPass) continue;
             string mode = Regex.Match(passTags, @"""LightMode""\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase).Groups[1].Value;
-            if (mode is "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
+            if (mode is "Never" or "Meta" or "SceneSelectionPass" or "ScenePickingPass" or "Picking") continue;
             if (mode == "") mode = "Always";
             if (mode is not ("Always" or "ForwardBase" or "ForwardAdd" or "ShadowCaster") || program == null) return null;
+            string body = program;
+            program = string.Join("\n", common.Append(body));
             var skipped = Skipped(program);
             // A mobile shader may explicitly strip both shadow caster variants.
             if (mode == "ShadowCaster" && skipped.Contains("SHADOWS_DEPTH") && skipped.Contains("SHADOWS_CUBE")) continue;
-            var groups = Choices(program).ToArray();
+            var groups = staged ? LilToonChoices(program) : Choices(program).ToArray();
             var fixedFeatures = FixedFeatures(program, features, groups);
-            var hlsl = VertexFragment(ExpandIncludes(program, directory), fixedFeatures, out bool geometry);
+            var hlsl = VertexFragment(staged ? program : ExpandIncludes(program, directory),
+                fixedFeatures, out bool geometry, staged ? (string.Join("\n", common), body) : null);
             if (hlsl == null) return null;
             string commands = string.Join("\n", state.Select(p => p.Key + " " + p.Value));
             bool baseLights = program.Contains("multi_compile_fwdbase");
             var declared = FeatureDirective.Matches(program)
                 .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
             passes.Add(new Pass(name, mode, State(name, passTags + "\n" + commands), hlsl, Geometry: geometry,
-                VertexLights: baseLights || declared.Contains("VERTEXLIGHT_ON"),
+                VertexLights: staged ? program.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT")
+                    : baseLights || declared.Contains("VERTEXLIGHT_ON"),
                 Shadows: baseLights || declared.Contains("SHADOWS_SCREEN") || program.Contains("multi_compile_fwdadd_fullshadows"),
                 Groups: groups, Skip: skipped));
         }
@@ -314,7 +321,8 @@ internal sealed partial class LilToon
         return defines.ToString();
     }
 
-    static string? VertexFragment(string code, string[] features, out bool geometry)
+    static string? VertexFragment(string code, string[] features, out bool geometry,
+        (string Shared, string Body)? staged = null)
     {
         string Entry(string stage)
         {
@@ -325,12 +333,14 @@ internal sealed partial class LilToon
         string vertex = Entry("vertex"), fragment = Entry("fragment"), stream = Entry("geometry");
         if (geometry && (stream == "" || stream == vertex || stream == fragment)) return null;
         if (vertex == "" || fragment == "" || vertex == fragment) return null;
-        if (geometry)
+        if (geometry || staged != null)
             code = Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[ \t]+require[ \t]+geometry[ \t]*\r?$", "");
         // Compile the non-procedural particle variant. This preview does
         // not enable procedural GPU instancing.
         code = Regex.Replace(code, @"(?m)^[ \t]*#pragma[ \t]+instancing_options[ \t]+procedural:\w+[ \t]*\r?$", "");
-        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:hull|domain|surface|instancing_options|require)\b")) return null;
+        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:hull|domain)\b"))
+            throw new NotSupportedException("Tessellation shader stages are not supported.");
+        if (Regex.IsMatch(code, @"#\s*pragma\s+(?:surface|instancing_options|require)\b")) return null;
         // The native driver reads entry-point aliases directly after Headers.
         string defines = "";
         if (vertex != "vert") defines += "#define " + vertex + " vert\n";
@@ -342,6 +352,8 @@ internal sealed partial class LilToon
             if (Regex.IsMatch(code, @"\bgeom\b")) return null;
             defines += "#define " + stream + " geom\n";
         }
+        if (staged is {} parts)
+            return PackageProgram(parts, defines, FeatureDefines(code, features));
         return Headers + "\n" + defines + FeatureDefines(code, features) + Regex.Replace(code, @"(?m)^[ \t]*#\s*pragma[^\r\n]*", "");
     }
 }

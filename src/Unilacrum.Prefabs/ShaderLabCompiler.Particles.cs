@@ -3,7 +3,7 @@ using V = Unilacrum.ComponentValue;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     // Default-ParticleSystem (builtin_extra 10308). Keep the texture as
     // a player resource and use the same program as authored particles.

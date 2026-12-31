@@ -24,10 +24,10 @@ public sealed partial class AvatarPrefabTests
         if (present) File.WriteAllText(Path.Combine(source, config), "config");
         if (required && !present)
         {
-            Assert.Throws<FileNotFoundException>(() => LilToon.CopyLilToonFiles(package, output));
+            Assert.Throws<FileNotFoundException>(() => ShaderLabCompiler.CopyLilToonFiles(package, output));
             return;
         }
-        LilToon.CopyLilToonFiles(package, output);
+        ShaderLabCompiler.CopyLilToonFiles(package, output);
         Assert.Equal(present, File.Exists(Path.Combine(output, volumes, config)));
         Assert.True(File.Exists(Path.Combine(output, volumes, "LightVolumes.cginc")));
         Assert.Equal("notice", File.ReadAllText(Path.Combine(output, volumes, "license.txt")));
@@ -62,7 +62,7 @@ public sealed partial class AvatarPrefabTests
             """);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Root");
-        var importer = new LilToon(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
         {
             for (int i = 0; i < count; i++)
                 foreach (string suffix in new[] { ".vert", ".frag" })
@@ -119,13 +119,14 @@ public sealed partial class AvatarPrefabTests
                 _Strength ("Strength", Range(0,1)) = 0
             }
             SubShader {
-                UsePass "Hidden/ltspass_opaque/FORWARD"
-                UsePass "Hidden/ltspass_opaque/META"
+                UsePass "Fixture/Shared/FORWARD"
+                UsePass "Fixture/Shared/META"
+                Pass { Tags { "LightMode" = "Never" } }
             }}
             """);
-        File.WriteAllText(Path.Combine(shaders, "ltspass_opaque.shader.meta"), "guid: abcdef0123456789abcd123456780012");
-        File.WriteAllText(Path.Combine(shaders, "ltspass_opaque.shader"), """
-            Shader "Hidden/ltspass_opaque" {
+        File.WriteAllText(Path.Combine(shaders, "shared-passes.shader.meta"), "guid: abcdef0123456789abcd123456780012");
+        File.WriteAllText(Path.Combine(shaders, "shared-passes.shader"), """
+            Shader "Fixture/Shared" {
             SubShader { Pass {
                 Name "FORWARD"
                 Tags { "LightMode" = "ForwardBase" }
@@ -211,7 +212,7 @@ public sealed partial class AvatarPrefabTests
         var material = snapshots["AvatarMaterial." + scene.Materials.Single().Key];
         Assert.Single(material["m_Floats"].Children);
         var pass = Assert.Single(snapshots["AvatarShader.0"]["passes"].Children);
-        Assert.Equal("Hidden/ltspass_opaque/FORWARD", pass["usePass"]["m_UseName"].GetValue<string>());
+        Assert.Equal("Fixture/Shared/FORWARD", pass["usePass"]["m_UseName"].GetValue<string>());
         var deps = PrefabBundleWriter.ShaderDependencies(snapshots, ["AvatarShader.0"]);
         Assert.Equal("AvatarShader.1", Assert.Single(deps));
         Assert.Empty(PrefabBundleWriter.ShaderDependencies(snapshots, ["AvatarShader.0", "AvatarShader.1"]));
@@ -219,7 +220,7 @@ public sealed partial class AvatarPrefabTests
         PrefabBundleWriter.Write(bundle, scene, "fixture.prefab.unity3d", BundleTarget.StandaloneWindows64,
             BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
                 new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
-        Assert.True(bundle.ToArray().AsSpan().IndexOf("Hidden/ltspass_opaque/FORWARD"u8) >= 0);
+        Assert.True(bundle.ToArray().AsSpan().IndexOf("Fixture/Shared/FORWARD"u8) >= 0);
         // Count followed by (state, slot) pairs from a synthetic Windows shader.
         int[] bindings = [6, 0, 0, 1, 1, 2, 2, 0x54, 3, 0x55, 4, 0x56, 5];
         Assert.True(bundle.ToArray().AsSpan().IndexOf(bindings.SelectMany(BitConverter.GetBytes).ToArray()) >= 0);
@@ -235,14 +236,14 @@ public sealed partial class AvatarPrefabTests
         var shared = new SceneDocument();
         var root = shared.CreateGameObject("Shared");
         shared.AddTexture("mask", "Mask", 1, 1, [0, 0, 0, 255]);
-        var importer = new LilToon(shared, shaders, _ => Path.Combine(shaders, "test.shader"), _ => "mask", Compile);
+        var importer = new ShaderLabCompiler(shared, shaders, _ => Path.Combine(shaders, "test.shader"), _ => "mask", Compile);
         void Add(string id, char guid, string slot)
         {
             var env = Mapping(("m_Texture", Reference(2800000, new string('3', 32), 3)),
                 ("m_Scale", Mapping(("x", Text("1")), ("y", Text("1")))),
                 ("m_Offset", Mapping(("x", Text("0")), ("y", Text("0")))));
-            importer.Material(id, Mapping(("m_Shader", Reference(4800000, new string(guid, 32), 3)),
-                ("m_SavedProperties", Mapping(("m_TexEnvs", Sequence(Mapping((slot, env))))))));
+            Assert.True(importer.TryAuthoredMaterial(id, Mapping(
+                ("m_SavedProperties", Mapping(("m_TexEnvs", Sequence(Mapping((slot, env))))))), new string(guid, 32)));
         }
         Add("one", '1', "_EmissionMap");
         Add("two", '2', "_MatCapTex");

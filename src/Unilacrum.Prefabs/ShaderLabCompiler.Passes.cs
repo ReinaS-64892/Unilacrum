@@ -4,7 +4,7 @@ using F = Unilacrum.SnapshotField;
 
 namespace Unilacrum.Prefabs;
 
-internal sealed partial class LilToon
+internal sealed partial class ShaderLabCompiler
 {
     sealed record Pass(string Name, string Mode, F State, string Source, bool Geometry = false,
         bool VertexLights = false, bool Shadows = false, Choice[]? Groups = null, string[]? Skip = null, string? Dependency = null);
@@ -74,111 +74,6 @@ internal sealed partial class LilToon
         return F.Group("m_State", "SerializedShaderState", fields);
     }
 
-    static string Directives(string program) => string.Join("\n", program.Split('\n').Select(s => s.Trim())
-        .Where(s => s.StartsWith("#define ", StringComparison.Ordinal) || s.StartsWith("#include ", StringComparison.Ordinal)));
-
-    // Specialize Multi on the material's saved keywords. Only identifiers
-    // present in the shader's own local feature declarations can be emitted.
-    static IEnumerable<string> Features(string source) =>
-        Regex.Matches(source, @"(?m)^[ \t]*#pragma[ \t]+shader_feature_local[ \t]+([A-Za-z_]\w*)\b")
-            .Select(m => m.Groups[1].Value);
-
-    static string[] MaterialFeatures(string source, Unilacrum.ComponentValue mat)
-    {
-        var saved = mat.Values("m_ValidKeywords").SingleOrDefault()?.Items.Select(i => i.Scalar)
-            ?? mat.Values("m_ShaderKeywords").SingleOrDefault()?.Scalar.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            ?? [];
-        return Features(source).Intersect(saved, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-    }
-
-    // These families define their own passes. The second grab in the blur
-    // variant must capture the result of FORWARD_BLUR, not the initial image.
-    static IEnumerable<Pass> RefractivePasses(string source, string[] features)
-    {
-        bool forward = false;
-        foreach (Match part in Regex.Matches(source, @"\bGrabPass\s*\{\s*(?:""(\w+)"")?\s*\}|\bName\s+""(\w+)"""))
-        {
-            if (!part.Groups[2].Success)
-            {
-                yield return new Pass(part.Groups[1].Value, "GrabPass", State("", ""), "");
-                continue;
-            }
-            string name = part.Groups[2].Value;
-            if (name == "META") continue;
-            forward |= name == "FORWARD";
-            yield return ReadPass(source, name, features);
-        }
-        if (!forward) throw new NotSupportedException("Missing lilToon forward pass.");
-    }
-
-    static IEnumerable<Pass> SurfacePasses(string source, bool outline, string[] features)
-    {
-        foreach (string name in new[] { "FORWARD", "FORWARD_ADD" })
-        {
-            yield return ReadPass(source, name, features);
-            if (outline) yield return ReadPass(source, name + "_OUTLINE", features);
-            foreach (string suffix in new[] { "_FUR_PRE", "_FUR" })
-                if (Regex.IsMatch(source, @"\bName\s+""" + name + suffix + "\""))
-                    yield return ReadPass(source, name + suffix, features);
-        }
-        yield return ReadPass(source, "SHADOW_CASTER", features);
-    }
-
-    static Pass ReadPass(string source, string name, string[]? features = null)
-    {
-        string shared = string.Join("\n", Regex.Matches(source, @"HLSLINCLUDE(.*?)ENDHLSL", RegexOptions.Singleline)
-            .Select(m => m.Groups[1].Value));
-        string common = Directives(shared);
-        var match = Regex.Match(source, "\\bName\\s+\"" + Regex.Escape(name) + "\"(.*?)HLSLPROGRAM(.*?)ENDHLSL", RegexOptions.Singleline);
-        string state = match.Groups[1].Value, program = match.Groups[2].Value;
-        string mode = Regex.Match(state, "\"LightMode\"\\s*=\\s*\"(\\w+)\"").Groups[1].Value;
-        bool geometry = Regex.IsMatch(program, @"#pragma\s+geometry\s+geom\b");
-        if (mode is not ("ForwardBase" or "ForwardAdd" or "ShadowCaster") ||
-            !Regex.IsMatch(program, @"#pragma\s+vertex\s+vert\b") || !Regex.IsMatch(program, @"#pragma\s+fragment\s+frag\b") ||
-            Regex.IsMatch(program, @"#pragma\s+(hull|domain)\b") ||
-            !geometry && Regex.IsMatch(program, @"#pragma\s+geometry\b"))
-            throw new NotSupportedException($"Unsupported lilToon BRP pass {name}.");
-        bool emission = features != null && Features(program).Contains("_EMISSION");
-        string defines = features is { Length: > 0 }
-            ? string.Concat(Features(program).Intersect(features, StringComparer.Ordinal).Where(k => k != "_EMISSION").Select(k => "#define " + k + " 1\n"))
-            : "";
-        return new(name, mode, State(name, state), defines + common + "\n" + Headers + "\n" + Directives(program), geometry,
-            VertexLights: common.Contains("LIL_OPTIMIZE_USE_VERTEXLIGHT"),
-            Shadows: mode == "ForwardBase" && program.Contains("multi_compile_fwdbase") ||
-                program.Contains("multi_compile_fwdadd_fullshadows"),
-            Groups: emission ? [new Choice(true, ["", "_EMISSION"])] : [],
-            Skip: Skipped(shared + "\n" + program));
-    }
-
-    IEnumerable<Pass> Passes(string source)
-    {
-        if (Quoted(source, "Shader") == "_lil/[Optional] lilToonFakeShadow")
-        {
-            yield return ReadPass(source, "FORWARD");
-            yield break;
-        }
-        var sources = new Dictionary<string, string>();
-        foreach (Match use in Regex.Matches(source, "\\bUsePass\\s+\"([^\"]+)\""))
-        {
-            string[] parts = use.Groups[1].Value.Split('/');
-            if (parts.Length != 3 || parts[0] != "Hidden")
-                throw new NotSupportedException("Unsupported lilToon UsePass family.");
-            string file = parts[1] switch {
-                "lilToonFur" => "lts_fur",
-                "lilToonFurCutout" => "lts_fur_cutout",
-                "lilToonFurTwoPass" => "lts_fur_two",
-                "ltspass_opaque" or "ltspass_cutout" or "ltspass_transparent" or
-                    "ltspass_lite_opaque" or "ltspass_lite_cutout" or "ltspass_lite_transparent" => parts[1],
-                _ => throw new NotSupportedException("Unsupported lilToon UsePass family.")
-            };
-            if (parts[2] == "META") continue;
-            if (!sources.TryGetValue(file, out var body))
-                sources.Add(file, body = Source(Path.Combine(package, file + ".shader")));
-            if (Quoted(body, "Shader") != "Hidden/" + parts[1]) throw new InvalidDataException("Inconsistent UsePass target.");
-            yield return ReadPass(body, parts[2]) with { Dependency = file };
-        }
-    }
-
     const string Headers = """
         #include "HLSLSupport.cginc"
         #include "UnityShaderVariables.cginc"
@@ -207,7 +102,7 @@ internal sealed partial class LilToon
         var libraries = new Dictionary<string, Shader>();
         var uses = from shader in shaders.Values
                    from pass in shader.Passes
-                   where pass.Dependency != null
+                   where pass.Dependency != null && shader.TextureFeatures != null
                    group (shader, pass) by pass.Dependency;
         foreach (var group in uses)
         {
@@ -226,36 +121,6 @@ internal sealed partial class LilToon
                 [], passes, features, AssetGuid: guid));
         }
         return libraries;
-    }
-
-    internal static void CopyLilToonFiles(string package, string dir)
-    {
-        string includes = Path.Combine(package, "Includes");
-        File.Copy(Path.Combine(package, "..", "LICENSE"), Path.Combine(dir, "liltoon-license.txt"));
-        string notices = Path.Combine(package, "..", "Third Party Notices.md");
-        if (File.Exists(notices))
-            File.Copy(notices, Path.Combine(dir, "liltoon-notices.md"));
-        foreach (string path in Directory.EnumerateFiles(includes, "*.hlsl"))
-        {
-            string file = Path.GetFileName(path);
-            if (file.StartsWith("lil_", StringComparison.Ordinal) || file == "openlit_core.hlsl")
-                File.Copy(path, Path.Combine(dir, file));
-        }
-        string volumes = "VRC Light Volumes";
-        if (Directory.Exists(Path.Combine(includes, volumes)))
-        {
-            string source = Path.Combine(includes, volumes);
-            string target = Directory.CreateDirectory(Path.Combine(dir, volumes)).FullName;
-            string header = Path.Combine(source, "LightVolumes.cginc");
-            File.Copy(header, Path.Combine(target, "LightVolumes.cginc"));
-            File.Copy(Path.Combine(source, "license.txt"), Path.Combine(target, "license.txt"));
-            // Older Light Volumes headers are self-contained.
-            const string config = "LightVolumesBuildConfig.cginc";
-            string path = Path.Combine(source, config);
-            if (File.Exists(path) || new FileInfo(path).LinkTarget != null ||
-                File.ReadAllText(header).Contains(config, StringComparison.Ordinal))
-                File.Copy(path, Path.Combine(target, config));
-        }
     }
 
     internal void Build()
