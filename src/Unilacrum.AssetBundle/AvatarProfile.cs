@@ -36,6 +36,8 @@ namespace Unilacrum.AssetBundle
         public string BlueprintId { get; } = "";
         // A check without an assigned blueprint still needs a unique filename.
         internal string ContainerId { get; } = "";
+        // Android Local Test uses a temporary pipeline ID without an upload destination.
+        internal string? LocalTestId { get; set; }
         internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader { get; set; }
         /// <summary>Use target-specific block compression for eligible player textures.
         /// Enabled for upload and anonymous verification, opt-in for Local Test.</summary>

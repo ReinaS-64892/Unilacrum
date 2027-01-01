@@ -121,3 +121,16 @@ SDK の Avatar Builder と MofuRun の `--avatar-check --build-target android` �
   スケール・オフセット、有効キーワード 5 件も一致した。
 - Editor で両方の .vrca を読み込み、色、滑らかさ、キーワードと画像の割り当てを確認した。
   4 スロットとも ASTC 6×6。法線画像、実機描画、アップロードは未確認。
+
+## Android の Local Test
+
+SDK 3.11.0-beta.3 の BuildAndTest が自作 Humanoid を転送するときの ADB 引数を
+テスト用の代替コマンドで記録した。転送先は Google Play 版の
+`files/Avatars/<名前>.android.vrca`。SDK は push の後にメディアスキャンと sync を要求した。
+端末での手動転送では push だけで一覧に反映された。通常の `.vrca` でプレビューが表示されても
+プラットフォーム非対応と表示された同じファイルを、別名の `.android.vrca` で利用できた。
+
+Android 用の試作 Writer と SDK の両方に VRCTestMarker があり、Descriptor の設定も一致した。
+SDK は未割り当て時に一時 ID を生成し、PipelineManager と Prefab 名の両方に使った。
+Writer は Local Test 用に新しい ID を生成し、SDK の検証結果に依存する fallbackStatus は推定しない。
+SDK で確認した Humanoid は胸、首、左右の肩を補った後にリグ検証が通った。

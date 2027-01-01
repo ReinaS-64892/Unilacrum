@@ -33,8 +33,10 @@ namespace Unilacrum.AssetBundle
             if ((humanoid != null || generic != null) && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
             bool upload = avatar != null && avatar.ContainerId.Length != 0;
-            if (target.IsMobile() && (avatar?.TestMarker != null || root.Snapshots.ContainsKey("AvatarPacking")))
-                throw new NotSupportedException("Local Test markers and Win64 packing reports cannot be used on mobile.");
+            bool androidTest = target == BundleTarget.Android && avatar?.TestMarker != null;
+            if (target.IsMobile() && (root.Snapshots.ContainsKey("AvatarPacking") ||
+                (avatar?.TestMarker != null && !androidTest)))
+                throw new NotSupportedException("Unsupported mobile Local Test or Win64 packing report.");
             if (upload && (target == BundleTarget.StandaloneLinux64 ||
                 bundleName != root.Name + suffix ||
                 !root.Name.StartsWith("prefab-id-v1_" + avatar!.ContainerId + "_", StringComparison.Ordinal)))
@@ -46,6 +48,11 @@ namespace Unilacrum.AssetBundle
             shader ??= diffuseShader;
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
             bool android = target == BundleTarget.Android && avatar != null && compiled && plan.Materials.Count != 0;
+            if (androidTest && (!android || humanoid == null || rig == null ||
+                !AvatarProfile.IsValidContainerId(avatar!.LocalTestId) ||
+                !root.Name.StartsWith("prefab-id-v1_" + avatar.LocalTestId + "_", StringComparison.Ordinal) ||
+                root.Snapshots.ContainsKey("PipelineManager")))
+                throw new InvalidDataException("Expected a standalone Android Local Test Humanoid with a temporary ID.");
             if (target.IsMobile() && (shader != null || (compiled && !android)))
                 throw new NotSupportedException($"Cannot use this shader profile for {target}.");
             bool minimal = false;
@@ -437,7 +444,7 @@ namespace Unilacrum.AssetBundle
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
             long limit = target == BundleTarget.Android ? 40 : 500;
-            if (upload && (long)length + resources.Length > limit * 1024 * 1024)
+            if ((upload || androidTest) && (long)length + resources.Length > limit * 1024 * 1024)
                 throw new InvalidDataException($"Uncompressed avatar exceeds the {limit} MiB size limit for {target}.");
             var audioData = resources.GetBuffer().AsMemory(0, checked((int)resources.Length));
             if (compression == BundleCompression.None)

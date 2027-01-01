@@ -134,6 +134,23 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void LocalPipelineUsesItsTemporaryIdWithoutSettingAnUploadDestination()
+    {
+        var root = new SceneDocument().CreateGameObject("Test");
+        var local = Profile(true);
+        Assert.Equal("", AvatarScriptData.Pipeline(local, root).Values["blueprintId"].Value);
+        local.LocalTestId = Destination;
+        Assert.Equal(Destination, AvatarScriptData.Pipeline(local, root).Values["blueprintId"].Value);
+        Assert.Empty(local.BlueprintId);
+        Assert.Empty(local.ContainerId);
+        Assert.False(root.Snapshots.ContainsKey("PipelineManager"));
+        using var output = new MemoryStream();
+        Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(output, root.Scene, local, BundleTarget.Android));
+        Assert.Throws<NotSupportedException>(() => PrefabBundleWriter.Write(output, root.Scene, "test",
+            BundleTarget.iOS, BundleCompression.None, local));
+    }
+
+    [Fact]
     public void AnIncompleteAvatarIsNotASingleRootDiagnostic()
     {
         var root = MinimalRoot(Destination);
