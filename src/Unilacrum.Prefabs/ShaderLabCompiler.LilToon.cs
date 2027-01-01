@@ -5,9 +5,19 @@ namespace Unilacrum.Prefabs;
 
 internal sealed partial class ShaderLabCompiler
 {
-    internal static bool IsLilToonShader(string? file) =>
-        file != null && file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) &&
-        File.Exists(Path.Combine(Path.GetDirectoryName(file)!, "Includes", "lil_pipeline_brp.hlsl"));
+    internal static bool IsLilToonShader(string? file) => LilToonDirectory(file) != null;
+
+    static string? LilToonDirectory(string? file)
+    {
+        if (file == null || !file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return null;
+        static string? Package(string directory) =>
+            File.Exists(Path.Combine(directory, "Includes", "lil_pipeline_brp.hlsl")) ? directory : null;
+        // A linked package uses its project layout. A lone shader link may
+        // instead reference a package whose headers live beside its target.
+        return Package(Path.GetDirectoryName(file)!) ??
+            (File.Exists(file) && File.ResolveLinkTarget(file, true) is FileInfo target
+                ? Package(target.DirectoryName!) : null);
+    }
 
     // Keep emission switchable on Multi; other keywords are specialized per material.
     static Choice[] LilToonChoices(string program) =>

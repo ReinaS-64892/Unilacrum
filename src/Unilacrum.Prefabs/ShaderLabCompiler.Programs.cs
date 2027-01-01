@@ -43,8 +43,8 @@ internal sealed partial class ShaderLabCompiler
             int count = 0;
             foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.shader"))
             {
-                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                if (++count > 512 || (budget -= file.Length) < 0)
+                if (ProjectFiles.Target(file) is not {} target) continue;
+                if (++count > 512 || (budget -= target.Length) < 0)
                     throw new NotSupportedException("Shader directory exceeds UsePass index limits.");
                 string name = Quoted(Source(file.FullName), "Shader");
                 if (name != "" && !paths.TryAdd(name, file.FullName)) paths[name] = null;
@@ -258,22 +258,19 @@ internal sealed partial class ShaderLabCompiler
                 if (parts[i] is "." or ".." || parts[i].EndsWith('.'))
                     throw new NotSupportedException("Unsupported shader include directory.");
                 path = Path.Combine(path, parts[i]);
-                var child = new DirectoryInfo(path);
-                if (!child.Exists || (child.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new NotSupportedException("Missing or linked shader include directory.");
+                if (!Directory.Exists(path)) throw new NotSupportedException("Missing shader include directory.");
             }
             path = Path.Combine(path, parts[^1]);
             var file = new FileInfo(path);
-            if (!file.Exists)
+            if (!file.Exists || ProjectFiles.Target(file) is not {} header)
             {
                 if (Regex.IsMatch(name, @"^(?:Unity\w*|AutoLight|Lighting|HLSLSupport|TerrainEngine|Tessellation)\.cginc$"))
                     return directive.Value;
                 throw new NotSupportedException("Unavailable shader header.");
             }
-            if (active.Count >= 16 || !active.Add(path) || file.Length > remaining ||
-                (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new NotSupportedException("Unsupported recursive, linked or oversized shader include.");
-            remaining -= (int)file.Length;
+            if (active.Count >= 16 || !active.Add(path) || header.Length > remaining)
+                throw new NotSupportedException("Unsupported recursive or oversized shader include.");
+            remaining -= (int)header.Length;
             string body = Expand(Source(path), Path.GetDirectoryName(path)!);
             active.Remove(path);
             return "\n" + body + "\n";

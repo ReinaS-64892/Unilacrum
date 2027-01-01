@@ -28,15 +28,13 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         if (source.PrefabInstances.Count != 0 || source.Roots.Count() != 1)
             throw new NotSupportedException("Expected a standalone prefab.");
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = false };
         assets = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
         var packages = Path.Combine(assets, "..", "Packages");
         var folders = new List<string> { assets };
-        if ((includePlayback || compileLilToon != null) && Directory.Exists(packages) &&
-            (File.GetAttributes(packages) & FileAttributes.ReparsePoint) == 0)
+        if ((includePlayback || compileLilToon != null) && Directory.Exists(packages))
             folders.Add(Path.GetFullPath(packages));
-        foreach (var meta in folders.SelectMany(dir => Directory.EnumerateFiles(dir, "*.meta", options)))
+        foreach (var meta in folders.SelectMany(dir => ProjectFiles.Enumerate(dir))
+            .Where(f => f.EndsWith(".meta", StringComparison.Ordinal)))
         {
             var path = meta[..^5];
             var extension = Path.GetExtension(path).ToLowerInvariant();
@@ -48,8 +46,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         }
         string Resolve(string guid)
         {
-            if (!files.TryGetValue(guid, out var path) || path.Length == 0 ||
-                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            if (!files.TryGetValue(guid, out var path) || path.Length == 0 || !File.Exists(path))
                 throw new InvalidDataException("Missing or ambiguous avatar dependency.");
             return path;
         }

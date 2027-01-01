@@ -245,7 +245,8 @@ public sealed partial class AvatarPrefabTests
             string linked = Path.Combine(assets, "Linked");
             Directory.CreateSymbolicLink(linked, folder);
             File.WriteAllText(file, source.Replace("./Shader/Includes/", "Linked/Includes/"));
-            Assert.False(importer.TryAuthoredMaterial("bad", mat, "linked"));
+            var linkedImporter = new ShaderLabCompiler(scene, _ => file, _ => "unused", (_, _) => { });
+            Assert.True(linkedImporter.TryAuthoredMaterial("linked", Mapping(("m_SavedProperties", Mapping())), "linked"));
             Directory.Delete(linked);
         }
         File.WriteAllText(file, source.Replace("#pragma vertex", "#pragma geometry Geo\n#pragma vertex"));

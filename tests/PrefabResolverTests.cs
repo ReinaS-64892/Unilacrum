@@ -57,6 +57,22 @@ public sealed class PrefabResolverTests : IDisposable
     }
 
     [Fact]
+    public void FollowsLinkedPackagesWithoutRevisitingParentsOrHidingDuplicates()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Base();
+        string shared = Path.Combine(project, "Shared");
+        Directory.Move(Path.Combine(project, "Assets"), shared);
+        var packages = Directory.CreateDirectory(Path.Combine(project, "Packages"));
+        Directory.CreateSymbolicLink(Path.Combine(packages.FullName, "first"), "../Shared");
+        Directory.CreateSymbolicLink(Path.Combine(shared, "back"), packages.FullName);
+        Directory.CreateSymbolicLink(Path.Combine(shared, "parent"), "..");
+        Assert.Empty(SceneYaml.Import(Resolve()).Document.PrefabInstances);
+        Directory.CreateSymbolicLink(Path.Combine(packages.FullName, "second"), "../Shared");
+        Assert.Contains("ambiguous", Assert.Throws<InvalidDataException>(() => Resolve()).Message);
+    }
+
+    [Fact]
     public void RefusesUnresolvedDependencies()
     {
         Assert.Throws<InvalidDataException>(() => Resolve());

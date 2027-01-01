@@ -95,11 +95,14 @@ public sealed partial class AvatarPrefabTests
     }
 
     [Theory]
-    [InlineData(false, false, "Assets/Third Party/Renamed")]
-    [InlineData(true, false, "Packages/another.name")]
-    [InlineData(true, true, "Packages/jp.lilxyzw.liltoon")]
-    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings(bool tessellation, bool geometry, string installPath)
+    [InlineData(false, false, "Assets/Third Party/Renamed", false)]
+    [InlineData(true, false, "Packages/another.name", false)]
+    [InlineData(true, true, "Packages/jp.lilxyzw.liltoon", false)]
+    [InlineData(false, false, "External", true)]
+    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings(bool tessellation, bool geometry,
+        string installPath, bool linked)
     {
+        if (linked && OperatingSystem.IsWindows()) return;
         string path = Fixture(2);
         string project = Path.Combine(assets, "project");
         string source = Path.Combine(project, "Assets");
@@ -217,6 +220,12 @@ public sealed partial class AvatarPrefabTests
                     File.WriteAllBytes(file + ".dxbc", "DXBC"u8.ToArray());
                 }
             }
+        }
+        if (linked)
+        {
+            foreach (string suffix in new[] { "", ".meta" })
+                File.CreateSymbolicLink(Path.Combine(source, "linked.shader" + suffix),
+                    Path.Combine(shaders, "test.shader" + suffix));
         }
         var scene = AvatarPrefab.Import(source, Path.Combine(source, Path.GetFileName(path)), this,
             compileLilToon: Compile).Scene;

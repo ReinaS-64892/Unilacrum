@@ -19,18 +19,16 @@ public sealed class PrefabResolver
     {
         project = Path.GetFullPath(projectPath);
         this.importers = new PrefabImporters(importers);
-        var options = new EnumerationOptions { RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
         foreach (var folder in new[] { "Assets", "Packages" })
         {
             var dir = Path.Combine(project, folder);
-            if (!Directory.Exists(dir) || File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
-            foreach (var file in Directory.EnumerateFiles(dir, "*", options))
+            if (!Directory.Exists(dir)) continue;
+            foreach (var file in ProjectFiles.Enumerate(dir))
             {
                 if (Path.GetExtension(file).ToLowerInvariant() is not (".prefab" or ".fbx") &&
                     !this.importers.Supports(file)) continue;
                 var meta = file + ".meta";
-                if (!File.Exists(meta) || File.GetAttributes(meta).HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (!File.Exists(meta)) continue;
                 var guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
                 if (guid == null) continue;
                 if (!paths.TryGetValue(guid, out var group)) paths.Add(guid, group = new());

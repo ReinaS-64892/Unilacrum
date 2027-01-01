@@ -109,7 +109,7 @@ internal sealed partial class ShaderLabCompiler
         {
             string path = Path.Combine(lilToonDirectory!, group.Key + ".shader");
             string meta = path + ".meta";
-            if (!File.Exists(meta) || (File.GetAttributes(meta) & FileAttributes.ReparsePoint) != 0) continue;
+            if (!File.Exists(meta)) continue;
             string? guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
             if (!Guid.TryParseExact(guid, "N", out _) || guid!.Length != 32 ||
                 shaders.Values.Any(s => string.Equals(s.AssetGuid, guid, StringComparison.OrdinalIgnoreCase))) continue;

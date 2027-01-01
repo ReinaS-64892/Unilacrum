@@ -104,7 +104,6 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
 
     static string Source(string file)
     {
-        if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked shader source.");
         // ShaderLab labels can span lines and contain URLs and comment delimiters.
         return Regex.Replace(File.ReadAllText(file), """"("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*"""",
             m => m.Groups[1].Success ? m.Value : " ", RegexOptions.Singleline);
@@ -127,8 +126,9 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
             materialSources.Add(guid, source = Source(file));
         }
         bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
-        var directory = Path.GetDirectoryName(file)!;
-        bool staged = IsLilToonShader(file);
+        var package = LilToonDirectory(file);
+        var directory = package ?? Path.GetDirectoryName(file)!;
+        bool staged = package != null;
         bool multi = staged && Regex.IsMatch(source, @"(?m)^[ \t]*#define[ \t]+LIL_MULTI\b");
         string[] features = staged && !multi ? [] : ProgramFeatures(source, mat);
         if (multi) features = features.Where(k => k != "_EMISSION").ToArray();
