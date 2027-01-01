@@ -358,7 +358,7 @@ public sealed partial class AvatarPrefabTests
         }
         Use("Example/Shared/DEPTH");
         File.WriteAllText(donor, library.Replace("#pragma vertex vert", "#pragma vertex vert\n#pragma hull hull"));
-        string? reason = null;
+        string reason = "";
         Assert.False(Importer().TryAuthoredMaterial("bad", mat, "source", message => reason = message));
         Assert.Contains("Tessellation", reason);
         File.WriteAllText(donor, library.Replace("#pragma domain EvalPatch", ""));

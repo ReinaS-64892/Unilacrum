@@ -187,6 +187,7 @@ namespace Unilacrum
             try { ResolveSkeleton(model); return this; }
             catch (InvalidDataException) { }
             var human = Human.Select(h => h.BoneName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var children = model.Nodes.ToLookup(node => node.ParentId);
             var ancestors = new Stack<(string Name, SceneNode? Node)>();
             ancestors.Push((Skeleton[0].Name, model.Roots.Single()));
             var missing = new List<int>();
@@ -197,8 +198,8 @@ namespace Unilacrum
                 while (ancestors.Count > 0 && ancestors.Peek().Name != bone.ParentName) ancestors.Pop();
                 if (ancestors.Count == 0) return this;
                 var parent = ancestors.Peek().Node;
-                var matches = parent?.Children.Where(c => string.Equals(c.Name, bone.Name,
-                    StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                var matches = parent == null ? null : children[parent.Id]
+                    .Where(c => string.Equals(c.Name, bone.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
                 if (matches?.Length > 1) return this;
                 var node = matches?.FirstOrDefault();
                 if (node == null)
@@ -256,8 +257,8 @@ namespace Unilacrum
                 if (bone.ParentName.Length == 0 || Human.Any(h => Same(h.BoneName)) ||
                     Skeleton.Any(b => Same(b.ParentName)) || Skeleton.Count(b => Same(b.Name)) != 1 ||
                     Skeleton.Count(b => b.Name == bone.ParentName) > 1) return null;
-                var candidates = parent.Children.Where(c => Same(c.Name)).Take(2).ToArray();
-                return candidates.Length == 1 && !candidates[0].Children.Any() ? candidates[0] : null;
+                var candidates = scene.Nodes.Where(c => c.ParentId == parent.Id && Same(c.Name)).Take(2).ToArray();
+                return candidates.Length == 1 && !scene.Nodes.Any(c => c.ParentId == candidates[0].Id) ? candidates[0] : null;
             }
             for (int i = 1; i < n; i++)
             {
