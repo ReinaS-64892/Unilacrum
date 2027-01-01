@@ -9,8 +9,9 @@ namespace Unilacrum.Prefabs;
 internal sealed partial class ShaderLabCompiler
 {
     // Compile once per SDK shader. The profile is transient and never written into the input project.
-    internal void CompileMetal(AvatarProfile profile, string project, string builtins)
+    internal void CompileMetal(AvatarProfile profile, string project, string builtins, string? checkout)
     {
+        string? tools = null;
         string sdk = Path.Combine(project, "Packages", "com.vrchat.base", "Runtime", "VRCSDK", "Sample Assets", "Shaders", "Mobile");
         foreach (var asset in AndroidShader.Plan(scene.Roots.Single().Snapshots,
                      shaders.Keys.Where(key => key != AndroidShader.Diffuse.Key && key != AndroidShader.VertexLit.Key)).Values)
@@ -20,7 +21,8 @@ internal sealed partial class ShaderLabCompiler
             if (!profile.MetalPrograms.TryGetValue(source.Key, out var stages))
             {
                 string code = MetalSource(shaders[source.Key].Source, source, sdk);
-                stages = CompileMetalStages(code, Path.Combine(builtins, "Shaders", "CGIncludes"));
+                tools ??= MetalTools(checkout);
+                stages = CompileMetalStages(code, Path.Combine(builtins, "Shaders", "CGIncludes"), tools);
                 profile.MetalPrograms[source.Key] = stages;
             }
             profile.MetalPrograms[asset.Key] = stages;
@@ -95,7 +97,25 @@ internal sealed partial class ShaderLabCompiler
         }
         """;
 
-    internal static MetalStage[] CompileMetalStages(string source, string includes)
+    // The shader project and current working directory never select a compiler.
+    static string MetalTools(string? checkout)
+    {
+        string packaged = Path.Combine(AppContext.BaseDirectory, "metal");
+        if (Directory.Exists(packaged) || checkout == null) return packaged;
+        string native = Path.Combine(Path.GetFullPath(checkout), "native", "metal");
+        if (!File.Exists(Path.Combine(native, "build.sh")))
+            throw new DirectoryNotFoundException($"Missing Metal tools in {native}. Initialize Unilacrum/native/metal submodules.");
+        var start = new ProcessStartInfo("bash", "build.sh") {
+            WorkingDirectory = native, RedirectStandardOutput = true, UseShellExecute = false
+        };
+        using var build = Process.Start(start) ?? throw new IOException("Cannot start the Metal tools build.");
+        build.StandardOutput.ReadToEnd();
+        build.WaitForExit();
+        if (build.ExitCode != 0) throw new IOException($"Metal tools build failed. Check {native}/build.sh.");
+        return Path.Combine(native, "bin", "host");
+    }
+
+    internal static MetalStage[] CompileMetalStages(string source, string includes, string tools)
     {
         var folder = Directory.CreateTempSubdirectory("ulac-metal-");
         try
@@ -108,7 +128,7 @@ internal sealed partial class ShaderLabCompiler
         MetalStage Compile(string stage)
         {
             bool vertex = stage == "vert";
-            Run("glslangValidator", "-D", "-V", "-Os", "--auto-map-bindings", "--auto-map-locations",
+            Run("glslang", "-D", "-V", "-Os", "--auto-map-bindings", "--auto-map-locations",
                 "-S", stage, "-e", "xlatMtlMain", "--source-entrypoint", stage,
                 "-DSHADER_API_METAL=1", "-DSHADER_API_MOBILE=1", "-DSHADER_TARGET=30", "-DUNITY_VERSION=600000",
                 "-Dsampler2D_float=sampler2D", "-Dsampler2D_half=sampler2D", "-DTexture2D_half=Texture2D",
@@ -123,7 +143,10 @@ internal sealed partial class ShaderLabCompiler
 
         string Run(string tool, params string[] arguments)
         {
-            var start = new ProcessStartInfo(tool) {
+            string binary = Path.Combine(tools, OperatingSystem.IsWindows() ? tool + ".exe" : tool);
+            if (!Path.IsPathFullyQualified(binary) || !File.Exists(binary))
+                throw new FileNotFoundException($"Missing bundled Metal compiler {binary}.", binary);
+            var start = new ProcessStartInfo(binary) {
                 WorkingDirectory = folder.FullName, UseShellExecute = false,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
@@ -132,7 +155,7 @@ internal sealed partial class ShaderLabCompiler
             try { process.Start(); }
             catch (System.ComponentModel.Win32Exception e)
             {
-                throw new IOException($"Cannot run {tool}. Install glslang, SPIRV-Tools and SPIRV-Cross on PATH for iOS.", e);
+                throw new IOException($"Cannot run bundled Metal tool {binary}.", e);
             }
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();

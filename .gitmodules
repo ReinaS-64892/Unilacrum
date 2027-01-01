@@ -12,3 +12,19 @@
 [submodule "native/ufbx/MikkTSpace"]
 	path = native/ufbx/MikkTSpace
 	url = https://github.com/mmikk/MikkTSpace.git
+[submodule "native/metal/glslang"]
+	path = native/metal/glslang
+	url = https://github.com/KhronosGroup/glslang.git
+	shallow = true
+[submodule "native/metal/SPIRV-Tools"]
+	path = native/metal/SPIRV-Tools
+	url = https://github.com/KhronosGroup/SPIRV-Tools.git
+	shallow = true
+[submodule "native/metal/SPIRV-Headers"]
+	path = native/metal/SPIRV-Headers
+	url = https://github.com/KhronosGroup/SPIRV-Headers.git
+	shallow = true
+[submodule "native/metal/SPIRV-Cross"]
+	path = native/metal/SPIRV-Cross
+	url = https://github.com/KhronosGroup/SPIRV-Cross.git
+	shallow = true

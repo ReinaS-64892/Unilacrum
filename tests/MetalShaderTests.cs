@@ -57,12 +57,24 @@ public class MetalShaderTests
             "CGPROGRAM\n#include \"other.cginc\"\nENDCG", asset, ""));
     }
 
+    [Fact]
+    public void IncompletePackageDoesNotFallBackToSystemCompilers()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            Assert.Throws<FileNotFoundException>(() =>
+                ShaderLabCompiler.CompileMetalStages("", dir.FullName, dir.FullName));
+        }
+        finally { dir.Delete(); }
+    }
+
     sealed class ToolchainFactAttribute : FactAttribute
     {
         public ToolchainFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("ULAC_TEST_METAL") != "1")
-                Skip = "Set ULAC_TEST_METAL=1 with glslang, SPIRV-Tools and SPIRV-Cross on PATH.";
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ULAC_TEST_METAL")))
+                Skip = "Set ULAC_TEST_METAL to the absolute Metal tools directory.";
         }
     }
 
@@ -81,7 +93,8 @@ public class MetalShaderTests
             }
             float4 frag(V i) : SV_Target { return tint * i.color * _MainTex.Sample(sampler_MainTex, i.uv); }
             """;
-        var stages = ShaderLabCompiler.CompileMetalStages(source, AppContext.BaseDirectory);
+        var stages = ShaderLabCompiler.CompileMetalStages(source, AppContext.BaseDirectory,
+            Environment.GetEnvironmentVariable("ULAC_TEST_METAL")!);
         Assert.Equal(new[] { 0, 4, 3 }, stages[0].Channels);
         Assert.Equal("matrixVP", Assert.Single(Assert.Single(stages[0].Buffers).Fields).Name);
         Assert.Equal("tint", Assert.Single(Assert.Single(stages[1].Buffers).Fields).Name);
