@@ -33,7 +33,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         var folders = new List<string> { assets };
         if ((includePlayback || compileLilToon != null) && Directory.Exists(packages))
             folders.Add(Path.GetFullPath(packages));
-        foreach (var meta in folders.SelectMany(dir => ProjectFiles.Enumerate(dir))
+        foreach (var meta in folders.SelectMany(dir => ProjectFiles.Assets(dir))
             .Where(f => f.EndsWith(".meta", StringComparison.Ordinal)))
         {
             var path = meta[..^5];

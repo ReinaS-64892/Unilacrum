@@ -23,7 +23,7 @@ public sealed class PrefabResolver
         {
             var dir = Path.Combine(project, folder);
             if (!Directory.Exists(dir)) continue;
-            foreach (var file in ProjectFiles.Enumerate(dir))
+            foreach (var file in ProjectFiles.Assets(dir))
             {
                 if (Path.GetExtension(file).ToLowerInvariant() is not (".prefab" or ".fbx") &&
                     !this.importers.Supports(file)) continue;

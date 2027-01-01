@@ -1872,6 +1872,7 @@ AnimatorState と BlendTree の Motion は [AvatarPlayback](src/Unilacrum.Prefab
 
 `--liltoon` でマテリアルが参照するシェーダーの場所から lilToon のヘッダーとライセンスを取得する。パッケージ内の構成を保てば、`Assets` と `Packages` のどちらにも配置できる。
 Prefab の読み込みではアセットやヘッダーのシンボリックリンクもたどる。プロジェクト外のリンク先も含めて信頼できる入力を指定する。
+非表示名や末尾の `~` などはプロジェクト内で見える名前で判定する。`Packages/manifest.json` がある場合は、`Packages` 直下の `package.json` を持つディレクトリを探索する。
 Linux で Python 3.8 以上、Wine、x86_64-w64-mingw32-gcc、curl、tar と
 単体の x64 D3DCompiler 47 が必要。リポジトリのルートで実行する。
 

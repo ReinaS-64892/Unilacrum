@@ -73,6 +73,21 @@ public sealed class PrefabResolverTests : IDisposable
     }
 
     [Fact]
+    public void ProjectFiltersUseTheVisibleLinkName()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var assets = Directory.CreateDirectory(Path.Combine(project, "Assets"));
+        var external = Directory.CreateDirectory(Path.Combine(project, ".hidden~"));
+        foreach (string name in new[] { "item.txt", "item.txt.meta", ".hidden", ".hidden.meta",
+            "a.tmp", "a.TMP.meta", "backup~", "backup~.meta" })
+            File.WriteAllText(Path.Combine(external.FullName, name), "test");
+        foreach (string name in new[] { "Visible.tmp", "cvs", "CVS", ".hidden", "backup~" })
+            Directory.CreateSymbolicLink(Path.Combine(assets.FullName, name), external.FullName);
+        Assert.Equal(new[] { "Visible.tmp/item.txt", "Visible.tmp/item.txt.meta" },
+            ProjectFiles.Assets(assets.FullName).Select(file => Path.GetRelativePath(assets.FullName, file)).Order());
+    }
+
+    [Fact]
     public void RefusesUnresolvedDependencies()
     {
         Assert.Throws<InvalidDataException>(() => Resolve());
