@@ -91,7 +91,7 @@ iOS では各 Shader に Metal の頂点・フラグメントプログラムが�
   今回の Android では Pass が消えても依存が残る。元の SDK アセットから先に依存と
   プロパティを解決し、プログラムを持たない Shader として出力できるか検証する。
   最初の比較対象は Toon Lit とし、他の SDK シェーダーや SDK の別バージョンは個別に確認する。
-- iOS は Toon Lit と Diffuse に独自の Metal 実装を使う。SDK 版の全バリアントは未対応。
+- iOS は Toon Lit と Diffuse の SDK ソースから glslang と SPIRV-Cross で MSL を生成する。SDK 版の全バリアントは未対応。
 
 ## iOS の Writer 出力の確認
 

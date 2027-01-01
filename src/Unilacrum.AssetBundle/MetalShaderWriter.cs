@@ -6,35 +6,33 @@ using System.Text;
 
 namespace Unilacrum.AssetBundle
 {
+    internal sealed class MetalStage
+    {
+        internal string Source = "";
+        internal int[] Channels = Array.Empty<int>();
+        internal sealed class Buffer
+        {
+            internal string Name = "";
+            internal int Slot, Size;
+            internal (string Name, int Offset, bool Matrix)[] Fields = Array.Empty<(string, int, bool)>();
+        }
+        internal Buffer[] Buffers = Array.Empty<Buffer>();
+    }
+
     public static partial class PrefabBundleWriter
     {
-        internal static void ValidateMetalShader(AndroidShader asset)
+        // Only the player layout is generated here. SPIRV-Cross supplies the MSL and its bindings.
+        internal static byte[] MetalPass(BinaryWriter w, MetalStage[] stages)
         {
-            if (asset.File != null && asset != AndroidShader.MobileDiffuse && asset.File != "ToonLit")
-                throw new NotSupportedException($"No iOS Metal implementation for {asset.Name}. Use VRChat/Mobile/Toon Lit or Diffuse.");
-        }
-
-        static readonly Lazy<string> MobileSource = new Lazy<string>(() =>
-        {
-            using var reader = new StreamReader(typeof(PrefabBundleWriter).Assembly.GetManifestResourceStream("Mobile.metal")!);
-            return reader.ReadToEnd().Replace("\r\n", "\n");
-        });
-
-        // One forward pass, with the same program and parameter records for all three tiers.
-        internal static byte[] MetalPass(BinaryWriter w, AndroidShader asset)
-        {
-            ValidateMetalShader(asset);
             var programs = new ShaderProgramTable();
-            bool toon = asset.File == "ToonLit";
-            var names = new[] { "VGlobals", "unity_ObjectToWorld", "unity_MatrixVP", "_MainTex_ST",
-                "_WorldSpaceLightPos0", "_LightColor0", "unity_SHAr", "unity_SHAg", "unity_SHAb",
-                "_MainTex", "unity_WorldToObject" };
-            int size = toon ? 224 : 288;
-            int count = names.Length - (toon ? 1 : 0);
-            w.Write(count);
-            foreach (int i in Enumerable.Range(0, count).OrderBy(i => names[i], StringComparer.Ordinal))
+            var names = stages.SelectMany(s => s.Buffers)
+                .SelectMany(b => b.Fields.Select(f => f.Name).Prepend(b.Name)).Append("_MainTex")
+                .Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal)
+                .Select((name, index) => (name, index)).ToDictionary(p => p.name, p => p.index);
+            w.Write(names.Count);
+            foreach (var pair in names.OrderBy(p => p.Value))
             {
-                Text(w, names[i]); w.Write(i);
+                Text(w, pair.Key); w.Write(pair.Value);
             }
             w.Write(0);
             OpaquePassState(w, doubleSided: false, forward: true);
@@ -56,15 +54,16 @@ namespace Unilacrum.AssetBundle
 
             void Stage(bool vertex)
             {
+                var stage = stages[vertex ? 0 : 1];
                 int type = vertex ? 23 : 24;
                 int param = programs.Add(b =>
                 {
-                    b.Write(vertex ? 2 : 1);
+                    b.Write(stage.Buffers.Length + 1);
                     b.Write(0L); b.Write(0L);
-                    if (vertex) { Text(b, names[0]); b.Write(size); b.Write(0L); }
+                    foreach (var buffer in stage.Buffers) { Text(b, buffer.Name); b.Write(buffer.Size); b.Write(0L); }
                     b.Write(0);
                 });
-                int program = programs.Add(b => MetalProgram(b, vertex, toon, type));
+                int program = programs.Add(b => MetalProgram(b, stage, type));
                 w.Write(0);
                 w.Write(4);
                 for (int tier = 0; tier < 3; tier++)
@@ -80,30 +79,34 @@ namespace Unilacrum.AssetBundle
                 w.Write(vertex ? 0 : 1);
                 if (!vertex)
                 {
-                    w.Write(9); w.Write(0); w.Write(0); // _MainTex, texture and sampler slot 0
+                    w.Write(names["_MainTex"]); w.Write(0); w.Write(0); // _MainTex, texture and sampler slot 0
                     w.Write(false); w.Write((byte)2); Align(w, 4);
                 }
                 w.Write(0);
-                if (vertex)
+                w.Write(stage.Buffers.Length);
+                foreach (var buffer in stage.Buffers)
                 {
-                    w.Write(1); w.Write(0); // VGlobals
-                    w.Write(toon ? 2 : 3);
-                    Parameter(1, 0); Parameter(2, 64);
-                    if (!toon) Parameter(10, 224);
-                    w.Write(6);
-                    for (int i = 0; i < 6; i++) Parameter(i + 3, 128 + i * 16);
-                    w.Write(0); w.Write(size); w.Write(1);
-                    w.Write(1); w.Write(0); w.Write(0); w.Write(1);
+                    w.Write(names[buffer.Name]);
+                    foreach (bool matrix in new[] { true, false })
+                    {
+                        w.Write(buffer.Fields.Count(f => f.Matrix == matrix));
+                        foreach (var f in buffer.Fields.Where(f => f.Matrix == matrix))
+                            Parameter(names[f.Name], f.Offset);
+                    }
+                    w.Write(0); w.Write(buffer.Size); w.Write(1);
                 }
-                else w.Write(0L);
+                w.Write(stage.Buffers.Length);
+                foreach (var buffer in stage.Buffers)
+                {
+                    w.Write(names[buffer.Name]); w.Write(buffer.Slot); w.Write(1);
+                }
                 w.Write(0L); w.Write(0); // UAVs, separate samplers, keyword mask
             }
         }
 
-        static void MetalProgram(BinaryWriter b, bool vertex, bool toon, int type)
+        static void MetalProgram(BinaryWriter b, MetalStage stage, int type)
         {
-            var defines = $"#define VERTEX_STAGE {(vertex ? 1 : 0)}\n#define TOON_LIT {(toon ? 1 : 0)}\n";
-            byte[] source = Encoding.UTF8.GetBytes(defines + MobileSource.Value);
+            byte[] source = Encoding.UTF8.GetBytes(stage.Source);
             byte[] entry = Encoding.ASCII.GetBytes("xlatMtlMain\0");
             b.Write(type); b.Write(0L); b.Write(0L); b.Write(0);
             // Unity 6000.0 iOS Metal header. Offsets are relative to the magic word.
@@ -112,14 +115,12 @@ namespace Unilacrum.AssetBundle
             b.Write(0xf00dcafeu); b.Write(header); b.Write(7); b.Write(header + entry.Length);
             b.Write(0L); b.Write(0L); b.Write(0); b.Write(37); b.Write(-1); b.Write(0);
             b.Write(entry); b.Write(source); Align(b, 4);
-            if (vertex)
+            b.Write(stage.Channels.Aggregate(0, (mask, channel) => mask | (1 << channel)));
+            b.Write(stage.Channels.Length);
+            for (int i = 0; i < stage.Channels.Length; i++)
             {
-                b.Write(toon ? 0x19 : 0x13); b.Write(3);
-                b.Write(0); b.Write(13); // POSITION
-                b.Write(toon ? 3 : 1); b.Write(14); // COLOR or NORMAL
-                b.Write(4); b.Write(15); // TEXCOORD0
+                b.Write(stage.Channels[i]); b.Write(13 + i);
             }
-            else b.Write(0L);
         }
     }
 }

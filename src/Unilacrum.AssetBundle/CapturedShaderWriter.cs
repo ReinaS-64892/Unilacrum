@@ -76,7 +76,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static void CapturedShader(BinaryWriter w, ObjectSnapshot shader,
-            IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds, AndroidShader? android = null, bool metal = false)
+            IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds, AndroidShader? android = null, MetalStage[]? metal = null)
         {
             SnapshotField? Optional(string name) => shader.Fields.SingleOrDefault(f => f.Name == name);
             var keywords = Optional("m_KeywordNames")?.Children.Select(f => f.GetValue<string>()).ToArray() ?? Array.Empty<string>();
@@ -120,8 +120,8 @@ namespace Unilacrum.AssetBundle
             }
             int count = 0;
             w.Write(1); // First subshader
-            w.Write(metal ? 1 : passes.Count);
-            var metalPrograms = metal ? MetalPass(w, android!) : null;
+            w.Write(metal != null ? 1 : passes.Count);
+            var metalPrograms = metal != null ? MetalPass(w, metal) : null;
             foreach (var pass in passes)
             {
                 var names = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -185,8 +185,8 @@ namespace Unilacrum.AssetBundle
             w.Write(Optional("m_DisableNoSubshadersMessage")?.GetValue<bool>() ?? false);
             Align(w, 4);
             // A stripped GLES3 shader still has one segment with an empty program table.
-            WriteShaderPrograms(w, metalPrograms ?? programs.ToArray(), metal ? 2 : android == null ? count : 1, shader["name"].GetValue<string>(),
-                Optional("m_AssetGUID"), dependencies, metal ? 14 : android == null ? 4 : 9);
+            WriteShaderPrograms(w, metalPrograms ?? programs.ToArray(), metal != null ? 2 : android == null ? count : 1, shader["name"].GetValue<string>(),
+                Optional("m_AssetGUID"), dependencies, metal != null ? 14 : android == null ? 4 : 9);
         }
 
         static void CapturedPassState(BinaryWriter w, SnapshotField state)

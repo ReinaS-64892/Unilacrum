@@ -26,7 +26,13 @@ jobs:
           rid: linux-x64
           ufbx: 'false'
       - run: dotnet build Unilacrum.slnx -c Release
+      - name: Install iOS shader conversion tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools spirv-tools spirv-cross
       - run: dotnet test Unilacrum.slnx -c Release --no-build
+        env:
+          ULAC_TEST_METAL: '1'
 
   package:
     name: CLI ${{ matrix.target }}
@@ -69,16 +75,11 @@ jobs:
       - name: Compile iOS Metal avatar programs
         if: matrix.rid == 'osx-arm64'
         run: |
+          brew install glslang spirv-tools spirv-cross
           if ! xcrun -sdk iphoneos metal --version; then
             xcodebuild -downloadComponent MetalToolchain
           fi
-          for toon in 0 1; do
-            for vertex in 0 1; do
-              xcrun -sdk iphoneos metal -std=ios-metal2.1 -c \
-                -DVERTEX_STAGE="$vertex" -DTOON_LIT="$toon" \
-                src/Unilacrum.AssetBundle/Mobile.metal -o "$RUNNER_TEMP/mobile-$toon-$vertex.air"
-            done
-          done
+          ULAC_TEST_METAL=1 dotnet test tests -c Release --filter FullyQualifiedName~MetalShaderTests
       - name: Publish CLI with FBX importer
         run: |
           # Grpc.Tools 2.78 ships only x86 and x64 protoc binaries on Windows.

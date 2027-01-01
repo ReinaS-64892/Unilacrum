@@ -406,7 +406,10 @@ namespace Unilacrum.AssetBundle
                 });
             foreach (var pair in shaderIds)
                 Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
-                    mobileShaders?[pair.Key], target == BundleTarget.iOS));
+                    mobileShaders?[pair.Key], target == BundleTarget.iOS
+                        ? avatar!.MetalPrograms.TryGetValue(pair.Key, out var stages) ? stages
+                            : throw new InvalidDataException("Missing compiled iOS Metal programs.")
+                        : null));
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.

@@ -39,6 +39,7 @@ namespace Unilacrum.AssetBundle
         // Android Local Test uses a temporary pipeline ID without an upload destination.
         internal string? LocalTestId { get; set; }
         internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader { get; set; }
+        internal readonly System.Collections.Generic.Dictionary<string, MetalStage[]> MetalPrograms = new();
         /// <summary>Use target-specific block compression for eligible player textures.
         /// Enabled for upload and anonymous verification, opt-in for Local Test.</summary>
         public bool CompressTextures { get; set; }

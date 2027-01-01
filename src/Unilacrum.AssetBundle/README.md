@@ -21,8 +21,12 @@ SerializedFile のターゲット値は Android が 13、iOS が 9。
   ASTC 6×6、9 mip と先頭画素を確認した。端末での表示は未確認。
 - `AvatarBundleWriter.Write(output, scene, profile, target)` は Android / iOS の最小構成に対応する。
   iOS は VRChat/Mobile の Toon Lit と Diffuse に試験対応する。SDK の宣言と依存関係を確認し、
-  独自の [Metal ソース](Mobile.metal) から ForwardBase を 1 Pass 出力する。
-  Toon Lit は頂点色、Diffuse は頂点法線を使う。環境光は球面調和関数の定数項を使い、
+  [Prefabs の変換処理](../Unilacrum.Prefabs/ShaderLabCompiler.Metal.cs) で SDK の CGPROGRAM から
+  ForwardBase を 1 Pass 出力する。glslangValidator、spirv-opt、spirv-cross と
+  ビルトインの CGIncludes が必要。Diffuse は SDK の Surface Shader 関数に入口を補う。
+  組み込みのフォールバック 2 件は Mobile/Diffuse のプログラムを共有する。
+  `ULAC_TEST_METAL=1 dotnet test tests --filter FullyQualifiedName~MetalShaderTests` で
+  自作 HLSL の変換を検証する。macOS では xcrun で iOS 向けのコンパイルも行う。
   影、追加ライト、キーワード別のバリアントは含まない。実機の表示は未検証。
   Android ではさらに VRChat/Mobile の Toon Standard、Toon Lit、Diffuse、MatCap Lit、Bumped Diffuse、Standard Lite を使った
   メッシュに対応する。Prefabs が SDK 宣言から生成した Pass なしの Shader と全フォールバックを必要とする。
