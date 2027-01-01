@@ -76,7 +76,7 @@ namespace Unilacrum.AssetBundle
         }
 
         static void CapturedShader(BinaryWriter w, ObjectSnapshot shader,
-            IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds)
+            IReadOnlyDictionary<string, ObjectSnapshot> assets, IReadOnlyDictionary<string, long> shaderIds, AndroidShader? android = null)
         {
             SnapshotField? Optional(string name) => shader.Fields.SingleOrDefault(f => f.Name == name);
             var keywords = Optional("m_KeywordNames")?.Children.Select(f => f.GetValue<string>()).ToArray() ?? Array.Empty<string>();
@@ -84,7 +84,7 @@ namespace Unilacrum.AssetBundle
             if (keywords.Length != flags.Count || keywords.Length > ushort.MaxValue + 1)
                 throw new InvalidDataException("Invalid shader keyword table.");
             var passes = shader["passes"].Children;
-            if (passes.Count == 0 || passes.Count > 32) throw new InvalidDataException("Invalid shader pass count.");
+            if ((passes.Count == 0) != (android != null) || passes.Count > 32) throw new InvalidDataException("Invalid shader pass count.");
             Text(w, "");
             var properties = shader["m_PropInfo"]["m_Props"].Children;
             w.Write(properties.Count);
@@ -105,7 +105,9 @@ namespace Unilacrum.AssetBundle
 
             var programs = new ShaderProgramTable();
             var dependencies = new List<long>();
-            if (FallbackSource(assets, shader) is { } fallback && shaderIds.TryGetValue(fallback, out long id))
+            if (android != null)
+                dependencies.AddRange(android.Dependencies().Select(s => shaderIds[s.Key]));
+            else if (FallbackSource(assets, shader) is { } fallback && shaderIds.TryGetValue(fallback, out long id))
                 dependencies.Add(id);
             // Only link a pass if the exact source asset and its named pass
             // survived profile selection. Otherwise use the compiled fallback.
@@ -181,7 +183,9 @@ namespace Unilacrum.AssetBundle
             w.Write(0); w.Write(0); // Dependencies and pipeline-specific editors
             w.Write(Optional("m_DisableNoSubshadersMessage")?.GetValue<bool>() ?? false);
             Align(w, 4);
-            WriteShaderPrograms(w, programs.ToArray(), count, shader["name"].GetValue<string>(), Optional("m_AssetGUID"), dependencies);
+            // A stripped GLES3 shader still has one segment with an empty program table.
+            WriteShaderPrograms(w, programs.ToArray(), android == null ? count : 1, shader["name"].GetValue<string>(),
+                Optional("m_AssetGUID"), dependencies, android == null ? 4 : 9);
         }
 
         static void CapturedPassState(BinaryWriter w, SnapshotField state)

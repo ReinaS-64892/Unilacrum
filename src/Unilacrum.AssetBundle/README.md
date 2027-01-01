@@ -19,7 +19,10 @@ SerializedFile のターゲット値は Android が 13、iOS が 9。
   端の部分ブロックも 16 バイトで格納する。BC3 の法線用チャンネル変換は行わない。
   Unity 6000.0.67f1 Editor で両端末向けの LZ4 Prefab を読み込み、256×256 の画像の
   ASTC 6×6、9 mip と先頭画素を確認した。端末での表示は未確認。
-- `AvatarBundleWriter.Write(output, scene, profile, target)` はモバイルでは最小構成に限定する。
+- `AvatarBundleWriter.Write(output, scene, profile, target)` は Android / iOS の最小構成に対応する。
+  Android ではさらに VRChat/Mobile の Toon Lit、Diffuse、MatCap Lit、Bumped Diffuse を使った
+  メッシュに対応する。Prefabs が SDK 宣言から生成した Pass なしの Shader と全フォールバックを必要とする。
+  組み込みの Legacy Shaders/Diffuse と VertexLit は依存先としてのみ扱う。
   3 引数の呼び出しは従来どおり Win64。Local Test、Win64 の AvatarPacking、D3D11 シェーダーは
   モバイル出力に使用できない。[SDK 出力の比較](../../checks/MobileBundle/README.md)を参照。
   [Android のサイズ制限](https://creators.vrchat.com/avatars/avatar-size-limits/)に合わせ、

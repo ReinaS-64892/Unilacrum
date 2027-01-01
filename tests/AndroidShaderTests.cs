@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using Unilacrum;
+using Unilacrum.AssetBundle;
+using Unilacrum.Prefabs;
+using Xunit;
+using static Unilacrum.ComponentValue;
+
+public sealed partial class AvatarPrefabTests
+{
+    [Theory]
+    [InlineData("affc81f3d164d734d8f13053effb1c5c", "ToonLit", "Toon Lit", null)]
+    [InlineData("3ad043b7f9839cb48a75a9238d433dec", "MatCapLit", "MatCap Lit", "_MatCap")]
+    [InlineData("f8c1f8ac363df824899534a0b30eef00", "BumpedDiffuse", "Bumped Diffuse", "_BumpMap")]
+    public void AndroidMaterialsShareStrippedFallbacks(string guid, string file, string name, string slot)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(assets, "Packages", "com.vrchat.base", "Runtime",
+            "VRCSDK", "Sample Assets", "Shaders", "Mobile"));
+        var paths = new Dictionary<string, string>();
+        void Declare(string key, string filename, string label, string fallback, string extra)
+        {
+            string path = Path.Combine(folder.FullName, $"VRChat-Mobile-{filename}.shader");
+            paths[key] = path;
+            File.WriteAllText(path, $$"""
+                Shader "VRChat/Mobile/{{label}}" {
+                    Properties {
+                        _MainTex ("Example", 2D) = "white" {}
+                        {{extra}}
+                    }
+                    SubShader { Tags { "RenderType"="Opaque" "Queue"="Geometry" } }
+                    FallBack "{{fallback}}"
+                }
+                """);
+        }
+        var diffuse = AndroidShader.MobileDiffuse;
+        Declare(diffuse.Guid, "Diffuse", "Diffuse", "Diffuse", "");
+        Declare(guid, file, name, diffuse.Name, slot == null ? "" : slot + " (\"Other\", 2D) = \"white\" {}");
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        var compiler = new ShaderLabCompiler(scene, "", key => paths[key], _ => throw new Exception(),
+            (_, _) => throw new Exception("Android must not run the desktop compiler"));
+        var mat = Mapping(("m_SavedProperties", Mapping(("m_TexEnvs", Sequence()))));
+        string original = File.ReadAllText(paths[guid]);
+        foreach (var altered in new[] { original.Replace("_MainTex", "_Other"), original.Replace("2D", "Cube"),
+            original.Replace(diffuse.Name, "Unexpected") })
+        {
+            File.WriteAllText(paths[guid], altered);
+            Assert.Throws<InvalidDataException>(() => compiler.AndroidMaterial("paint", mat, guid, assets));
+        }
+        File.WriteAllText(paths[guid], original);
+        compiler.AndroidMaterial("paint", mat, guid, assets);
+        compiler.AndroidMaterial("other", mat, diffuse.Guid, assets);
+        compiler.AndroidMaterial("copy", mat, guid, assets);
+        string Shader(string id) => root.Snapshots["AvatarMaterial." + id]["shader"].GetValue<string>();
+        Assert.Equal(Shader("paint"), Shader("copy"));
+        var plan = AndroidShader.Plan(root.Snapshots, [Shader("paint"), Shader("other")]);
+        Assert.Equal(4, plan.Count);
+        Assert.Equal(6, plan.Values.Sum(s => s.Dependencies().Count()));
+        foreach (var key in plan.Keys) Assert.Empty(root.Snapshots[key]["passes"].Children);
+        var direct = root.Snapshots[Shader("paint")];
+        Assert.Equal(slot == null ? 1 : 2, direct["m_PropInfo"]["m_Props"].Children.Count);
+        Assert.Equal(25, direct["m_KeywordNames"].Children.Count);
+        Assert.Equal(diffuse.Name, direct["m_FallbackName"].Value);
+        var incomplete = root.Snapshots.ToDictionary(pair => pair.Key, pair => pair.Value);
+        incomplete.Remove(diffuse.Key);
+        Assert.Throws<InvalidDataException>(() => AndroidShader.Plan(incomplete, [direct.Key]));
+    }
+
+    [Fact]
+    public void AndroidRejectsDesktopAndUnrecognizedShaderIdentities()
+    {
+        Assert.Throws<NotSupportedException>(() => AndroidShader.ForMaterial("0000000000000000f000000000000000"));
+        Assert.Throws<NotSupportedException>(() => AndroidShader.Plan(new Dictionary<string, ObjectSnapshot>(), ["AvatarShader.0"]));
+        var scene = new SceneDocument();
+        scene.CreateGameObject("Avatar");
+        var shader = Path.Combine(assets, "custom.shader");
+        File.WriteAllText(shader, "Shader \"VRChat/Mobile/Diffuse\" {}");
+        var compiler = new ShaderLabCompiler(scene, "", _ => shader, _ => throw new Exception(), (_, _) => throw new Exception());
+        Assert.Throws<InvalidDataException>(() => compiler.AndroidMaterial("paint", Mapping(), AndroidShader.MobileDiffuse.Guid, assets));
+    }
+}

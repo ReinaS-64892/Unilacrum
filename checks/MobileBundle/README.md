@@ -93,3 +93,19 @@ iOS では各 Shader に Metal の頂点・フラグメントプログラムが�
   最初の比較対象は Toon Lit とし、他の SDK シェーダーや SDK の別バージョンは個別に確認する。
 - iOS を今回の SDK 出力に合わせるには Metal 用の処理が別に要る。まず Unity 経由の再ビルドで
   元の SDK シェーダー参照を維持する経路を検証し、独立 Writer の実装と分けて評価する。
+
+## Android の Writer 出力の確認
+
+Unity 6000.0.67f1（Linux Editor）と SDK 3.11.0-beta.3 で、自作メッシュに
+VRChat/Mobile の Toon Lit、Diffuse、MatCap Lit、Bumped Diffuse を割り当てた。
+SDK の Avatar Builder と MofuRun の `--avatar-check --build-target android` で出力し、
+それぞれを AssetBundle.LoadFromFile で読み込んで次の一致を確認した。
+
+- 4 材質の Shader 名とテクスチャスロット。共通の _MainTex に加えて MatCap Lit は _MatCap、
+  Bumped Diffuse は _BumpMap を持つ。_MainTex は ASTC 6×6、幅 16、5 mip、スケール (1, 1)。
+- EditorUtility.CollectDependencies で得た Shader は組み込みの 2 件を含めて 6 件。
+  プロパティ数は各 Mobile が 1 または 2、Legacy Shaders/Diffuse が 2、VertexLit が 5。
+  キーワード数は VertexLit が 12、ほかは各 25。
+- Editor 上の 4 材質の Shader.passCount はいずれも 3。保存時の Pass 数とは区別する。
+
+画像を割り当てたのは _MainTex のみ。実機での描画とアップロードは未確認。

@@ -111,11 +111,11 @@ namespace Unilacrum.AssetBundle
         }
 
         static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, string name, SnapshotField? guid = null,
-            IReadOnlyList<long>? dependencies = null)
+            IReadOnlyList<long>? dependencies = null, int platform = 4)
         {
             var compressed = (w as RecordWriter)?.EncodeLocalShader?.Invoke(blob) ?? CompressShader(blob);
             int size = compressed.Length;
-            w.Write(1); w.Write(4); // Single D3D platform
+            w.Write(1); w.Write(platform); // D3D11 or GLES3
             foreach (int value in new[] { 0, size, blob.Length })
             {
                 w.Write(1); w.Write(1); w.Write(value); // One segment per platform

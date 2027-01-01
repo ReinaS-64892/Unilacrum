@@ -45,8 +45,9 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             shader ??= diffuseShader;
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
-            if (target.IsMobile() && (compiled || shader != null))
-                throw new NotSupportedException($"Cannot write desktop shaders for {target}. Mobile avatar shaders are not supported yet.");
+            bool android = target == BundleTarget.Android && avatar != null && compiled && plan.Materials.Count != 0;
+            if (target.IsMobile() && (shader != null || (compiled && !android)))
+                throw new NotSupportedException($"Cannot use this shader profile for {target}.");
             bool minimal = false;
             if (upload)
             {
@@ -57,7 +58,7 @@ namespace Unilacrum.AssetBundle
                     root.Snapshots.ContainsKey("Animator.settings") &&
                     (root.Snapshots.TryGetValue("GameObject.components", out var order)
                         ? order["m_Component"].Children.Count == 4 : target.IsMobile());
-                if (!minimal && (rig == null || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
+                if (!minimal && ((!android && rig == null) || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
                     throw new InvalidDataException("Expected a rig, geometry and compiled materials or a single minimal avatar root.");
             }
             if (compiled && shader != null)
@@ -66,7 +67,7 @@ namespace Unilacrum.AssetBundle
             // The builtin shader fallback failed during unpacking in the Beacon comparison.
             if (avatar?.TestMarker != null && rig == null && !compiled && shader == null)
                 throw new InvalidDataException("Local Test geometry preview requires an embedded shader.");
-            if ((compiled || shader != null) &&
+            if (!android && (compiled || shader != null) &&
                 (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
                 throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
@@ -91,6 +92,7 @@ namespace Unilacrum.AssetBundle
             long next = avatar == null ? first : animator + (rig == null ? 1 : 2);
             long shaderId = shader == null ? 0 : next++;
             var shaderIds = new Dictionary<string, long>();
+            Dictionary<string, AndroidShader>? androidShaders = null;
             if (compiled)
             {
                 foreach (string material in plan.Materials.Keys)
@@ -98,8 +100,15 @@ namespace Unilacrum.AssetBundle
                     string key = CapturedShaderKey(root, material);
                     if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
-                foreach (string key in ShaderDependencies(root.Snapshots, shaderIds.Keys))
-                    shaderIds.Add(key, next++);
+                if (android)
+                {
+                    androidShaders = AndroidShader.Plan(root.Snapshots, shaderIds.Keys);
+                    foreach (var key in androidShaders.Keys)
+                        if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
+                }
+                else
+                    foreach (string key in ShaderDependencies(root.Snapshots, shaderIds.Keys))
+                        shaderIds.Add(key, next++);
             }
             int localCount = checked((int)(next - plan.BundleId - 1));
             int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);
@@ -389,7 +398,8 @@ namespace Unilacrum.AssetBundle
                     }
                 });
             foreach (var pair in shaderIds)
-                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds));
+                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
+                    androidShaders?[pair.Key]));
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.
