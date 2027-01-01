@@ -66,6 +66,19 @@ jobs:
         env:
           ULAC_MACOS_ARCH: ${{ matrix.mac_arch }}
           ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
+      - name: Compile iOS Metal avatar programs
+        if: matrix.rid == 'osx-arm64'
+        run: |
+          if ! xcrun -sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for toon in 0 1; do
+            for vertex in 0 1; do
+              xcrun -sdk iphoneos metal -std=ios-metal2.1 -c \
+                -DVERTEX_STAGE="$vertex" -DTOON_LIT="$toon" \
+                src/Unilacrum.AssetBundle/Mobile.metal -o "$RUNNER_TEMP/mobile-$toon-$vertex.air"
+            done
+          done
       - name: Publish CLI with FBX importer
         run: |
           # Grpc.Tools 2.78 ships only x86 and x64 protoc binaries on Windows.

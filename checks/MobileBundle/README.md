@@ -91,8 +91,16 @@ iOS では各 Shader に Metal の頂点・フラグメントプログラムが�
   今回の Android では Pass が消えても依存が残る。元の SDK アセットから先に依存と
   プロパティを解決し、プログラムを持たない Shader として出力できるか検証する。
   最初の比較対象は Toon Lit とし、他の SDK シェーダーや SDK の別バージョンは個別に確認する。
-- iOS を今回の SDK 出力に合わせるには Metal 用の処理が別に要る。まず Unity 経由の再ビルドで
-  元の SDK シェーダー参照を維持する経路を検証し、独立 Writer の実装と分けて評価する。
+- iOS は Toon Lit と Diffuse に独自の Metal 実装を使う。SDK 版の全バリアントは未対応。
+
+## iOS の Writer 出力の確認
+
+Linux 版 Unity 6000.0.67f1 と SDK 3.11.0-beta.3 で作った自作 Prefab に
+Mobile/Toon Lit と Mobile/Diffuse を割り当て、MofuRun 経由で iOS 向けに出力した。
+同じ Editor の iOS ターゲットで AssetBundle.LoadFromFile を使い、両材質の Shader 名、
+1 Pass、_MainTex の ASTC 6×6、幅 16、5 mip、スケール (2, 3) を確認した。
+Toon Lit 単体では EditorUtility.CollectDependencies で 4 個の Shader を確認した。
+実機描画とアップロードは未検証。
 
 ## Android の Writer 出力の確認
 

@@ -47,13 +47,13 @@ namespace Unilacrum.AssetBundle
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             shader ??= diffuseShader;
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
-            bool android = target == BundleTarget.Android && avatar != null && compiled && plan.Materials.Count != 0;
-            if (androidTest && (!android || humanoid == null || rig == null ||
+            bool mobile = target.IsMobile() && avatar != null && compiled && plan.Materials.Count != 0;
+            if (androidTest && (!mobile || humanoid == null || rig == null ||
                 !AvatarProfile.IsValidContainerId(avatar!.LocalTestId) ||
                 !root.Name.StartsWith("prefab-id-v1_" + avatar.LocalTestId + "_", StringComparison.Ordinal) ||
                 root.Snapshots.ContainsKey("PipelineManager")))
                 throw new InvalidDataException("Expected a standalone Android Local Test Humanoid with a temporary ID.");
-            if (target.IsMobile() && (shader != null || (compiled && !android)))
+            if (target.IsMobile() && (shader != null || (compiled && !mobile)))
                 throw new NotSupportedException($"Cannot use this shader profile for {target}.");
             bool minimal = false;
             if (upload)
@@ -65,7 +65,7 @@ namespace Unilacrum.AssetBundle
                     root.Snapshots.ContainsKey("Animator.settings") &&
                     (root.Snapshots.TryGetValue("GameObject.components", out var order)
                         ? order["m_Component"].Children.Count == 4 : target.IsMobile());
-                if (!minimal && ((!android && rig == null) || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
+                if (!minimal && ((!mobile && rig == null) || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
                     throw new InvalidDataException("Expected a rig, geometry and compiled materials or a single minimal avatar root.");
             }
             if (compiled && shader != null)
@@ -74,7 +74,7 @@ namespace Unilacrum.AssetBundle
             // The builtin shader fallback failed during unpacking in the Beacon comparison.
             if (avatar?.TestMarker != null && rig == null && !compiled && shader == null)
                 throw new InvalidDataException("Local Test geometry preview requires an embedded shader.");
-            if (!android && (compiled || shader != null) &&
+            if (!mobile && (compiled || shader != null) &&
                 (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
                 throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
@@ -99,7 +99,7 @@ namespace Unilacrum.AssetBundle
             long next = avatar == null ? first : animator + (rig == null ? 1 : 2);
             long shaderId = shader == null ? 0 : next++;
             var shaderIds = new Dictionary<string, long>();
-            Dictionary<string, AndroidShader>? androidShaders = null;
+            Dictionary<string, AndroidShader>? mobileShaders = null;
             if (compiled)
             {
                 foreach (string material in plan.Materials.Keys)
@@ -107,10 +107,10 @@ namespace Unilacrum.AssetBundle
                     string key = CapturedShaderKey(root, material);
                     if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
-                if (android)
+                if (mobile)
                 {
-                    androidShaders = AndroidShader.Plan(root.Snapshots, shaderIds.Keys);
-                    foreach (var key in androidShaders.Keys)
+                    mobileShaders = AndroidShader.Plan(root.Snapshots, shaderIds.Keys);
+                    foreach (var key in mobileShaders.Keys)
                         if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
                 else
@@ -406,7 +406,7 @@ namespace Unilacrum.AssetBundle
                 });
             foreach (var pair in shaderIds)
                 Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
-                    androidShaders?[pair.Key]));
+                    mobileShaders?[pair.Key], target == BundleTarget.iOS));
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.

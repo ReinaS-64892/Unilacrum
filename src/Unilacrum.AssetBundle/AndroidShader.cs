@@ -48,7 +48,7 @@ namespace Unilacrum.AssetBundle
         {
             foreach (var shader in Supported)
                 if (shader.Guid == guid) return shader;
-            throw new System.NotSupportedException($"Unsupported Android avatar shader GUID '{guid}'. Expected a supported VRCSDK Mobile shader.");
+            throw new System.NotSupportedException($"Unsupported mobile avatar shader GUID '{guid}'. Expected a supported VRCSDK Mobile shader.");
         }
 
         internal IEnumerable<AndroidShader> Dependencies()
