@@ -7,6 +7,62 @@ using static Unilacrum.ComponentValue;
 
 public sealed partial class AvatarPrefabTests
 {
+    [Fact]
+    public void AndroidStandardLiteKeepsSavedPropertiesAndFeatures()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(assets, "Packages", "com.vrchat.base", "Runtime",
+            "VRCSDK", "Sample Assets", "Shaders", "Mobile"));
+        string FileFor(string guid) => Path.Combine(folder.FullName,
+            $"VRChat-Mobile-{AndroidShader.ForMaterial(guid).File}.shader");
+        var lite = AndroidShader.StandardLite;
+        var diffuse = AndroidShader.MobileDiffuse;
+        static string Declare(string names, string type, string value) =>
+            string.Join("\n", names.Split(' ').Select(n => $"_{n} (\"Fixture\", {type}) = {value}"));
+        File.WriteAllText(FileFor(diffuse.Guid), $$"""
+            Shader "{{diffuse.Name}}" {
+                Properties { _MainTex ("Test", 2D) = "white" {} }
+                SubShader { Tags { "RenderType"="Opaque" } }
+                Fallback "Diffuse"
+            }
+            """);
+        string source = $$"""
+            Shader "{{lite.Name}}" {
+                Properties {
+                    {{Declare("MainTex MetallicGlossMap BumpMap OcclusionMap EmissionMap DetailMask DetailAlbedoMap DetailNormalMap", "2D", "\"white\" {}")}}
+                    {{Declare("Color EmissionColor", "Color", "(1,1,1,1)")}}
+                    {{Declare("BumpScale UVSec DetailNormalMapScale SpecularHighlights GlossyReflections EnableGeometricSpecularAA LightmapType Bicubic", "Float", "0")}}
+                    {{Declare("Metallic Glossiness OcclusionStrength SpecularAAScreenSpaceVariance SpecularAAThreshold", "Range(0,1)", "0")}}
+                }
+                SubShader {
+                    Tags { "RenderType"="Opaque" }
+                    CGPROGRAM
+                    #pragma shader_feature_fragment _ _EMISSION
+                    #pragma shader_feature _ _DETAIL
+                    ENDCG
+                }
+                Fallback "{{diffuse.Name}}"
+            }
+            """;
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        var compiler = new ShaderLabCompiler(scene, "", FileFor, _ => throw new Exception(), (_, _) => throw new Exception());
+        var mat = Mapping(("m_ValidKeywords", Sequence(Text("_EMISSION"), Text("_DETAIL"), Text("UNRELATED"))),
+            ("m_SavedProperties", Mapping(("m_Floats", Sequence(Mapping(("_Glossiness", Text("0.37"))))),
+                ("m_Colors", Sequence(Mapping(("_EmissionColor", Mapping(("r", Text("0.5")), ("g", Text("0")),
+                    ("b", Text("1")), ("a", Text("1"))))))))));
+        File.WriteAllText(FileFor(lite.Guid), source.Replace("_Glossiness", "_Other"));
+        Assert.Throws<InvalidDataException>(() => compiler.AndroidMaterial("paint", mat, lite.Guid, assets));
+        File.WriteAllText(FileFor(lite.Guid), source);
+        compiler.AndroidMaterial("paint", mat, lite.Guid, assets);
+        Assert.Equal(33, root.Snapshots[lite.Key]["m_KeywordNames"].Children.Count);
+        Assert.Equal(23, root.Snapshots[lite.Key]["m_PropInfo"]["m_Props"].Children.Count);
+        var data = root.Snapshots["AvatarMaterial.paint"];
+        Assert.Equal(0.37f, data["m_Floats"].Children.Single()["second"].GetValue<float>());
+        Assert.Equal(0.5f, data["m_Colors"].Children.Single()["second"]["r"].GetValue<float>());
+        Assert.Equal(new[] { "_DETAIL", "_EMISSION" },
+            data["m_ValidKeywords"].Children.Select(k => k.GetValue<string>()));
+    }
+
     [Theory]
     [InlineData("affc81f3d164d734d8f13053effb1c5c", "ToonLit", "Toon Lit", null)]
     [InlineData("3ad043b7f9839cb48a75a9238d433dec", "MatCapLit", "MatCap Lit", "_MatCap")]

@@ -51,19 +51,7 @@ internal sealed partial class ShaderLabCompiler
             }
 
             var shader = new Shader(asset.Key, source, Properties(source).ToArray(), []);
-            if (asset.File != null)
-            {
-                string[] expectedSlots = asset.File switch
-                {
-                    "BumpedDiffuse" => ["_MainTex", "_BumpMap"],
-                    "MatCapLit" => ["_MainTex", "_MatCap"],
-                    _ => ["_MainTex"]
-                };
-                if (!shader.Properties.Select(p => p["m_Name"].GetValue<string>()).SequenceEqual(expectedSlots) ||
-                    shader.Properties.Any(p => p["m_Type"].GetValue<long>() != 4 ||
-                        p["m_DefTexture"]["m_TexDim"].GetValue<long>() != 2))
-                    throw new InvalidDataException($"Unexpected texture properties for {asset.Name}.");
-            }
+            if (asset.File != null) ValidateAndroidProperties(asset, shader.Properties);
             var lod = Regex.Match(source, @"\bLOD\s+(\d+)");
             var keywords = AndroidKeywords(asset);
             scene.Roots.Single().AddSnapshot(new ObjectSnapshot(asset.Key, "Shader", [
@@ -78,7 +66,39 @@ internal sealed partial class ShaderLabCompiler
         }
         var direct = Load(definition);
         foreach (var dependency in definition.Dependencies()) Load(dependency);
-        AddMaterial(id, material, direct);
+        // Stripping removes the passes that normally supply the material keyword filter.
+        AddMaterial(id, material, direct, retainedKeywords: AndroidKeywords(definition));
+    }
+
+    static void ValidateAndroidProperties(AndroidShader asset, F[] properties)
+    {
+        // The client shader must accept every serialized property with the same type.
+        var expected = new Dictionary<string, int> { ["_MainTex"] = 4 };
+        void Add(int type, params string[] names)
+        {
+            foreach (string name in names) expected.Add(name, type);
+        }
+        if (asset == AndroidShader.StandardLite)
+        {
+            Add(4, "_MetallicGlossMap", "_BumpMap", "_OcclusionMap", "_EmissionMap", "_DetailMask",
+                "_DetailAlbedoMap", "_DetailNormalMap");
+            Add(0, "_Color", "_EmissionColor");
+            Add(2, "_BumpScale", "_UVSec", "_DetailNormalMapScale", "_SpecularHighlights",
+                "_GlossyReflections", "_EnableGeometricSpecularAA", "_LightmapType", "_Bicubic");
+            Add(3, "_Metallic", "_Glossiness", "_OcclusionStrength", "_SpecularAAScreenSpaceVariance",
+                "_SpecularAAThreshold");
+        }
+        else if (asset.File == "BumpedDiffuse") Add(4, "_BumpMap");
+        else if (asset.File == "MatCapLit") Add(4, "_MatCap");
+        foreach (var property in properties)
+        {
+            string name = property["m_Name"].GetValue<string>();
+            if (!expected.Remove(name, out int type) || property["m_Type"].GetValue<long>() != type ||
+                (type == 4 && property["m_DefTexture"]["m_TexDim"].GetValue<long>() != 2))
+                throw new InvalidDataException($"Unexpected property {name} for {asset.Name}.");
+        }
+        if (expected.Count != 0)
+            throw new InvalidDataException($"Missing properties for {asset.Name}: {string.Join(", ", expected.Keys)}.");
     }
 
     static F AndroidTags(string source)
@@ -97,6 +117,12 @@ internal sealed partial class ShaderLabCompiler
         string[] lighting = ["LIGHTMAP_ON", "LIGHTMAP_SHADOW_MIXING", "DIRLIGHTMAP_COMBINED"];
         string[] lights = ["POINT", "SPOT", "POINT_COOKIE", "DIRECTIONAL_COOKIE", "UNITY_HDR_ON"];
         string[] shadows = ["SHADOWS_DEPTH", "SHADOWS_CUBE"];
+        if (shader == AndroidShader.StandardLite)
+            return [.. stereo, "_DETAIL", "INSTANCING_ON", .. fog, "DIRECTIONAL", "LIGHTPROBE_SH",
+                "LIGHTMAP_ON", "DIRLIGHTMAP_COMBINED", "VERTEXLIGHT_ON", "_SPECULARHIGHLIGHTS_OFF",
+                "_GLOSSYREFLECTIONS_OFF", "_MONOSH_SPECULAR", "_MONOSH_NOSPECULAR", "_ENABLE_GEOMETRIC_SPECULAR_AA",
+                "_EMISSION", "DISABLE_VERTEX_COLORING", "EDITOR_VISUALIZATION", "SHADOWS_SHADOWMASK",
+                "DYNAMICLIGHTMAP_ON", "LIGHTMAP_SHADOW_MIXING", "SHADOWS_SCREEN", .. shadows, .. lights];
         if (shader == AndroidShader.VertexLit)
             return [.. stereo, .. fog, "INSTANCING_ON", .. shadows, "POINT", "SPOT"];
         if (shader == AndroidShader.Diffuse)

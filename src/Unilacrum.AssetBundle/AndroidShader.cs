@@ -29,9 +29,11 @@ namespace Unilacrum.AssetBundle
             "Legacy Shaders/Diffuse", null, VertexLit);
         internal static readonly AndroidShader MobileDiffuse = new("2dcd9e0568e0a6f45b92c60ba2eb16a0",
             "VRChat/Mobile/Diffuse", "Diffuse", Diffuse);
+        internal static readonly AndroidShader StandardLite = new("0b7113dea2069fc4e8943843eff19f70",
+            "VRChat/Mobile/Standard Lite", "StandardLite", MobileDiffuse);
         static readonly AndroidShader[] Supported =
         {
-            MobileDiffuse,
+            MobileDiffuse, StandardLite,
             new("affc81f3d164d734d8f13053effb1c5c", "VRChat/Mobile/Toon Lit", "ToonLit", MobileDiffuse),
             new("3ad043b7f9839cb48a75a9238d433dec", "VRChat/Mobile/MatCap Lit", "MatCapLit", MobileDiffuse),
             new("f8c1f8ac363df824899534a0b30eef00", "VRChat/Mobile/Bumped Diffuse", "BumpedDiffuse", MobileDiffuse)

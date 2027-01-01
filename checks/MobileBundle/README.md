@@ -109,3 +109,15 @@ SDK の Avatar Builder と MofuRun の `--avatar-check --build-target android` �
 - Editor 上の 4 材質の Shader.passCount はいずれも 3。保存時の Pass 数とは区別する。
 
 画像を割り当てたのは _MainTex のみ。実機での描画とアップロードは未確認。
+
+### Standard Lite
+
+同じ環境で Standard Lite の材質を SDK の Avatar Builder と MofuRun で個別に出力した。
+自作の 16×16 PNG をメイン、メタリック、発光、ディテールアルベドの 4 スロットに割り当てた。
+ベース色、発光色、滑らかさは既定値から変更した。
+
+- 自作出力の比較で、Shader のプロパティ宣言 23 件、キーワード 33 件とフラグ、依存数 3、
+  Pass 数 0 が一致した。Material の色 2 件、数値 13 件、画像スロット 8 件の割り当て有無と
+  スケール・オフセット、有効キーワード 5 件も一致した。
+- Editor で両方の .vrca を読み込み、色、滑らかさ、キーワードと画像の割り当てを確認した。
+  4 スロットとも ASTC 6×6。法線画像、実機描画、アップロードは未確認。
