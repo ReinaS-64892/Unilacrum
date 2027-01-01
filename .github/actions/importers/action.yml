@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Prepare native model importers
+description: Restore or build the pinned libraries and their license files.
+inputs:
+  rid:
+    description: Target runtime identifier
+    required: true
+  ufbx:
+    description: Include the optional ufbx backend for CLI packages
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    # These Git object IDs include the submodule pins before checkout.
+    - id: sources
+      shell: bash
+      run: |
+        echo "assimp=$(git rev-parse HEAD:native/assimp)" >> "$GITHUB_OUTPUT"
+        echo "ufbx=$(git rev-parse HEAD:native/ufbx)" >> "$GITHUB_OUTPUT"
+    - id: assimp
+      uses: actions/cache@v4
+      with:
+        path: native/bin/assimp
+        key: assimp-v1-${{ inputs.rid }}-${{ steps.sources.outputs.assimp }}-${{ hashFiles('native/build-assimp.sh') }}
+    - id: ufbx
+      if: inputs.ufbx == 'true'
+      uses: actions/cache@v4
+      with:
+        path: native/ufbx/bin
+        key: ufbx-v1-${{ inputs.rid }}-${{ steps.sources.outputs.ufbx }}
+    - name: Build Assimp
+      if: steps.assimp.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        git -c core.autocrlf=false -c core.eol=lf submodule update --init -- native/assimp
+        bash native/build-assimp.sh
+    - name: Build ufbx
+      if: inputs.ufbx == 'true' && steps.ufbx.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # ufbx sets text=auto. Keep the checked bytes identical on Windows.
+        git -c core.autocrlf=false -c core.eol=lf submodule update --init --jobs 2 -- \
+          native/ufbx/upstream native/ufbx/MikkTSpace
+        bash native/ufbx/build.sh

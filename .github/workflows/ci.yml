@@ -18,11 +18,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          submodules: true
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: bash native/build-assimp.sh
+      - uses: ./.github/actions/importers
+        with:
+          rid: linux-x64
+          ufbx: 'false'
       - run: dotnet build Unilacrum.slnx -c Release
       - run: dotnet test Unilacrum.slnx -c Release --no-build
 
@@ -50,8 +52,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - if: runner.os == 'macOS'
-        run: brew install coreutils
       # Grpc.Tools 2.78.0's bundled linux_arm64 protoc exits with SIGSEGV.
       - name: Use Ubuntu protoc on Linux Arm64
         if: matrix.rid == 'linux-arm64'
@@ -60,15 +60,11 @@ jobs:
           sudo apt-get install -y protobuf-compiler
           /usr/bin/protoc --version
           echo "PROTOBUF_PROTOC=/usr/bin/protoc" >> "$GITHUB_ENV"
-      - name: Build native model importers
+      - uses: ./.github/actions/importers
+        with:
+          rid: ${{ matrix.rid }}
         env:
           ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
-        run: |
-          # ufbx sets text=auto, so Windows still uses CRLF unless core.eol is explicit.
-          git -c core.autocrlf=false -c core.eol=lf submodule update --init -- \
-            native/assimp native/ufbx/upstream native/ufbx/MikkTSpace
-          bash native/build-assimp.sh
-          bash native/ufbx/build.sh
       - name: Publish CLI with FBX importer
         run: |
           # Grpc.Tools 2.78 ships only x86 and x64 protoc binaries on Windows.
