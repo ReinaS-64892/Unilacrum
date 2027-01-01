@@ -47,6 +47,9 @@ def replace_once(text, old, new):
 
 source, output = map(Path, sys.argv[1:3])
 flex = sys.argv[3] if len(sys.argv) > 3 else None
+frame_weights = {"Inbetween": "50,100", "EqualWeights": "100,100", "ReverseWeights": "100,50"}.get(flex)
+if frame_weights:
+    flex = "Inbetween"
 text = source.read_text(encoding="utf-8")
 definitions_start = text.index("Definitions:  {")
 objects_start = text.index("Objects:  {", definitions_start)
@@ -216,7 +219,7 @@ if flex in ("LaterSplit", "EarlySplit", "NormalSplit", "Inbetween"):
         # Both geometries belong to a single progressive blend shape.
         text = replace_once(text, "}\nConnections:", geo + "}\nConnections:")
         text = replace_once(text, '    C: "OO",930,932', '    C: "OO",930,932\n    C: "OO",940,932')
-        text = replace_once(text, "FullWeights: *1 {\n            a: 100", "FullWeights: *2 {\n            a: 50,100")
+        text = replace_once(text, "FullWeights: *1 {\n            a: 100", "FullWeights: *2 {\n            a: " + frame_weights)
         text = replace_once(text, "Count: 15", "Count: 16")
     else:
         channel = text[text.index("    Deformer: 932"):text.index("}\nConnections:")]

@@ -1763,13 +1763,13 @@ public static class DeformedProbe
 
     public static void Verify()
     {
-        var expected = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath), SourcePath);
+        var sourceModel = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath), SourcePath);
         using var stream = File.OpenRead(PackagePath);
         using var exported = UnityScene.Export(ScenePackage.Read(stream));
         if (exported.Roots.Count != 1)
             throw new InvalidDataException($"Expected one root in {PackagePath}.");
-        var actual = Observe(exported.Roots[0], PackagePath);
-        Compare(expected, actual);
+        var exportedModel = Observe(exported.Roots[0], PackagePath);
+        Compare(sourceModel, exportedModel);
         foreach (string name in new[] { "SkinRigid", "SkinDualQuaternion", "SkinBlend",
             "SkinSplit", "SkinSplitReverse", "SkinOverlap", "SkinOverlapReverse" })
         {
@@ -1811,6 +1811,27 @@ public static class DeformedProbe
             using var input = File.OpenRead($"Flex{kind}.ulac");
             using var copy = UnityScene.Export(ScenePackage.Read(input));
             Compare(reference, Observe(copy.Roots.Single(), path));
+        }
+        // Compare the imported mesh directly with the package, including the order
+        // of the two distinct deltas irrespective of their weights.
+        foreach (var kind in new[] { "EqualWeights", "ReverseWeights" })
+        using (var input = File.OpenRead($"Flex{kind}.ulac"))
+        {
+            string path = $"Assets/Flex{kind}.fbx";
+            var shape = Observe(AssetDatabase.LoadAssetAtPath<GameObject>(path), path).blendShapes.Single();
+            var frames = ScenePackage.Read(input).Nodes.Single(n => n.Deformation != null).Deformation.Frames;
+            if (shape.frames.Length != 2 || frames.Count != 2)
+                throw new InvalidDataException($"Expected two frames in {path}.");
+            for (int i = 0; i < 2; i++)
+            {
+                var expected = shape.frames[i];
+                var actual = frames[i];
+                if (expected.weight != (kind == "ReverseWeights" && i == 1 ? 50 : 100) ||
+                    actual.FrameWeight != expected.weight || actual.Name != shape.name ||
+                    actual.NameOccurrence != 0 || actual.Weight != shape.initialWeight ||
+                    Math.Abs(actual.DeltaVertices.Max(v => v.Length()) - expected.deltaVertices.Max(v => v.magnitude)) > 1e-6f)
+                    throw new InvalidDataException($"Unexpected blend shape frame {i} in {path}.");
+            }
         }
         using (var input = File.OpenRead("Separate.ulac"))
         using (var copy = UnityScene.Export(ScenePackage.Read(input)))

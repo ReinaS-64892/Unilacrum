@@ -68,6 +68,36 @@ static ufbx_blend_channel *shape_at(ufbx_scene *s, int m, int d, int shape) {
     return blend && (size_t)shape < blend->channels.count ? blend->channels.data[shape] : NULL;
 }
 
+// ufbx sorts keyframes by target weight for evaluation. Unity's imported
+// mesh exposes them in FBX connection order, including equal weights.
+static const ufbx_blend_keyframe *mesh_frame(const ufbx_blend_channel *channel, size_t index) {
+    ufbx_blend_keyframe_list keys = channel->keyframes;
+    if (keys.count == 1) return keys.data;
+    ufbx_connection_list links = channel->element.connections_dst;
+    for (size_t i = 0; i < links.count; i++) {
+        const ufbx_connection *link = &links.data[i];
+        if (link->dst_prop.length || link->src_prop.length || link->src->type != UFBX_ELEMENT_BLEND_SHAPE) continue;
+        if (index > 0) {
+            index--;
+            continue;
+        }
+        // A shape may be connected more than once. Consume each matching
+        // key once, in ufbx order when the links are indistinguishable.
+        size_t occurrence = 0;
+        for (size_t j = 0; j < i; j++) {
+            const ufbx_connection *prior = &links.data[j];
+            if (!prior->dst_prop.length && !prior->src_prop.length && prior->src == link->src) occurrence++;
+        }
+        for (size_t j = 0; j < keys.count; j++) {
+            if (&keys.data[j].shape->element != link->src) continue;
+            if (!occurrence) return &keys.data[j];
+            occurrence--;
+        }
+        break;
+    }
+    return NULL;
+}
+
 UL_API const char *ul_shape(ufbx_scene *s, int m, int d, int shape, int *frames, float *weight) {
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);
     if (!channel || !frames || !weight) return NULL;
@@ -78,7 +108,8 @@ UL_API const char *ul_shape(ufbx_scene *s, int m, int d, int shape, int *frames,
     *weight = prop && (prop->flags & (UFBX_PROP_FLAG_VALUE_REAL | UFBX_PROP_FLAG_VALUE_INT))
         ? (float)prop->value_real : 0.0f;
     if (!channel->name.length && channel->keyframes.count) {
-        const ufbx_blend_shape *first = channel->keyframes.data[0].shape;
+        const ufbx_blend_keyframe *frame = mesh_frame(channel, 0);
+        const ufbx_blend_shape *first = frame ? frame->shape : NULL;
         if (first && first->name.length) return first->name.data;
     }
     return channel->name.data;
@@ -91,7 +122,11 @@ UL_API int ul_shape_property(ufbx_scene *s, int m, int node, int d, int shape, f
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);
     if (!channel || !weight || (size_t)node >= s->nodes.count) return -1;
     ufbx_string name = channel->name;
-    if (!name.length && channel->keyframes.count) name = channel->keyframes.data[0].shape->name;
+    if (!name.length && channel->keyframes.count) {
+        const ufbx_blend_keyframe *frame = mesh_frame(channel, 0);
+        if (!frame) return -1;
+        name = frame->shape->name;
+    }
     if (!name.length) return 0;
     const ufbx_mesh *mesh = mesh_at(s, m);
     const ufbx_prop *prop = ufbx_find_prop_len(&mesh->props, name.data, name.length);
@@ -106,10 +141,11 @@ UL_API int ul_frame(ufbx_scene *s, int m, int d, int shape, int frame, float *we
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);
     if (!channel || (size_t)frame >= channel->keyframes.count || count < 0 ||
         !vertices || !xyz || !weight) return 0;
-    ufbx_blend_keyframe key = channel->keyframes.data[frame];
-    *weight = (float)(key.target_weight * 100);
+    const ufbx_blend_keyframe *key = mesh_frame(channel, frame);
+    if (!key) return 0;
+    *weight = (float)(key->target_weight * 100);
     for (int i = 0; i < count; i++) {
-        ufbx_vec3 v = ufbx_get_blend_shape_vertex_offset(key.shape, vertices[i]);
+        ufbx_vec3 v = ufbx_get_blend_shape_vertex_offset(key->shape, vertices[i]);
         *xyz++ = (float)v.x;
         *xyz++ = (float)v.y;
         *xyz++ = (float)v.z;
@@ -123,7 +159,9 @@ UL_API int ul_frame_normals(ufbx_scene *s, int m, int d, int shape, int frame,
     ufbx_blend_channel *channel = shape_at(s, m, d, shape);
     if (!channel || (size_t)frame >= channel->keyframes.count || count < 0 ||
         !vertices || !xyz) return -1;
-    const ufbx_blend_shape *key = channel->keyframes.data[frame].shape;
+    const ufbx_blend_keyframe *source = mesh_frame(channel, frame);
+    if (!source) return -1;
+    const ufbx_blend_shape *key = source->shape;
     if (!key || !key->normal_offsets.count) return 0;
     for (int i = 0; i < count; ++i) {
         uint32_t index = ufbx_get_blend_shape_offset_index(key, vertices[i]);

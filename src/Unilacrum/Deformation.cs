@@ -252,9 +252,9 @@ namespace Unilacrum
                 if (frame.NameOccurrence < 0 || (frame.NameOccurrence > 0 &&
                     !previous.ContainsKey((frame.Name, frame.NameOccurrence - 1))))
                     throw new InvalidDataException($"Invalid channel occurrence for blend shape '{frame.Name}' on '{nodeId}'.");
-                if (previous.TryGetValue(key, out var prior) &&
-                    (prior.FrameWeight >= frame.FrameWeight || prior.Weight != frame.Weight))
-                    throw new InvalidDataException($"Inconsistent frame order or renderer weight for blend shape '{frame.Name}' on '{nodeId}'.");
+                // Unity preserves FBX frame order, including equal and decreasing weights.
+                if (previous.TryGetValue(key, out var prior) && prior.Weight != frame.Weight)
+                    throw new InvalidDataException($"Inconsistent renderer weight for blend shape '{frame.Name}' on '{nodeId}'.");
                 previous[key] = frame;
             }
         }

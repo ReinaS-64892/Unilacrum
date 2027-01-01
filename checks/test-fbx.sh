@@ -208,7 +208,7 @@ ModelImporter:
 META
         import_model "$p/Assets/$name.fbx" "$p/$name.ulac"
     done
-    for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
+    for shape in Joined Filtered DifferentSkin DifferentShape ShapeInside ShapeOutside Converge Diverge LaterSplit EarlySplit NormalSplit Inbetween EqualWeights ReverseWeights Slide Out Split Authored Zero Missing NoTangents Tiny Above; do
         python3 checks/FbxFixtures/deformed.py "$p/Assets/Weld.fbx" "$p/Assets/Flex$shape.fbx" "$shape"
         case "$shape" in
             Authored) suffix=5;;
