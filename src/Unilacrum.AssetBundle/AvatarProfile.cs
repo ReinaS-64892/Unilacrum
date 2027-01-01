@@ -37,7 +37,7 @@ namespace Unilacrum.AssetBundle
         // A check without an assigned blueprint still needs a unique filename.
         internal string ContainerId { get; } = "";
         internal Func<byte[], ReadOnlyMemory<byte>>? EncodeLocalShader { get; set; }
-        /// <summary>Use desktop block compression for eligible player textures.
+        /// <summary>Use target-specific block compression for eligible player textures.
         /// Enabled for upload and anonymous verification, opt-in for Local Test.</summary>
         public bool CompressTextures { get; set; }
         internal Func<SceneTexture, TextureBlockFormat, bool, byte[]>? EncodeTexture { get; set; }
@@ -72,7 +72,7 @@ namespace Unilacrum.AssetBundle
         public static AvatarProfile ForAnonymousCheck(SceneNode root, string temporaryId) =>
             Captured(root, temporaryId, anonymous: true);
 
-        /// <summary>Validate a PC avatar container identifier without reading or changing a scene.</summary>
+        /// <summary>Validate an avatar container identifier without reading or changing a scene.</summary>
         public static bool IsValidContainerId(string? value) =>
             value != null && value.StartsWith("avtr_", StringComparison.Ordinal) &&
             Guid.TryParseExact(value.Substring(5), "D", out var id) && id != Guid.Empty && value == $"avtr_{id:D}";

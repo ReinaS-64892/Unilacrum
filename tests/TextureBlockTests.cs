@@ -59,6 +59,35 @@ public class TextureBlockTests
         Assert.Equal(255, opaque.Rgba32[^1]);
     }
 
+    [Theory]
+    [InlineData(BundleTarget.Android)]
+    [InlineData(BundleTarget.iOS)]
+    public void MobileUsesAstcWithoutDxtNormalSwizzle(BundleTarget target)
+    {
+        var image = new SceneDocument().AddTexture("a", "A", 7, 5, new byte[42 * 4], 3, linear: true);
+        var profile = Profile();
+        profile.EncodeTexture = (source, format, swizzle) =>
+        {
+            Assert.Same(image, source);
+            Assert.False(swizzle);
+            return new byte[TextureBlockEncoder.ByteCount(7, 5, 3, format)];
+        };
+        PrefabBundleWriter.PackedTexture Pack(int hint) => PrefabBundleWriter.PackTexture(image,
+            new ObjectSnapshot("AvatarTexture.a", "Texture2D", [
+                SnapshotField.Scalar("m_TextureFormat", "int", hint),
+                SnapshotField.Scalar("normalMap", "bool", true)]), profile, target);
+        Assert.Equal(TextureBlockFormat.Astc6x6, Pack(-1).Format);
+        Assert.Equal(64, Pack(-1).Data.Length);
+        for (int id = 48; id <= 53; id++)
+        {
+            Assert.Equal((TextureBlockFormat)id, Pack(id).Format);
+            Assert.Equal((TextureBlockFormat)id, Pack(id + 6).Format);
+        }
+        Assert.Null(Pack(4).Data);
+        Assert.Null(Pack(12).Data);
+        Assert.Equal(40096, TextureBlockEncoder.ByteCount(256, 256, 9, TextureBlockFormat.Astc6x6));
+    }
+
     [Fact]
     public void WritesBothTextureSizesAndFormatBeforeBundleCompression()
     {
@@ -79,6 +108,19 @@ public class TextureBlockTests
                 BundleCompression.None, profile);
             return output.ToArray();
         }
+        using var mobile = new MemoryStream();
+        void WriteMobile() => PrefabBundleWriter.Write(mobile, scene, "mobile", BundleTarget.Android);
+        if (TextureBlockEncoder.NativeAvailable)
+        {
+            WriteMobile();
+            byte[] bytes = mobile.ToArray();
+            int header = bytes.AsSpan().IndexOf("UniqueBlockTest"u8) + 20;
+            Assert.Equal(384, BitConverter.ToInt32(bytes, header + 8));
+            Assert.Equal(50, BitConverter.ToInt32(bytes, header + 16));
+            Assert.True(bytes.AsSpan(header).IndexOf(TextureBlockEncoder.Encode(img.Rgba32, 32, 16, 2,
+                TextureBlockFormat.Astc6x6, true)) > 24);
+        }
+        else Assert.Throws<NotSupportedException>(WriteMobile);
         var packed = Write(true);
         var raw = Write(false);
         Assert.True(raw.Length > packed.Length + 1500);

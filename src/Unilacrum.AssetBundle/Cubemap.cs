@@ -20,7 +20,7 @@ namespace Unilacrum.AssetBundle
             return levels;
         }
 
-        static PackedTexture PackCube(SceneTexture source, AvatarProfile profile, TextureBlockFormat format,
+        static PackedTexture PackCube(SceneTexture source, AvatarProfile? profile, TextureBlockFormat format,
             ReadOnlySpan<byte> rgbaHalf = default)
         {
             bool hdr = !rgbaHalf.IsEmpty;
@@ -45,7 +45,7 @@ namespace Unilacrum.AssetBundle
                 if (format != 0)
                 {
                     var image = new SceneDocument().AddTexture("face", source.Name, size, size, pixels, levels, source.Linear);
-                    data = (profile.EncodeTexture ?? EncodeTexture)(image, format, false);
+                    data = (profile?.EncodeTexture ?? EncodeTexture)(image, format, false);
                     if (data.Length != stride) throw new InvalidDataException("Incorrect compressed cubemap face length.");
                 }
                 data.CopyTo(output, face * stride);

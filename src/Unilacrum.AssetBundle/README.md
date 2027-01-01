@@ -2,9 +2,29 @@
 
 # Phase 7・8 — 独自 AssetBundle 出力の基盤
 
-対象は Unity 6000.0.67f1、StandaloneLinux64 と StandaloneWindows64。
+対象は Unity 6000.0.67f1、StandaloneLinux64、StandaloneWindows64、Android、iOS。
 このライブラリは Unity に依存しない。Transform 階層、静的メッシュ、スキニングや BlendShape を持つ Prefab を
 SceneDocument から直接生成する。[Editor 経路](../../editor/BundleBuilder.cs)は比較用に維持する。
+
+## モバイル出力
+
+`PrefabBundleWriter.Write` のターゲットに `BundleTarget.Android` または `BundleTarget.iOS` を指定する。
+SerializedFile のターゲット値は Android が 13、iOS が 9。
+通常の Prefab は両端末で画像圧縮が有効になる。AvatarProfile を渡す場合は CompressTextures に従う。
+
+- 自動設定の RGBA8 は ASTC 6×6。AvatarTexture の m_TextureFormat が 48〜53 の場合は
+  4、5、6、8、10、12 の各正方形ブロックを使用する。旧形式 54〜59 も同じ順に変換する。
+  その他の明示指定では RGBA8 をそのまま保持する。RGBAHalf は非圧縮のまま保持する。
+- [ネイティブ版](../../native/texture/build.sh)の astcenc を使用する。各 mip を独立に圧縮し、
+  端の部分ブロックも 16 バイトで格納する。BC3 の法線用チャンネル変換は行わない。
+  Unity 6000.0.67f1 Editor で両端末向けの LZ4 Prefab を読み込み、256×256 の画像の
+  ASTC 6×6、9 mip と先頭画素を確認した。端末での表示は未確認。
+- `AvatarBundleWriter.Write(output, scene, profile, target)` はモバイルでは最小構成に限定する。
+  3 引数の呼び出しは従来どおり Win64。Local Test、Win64 の AvatarPacking、D3D11 シェーダーは
+  モバイル出力に使用できない。[SDK 出力の比較](../../checks/MobileBundle/README.md)を参照。
+  [Android のサイズ制限](https://creators.vrchat.com/avatars/avatar-size-limits/)に合わせ、
+  Android アバターの上限を圧縮後 10 MiB、展開時 40 MiB とした。
+  iOS では既存の Writer の上限（200 / 500 MiB）を維持している。SDK の受理条件は未検証。
 
 ## 公開資料と採用範囲
 
@@ -230,7 +250,7 @@ Transform は .anim または `SerializedObject` から取得した同期後の�
 幅が高さの2倍で各辺が2の累乗の正距円筒図法の画像として扱う。
 高さを1面の辺長として、+X、−X、+Y、−Y、+Z、−Z の順に各面を生成する。
 各面には元画像の各ミップを投影し、1×1 までを格納する。出力はクラス ID 89 の Cubemap で、
-RGBA32 と PC 用ブロック圧縮に対応する。反射用の畳み込みや面境界の補正は行わない。
+RGBA32、PC 用ブロック圧縮、モバイル用 ASTC LDR に対応する。反射用の畳み込みや面境界の補正は行わない。
 
 リニアの Texture2D と Cubemap では、`AvatarTexture.<id>` の `rgbaHalf`（bytes）に、
 RGBA32 と同じ寸法・ミップ順の半精度浮動小数点データ（リトルエンディアン）を指定できる。

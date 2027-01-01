@@ -108,13 +108,15 @@ public class AvatarBundleTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PackageProjectedAvatarWithoutChangingSourceName(bool anonymous)
+    [InlineData(true, BundleTarget.Android)]
+    [InlineData(false, BundleTarget.iOS)]
+    public void PackageProjectedAvatarWithoutChangingSourceName(bool anonymous, BundleTarget target = BundleTarget.StandaloneWindows64)
     {
         var root = MinimalRoot(anonymous ? "" : Destination);
         root.Name = "Source Avatar";
         var profile = anonymous ? AvatarProfile.ForAnonymousCheck(root, Destination) : AvatarProfile.ForUpload(root, Destination);
         using var stream = new MemoryStream();
-        AvatarBundleWriter.Write(stream, root.Scene, profile);
+        AvatarBundleWriter.Write(stream, root.Scene, profile, target);
         Assert.True(stream.Length > 0);
         Assert.Equal("Source Avatar", root.Name);
         Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(stream, root.Scene, profile));
