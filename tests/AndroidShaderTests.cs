@@ -42,7 +42,7 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(PathFor(diffuse.Guid),Fixture(diffuse));
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Avatar");
-        var compiler = new ShaderLabCompiler(scene,"",PathFor,_=>throw new Exception(),(_,_)=>throw new Exception());
+        var compiler = new ShaderLabCompiler(scene,PathFor,_=>throw new Exception(),(_,_)=>throw new Exception());
         var mat = Mapping(("m_ValidKeywords", Sequence(Text("USE_NORMAL_MAPS"),Text("USE_MATCAP"),Text("OTHER"))),
             ("m_SavedProperties",Mapping(("m_TexEnvs",Sequence()))));
         string source = Fixture(toon);
@@ -94,7 +94,7 @@ public sealed partial class AvatarPrefabTests
             """;
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Avatar");
-        var compiler = new ShaderLabCompiler(scene, "", FileFor, _ => throw new Exception(), (_, _) => throw new Exception());
+        var compiler = new ShaderLabCompiler(scene, FileFor, _ => throw new Exception(), (_, _) => throw new Exception());
         var mat = Mapping(("m_ValidKeywords", Sequence(Text("_EMISSION"), Text("_DETAIL"), Text("UNRELATED"))),
             ("m_SavedProperties", Mapping(("m_Floats", Sequence(Mapping(("_Glossiness", Text("0.37"))))),
                 ("m_Colors", Sequence(Mapping(("_EmissionColor", Mapping(("r", Text("0.5")), ("g", Text("0")),
@@ -141,7 +141,7 @@ public sealed partial class AvatarPrefabTests
         Declare(guid, file, name, diffuse.Name, slot == null ? "" : slot + " (\"Other\", 2D) = \"white\" {}");
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Avatar");
-        var compiler = new ShaderLabCompiler(scene, "", key => paths[key], _ => throw new Exception(),
+        var compiler = new ShaderLabCompiler(scene, key => paths[key], _ => throw new Exception(),
             (_, _) => throw new Exception("Android must not run the desktop compiler"));
         var mat = Mapping(("m_SavedProperties", Mapping(("m_TexEnvs", Sequence()))));
         string original = File.ReadAllText(paths[guid]);
@@ -179,7 +179,7 @@ public sealed partial class AvatarPrefabTests
         scene.CreateGameObject("Avatar");
         var shader = Path.Combine(assets, "custom.shader");
         File.WriteAllText(shader, "Shader \"VRChat/Mobile/Diffuse\" {}");
-        var compiler = new ShaderLabCompiler(scene, "", _ => shader, _ => throw new Exception(), (_, _) => throw new Exception());
+        var compiler = new ShaderLabCompiler(scene, _ => shader, _ => throw new Exception(), (_, _) => throw new Exception());
         Assert.Throws<InvalidDataException>(() => compiler.AndroidMaterial("paint", Mapping(), AndroidShader.MobileDiffuse.Guid, assets));
     }
 }
