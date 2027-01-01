@@ -31,13 +31,18 @@ namespace Unilacrum.AssetBundle
             "VRChat/Mobile/Diffuse", "Diffuse", Diffuse);
         internal static readonly AndroidShader StandardLite = new("0b7113dea2069fc4e8943843eff19f70",
             "VRChat/Mobile/Standard Lite", "StandardLite", MobileDiffuse);
+        internal static readonly AndroidShader ToonStandard = new("e765db0afa7ecfc44ade2e4e2491f65a",
+            "VRChat/Mobile/Toon Standard", "ToonStandard", MobileDiffuse);
+        internal string RelativeFile => this == ToonStandard ? "ToonStandard/ToonStandard.shader" : $"VRChat-Mobile-{File}.shader";
         static readonly AndroidShader[] Supported =
         {
-            MobileDiffuse, StandardLite,
+            MobileDiffuse, StandardLite, ToonStandard,
             new("affc81f3d164d734d8f13053effb1c5c", "VRChat/Mobile/Toon Lit", "ToonLit", MobileDiffuse),
             new("3ad043b7f9839cb48a75a9238d433dec", "VRChat/Mobile/MatCap Lit", "MatCapLit", MobileDiffuse),
             new("f8c1f8ac363df824899534a0b30eef00", "VRChat/Mobile/Bumped Diffuse", "BumpedDiffuse", MobileDiffuse)
         };
+
+        internal static AndroidShader ForName(string name) => Supported.Single(s => s.Name == name);
 
         internal static AndroidShader ForMaterial(string guid)
         {

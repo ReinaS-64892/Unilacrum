@@ -8,6 +8,55 @@ using static Unilacrum.ComponentValue;
 public sealed partial class AvatarPrefabTests
 {
     [Fact]
+    public void AndroidToonStandardUsesNestedSdkShaderAndKeepsLocalFeatures()
+    {
+        var mobile = Path.Combine(assets,"Packages","com.vrchat.base","Runtime","VRCSDK","Sample Assets","Shaders","Mobile");
+        Directory.CreateDirectory(Path.Combine(mobile,"ToonStandard"));
+        var toon = AndroidShader.ToonStandard;
+        var diffuse = AndroidShader.MobileDiffuse;
+        string PathFor(string guid) => Path.Combine(mobile,AndroidShader.ForMaterial(guid).RelativeFile);
+        Assert.Equal(Path.Combine(mobile,"ToonStandard/ToonStandard.shader"),PathFor(toon.Guid));
+        string Fixture(AndroidShader asset)
+        {
+            var declarations = ShaderLabCompiler.AndroidProperties(asset).Select(p => p.Key + " (\"Test\", " + (p.Value switch
+            {
+                0 => "Color) = (1,1,1,1)",
+                2 => "Float) = 0",
+                3 => "Range(0,1)) = 0",
+                4 => "2D) = \"white\" {}",
+                _ => throw new InvalidOperationException()
+            }));
+            return $$"""
+                Shader "{{asset.Name}}" {
+                    Properties { {{string.Join("\n",declarations)}} }
+                    SubShader { Tags { "RenderType"="Opaque" }
+                        CGPROGRAM
+                        #pragma shader_feature_local_fragment _ USE_NORMAL_MAPS
+                        #pragma shader_feature_local_fragment _ USE_MATCAP
+                        ENDCG
+                    }
+                    Fallback "{{asset.FallbackName}}"
+                }
+                """;
+        }
+        File.WriteAllText(PathFor(diffuse.Guid),Fixture(diffuse));
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Avatar");
+        var compiler = new ShaderLabCompiler(scene,"",PathFor,_=>throw new Exception(),(_,_)=>throw new Exception());
+        var mat = Mapping(("m_ValidKeywords", Sequence(Text("USE_NORMAL_MAPS"),Text("USE_MATCAP"),Text("OTHER"))),
+            ("m_SavedProperties",Mapping(("m_TexEnvs",Sequence()))));
+        string source = Fixture(toon);
+        File.WriteAllText(PathFor(toon.Guid),source.Replace("_Ramp ","_Other "));
+        Assert.Throws<InvalidDataException>(()=>compiler.AndroidMaterial("toon",mat,toon.Guid,assets));
+        File.WriteAllText(PathFor(toon.Guid),source);
+        compiler.AndroidMaterial("toon",mat,toon.Guid,assets);
+        Assert.Equal(79,root.Snapshots[toon.Key]["m_PropInfo"]["m_Props"].Children.Count);
+        Assert.Equal(4,AndroidShader.Plan(root.Snapshots,[toon.Key]).Count);
+        Assert.Equal(new[]{"USE_MATCAP","USE_NORMAL_MAPS"},root.Snapshots["AvatarMaterial.toon"]["m_ValidKeywords"]
+            .Children.Select(k=>k.GetValue<string>()).OrderBy(k=>k));
+    }
+
+    [Fact]
     public void AndroidStandardLiteKeepsSavedPropertiesAndFeatures()
     {
         var folder = Directory.CreateDirectory(Path.Combine(assets, "Packages", "com.vrchat.base", "Runtime",

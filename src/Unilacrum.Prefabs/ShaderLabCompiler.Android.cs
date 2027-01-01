@@ -19,7 +19,7 @@ internal sealed partial class ShaderLabCompiler
             if (asset.File != null)
             {
                 string expected = Path.Combine(project, "Packages", "com.vrchat.base", "Runtime", "VRCSDK",
-                    "Sample Assets", "Shaders", "Mobile", $"VRChat-Mobile-{asset.File}.shader");
+                    "Sample Assets", "Shaders", "Mobile", asset.RelativeFile);
                 string actual;
                 try { actual = resolve(asset.Guid); }
                 catch (KeyNotFoundException e) { throw new InvalidDataException($"Missing SDK shader {asset.Name} ({asset.Guid}).", e); }
@@ -70,7 +70,7 @@ internal sealed partial class ShaderLabCompiler
         AddMaterial(id, material, direct, retainedKeywords: AndroidKeywords(definition));
     }
 
-    static void ValidateAndroidProperties(AndroidShader asset, F[] properties)
+    internal static Dictionary<string,int> AndroidProperties(AndroidShader asset)
     {
         // The client shader must accept every serialized property with the same type.
         var expected = new Dictionary<string, int> { ["_MainTex"] = 4 };
@@ -88,8 +88,31 @@ internal sealed partial class ShaderLabCompiler
             Add(3, "_Metallic", "_Glossiness", "_OcclusionStrength", "_SpecularAAScreenSpaceVariance",
                 "_SpecularAAThreshold");
         }
+        else if (asset == AndroidShader.ToonStandard)
+        {
+            Add(4, "_Ramp", "_BumpMap", "_MetallicMap", "_GlossMap", "_Matcap", "_MatcapMask", "_EmissionMap",
+                "_OcclusionMap", "_DetailMask", "_DetailAlbedoMap", "_DetailNormalMap", "_HueShiftMask", "_ColorMask", "_AudioLinkMask");
+            Add(0, "_Color", "_RimColor", "_EmissionColor", "_ColorMaskColor1", "_ColorMaskColor2", "_ColorMaskColor3", "_ColorMaskColor4", "_ALTint");
+            Add(2, "_Culling", "_MetallicMapChannel", "_GlossMapChannel", "_MatcapMaskChannel", "_MatcapType", "_EmissionUV",
+                "_OcclusionMapChannel", "_DetailMode", "_DetailMaskChannel", "_DetailUV", "_HueShiftMaskChannel", "_ColorMaskBlendMode",
+                "_AudioLinkMode", "_ALBlendMode", "_ALMaskUVChannel", "_ALMaskByEmission", "_ALMaskChannel", "_ALBand",
+                "_ALEffectUseMask", "_ALEffectMaskChannel", "_ALEffectUVChannel", "_ALScrollCenterOut", "_ALEnableFallback",
+                "_VertexColor", "_LimitBrightness", "_BumpScale", "_RimEnvironmental", "_DetailNormalMapScale",
+                "_ALRimMaskSmoothing", "_ALScrollScale", "_ALFallbackSpeed");
+            Add(3, "_ShadowBoost", "_ShadowAlbedo", "_MinBrightness", "_MetallicStrength", "_GlossStrength", "_Reflectance",
+                "_SpecularSharpness", "_MatcapStrength", "_RimAlbedoTint", "_RimIntensity", "_RimRange", "_RimSharpness",
+                "_EmissionStrength", "_OcclusionStrength", "_HueShift", "_DetailHueShift", "_EmissionHueShift",
+                "_ColorMaskEmissionStrength1", "_ColorMaskEmissionStrength2", "_ColorMaskEmissionStrength3", "_ColorMaskEmissionStrength4",
+                "_ALIntensity", "_ALRimMaskStrength", "_ALSmoothing", "_ALBarSmoothing");
+        }
         else if (asset.File == "BumpedDiffuse") Add(4, "_BumpMap");
         else if (asset.File == "MatCapLit") Add(4, "_MatCap");
+        return expected;
+    }
+
+    static void ValidateAndroidProperties(AndroidShader asset, F[] properties)
+    {
+        var expected = AndroidProperties(asset);
         foreach (var property in properties)
         {
             string name = property["m_Name"].GetValue<string>();
@@ -117,6 +140,10 @@ internal sealed partial class ShaderLabCompiler
         string[] lighting = ["LIGHTMAP_ON", "LIGHTMAP_SHADOW_MIXING", "DIRLIGHTMAP_COMBINED"];
         string[] lights = ["POINT", "SPOT", "POINT_COOKIE", "DIRECTIONAL_COOKIE", "UNITY_HDR_ON"];
         string[] shadows = ["SHADOWS_DEPTH", "SHADOWS_CUBE"];
+        if (shader == AndroidShader.ToonStandard)
+            return [.. stereo, .. fog, "DIRECTIONAL", "LIGHTPROBE_SH", "SHADOWS_SHADOWMASK", "DYNAMICLIGHTMAP_ON",
+                .. lighting, "SHADOWS_SCREEN", "VERTEXLIGHT_ON", "USE_SPECULAR", "USE_MATCAP", "USE_DETAIL_MAPS",
+                "USE_NORMAL_MAPS", "USE_OCCLUSION_MAP", "USE_AUDIOLINK", .. lights, .. shadows, "INSTANCING_ON", "EDITOR_VISUALIZATION"];
         if (shader == AndroidShader.StandardLite)
             return [.. stereo, "_DETAIL", "INSTANCING_ON", .. fog, "DIRECTIONAL", "LIGHTPROBE_SH",
                 "LIGHTMAP_ON", "DIRLIGHTMAP_COMBINED", "VERTEXLIGHT_ON", "_SPECULARHIGHLIGHTS_OFF",
