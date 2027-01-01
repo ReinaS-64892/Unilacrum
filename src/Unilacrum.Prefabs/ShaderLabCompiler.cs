@@ -168,7 +168,8 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
         return true;
     }
 
-    void AddMaterial(string id, V mat, Shader shader, string colorProperty = "_Color")
+    void AddMaterial(string id, V mat, Shader shader, string colorProperty = "_Color",
+        IEnumerable<string>? retainedKeywords = null)
     {
         var saved = mat["m_SavedProperties"];
         var declared = shader.Properties.Select(p => p["m_Name"].GetValue<string>()).ToHashSet();
@@ -224,7 +225,7 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
             Flag("m_DoubleSidedGI", Number(mat, "m_DoubleSidedGI") != 0),
             List("stringTagMap", "pair", tags), List("disabledShaderPasses", "string", disabled),
             List("m_ValidKeywords", "string", ProgramFeatures(shader.Source, mat)
-                .Intersect(shader.Passes.SelectMany(Dynamic)).Select(k => Text("data", k))),
+                .Intersect(retainedKeywords ?? shader.Passes.SelectMany(Dynamic)).Select(k => Text("data", k))),
             List("textureSlots", "TextureSlot", slots),
             .. targets.Count == 0 ? Array.Empty<F>() : [List("renderTargets", "RenderTarget", targets)],
             List("m_Floats", "pair", Entries("m_Floats").Select(p => Pair(p.Key, Float("second", Real(p.Value.Scalar))))),

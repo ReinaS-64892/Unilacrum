@@ -1643,6 +1643,9 @@ PrefabBundleWriter.Write(output, scene, "root", BundleTarget.StandaloneWindows64
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root.bundle Win64 lzma
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Root.ulac root7z.bundle Win64 lzma7zip
 dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Pivot.ulac pivot.bundle Linux64 none
+bash native/texture/build.sh
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Room.ulac android.bundle Android lz4
+dotnet run --project src/Unilacrum.Cli -- scene-to-bundle Room.ulac iphone.bundle iOS lz4
 ```
 
 `lzma` は C# 版を使う。`lzma7zip` はインストール済みの 7-Zip が必要で、見つからなければ処理を中止する。
@@ -1714,7 +1717,9 @@ dotnet test tests -c Release --filter FullyQualifiedName~TextureBlockTests
 ライブラリがない環境では [BCnEncoder.Net](https://github.com/Nominom/BCnEncoder.NET)
 2.3.0（MIT または Unlicense）で BC 圧縮します。
 `TextureBlockEncoder.Encode` の ASTC LDR（4・5・6・8・10・12 角）はネイティブ版専用で、
-PC 向け Writer は ASTC を選びません。モバイル向けバンドル出力は未対応です。
+PC 向け Writer は ASTC を選びません。Android と iOS の通常の Prefab 出力では
+RGBA8 の自動設定に ASTC 6×6 を使います。画像を含む場合は先に上記のネイティブ版をビルドしてください。
+[モバイル向けの出力範囲](src/Unilacrum.AssetBundle/README.md)も参照してください。
 
 ## Unity Editor から VRChat PC アバターをビルドして送信する（実験版）
 

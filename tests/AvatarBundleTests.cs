@@ -108,13 +108,15 @@ public class AvatarBundleTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PackageProjectedAvatarWithoutChangingSourceName(bool anonymous)
+    [InlineData(true, BundleTarget.Android)]
+    [InlineData(false, BundleTarget.iOS)]
+    public void PackageProjectedAvatarWithoutChangingSourceName(bool anonymous, BundleTarget target = BundleTarget.StandaloneWindows64)
     {
         var root = MinimalRoot(anonymous ? "" : Destination);
         root.Name = "Source Avatar";
         var profile = anonymous ? AvatarProfile.ForAnonymousCheck(root, Destination) : AvatarProfile.ForUpload(root, Destination);
         using var stream = new MemoryStream();
-        AvatarBundleWriter.Write(stream, root.Scene, profile);
+        AvatarBundleWriter.Write(stream, root.Scene, profile, target);
         Assert.True(stream.Length > 0);
         Assert.Equal("Source Avatar", root.Name);
         Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(stream, root.Scene, profile));
@@ -129,6 +131,23 @@ public class AvatarBundleTests
         Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(stream, root.Scene, Profile(true)));
         Assert.Throws<InvalidDataException>(() => AvatarBundleWriter.Write(stream, root.Scene, AvatarProfile.ForUpload(root, Destination)));
         Assert.Equal("Unassigned", root.Name);
+    }
+
+    [Fact]
+    public void LocalPipelineUsesItsTemporaryIdWithoutSettingAnUploadDestination()
+    {
+        var root = new SceneDocument().CreateGameObject("Test");
+        var local = Profile(true);
+        Assert.Equal("", AvatarScriptData.Pipeline(local, root).Values["blueprintId"].Value);
+        local.LocalTestId = Destination;
+        Assert.Equal(Destination, AvatarScriptData.Pipeline(local, root).Values["blueprintId"].Value);
+        Assert.Empty(local.BlueprintId);
+        Assert.Empty(local.ContainerId);
+        Assert.False(root.Snapshots.ContainsKey("PipelineManager"));
+        using var output = new MemoryStream();
+        Assert.Throws<ArgumentException>(() => AvatarBundleWriter.Write(output, root.Scene, local, BundleTarget.Android));
+        Assert.Throws<NotSupportedException>(() => PrefabBundleWriter.Write(output, root.Scene, "test",
+            BundleTarget.iOS, BundleCompression.None, local));
     }
 
     [Fact]

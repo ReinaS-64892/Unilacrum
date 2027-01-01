@@ -65,7 +65,7 @@ namespace Unilacrum.AssetBundle
             }
             Default("launchedFromSDKPipeline", "bool", false);
             Default("completedSDKPipeline", "bool", false);
-            Default("blueprintId", "string", profile.BlueprintId);
+            Default("blueprintId", "string", profile.LocalTestId ?? profile.BlueprintId);
             Default("contentType", "Enum", 0);
             Default("assetBundleUnityVersion", "string", "");
             // Generic Beacon builds have status 2. Humanoid status depends on

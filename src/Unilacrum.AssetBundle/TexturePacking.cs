@@ -23,27 +23,36 @@ namespace Unilacrum.AssetBundle
         static Dictionary<string, PackedTexture>? PackTextures(PrefabPlan plan,
             IReadOnlyDictionary<string, SceneTexture> images, SceneNode root, AvatarProfile? profile)
         {
-            if (profile == null || plan.Textures.Count == 0) return null;
-            bool NeedsPacking(ObjectSnapshot? s) => profile.CompressTextures || s?.TypeName == "Cubemap" ||
+            bool mobile = plan.Target.IsMobile();
+            if ((!mobile && profile == null) || plan.Textures.Count == 0) return null;
+            bool compress = profile?.CompressTextures ?? mobile;
+            bool NeedsPacking(ObjectSnapshot? s) => compress || s?.TypeName == "Cubemap" ||
                 s?.Fields.Any(f => f.Name == "rgbaHalf") == true;
             var snapshots = root.Snapshots;
-            if (!profile.CompressTextures && !plan.Textures.Keys.Any(id =>
+            if (!compress && !plan.Textures.Keys.Any(id =>
                 snapshots.TryGetValue("AvatarTexture." + id, out var s) && NeedsPacking(s))) return null;
             var keys = plan.Textures.Keys.OrderByDescending(id => images[id].Rgba32.Length).ToArray();
             var result = new PackedTexture[keys.Length];
-            Parallel.For(0, keys.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
+            void Pack(int i)
             {
                 var id = keys[i];
                 snapshots.TryGetValue("AvatarTexture." + id, out var settings);
                 if (NeedsPacking(settings))
-                    result[i] = PackTexture(images[id], settings, profile);
-            });
+                    result[i] = PackTexture(images[id], settings, profile, plan.Target);
+            }
+            // Propagate the native encoder diagnostic directly to CLI callers.
+            if (mobile && !TextureBlockEncoder.NativeAvailable && profile?.EncodeTexture == null)
+            {
+                for (int i = 0; i < keys.Length; i++) Pack(i);
+            }
+            else Parallel.For(0, keys.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, Pack);
             var table = new Dictionary<string, PackedTexture>(keys.Length, StringComparer.Ordinal);
             for (int i = 0; i < keys.Length; i++) table.Add(keys[i], result[i]);
             return table;
         }
 
-        internal static PackedTexture PackTexture(SceneTexture image, ObjectSnapshot? settings, AvatarProfile profile)
+        internal static PackedTexture PackTexture(SceneTexture image, ObjectSnapshot? settings, AvatarProfile? profile,
+            BundleTarget platform = BundleTarget.StandaloneWindows64)
         {
             bool cube = settings?.TypeName == "Cubemap";
             if (settings?.Fields.SingleOrDefault(f => f.Name == "rgbaHalf") is { } hdr)
@@ -53,16 +62,29 @@ namespace Unilacrum.AssetBundle
                     throw new InvalidDataException("Invalid linear RGBAHalf mip chain.");
                 return cube ? PackCube(image, profile, default, pixels.Span) : new PackedTexture(default, pixels.ToArray(), true);
             }
-            if (cube && (!profile.CompressTextures || image.Height % 4 != 0))
+            bool mobile = platform.IsMobile();
+            if (cube && (profile?.CompressTextures == false || (!mobile && image.Height % 4 != 0)))
                 return PackCube(image, profile, default);
             // D3D11 needs a block-aligned base level. Smaller mips still use a
             // complete block, including the final 1x1 level.
-            if ((image.Width | image.Height) % 4 != 0) return default;
+            if (!mobile && (image.Width | image.Height) % 4 != 0) return default;
             var hint = settings?.Fields.SingleOrDefault(f => f.Name == "m_TextureFormat");
             int target = hint == null ? -1 : CapturedInt(hint);
             bool normal = settings?.Fields.SingleOrDefault(f => f.Name == "normalMap")?.GetValue<bool>() == true;
             TextureBlockFormat format;
-            switch (target)
+            if (mobile)
+            {
+                // Unity's legacy RGBA ASTC importer values use the same LDR blocks.
+                format = target switch
+                {
+                    -1 => TextureBlockFormat.Astc6x6,
+                    >= 48 and <= 53 => (TextureBlockFormat)target,
+                    >= 54 and <= 59 => (TextureBlockFormat)(target - 6),
+                    _ => default
+                };
+                if (format == 0) return cube ? PackCube(image, profile, default) : default;
+            }
+            else switch (target)
             {
                 case -1:
                     format = normal || !Opaque(image.Rgba32) ? TextureBlockFormat.BC3 : TextureBlockFormat.BC1;
@@ -78,7 +100,7 @@ namespace Unilacrum.AssetBundle
             // The importer supplies ordinary RGB normals. Captured player data
             // (already packed into alpha/green) does not carry this marker.
             bool dxt5nm = normal && format == TextureBlockFormat.BC3;
-            byte[] data = (profile.EncodeTexture ?? EncodeTexture)(image, format, dxt5nm);
+            byte[] data = (profile?.EncodeTexture ?? EncodeTexture)(image, format, dxt5nm);
             if (data.Length != TextureBlockEncoder.ByteCount(image.Width, image.Height, image.MipCount, format))
                 throw new InvalidDataException("Incorrect compressed texture size.");
             return new PackedTexture(format, data);

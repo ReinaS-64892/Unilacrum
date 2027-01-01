@@ -26,6 +26,7 @@ jobs:
           rid: linux-x64
           ufbx: 'false'
       - run: dotnet build Unilacrum.slnx -c Release
+      - uses: ./.github/actions/metal
       - run: dotnet test Unilacrum.slnx -c Release --no-build
 
   package:
@@ -66,6 +67,15 @@ jobs:
         env:
           ULAC_MACOS_ARCH: ${{ matrix.mac_arch }}
           ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
+      - uses: ./.github/actions/metal
+        if: matrix.rid == 'osx-arm64'
+      - name: Compile iOS Metal avatar programs
+        if: matrix.rid == 'osx-arm64'
+        run: |
+          if ! xcrun -sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          dotnet test tests -c Release --filter FullyQualifiedName~MetalShaderTests
       - name: Publish CLI with FBX importer
         run: |
           # Grpc.Tools 2.78 ships only x86 and x64 protoc binaries on Windows.

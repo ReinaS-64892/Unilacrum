@@ -7,14 +7,17 @@ using System.Text.RegularExpressions;
 
 namespace Unilacrum.AssetBundle
 {
-    /// <summary>Package a projected PC avatar without a Local Test marker.
+    /// <summary>Package a projected avatar without a Local Test marker.
     /// The caller supplies a separate destination or anonymous verification profile.
     /// No SDK pipeline, ownership checks or network operations run here.</summary>
     public static class AvatarBundleWriter
     {
         /// <summary>Write into an empty, seekable stream. The caller must discard
         /// the output on failure. The scene retains its original root name.</summary>
-        public static void Write(Stream output, SceneDocument scene, AvatarProfile profile)
+        public static void Write(Stream output, SceneDocument scene, AvatarProfile profile) =>
+            Write(output, scene, profile, BundleTarget.StandaloneWindows64);
+
+        public static void Write(Stream output, SceneDocument scene, AvatarProfile profile, BundleTarget target)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
             if (scene == null) throw new ArgumentNullException(nameof(scene));
@@ -42,9 +45,10 @@ namespace Unilacrum.AssetBundle
             {
                 root.Name = name;
                 PrefabBundleWriter.Write(output, scene, name + ".prefab.unity3d",
-                    BundleTarget.StandaloneWindows64, BundleCompression.LzmaAuto, profile);
-                if (output.Length > 200L * 1024 * 1024)
-                    throw new InvalidDataException("Compressed avatar exceeds the PC download limit.");
+                    target, BundleCompression.LzmaAuto, profile);
+                long limit = target == BundleTarget.Android ? 10 : 200;
+                if (output.Length > limit * 1024 * 1024)
+                    throw new InvalidDataException($"Compressed avatar exceeds the {limit} MiB download limit for {target}.");
             }
             finally { root.Name = original; }
         }

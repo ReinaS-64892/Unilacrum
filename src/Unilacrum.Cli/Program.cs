@@ -13,8 +13,8 @@ if (args is ["model-to-scene" or "scene-to-yaml" or "scene-to-bundle", _, _, ..,
 var sceneImport = args is ["yaml-to-scene", _, _, ..] &&
     args.Skip(3).All(a => a is "--allow-loss" or "--preserve-guid") &&
     args.Skip(3).Distinct().Count() == args.Length - 3;
-var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64"] or
-    ["scene-to-bundle", _, _, "Linux64" or "Win64", "none" or "lz4" or "lzma" or "lzma7zip"];
+var bundleExport = args is ["scene-to-bundle", _, _, "Linux64" or "Win64" or "Android" or "iOS"] or
+    ["scene-to-bundle", _, _, "Linux64" or "Win64" or "Android" or "iOS", "none" or "lz4" or "lzma" or "lzma7zip"];
 var modelImport = args is ["model-to-scene", _, _] or ["model-to-scene", _, _, "--backend", _];
 var avatarImport = args is ["avatar-geometry", _, _, _, ..] &&
     args.Skip(4).All(a => a is "--humanoid" or "--playback" or "--liltoon") &&
@@ -31,7 +31,7 @@ if (!sceneImport && !bundleExport && !modelImport && !avatarImport && args is no
     Console.Error.WriteLine("       unilacrum-cli pb-to-yaml INPUT OUTPUT");
     Console.Error.WriteLine("       unilacrum-cli scene-to-yaml INPUT.ulac OUTPUT.prefab|OUTPUT.unity [--omit-settings] [--large-scene]");
     Console.Error.WriteLine("       unilacrum-cli yaml-to-scene INPUT.prefab|INPUT.unity OUTPUT.ulac [--allow-loss] [--preserve-guid]");
-    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64 [none|lz4|lzma|lzma7zip] [--large-scene]");
+    Console.Error.WriteLine("       unilacrum-cli scene-to-bundle INPUT.ulac OUTPUT Linux64|Win64|Android|iOS [none|lz4|lzma|lzma7zip] [--large-scene]");
     return 2;
 }
 
@@ -94,7 +94,14 @@ try
     if (args[0] == "scene-to-yaml") { SceneCommands.Export(args[1], args[2], args.Length == 4, sceneLimit); return 0; }
     if (bundleExport)
     {
-        var target = args[3] == "Linux64" ? BundleTarget.StandaloneLinux64 : BundleTarget.StandaloneWindows64;
+        var target = args[3] switch
+        {
+            "Linux64" => BundleTarget.StandaloneLinux64,
+            "Win64" => BundleTarget.StandaloneWindows64,
+            "Android" => BundleTarget.Android,
+            "iOS" => BundleTarget.iOS,
+            _ => throw new ArgumentException("Unknown bundle target.")
+        };
         var compression = args.ElementAtOrDefault(4) switch
         {
             "lz4" => BundleCompression.Lz4,

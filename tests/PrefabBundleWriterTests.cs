@@ -79,9 +79,11 @@ public class PrefabBundleWriterTests
     }
 
     [Theory]
-    [InlineData(BundleTarget.StandaloneWindows64)]
-    [InlineData(BundleTarget.StandaloneLinux64)]
-    public void WritesBothModesWithoutClosingDestination(BundleTarget target)
+    [InlineData(BundleTarget.StandaloneWindows64, 19)]
+    [InlineData(BundleTarget.StandaloneLinux64, 24)]
+    [InlineData(BundleTarget.Android, 13)]
+    [InlineData(BundleTarget.iOS, 9)]
+    public void WritesBothModesWithoutClosingDestination(BundleTarget target, int platform)
     {
         var scene = new SceneDocument();
         scene.CreateGameObject("Pivot");
@@ -90,6 +92,14 @@ public class PrefabBundleWriterTests
             using var stream = new MemoryStream();
             PrefabBundleWriter.Write(stream, scene, "test-bundle", target, mode);
             Assert.True(stream.CanWrite);
+            if (mode == BundleCompression.None)
+            {
+                var bytes = stream.ToArray();
+                var version = System.Text.Encoding.ASCII.GetBytes(PrefabPlan.Version + "\0");
+                int index = bytes.AsSpan().LastIndexOf(version);
+                Assert.True(index > 0);
+                Assert.Equal(platform, BitConverter.ToInt32(bytes, index + version.Length));
+            }
             return stream.Length;
         }
         long raw = Write(BundleCompression.None);

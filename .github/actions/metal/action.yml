@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Build Metal shader conversion tools
+description: Build pinned host tools for the shader conversion tests.
+runs:
+  using: composite
+  steps:
+    - id: sources
+      shell: bash
+      run: echo "tree=$(git rev-parse HEAD:native/metal)" >> "$GITHUB_OUTPUT"
+    - id: tools
+      uses: actions/cache@v4
+      with:
+        path: native/metal/bin/host
+        key: metal-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sources.outputs.tree }}
+    - if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if ! command -v ninja >/dev/null; then
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            brew install ninja
+          else
+            sudo apt-get update
+            sudo apt-get install -y ninja-build
+          fi
+        fi
+        git submodule update --init --jobs 4 -- native/metal
+        bash native/metal/build.sh
+    - shell: bash
+      run: echo "ULAC_TEST_METAL=$PWD/native/metal/bin/host" >> "$GITHUB_ENV"

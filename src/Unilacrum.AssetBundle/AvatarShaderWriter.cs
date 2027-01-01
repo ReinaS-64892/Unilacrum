@@ -111,11 +111,11 @@ namespace Unilacrum.AssetBundle
         }
 
         static void WriteShaderPrograms(BinaryWriter w, byte[] blob, int stageCount, string name, SnapshotField? guid = null,
-            IReadOnlyList<long>? dependencies = null)
+            IReadOnlyList<long>? dependencies = null, int platform = 4)
         {
             var compressed = (w as RecordWriter)?.EncodeLocalShader?.Invoke(blob) ?? CompressShader(blob);
             int size = compressed.Length;
-            w.Write(1); w.Write(4); // Single D3D platform
+            w.Write(1); w.Write(platform); // D3D11 or GLES3
             foreach (int value in new[] { 0, size, blob.Length })
             {
                 w.Write(1); w.Write(1); w.Write(value); // One segment per platform
@@ -146,13 +146,13 @@ namespace Unilacrum.AssetBundle
             }
         }
 
-        static void OpaquePassState(BinaryWriter w, bool doubleSided)
+        static void OpaquePassState(BinaryWriter w, bool doubleSided, bool forward = false)
         {
             void Scalar(float value, string name = "<noninit>")
             {
                 w.Write(value); Text(w, name);
             }
-            Text(w, "");
+            Text(w, forward ? "FORWARD" : "");
             for (int target = 0; target < 8; target++)
             {
                 Scalar(1); Scalar(0); Scalar(1); Scalar(0); // Src, dst
@@ -170,7 +170,9 @@ namespace Unilacrum.AssetBundle
             Scalar(0); Scalar(0); Scalar(0); Scalar(0); Text(w, "unity_FogColor");
             w.Write(-1); // No fog override
             w.Write(0); // Program ID
-            w.Write(0); w.Write(0); w.Write(0); // No tags, LOD or lighting
+            w.Write(forward ? 1 : 0);
+            if (forward) { Text(w, "LIGHTMODE"); Text(w, "FORWARDBASE"); }
+            w.Write(0); w.Write(0); // LOD and lighting
         }
 
         static void ShaderStage(BinaryWriter w, int type, int blobIndex, bool diffuse)

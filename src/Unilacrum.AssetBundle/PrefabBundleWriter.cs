@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 
 namespace Unilacrum.AssetBundle
 {
-    /// <summary>Unity 6000.0.67f1 standalone, one prefab, embedded type trees.</summary>
+    /// <summary>Unity 6000.0.67f1, one prefab, embedded type trees.</summary>
     public static partial class PrefabBundleWriter
     {
         public static void Write(Stream output, SceneDocument scene, string bundleName,
@@ -33,25 +33,39 @@ namespace Unilacrum.AssetBundle
             if ((humanoid != null || generic != null) && !root.Snapshots.TryGetValue("Animator.avatar", out rig))
                 throw new InvalidDataException("Missing Animator.avatar snapshot for the root rig.");
             bool upload = avatar != null && avatar.ContainerId.Length != 0;
-            if (upload && (target != BundleTarget.StandaloneWindows64 ||
+            bool androidTest = target == BundleTarget.Android && avatar?.TestMarker != null;
+            if (target.IsMobile() && (root.Snapshots.ContainsKey("AvatarPacking") ||
+                (avatar?.TestMarker != null && !androidTest)))
+                throw new NotSupportedException("Unsupported mobile Local Test or Win64 packing report.");
+            if (upload && (target == BundleTarget.StandaloneLinux64 ||
                 bundleName != root.Name + suffix ||
                 !root.Name.StartsWith("prefab-id-v1_" + avatar!.ContainerId + "_", StringComparison.Ordinal)))
-                throw new InvalidDataException("Expected a captured Win64 prefab for the upload blueprint.");
+                throw new InvalidDataException("Expected a captured prefab for the upload blueprint.");
             root.Snapshots.TryGetValue(BeaconShaderName, out var shader);
             bool diffuse = root.Snapshots.TryGetValue(DiffuseShaderName, out var diffuseShader);
             if (shader != null && (diffuse || plan.Materials.Count != 1 || plan.Textures.Count != 0))
                 throw new NotSupportedException("The Beacon shader requires one untextured Win64 avatar material.");
             shader ??= diffuseShader;
             bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
+            bool mobile = target.IsMobile() && avatar != null && compiled && plan.Materials.Count != 0;
+            if (androidTest && (!mobile || humanoid == null || rig == null ||
+                !AvatarProfile.IsValidContainerId(avatar!.LocalTestId) ||
+                !root.Name.StartsWith("prefab-id-v1_" + avatar.LocalTestId + "_", StringComparison.Ordinal) ||
+                root.Snapshots.ContainsKey("PipelineManager")))
+                throw new InvalidDataException("Expected a standalone Android Local Test Humanoid with a temporary ID.");
+            if (target.IsMobile() && (shader != null || (compiled && !mobile)))
+                throw new NotSupportedException($"Cannot use this shader profile for {target}.");
+            bool minimal = false;
             if (upload)
             {
-                // ComponentPlan.Order also checks that these four entries
-                // are the Transform, Animator and both captured SDK scripts.
-                bool minimal = rig == null && !root.Snapshots.ContainsKey("Animator.avatar") &&
+                // Projected mobile inputs may have no captured component order.
+                // Check the actual component list when writing the root below.
+                minimal = rig == null && !root.Snapshots.ContainsKey("Animator.avatar") &&
                     scene.Nodes.Count == 1 && root.MeshId.Length == 0 && plan.Meshes.Count == 0 && plan.Materials.Count == 0 &&
                     root.Snapshots.ContainsKey("Animator.settings") &&
-                    root.Snapshots.TryGetValue("GameObject.components", out var order) && order["m_Component"].Children.Count == 4;
-                if (!minimal && (rig == null || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
+                    (root.Snapshots.TryGetValue("GameObject.components", out var order)
+                        ? order["m_Component"].Children.Count == 4 : target.IsMobile());
+                if (!minimal && ((!mobile && rig == null) || !compiled || !scene.Nodes.Any(n => n.MeshId.Length > 0)))
                     throw new InvalidDataException("Expected a rig, geometry and compiled materials or a single minimal avatar root.");
             }
             if (compiled && shader != null)
@@ -60,7 +74,7 @@ namespace Unilacrum.AssetBundle
             // The builtin shader fallback failed during unpacking in the Beacon comparison.
             if (avatar?.TestMarker != null && rig == null && !compiled && shader == null)
                 throw new InvalidDataException("Local Test geometry preview requires an embedded shader.");
-            if ((compiled || shader != null) &&
+            if (!mobile && (compiled || shader != null) &&
                 (target != BundleTarget.StandaloneWindows64 || avatar == null || plan.Materials.Count == 0))
                 throw new NotSupportedException("Local Test shaders require a Win64 avatar with materials.");
             if (!Regex.IsMatch(root.Name, @"\A[A-Za-z0-9_-]+\z"))
@@ -85,6 +99,7 @@ namespace Unilacrum.AssetBundle
             long next = avatar == null ? first : animator + (rig == null ? 1 : 2);
             long shaderId = shader == null ? 0 : next++;
             var shaderIds = new Dictionary<string, long>();
+            Dictionary<string, AndroidShader>? mobileShaders = null;
             if (compiled)
             {
                 foreach (string material in plan.Materials.Keys)
@@ -92,8 +107,15 @@ namespace Unilacrum.AssetBundle
                     string key = CapturedShaderKey(root, material);
                     if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
                 }
-                foreach (string key in ShaderDependencies(root.Snapshots, shaderIds.Keys))
-                    shaderIds.Add(key, next++);
+                if (mobile)
+                {
+                    mobileShaders = AndroidShader.Plan(root.Snapshots, shaderIds.Keys);
+                    foreach (var key in mobileShaders.Keys)
+                        if (!shaderIds.ContainsKey(key)) shaderIds.Add(key, next++);
+                }
+                else
+                    foreach (string key in ShaderDependencies(root.Snapshots, shaderIds.Keys))
+                        shaderIds.Add(key, next++);
             }
             int localCount = checked((int)(next - plan.BundleId - 1));
             int preloadCount = checked(localCount + plan.DefaultMeshIds.Count);
@@ -295,6 +317,8 @@ namespace Unilacrum.AssetBundle
                     }
                     foreach (var component in plan.Components.ByOwner[item.GameObject])
                         Add(component.Snapshot.Key, component.Path);
+                    if (minimal && components.Count != 4)
+                        throw new InvalidDataException("Expected only Transform, Animator, PipelineManager and AvatarDescriptor.");
                     bool marker = attach && scriptCount == 3;
                     body.Write(components.Count + (marker ? 1 : 0));
                     if (avatar != null && node.Snapshots.TryGetValue("GameObject.components", out var order))
@@ -381,7 +405,11 @@ namespace Unilacrum.AssetBundle
                     }
                 });
             foreach (var pair in shaderIds)
-                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds));
+                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
+                    mobileShaders?[pair.Key], target == BundleTarget.iOS
+                        ? avatar!.MetalPrograms.TryGetValue(pair.Key, out var stages) ? stages
+                            : throw new InvalidDataException("Missing compiled iOS Metal programs.")
+                        : null));
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.
@@ -396,7 +424,7 @@ namespace Unilacrum.AssetBundle
             foreach (var pair in plan.Textures)
             {
                 ObjectSnapshot? settings = null;
-                if (avatar != null) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
+                if (avatar != null || target.IsMobile()) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
                 Record(pair.Value, settings?.TypeName == "Cubemap" ? 89 : 28, () =>
                     Texture(body, images[pair.Key], settings, packedTextures?[pair.Key] ?? default));
             }
@@ -418,8 +446,9 @@ namespace Unilacrum.AssetBundle
                 body.UsesBuiltinTextures || shader == null && !compiled && plan.Materials.Count != 0);
             // Check the generated payload before compression. The SDK's last build
             // report describes a different bundle.
-            if (upload && (long)length + resources.Length > 500L * 1024 * 1024)
-                throw new InvalidDataException("Uncompressed avatar exceeds the PC size limit.");
+            long limit = target == BundleTarget.Android ? 40 : 500;
+            if ((upload || androidTest) && (long)length + resources.Length > limit * 1024 * 1024)
+                throw new InvalidDataException($"Uncompressed avatar exceeds the {limit} MiB size limit for {target}.");
             var audioData = resources.GetBuffer().AsMemory(0, checked((int)resources.Length));
             if (compression == BundleCompression.None)
                 UnityFsWriter.WriteUncompressed(output, archiveId, length, writeFile, audioData);
@@ -566,7 +595,7 @@ namespace Unilacrum.AssetBundle
             const int header = 48;
             writer.Write(new byte[header]);
             writer.Write(Encoding.ASCII.GetBytes(plan.UnityVersion + "\0"));
-            writer.Write(plan.Target == BundleTarget.StandaloneWindows64 ? 19 : 24);
+            writer.Write(plan.Target.PlatformId());
             writer.Write(true); // Embedded type trees
             var layout = plan.IsAvatar ? new AvatarLayout(records, classes, firstScript, scriptTrees.Length) : null;
             writer.Write(classes.Count);

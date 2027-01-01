@@ -6,7 +6,21 @@ using System.Linq;
 
 namespace Unilacrum.AssetBundle
 {
-    public enum BundleTarget { StandaloneLinux64, StandaloneWindows64 }
+    public enum BundleTarget { StandaloneLinux64, StandaloneWindows64, Android, iOS }
+
+    internal static class BundleTargets
+    {
+        internal static bool IsMobile(this BundleTarget target) => target is BundleTarget.Android or BundleTarget.iOS;
+
+        internal static int PlatformId(this BundleTarget target) => target switch
+        {
+            BundleTarget.StandaloneLinux64 => 24,
+            BundleTarget.StandaloneWindows64 => 19,
+            BundleTarget.Android => 13,
+            BundleTarget.iOS => 9,
+            _ => throw new ArgumentOutOfRangeException(nameof(target))
+        };
+    }
     public enum BundleCompression
     {
         None, Lz4, Lz4HC,

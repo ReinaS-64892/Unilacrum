@@ -43,17 +43,23 @@ internal static class LocalAvatarWriter
         return block;
     }
 
-    internal static void WriteCompiled(Stream output, SceneDocument scene, string metadata)
+    internal static void WriteCompiled(Stream output, SceneDocument scene, string metadata,
+        BundleTarget target = BundleTarget.StandaloneWindows64,
+        Func<SceneTexture, TextureBlockFormat, bool, byte[]>? encodeTexture = null)
     {
         var root = scene.Roots.Single();
         bool compiled = root.Snapshots.Keys.Any(k => k.StartsWith("AvatarMaterial.", StringComparison.Ordinal));
         if (!compiled || root.HumanoidAvatar == null || !root.Snapshots.ContainsKey("Animator.avatar") ||
             !root.Snapshots.ContainsKey("AvatarDescriptor") || root.Snapshots.ContainsKey("PipelineManager"))
             throw new InvalidDataException("Expected standalone Humanoid output with compiled shaders.");
-        Write(output, scene, metadata, useDescriptor: true, captured: false);
+        if (target != BundleTarget.StandaloneWindows64 && target != BundleTarget.Android)
+            throw new NotSupportedException($"Unsupported Local Test target {target}.");
+        Write(output, scene, metadata, useDescriptor: true, captured: false, target, encodeTexture);
     }
 
-    internal static void Write(Stream output, SceneDocument scene, string metadata, bool useDescriptor, bool captured)
+    internal static void Write(Stream output, SceneDocument scene, string metadata, bool useDescriptor, bool captured,
+        BundleTarget target = BundleTarget.StandaloneWindows64,
+        Func<SceneTexture, TextureBlockFormat, bool, byte[]>? encodeTexture = null)
     {
         var root = scene.Roots.Single();
         if (!scene.Nodes.Any(n => n.MeshId.Length > 0)) throw new InvalidDataException("No meshes.");
@@ -82,31 +88,40 @@ internal static class LocalAvatarWriter
             return new Vector3(point.GetProperty("x").GetSingle(), point.GetProperty("y").GetSingle(), point.GetProperty("z").GetSingle());
         }
         var profile = new AvatarProfile(Script("descriptor"), Script("pipeline"), ViewPosition(), Script("testMarker"));
-        profile.CompressTextures = Environment.GetEnvironmentVariable("ULAC_LOCAL_TEXTURES") switch
+        if (target == BundleTarget.Android)
         {
-            null or "" or "rgba" => false,
-            "bc" => true,
-            _ => throw new ArgumentException("ULAC_LOCAL_TEXTURES must be rgba or bc.")
-        };
-        if (profile.CompressTextures && Environment.GetEnvironmentVariable("ULAC_TEXTURE_CACHE") != "0")
-            profile.EncodeTexture = CachedTexture;
+            profile.LocalTestId = $"avtr_{Guid.NewGuid():D}";
+            profile.CompressTextures = true;
+            profile.EncodeTexture = encodeTexture;
+        }
+        else
+        {
+            profile.CompressTextures = Environment.GetEnvironmentVariable("ULAC_LOCAL_TEXTURES") switch
+            {
+                null or "" or "rgba" => false,
+                "bc" => true,
+                _ => throw new ArgumentException("ULAC_LOCAL_TEXTURES must be rgba or bc.")
+            };
+            if (profile.CompressTextures && Environment.GetEnvironmentVariable("ULAC_TEXTURE_CACHE") != "0")
+                profile.EncodeTexture = CachedTexture;
 
-        profile.EncodeLocalShader = Environment.GetEnvironmentVariable("ULAC_LOCAL_SHADER") switch
-        {
-            null or "" or "literal" => PrefabBundleWriter.LiteralShader,
-            "cache" => Environment.GetEnvironmentVariable("ULAC_SHADER_CACHE") == "0"
-                ? PrefabBundleWriter.CompressShader : CachedShader,
-            "classic" => PrefabBundleWriter.CompressShader,
-            _ => throw new ArgumentException("ULAC_LOCAL_SHADER must be cache, literal or classic.")
-        };
+            profile.EncodeLocalShader = Environment.GetEnvironmentVariable("ULAC_LOCAL_SHADER") switch
+            {
+                null or "" or "literal" => PrefabBundleWriter.LiteralShader,
+                "cache" => Environment.GetEnvironmentVariable("ULAC_SHADER_CACHE") == "0"
+                    ? PrefabBundleWriter.CompressShader : CachedShader,
+                "classic" => PrefabBundleWriter.CompressShader,
+                _ => throw new ArgumentException("ULAC_LOCAL_SHADER must be cache, literal or classic.")
+            };
+        }
 
         // The SDK names the prefab after the captured pipeline. Beacon and
         // older captures without an ID still need a unique local container.
         string? id = root.Snapshots.TryGetValue("PipelineManager", out var manager)
             ? manager.Fields.SingleOrDefault(f => f.Name == "blueprintId")?.GetValue<string>() : null;
-        if (string.IsNullOrEmpty(id)) id = $"avtr_{Guid.NewGuid():D}";
+        if (string.IsNullOrEmpty(id)) id = profile.LocalTestId ?? $"avtr_{Guid.NewGuid():D}";
         string bundleRoot = $"prefab-id-v1_{id}_{Random.Shared.NextInt64(10_000_000_000L):D10}";
-        var compression = Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
+        var compression = target == BundleTarget.Android ? BundleCompression.LzmaAuto : Environment.GetEnvironmentVariable("ULAC_LOCAL_LZMA") switch
         {
             "fast" => BundleCompression.LzmaFast,
             null or "" or "none" => BundleCompression.None,
@@ -119,7 +134,7 @@ internal static class LocalAvatarWriter
         {
             root.Name = bundleRoot;
             PrefabBundleWriter.Write(output, scene, bundleRoot + ".prefab.unity3d",
-                BundleTarget.StandaloneWindows64, compression, profile);
+                target, compression, profile);
         }
         finally { root.Name = originalName; }
     }
