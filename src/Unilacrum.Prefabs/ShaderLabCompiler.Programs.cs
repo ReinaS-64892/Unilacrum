@@ -56,10 +56,9 @@ internal sealed partial class ShaderLabCompiler
         return path;
     }
 
-    Pass[]? ProgramPasses(string source, string directory, string[] features, out string? tags,
+    Pass[]? ProgramPasses(string source, string directory, string[] features, bool staged, out string? tags,
         string? selectedPass = null)
     {
-        bool staged = IsPackageDirectory(directory);
         tags = "";
         var sub = Regex.Match(source, @"\bSubShader\s*\{", RegexOptions.IgnoreCase);
         // Select the first built-in subshader. Later fallback subshaders may use fixed function passes.
@@ -179,7 +178,7 @@ internal sealed partial class ShaderLabCompiler
                 int split = target.LastIndexOf('/');
                 if (split <= 0 || split == target.Length - 1) return null;
                 string library = PassLibrary(directory, target[..split]);
-                var matches = ProgramPasses(Source(library), directory, features, out _, target[(split + 1)..].ToUpperInvariant());
+                var matches = ProgramPasses(Source(library), directory, features, staged, out _, target[(split + 1)..].ToUpperInvariant());
                 if (matches?.Length != 1) throw new NotSupportedException("Missing or ambiguous named pass in UsePass shader.");
                 // Preserve the package library GUID and the union of texture
                 // slots across its consumers when the .meta file is present.

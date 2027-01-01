@@ -107,7 +107,7 @@ internal sealed partial class ShaderLabCompiler
                    group (shader, pass) by pass.Dependency;
         foreach (var group in uses)
         {
-            string path = Path.Combine(package, group.Key + ".shader");
+            string path = Path.Combine(lilToonDirectory!, group.Key + ".shader");
             string meta = path + ".meta";
             if (!File.Exists(meta) || (File.GetAttributes(meta) & FileAttributes.ReparsePoint) != 0) continue;
             string? guid = File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal))?[6..].Trim();
@@ -129,7 +129,7 @@ internal sealed partial class ShaderLabCompiler
         string dir = Directory.CreateTempSubdirectory("ulac-liltoon-").FullName;
         try
         {
-            if (usesLilToon) CopyLilToonFiles(package, dir);
+            if (lilToonDirectory != null) CopyLilToonFiles(lilToonDirectory, dir);
             var jobs = new Dictionary<string, int>();
             var libraries = PassLibraries();
             var inputs = shaders.Values.Concat(libraries.Values).ToArray();

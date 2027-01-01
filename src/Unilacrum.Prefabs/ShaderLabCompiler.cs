@@ -9,7 +9,7 @@ namespace Unilacrum.Prefabs;
 
 // Project BRP ShaderLab properties and .mat values into the same snapshot
 // contract as the public Editor adapter. Compilation is batched across materials.
-internal sealed partial class ShaderLabCompiler(SceneDocument scene, string package, Func<string, string> resolve,
+internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string, string> resolve,
     Func<V, string> texture, Action<string, int> compile, Func<V, string?>? renderTarget = null)
 {
     sealed record Shader(string Key, string Source, F[] Properties, Pass[] Passes,
@@ -23,7 +23,7 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, string pack
             UInt($"data[{i}]", Convert.ToUInt32(new string(guid.Substring(i * 8, 8).Reverse().ToArray()), 16))));
     }
 
-    bool usesLilToon;
+    string? lilToonDirectory;
     readonly Dictionary<string, Shader> shaders = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> materialSources = new(StringComparer.OrdinalIgnoreCase);
     static F Text(string key, string value) => F.Scalar(key, "string", value);
@@ -128,7 +128,7 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, string pack
         }
         bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
         var directory = Path.GetDirectoryName(file)!;
-        bool staged = IsPackageDirectory(directory);
+        bool staged = IsLilToonShader(file);
         bool multi = staged && Regex.IsMatch(source, @"(?m)^[ \t]*#define[ \t]+LIL_MULTI\b");
         string[] features = staged && !multi ? [] : ProgramFeatures(source, mat);
         if (multi) features = features.Where(k => k != "_EMISSION").ToArray();
@@ -138,7 +138,7 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, string pack
             try
             {
                 string? tags = null;
-                var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, out tags);
+                var passes = surface ? SurfacePasses(source, directory, features) : ProgramPasses(source, directory, features, staged, out tags);
                 if (passes == null)
                 {
                     diagnostic?.Invoke(surface ? "Unsupported surface program." : "Unsupported pass layout or program.");
@@ -156,7 +156,13 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, string pack
             }
             shaders.Add(key, shader);
         }
-        usesLilToon |= staged;
+        if (staged)
+        {
+            // One batch shares a single include tree and its license notices.
+            if (lilToonDirectory != null && lilToonDirectory != directory)
+                throw new NotSupportedException("Cannot combine multiple lilToon installations in one shader batch.");
+            lilToonDirectory = directory;
+        }
         geometry = shader.Passes.Any(p => p.Geometry);
         AddMaterial(id, mat, shader);
         return true;

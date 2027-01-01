@@ -33,7 +33,7 @@ public sealed partial class AvatarPrefabTests
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Root");
         var failed = new HashSet<int>();
-        var compiler = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        var compiler = new ShaderLabCompiler(scene, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(18, count);
             for (int i = 0; i < count; i++)
@@ -96,7 +96,7 @@ public sealed partial class AvatarPrefabTests
             """);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(expected, count);
             int kept = 0;
@@ -191,7 +191,7 @@ public sealed partial class AvatarPrefabTests
                 .Replace("#pragma vertex Draw", "#pragma vertex Draw\n#pragma instancing_options procedural:Setup") + "}";
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new ShaderLabCompiler(scene, folder, _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(15, count);
             int bright = 0, enabled = 0, disabled = 0, first = 0, second = 0;
@@ -329,7 +329,7 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(donor, library);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Probe");
-        ShaderLabCompiler Importer() => new(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        ShaderLabCompiler Importer() => new(scene, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(6, count);
             for (int i = 0; i < count; i++)
@@ -386,7 +386,7 @@ public sealed partial class AvatarPrefabTests
         File.WriteAllText(Path.Combine(assets, "LICENSE"), "fixture");
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Model");
-        var importer = new ShaderLabCompiler(scene, folder, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, _ => throw new Exception(), _ => throw new Exception(), (dir, count) =>
         {
             Assert.Equal(6, count);
             int particles = 0;

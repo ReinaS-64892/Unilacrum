@@ -47,8 +47,9 @@ public sealed class LocalShaderCapture
         string path = AssetDatabase.GetAssetPath(shader);
         bool allowed = path == particleShaderPath || (sample
             ? path is "Assets/AvatarDiffuse.shader" or "Assets/AvatarLayers.shader"
-            : path.StartsWith("Packages/jp.lilxyzw.liltoon/", StringComparison.Ordinal) ||
-              path.StartsWith(project ? "Assets/" : "Assets/lilToon/", StringComparison.Ordinal));
+            : (project && path.StartsWith("Assets/", StringComparison.Ordinal)) ||
+              !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(
+                  Path.GetDirectoryName(path)?.Replace('\\', '/') + "/Includes/lil_pipeline_brp.hlsl")));
         if (!allowed || !path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("Shader outside the selected local shader profile.");
     }

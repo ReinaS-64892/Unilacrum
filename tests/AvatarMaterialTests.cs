@@ -16,7 +16,7 @@ public class AvatarMaterialTests
     {
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Particles");
-        var importer = new Unilacrum.Prefabs.ShaderLabCompiler(scene, "", _ => throw new InvalidOperationException(),
+        var importer = new Unilacrum.Prefabs.ShaderLabCompiler(scene, _ => throw new InvalidOperationException(),
             _ => throw new InvalidOperationException(), (_, _) => { });
         var material = Unilacrum.Prefabs.ShaderLabCompiler.DefaultParticleMaterial();
         Assert.True(importer.TryStandardParticles("default", material));
@@ -39,7 +39,7 @@ public class AvatarMaterialTests
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Particles");
         var plan = new PrefabPlan(scene, BundleTarget.StandaloneWindows64, true);
-        var importer = new Unilacrum.Prefabs.ShaderLabCompiler(scene, "", _ => throw new InvalidOperationException(),
+        var importer = new Unilacrum.Prefabs.ShaderLabCompiler(scene, _ => throw new InvalidOperationException(),
             _ => throw new InvalidOperationException(), (_, _) => { });
         var slot = Mapping(("m_Texture", Reference(textureId, "0000000000000000f000000000000000", 0)),
             ("m_Scale", Mapping(("x", Text("2")), ("y", Text("1")))),

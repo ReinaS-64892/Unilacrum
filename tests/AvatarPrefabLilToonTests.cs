@@ -62,7 +62,7 @@ public sealed partial class AvatarPrefabTests
             """);
         var scene = new SceneDocument();
         var root = scene.CreateGameObject("Root");
-        var importer = new ShaderLabCompiler(scene, "", _ => file, _ => throw new Exception(), (dir, count) =>
+        var importer = new ShaderLabCompiler(scene, _ => file, _ => throw new Exception(), (dir, count) =>
         {
             for (int i = 0; i < count; i++)
                 foreach (string suffix in new[] { ".vert", ".frag" })
@@ -95,20 +95,22 @@ public sealed partial class AvatarPrefabTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings(bool tessellation, bool geometry)
+    [InlineData(false, false, "Assets/Third Party/Renamed")]
+    [InlineData(true, false, "Packages/another.name")]
+    [InlineData(true, true, "Packages/jp.lilxyzw.liltoon")]
+    public void ResolvesUsePassAndPreservesMaterialAndTextureSettings(bool tessellation, bool geometry, string installPath)
     {
         string path = Fixture(2);
         string project = Path.Combine(assets, "project");
         string source = Path.Combine(project, "Assets");
-        string package = Path.Combine(project, "Packages", "jp.lilxyzw.liltoon");
+        string package = Path.Combine(project, installPath);
         string shaders = Path.Combine(package, "Shader");
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(Path.Combine(shaders, "Includes"));
         foreach (string file in Directory.GetFiles(assets))
             File.Move(file, Path.Combine(source, Path.GetFileName(file)));
+        Assert.False(ShaderLabCompiler.IsLilToonShader(Path.Combine(shaders, "test.shader")));
+        File.WriteAllText(Path.Combine(shaders, "Includes", "lil_pipeline_brp.hlsl"), "// fixture");
         File.WriteAllText(Path.Combine(package, "LICENSE"), "Test fixture");
         File.WriteAllText(Path.Combine(package, "Third Party Notices.md"), "Fixture third-party credits");
         File.WriteAllText(Path.Combine(shaders, "test.shader.meta"), "guid: 22222222222222222222222222222222");
@@ -256,7 +258,7 @@ public sealed partial class AvatarPrefabTests
         var shared = new SceneDocument();
         var root = shared.CreateGameObject("Shared");
         shared.AddTexture("mask", "Mask", 1, 1, [0, 0, 0, 255]);
-        var importer = new ShaderLabCompiler(shared, shaders, _ => Path.Combine(shaders, "test.shader"), _ => "mask", Compile);
+        var importer = new ShaderLabCompiler(shared, _ => Path.Combine(shaders, "test.shader"), _ => "mask", Compile);
         void Add(string id, char guid, string slot)
         {
             var env = Mapping(("m_Texture", Reference(2800000, new string('3', 32), 3)),

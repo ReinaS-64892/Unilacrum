@@ -80,7 +80,7 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
         }
 
         var shaderCompiler = compileLilToon == null ? null : new ShaderLabCompiler(scene,
-            Path.GetFullPath(Path.Combine(packages, "jp.lilxyzw.liltoon", "Shader")), Resolve, Texture, compileLilToon);
+            Resolve, Texture, compileLilToon);
 
         string Material(ComponentValue reference)
         {
@@ -96,8 +96,8 @@ public sealed record AvatarPrefab(SceneDocument Scene, int OmittedScripts)
             if (shaderCompiler != null)
             {
                 string shaderGuid = material["m_Shader"]["guid"].Scalar;
-                if (!shaderCompiler.IsLilToonShader(Resolve(shaderGuid)))
-                    throw new NotSupportedException("Expected a ShaderLab file from Packages/jp.lilxyzw.liltoon/Shader.");
+                if (!ShaderLabCompiler.IsLilToonShader(Resolve(shaderGuid)))
+                    throw new NotSupportedException("Expected a lilToon shader with Includes/lil_pipeline_brp.hlsl.");
                 string? reason = null;
                 if (!shaderCompiler.TryAuthoredMaterial(id, material, shaderGuid, message => reason = message))
                     throw new NotSupportedException(reason ?? "Unsupported lilToon shader.");
