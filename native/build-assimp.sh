@@ -18,6 +18,8 @@ fi
 configure=(-S assimp -B obj/assimp)
 if [[ -n ${ULAC_WINDOWS_ARCH:-} ]]; then
     configure+=(-A "$ULAC_WINDOWS_ARCH")
+elif [[ -n ${ULAC_MACOS_ARCH:-} ]]; then
+    configure+=("-DCMAKE_OSX_ARCHITECTURES=$ULAC_MACOS_ARCH")
 fi
 cmake "${configure[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_WARNINGS_AS_ERRORS=OFF \

@@ -10,6 +10,8 @@
 
 展開した `cli/unilacrum-cli`（Windows では `cli/unilacrum-cli.exe`）を使います。サブモジュールからビルドした Assimp と ufbx も同梱しています。[CI のキャッシュ](.github/actions/importers/action.yml) は対象環境とライブラリごとに分け、固定したソースやビルドスクリプトが変わったときに更新します。
 
+macOS 版はどちらも Apple Silicon ランナーでビルドします。Intel 版は CLI、Assimp、ufbx を x86_64 向けにクロスコンパイルし、Rosetta で YAML の往復変換と OBJ の読み込みをテストします。
+
 ## ライセンス
 
 Unilacrum 自体のコード、ドキュメント、設定ファイル、サンプルは [AGPL-3.0-or-later](LICENSE) です。この指定は SPDX コメントを持たないファイルにも適用します。

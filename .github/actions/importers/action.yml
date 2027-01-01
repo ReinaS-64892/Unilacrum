@@ -21,13 +21,13 @@ runs:
       uses: actions/cache@v4
       with:
         path: native/bin/assimp
-        key: assimp-v1-${{ inputs.rid }}-${{ steps.sources.outputs.assimp }}-${{ hashFiles('native/build-assimp.sh') }}
+        key: assimp-v1-${{ runner.arch }}-${{ inputs.rid }}-${{ steps.sources.outputs.assimp }}-${{ hashFiles('native/build-assimp.sh') }}
     - id: ufbx
       if: inputs.ufbx == 'true'
       uses: actions/cache@v4
       with:
         path: native/ufbx/bin
-        key: ufbx-v1-${{ inputs.rid }}-${{ steps.sources.outputs.ufbx }}
+        key: ufbx-v1-${{ runner.arch }}-${{ inputs.rid }}-${{ steps.sources.outputs.ufbx }}
     - name: Build Assimp
       if: steps.assimp.outputs.cache-hit != 'true'
       shell: bash

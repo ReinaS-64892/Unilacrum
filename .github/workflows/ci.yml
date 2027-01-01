@@ -40,8 +40,8 @@ jobs:
           - { runner: ubuntu-24.04-arm, rid: linux-arm64, target: Linux-Arm64 }
           - { runner: windows-2025, rid: win-x64, target: Win-x86_64, vs_arch: x64 }
           - { runner: windows-11-arm, rid: win-arm64, target: Win-Arm64, vs_arch: ARM64 }
-          - { runner: macos-15-intel, rid: osx-x64, target: Mac-x86_64 }
-          - { runner: macos-15, rid: osx-arm64, target: Mac-Arm64 }
+          - { runner: macos-15, mac_arch: x86_64, rid: osx-x64, target: Mac-x86_64 }
+          - { runner: macos-15, mac_arch: arm64, rid: osx-arm64, target: Mac-Arm64 }
     defaults:
       run:
         shell: bash
@@ -64,6 +64,7 @@ jobs:
         with:
           rid: ${{ matrix.rid }}
         env:
+          ULAC_MACOS_ARCH: ${{ matrix.mac_arch }}
           ULAC_WINDOWS_ARCH: ${{ matrix.vs_arch }}
       - name: Publish CLI with FBX importer
         run: |
@@ -79,6 +80,12 @@ jobs:
             Linux) cp native/ufbx/bin/libunilacrum_ufbx.so obj/cli/ ;;
           esac
           cp native/ufbx/bin/*-LICENSE LICENSE AdditionRef-*.txt packaging/ThirdPartyNotices.md obj/cli/
+      - name: Verify macOS CLI and importer architectures
+        if: runner.os == 'macOS'
+        run: |
+          for binary in obj/cli/unilacrum-cli obj/cli/lib{assimp,unilacrum_ufbx}.dylib; do
+            lipo "$binary" -verify_arch "${{ matrix.mac_arch }}"
+          done
       - name: Verify Windows executable and native DLL architectures
         if: runner.os == 'Windows'
         shell: pwsh

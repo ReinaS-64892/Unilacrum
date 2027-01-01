@@ -35,5 +35,7 @@ if [[ -n ${ULAC_WINDOWS_ARCH:-} ]]; then
     cp "$build/Release/unilacrum_ufbx.dll" bin/
     exit 0
 fi
-"${CC:-cc}" -std=c11 -O2 -fPIC -fvisibility=hidden -shared -DNDEBUG -I"$src" -I"$mikk" \
+compiler=("${CC:-cc}")
+if [[ -n ${ULAC_MACOS_ARCH:-} ]]; then compiler+=(-arch "$ULAC_MACOS_ARCH"); fi
+"${compiler[@]}" -std=c11 -O2 -fPIC -fvisibility=hidden -shared -DNDEBUG -I"$src" -I"$mikk" \
     bridge.c skin.c tangents.c "$mikk/mikktspace.c" "$src/ufbx.c" -lm -o bin/libunilacrum_ufbx.so
