@@ -211,15 +211,32 @@ public class DeformationTests
         }
     }
 
+    [Theory]
+    [InlineData(50f)]
+    [InlineData(40f)]
+    public void BlendFramesPreserveOrderWithEqualOrDecreasingWeights(float secondWeight)
+    {
+        var scene = CreateScene(out var node);
+        Vector3[] first = [Vector3.UnitX, Vector3.Zero, Vector3.Zero];
+        Vector3[] second = [Vector3.UnitY, Vector3.Zero, Vector3.Zero];
+        node.SetDeformation([], [], [new("shape", 50, first), new("shape", secondWeight, second)]);
+
+        using var stream = new MemoryStream();
+        ScenePackage.Write(stream, scene);
+        stream.Position = 0;
+        var frames = ScenePackage.Read(stream).Nodes.Single().Deformation.Frames;
+        Assert.Equal(new[] { ("shape", 0, 50f), ("shape", 0, secondWeight) },
+            frames.Select(f => (f.Name, f.NameOccurrence, f.FrameWeight)));
+        Assert.Equal(first, frames[0].DeltaVertices);
+        Assert.Equal(second, frames[1].DeltaVertices);
+    }
+
     [Fact]
-    public void BlendFramesPreserveWeightOrderAndRequireValidLengthsAndFiniteValues()
+    public void BlendFramesRequireValidLengthsFiniteValuesAndConsistentRendererWeights()
     {
         var scene = CreateScene(out var node);
         Vector3[] deltas = [Vector3.Zero, Vector3.Zero, Vector3.Zero];
         var first = new SceneBlendFrame("shape", 50, deltas);
-        node.SetDeformation([], [], [first, new("shape", 50, deltas), new("shape", 40, deltas)]);
-        scene.Validate();
-        Assert.Equal(new[] { 50f, 50f, 40f }, node.Deformation.Frames.Select(f => f.FrameWeight));
         foreach (var frame in new SceneBlendFrame[]
         {
             new("shape", 100, deltas, weight: 25),
