@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Unilacrum.AssetBundle" />
     <InternalsVisibleTo Include="Unilacrum.Yaml" />
     <InternalsVisibleTo Include="Unilacrum.Prefabs" />
     <PackageReference Include="Google.Protobuf" Version="3.33.5" />

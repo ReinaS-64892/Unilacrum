@@ -283,6 +283,70 @@ public class AvatarBundleTests
     }
 
     [Fact]
+    public void ParallelLocalRecordsAndStreamedMipChainsMatchSerialOutput()
+    {
+        var scene = new SceneDocument();
+        var root = scene.CreateGameObject("Preview");
+        var pixels = new byte[(256 * 256 + 128 * 128) * 4];
+        new Random(100).NextBytes(pixels);
+        scene.AddTexture("tex", "Color", 256, 256, pixels, mipCount: 2);
+        scene.AddMaterial("paint", Vector3.One, [
+            new SceneTextureBinding("tex", "DiffuseColor", "", "UV0", Matrix3x2.Identity, embedded: true)]);
+        for (int i = 0; i < 8; i++)
+        {
+            var child = root.CreateChild("Mesh" + i);
+            child.MeshId = scene.AddMesh("mesh" + i, [Vector3.Zero, Vector3.UnitX, Vector3.UnitY * (i+1)], [0,1,2],
+                normals: [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ], uv0: [Vector2.Zero, Vector2.UnitX, Vector2.UnitY]).Id;
+            child.MaterialId = "paint";
+        }
+        root.AddSnapshot(new ObjectSnapshot("Unilacrum/AvatarDiffuse", "Shader", [
+            SnapshotField.Scalar("Vertex", "D3D11", new byte[] { 1 }),
+            SnapshotField.Scalar("Fragment", "D3D11", new byte[] { 2 })]));
+        byte[] Write(int workers)
+        {
+            using var output = new MemoryStream();
+            PrefabBundleWriter.WriteCore(output, scene, "preview", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, Profile(true), workers);
+            return output.ToArray();
+        }
+        Assert.Equal(Write(1), Write(4));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShapeRecordsMergeIndependentDeltaChannelsInVertexOrder(bool dense)
+    {
+        var scene = new SceneDocument();
+        var node = scene.CreateGameObject("Face");
+        var positions = new Vector3[128];
+        var normals = new Vector3[128];
+        var tangents = new Vector3[128];
+        if (dense) Array.Fill(positions, Vector3.UnitX);
+        positions[0] = Vector3.UnitZ;
+        normals[15] = new Vector3(0, float.Epsilon, 0);
+        tangents[15] = Vector3.UnitY;
+        tangents[127] = Vector3.UnitX;
+        node.SetDeformation([], [], [new("Face", 100, positions, normals, tangents)]);
+        using var actual = new MemoryStream();
+        using var writer = new BinaryWriter(actual);
+        PrefabBundleWriter.WriteShapes(writer, node.Deformation!, null);
+        using var expected = new MemoryStream();
+        using var reference = new BinaryWriter(expected);
+        reference.Write(dense ? 128 : 3);
+        for (int i = 0; i < positions.Length; i++)
+        {
+            if (positions[i] == default && normals[i] == default && tangents[i] == default) continue;
+            foreach (var v in new[] { positions[i], normals[i], tangents[i] })
+            {
+                reference.Write(v.X); reference.Write(v.Y); reference.Write(v.Z);
+            }
+            reference.Write(i);
+        }
+        Assert.Equal(expected.ToArray(), actual.ToArray()[..(int)expected.Length]);
+    }
+
+    [Fact]
     public void LocalPreviewCanOmitRigWithEmbeddedShader()
     {
         var scene = new SceneDocument();

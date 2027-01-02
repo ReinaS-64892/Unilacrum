@@ -7,6 +7,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Unilacrum.AssetBundle
 {
@@ -19,6 +20,12 @@ namespace Unilacrum.AssetBundle
 
         public static void Write(Stream output, SceneDocument scene, string bundleName,
             BundleTarget target, BundleCompression compression, AvatarProfile? avatar)
+        {
+            WriteCore(output, scene, bundleName, target, compression, avatar, Math.Min(Environment.ProcessorCount, 6));
+        }
+
+        internal static void WriteCore(Stream output, SceneDocument scene, string bundleName,
+            BundleTarget target, BundleCompression compression, AvatarProfile? avatar, int workers)
         {
             const string suffix = ".prefab.unity3d";
             var stem = avatar != null && bundleName.EndsWith(suffix, StringComparison.Ordinal)
@@ -133,14 +140,37 @@ namespace Unilacrum.AssetBundle
             var descriptor = avatar == null ? null : AvatarScriptData.Descriptor(avatar, root, playback);
             var pipeline = avatar == null ? null : AvatarScriptData.Pipeline(avatar, root);
             AvatarScriptData? RootScript(short index) => index switch { 0 => descriptor, 1 => pipeline, _ => null };
+            int TypeIndex(int classId, short script)
+            {
+                var type = (classId, script);
+                int index = classes.IndexOf(type);
+                if (index >= 0) return index;
+                classes.Add(type);
+                return classes.Count - 1;
+            }
+
             void Record(long path, int classId, Action encode, short script = -1)
             {
                 Align(body, 16);
                 long offset = data.Position;
                 encode();
-                var type = (classId, script);
-                if (!classes.Contains(type)) classes.Add(type);
-                records.Add(new RecordInfo(path, classes.IndexOf(type), offset, checked((int)(data.Position - offset))));
+                records.Add(new RecordInfo(path, TypeIndex(classId, script), offset, checked((int)(data.Position - offset))));
+            }
+
+            // AvatarLayout orders records independently of their backing storage.
+            // Reserve indices serially and encode read-only assets in private buffers.
+            bool local = workers > 1 && avatar?.TestMarker != null && target == BundleTarget.StandaloneWindows64 &&
+                compression == BundleCompression.None;
+            var pending = new List<(int Index, Action<RecordWriter> Encode)>();
+            void Independent(long path, int classId, Action<RecordWriter> encode)
+            {
+                if (!local)
+                {
+                    Record(path, classId, () => encode(body));
+                    return;
+                }
+                pending.Add((records.Count, encode));
+                records.Add(new RecordInfo(path, TypeIndex(classId, -1), 0, 0));
             }
 
             Record(plan.BundleId, 142, () =>
@@ -236,11 +266,15 @@ namespace Unilacrum.AssetBundle
             {
                 short index = asset.Script == null ? (short)-1 :
                     checked((short)(scriptCount + Array.IndexOf(layouts, asset.Script)));
+                if (asset.ClassId == 74)
+                {
+                    Independent(asset.Path, 74, w => AnimationWriter.Clip(w, asset.Data, Script, plan.Materials));
+                    continue;
+                }
                 Record(asset.Path, asset.ClassId, () =>
                 {
                     switch (asset.ClassId)
                     {
-                        case 74: AnimationWriter.Clip(body, asset.Data, Script, plan.Materials); break;
                         case 91: AnimationWriter.Controller(body, asset.Data, playback); break;
                         case 319: AnimationWriter.Mask(body, asset.Data); break;
                         case 114:
@@ -290,7 +324,7 @@ namespace Unilacrum.AssetBundle
                 bool componentMesh = plan.ComponentMeshes.TryGetValue(mesh.Id, out var used) && used == path;
                 int inputs = !componentMesh && vertexInputs != null && vertexInputs.TryGetValue(path, out int usedInputs)
                     ? usedInputs : -1;
-                Record(path, 43, () => Mesh(body, mesh, skin, settings, componentMesh, inputs));
+                Independent(path, 43, w => Mesh(w, mesh, skin, settings, componentMesh, inputs));
             }
             foreach (var node in nodes)
             {
@@ -405,16 +439,46 @@ namespace Unilacrum.AssetBundle
                     }
                 });
             foreach (var pair in shaderIds)
-                Record(pair.Value, 48, () => CapturedShader(body, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
+                Independent(pair.Value, 48, w => CapturedShader(w, root.Snapshots[pair.Key], root.Snapshots, shaderIds,
                     mobileShaders?[pair.Key], target == BundleTarget.iOS
                         ? avatar!.MetalPrograms.TryGetValue(pair.Key, out var stages) ? stages
                             : throw new InvalidDataException("Missing compiled iOS Metal programs.")
                         : null));
+            if (pending.Count != 0)
+            {
+                var results = new RecordInfo[pending.Count];
+                var failures = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[pending.Count];
+                Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
+                {
+                    try
+                    {
+                        var job = pending[i];
+                        var record = records[job.Index];
+                        using var buffer = new MemoryStream();
+                        using var writer = new RecordWriter(buffer, true, packedIds) { EncodeLocalShader = body.EncodeLocalShader };
+                        job.Encode(writer);
+                        var bytes = buffer.GetBuffer();
+                        int size = checked((int)buffer.Length);
+                        results[i] = new RecordInfo(record.Path, record.Type, 0, size, dest => dest.Write(bytes, 0, size));
+                    }
+                    catch (Exception error)
+                    {
+                        failures[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                    }
+                });
+                // Retain the original diagnostic and deterministic priority among workers.
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    failures[i]?.Throw();
+                    records[pending[i].Index] = results[i];
+                }
+            }
             var images = scene.Textures;
             // Reserve pixel payloads together to avoid growing and copying the
             // entire record buffer once per large texture.
             var packedTextures = PackTextures(plan, images, root, avatar);
-            long pixels = plan.Textures.Keys.Sum(id =>
+            bool streamPixels = local && packedTextures == null;
+            long pixels = streamPixels ? 0 : plan.Textures.Keys.Sum(id =>
                 (long)(packedTextures?[id].Data?.Length ?? images[id].Rgba32.Length));
             if (pixels >= 1024 * 1024)
             {
@@ -425,6 +489,25 @@ namespace Unilacrum.AssetBundle
             {
                 ObjectSnapshot? settings = null;
                 if (avatar != null || target.IsMobile()) root.Snapshots.TryGetValue("AvatarTexture." + pair.Key, out settings);
+                if (streamPixels)
+                {
+                    // Raw RGBA mip chains are immutable and four-byte aligned.
+                    // Keep just the header and trailer in the record buffer.
+                    var image = images[pair.Key];
+                    Align(body, 16);
+                    int begin = checked((int)data.Position);
+                    int split = Texture(body, image, settings, default, deferPixels: true);
+                    int end = checked((int)data.Position);
+                    int size = checked(end - begin + image.Rgba32.Length);
+                    records.Add(new RecordInfo(pair.Value, TypeIndex(28, -1), begin, size, dest =>
+                    {
+                        var bytes = data.GetBuffer();
+                        dest.Write(bytes, begin, split - begin);
+                        dest.Write(image.Rgba32);
+                        dest.Write(bytes, split, end - split);
+                    }));
+                    continue;
+                }
                 Record(pair.Value, settings?.TypeName == "Cubemap" ? 89 : 28, () =>
                     Texture(body, images[pair.Key], settings, packedTextures?[pair.Key] ?? default));
             }
@@ -535,8 +618,9 @@ namespace Unilacrum.AssetBundle
             public readonly long Path, Offset;
             public readonly int Type, Size;
 
-            public RecordInfo(long path, int type, long offset, int size)
-                => (Path, Type, Offset, Size) = (path, type, offset, size);
+            internal readonly Action<Stream>? Emit;
+            public RecordInfo(long path, int type, long offset, int size, Action<Stream>? emit = null)
+                => (Path, Type, Offset, Size, Emit) = (path, type, offset, size, emit);
         }
 
         // The object table is already sorted by signed PathID. In the payload
@@ -677,7 +761,8 @@ namespace Unilacrum.AssetBundle
                     int gap = checked((int)(layout.Offsets[i] - position));
                     if (gap != 0) destination.Write(padding, 0, gap);
                     var record = records[i];
-                    destination.Write(buffer, checked((int)record.Offset), record.Size);
+                    if (record.Emit != null) record.Emit(destination);
+                    else destination.Write(buffer, checked((int)record.Offset), record.Size);
                     position = layout.Offsets[i] + record.Size;
                 }
             }

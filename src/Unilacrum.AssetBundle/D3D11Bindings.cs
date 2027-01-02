@@ -12,11 +12,17 @@ namespace Unilacrum.AssetBundle
         // a constant buffer and the parameters active in it can vary independently.
         internal sealed class D3D11Bindings
         {
-            public readonly struct Constant
+            public readonly struct Constant : IEquatable<Constant>
             {
                 public readonly string Name;
                 public readonly int Offset, Count, Type, Rows, Columns;
                 public readonly bool Matrix;
+
+                public bool Equals(Constant other) => Name == other.Name && Offset == other.Offset &&
+                    Count == other.Count && Type == other.Type && Rows == other.Rows &&
+                    Columns == other.Columns && Matrix == other.Matrix;
+                public override bool Equals(object? obj) => obj is Constant other && Equals(other);
+                public override int GetHashCode() => HashCode.Combine(Name, Offset, Count, Type, Rows, Columns, Matrix);
 
                 public Constant(SnapshotField field, int size)
                 {

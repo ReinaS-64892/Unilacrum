@@ -33,17 +33,18 @@ namespace Unilacrum.AssetBundle
 
             public byte[] ToArray()
             {
-                using var stream = new MemoryStream();
+                int offset = checked(4 + 12 * blocks.Count);
+                var bytes = new byte[checked(offset + blocks.Sum(block => block.Length))];
+                using var stream = new MemoryStream(bytes);
                 using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
                 writer.Write(blocks.Count);
-                int offset = checked(4 + 12 * blocks.Count);
                 foreach (var block in blocks)
                 {
                     writer.Write(offset); writer.Write(block.Length); writer.Write(0);
                     offset = checked(offset + block.Length);
                 }
                 foreach (var block in blocks) writer.Write(block);
-                return stream.ToArray();
+                return bytes;
             }
         }
 

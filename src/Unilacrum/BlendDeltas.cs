@@ -52,6 +52,32 @@ namespace Unilacrum
             }
         }
 
+        // Merge position, normal and tangent channels by vertex without
+        // searching the sparse index or expanding a full frame.
+        internal struct Cursor
+        {
+            readonly IReadOnlyList<Vector3> channel;
+            readonly BlendDeltas? sparse;
+            int offset;
+
+            internal Cursor(IReadOnlyList<Vector3> channel)
+            {
+                this.channel = channel;
+                sparse = channel as BlendDeltas;
+                offset = 0;
+            }
+
+            internal int Vertex => sparse == null
+                ? offset < channel.Count ? offset : int.MaxValue
+                : offset < sparse.data.Indices.Count ? sparse.data.Indices[offset] : int.MaxValue;
+
+            internal Vector3 Take(int vertex)
+            {
+                if (Vertex != vertex) return Vector3.Zero;
+                return sparse == null ? channel[offset++] : sparse.Value(offset++);
+            }
+        }
+
         internal void CopyTo(Span<Vector3> destination)
         {
             if (destination.Length != Count) throw new ArgumentException(nameof(destination));

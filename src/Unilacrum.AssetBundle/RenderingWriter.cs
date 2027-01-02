@@ -73,7 +73,7 @@ namespace Unilacrum.AssetBundle
             Reference(w, 0); Reference(w, 0);
         }
 
-        internal static void Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings, PackedTexture packed)
+        internal static int Texture(BinaryWriter w, SceneTexture image, ObjectSnapshot? settings, PackedTexture packed, bool deferPixels = false)
         {
             bool cube = settings?.TypeName == "Cubemap";
             if (cube && packed.Data == null) throw new InvalidDataException("Missing cubemap faces.");
@@ -102,9 +102,12 @@ namespace Unilacrum.AssetBundle
             w.Write((int)image.WrapU); w.Write((int)image.WrapV); w.Write(wrap);
             w.Write(Number("m_LightmapFormat")); w.Write(image.Linear ? 0 : 1);
             w.Write(0); // No platform blob
-            w.Write(pixels.Length); w.Write(pixels);
+            w.Write(pixels.Length);
+            int split = deferPixels ? checked((int)w.BaseStream.Position) : 0;
+            if (!deferPixels) w.Write(pixels);
             w.Write(0L); w.Write(0); Text(w, "");
             if (cube) w.Write(0); // No source texture references in the player.
+            return split;
         }
 
         static void Material(BinaryWriter w, SceneMaterial material, PrefabPlan plan, long shaderId, bool diffuse,

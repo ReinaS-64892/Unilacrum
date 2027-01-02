@@ -67,6 +67,17 @@ public sealed partial class AvatarPrefabTests
         PrefabBundleWriter.Write(output, scene, "fixture.prefab.unity3d", BundleTarget.StandaloneWindows64,
             BundleCompression.None, new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
                 new("Test.dll", "Test", "Pipeline"), Vector3.Zero));
+        var local = new AvatarProfile(new("Test.dll", "Test", "VRCAvatarDescriptor"),
+            new("Test.dll", "Test", "Pipeline"), Vector3.Zero, new("Test.dll", "Test", "Marker"))
+            { EncodeLocalShader = PrefabBundleWriter.LiteralShader };
+        byte[] Local(int workers)
+        {
+            using var stream = new MemoryStream();
+            PrefabBundleWriter.WriteCore(stream, scene, "fixture.prefab.unity3d", BundleTarget.StandaloneWindows64,
+                BundleCompression.None, local, workers);
+            return stream.ToArray();
+        }
+        Assert.Equal(Local(1), Local(4));
         // Unity 6000.0 retains stage mask 6 and the hardware tier table even with no programs.
         int[] header = [6, 0, 4, 0, 0, 0, 15 - failures];
         Assert.True(output.ToArray().AsSpan().IndexOf(header.SelectMany(BitConverter.GetBytes).ToArray()) >= 0);

@@ -79,7 +79,7 @@ namespace Unilacrum.AssetBundle
             return ~crc;
         }
 
-        static void WriteShapes(BinaryWriter w, SceneDeformation skin, SnapshotField? shapes)
+        internal static void WriteShapes(BinaryWriter w, SceneDeformation skin, SnapshotField? shapes)
         {
             var groups = skin.Frames.GroupBy(frame => (frame.Name, frame.NameOccurrence)).ToArray();
             var frames = groups.SelectMany(g => g).ToArray();
@@ -92,11 +92,16 @@ namespace Unilacrum.AssetBundle
             for (int f = 0; f < frames.Length; f++)
             {
                 var frame = frames[f];
-                for (int i = 0; i < frame.DeltaVertices.Count; i++)
+                var positions = new BlendDeltas.Cursor(frame.DeltaVertices);
+                var normals = new BlendDeltas.Cursor(frame.DeltaNormals);
+                var tangents = new BlendDeltas.Cursor(frame.DeltaTangents);
+                while (true)
                 {
-                    var v = frame.DeltaVertices[i];
-                    var n = frame.DeltaNormals.Count > 0 ? frame.DeltaNormals[i] : Vector3.Zero;
-                    var t = frame.DeltaTangents.Count > 0 ? frame.DeltaTangents[i] : Vector3.Zero;
+                    int i = Math.Min(positions.Vertex, Math.Min(normals.Vertex, tangents.Vertex));
+                    if (i == int.MaxValue) break;
+                    var v = positions.Take(i);
+                    var n = normals.Take(i);
+                    var t = tangents.Take(i);
                     if (v == Vector3.Zero && n == Vector3.Zero && t == Vector3.Zero) continue;
                     Vector(w, v); Vector(w, n); Vector(w, t);
                     w.Write(i);
@@ -167,23 +172,34 @@ namespace Unilacrum.AssetBundle
             var influences = skin.Influences.Count == 0 ? null : new SceneInfluence[checked(mesh.Vertices.Count * 4)];
             var ordered = skin.Influences.OrderBy(i => i.Vertex).ThenByDescending(i => i.Weight).ToArray();
             bool variable = false;
-            foreach (var group in ordered.GroupBy(i => i.Vertex))
+            // The sorted array already groups influences by vertex. Preserve
+            // the stable weight order and normalize only the truncated sets.
+            for (int start = 0, end; start < ordered.Length; start = end)
             {
-                int slot = 0;
-                float sum = group.Take(4).Sum(i => i.Weight);
-                foreach (var influence in group)
+                int vertex = ordered[start].Vertex;
+                end = start + 1;
+                while (end < ordered.Length && ordered[end].Vertex == vertex) end++;
+                if (end - start > byte.MaxValue)
+                    throw new NotSupportedException("Unity supports at most 255 influences per vertex.");
+                float sum = 1;
+                if (end - start > 4)
                 {
-                    if (slot == byte.MaxValue)
-                        throw new NotSupportedException("Unity supports at most 255 influences per vertex.");
+                    variable = true;
+                    double total = 0;
+                    for (int i = start; i < start + 4; i++) total += ordered[i].Weight;
+                    sum = (float)total;
+                }
+                for (int i = start; i < end; i++)
+                {
+                    var influence = ordered[i];
+                    int slot = i - start;
                     if (slot < 4)
-                        influences![group.Key * 4 + slot] = new SceneInfluence(group.Key, influence.Bone,
-                            group.Count() > 4 ? influence.Weight / sum : influence.Weight);
-                    else variable = true;
-                    slot++;
+                        influences![vertex * 4 + slot] = new SceneInfluence(vertex, influence.Bone,
+                            end - start > 4 ? influence.Weight / sum : influence.Weight);
                     int bone = influence.Bone;
                     used[bone] = true;
                     if (boneBounds != null) continue;
-                    var position = Vector3.Transform(mesh.Vertices[group.Key], skin.Bones[bone].BindPose);
+                    var position = Vector3.Transform(mesh.Vertices[vertex], skin.Bones[bone].BindPose);
                     min[bone] = Vector3.Min(min[bone], position);
                     max[bone] = Vector3.Max(max[bone], position);
                 }

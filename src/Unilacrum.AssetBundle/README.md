@@ -70,6 +70,9 @@ SerializedFile のターゲット値は Android が 13、iOS が 9。
 
 Local Test 用 Writer は `ULAC_LOCAL_LZMA` で設定を選べる。
 `none`（既定）は UnityFS のブロック表と本文を非圧縮で書き出す。ファイルサイズが増えるため空き容量に注意する。
+Windows 向けの非圧縮 Local Test では、複数コアが使える場合にメッシュ、アニメーションクリップ、
+コンパイル済みシェーダーのレコードを最大 6 並列で生成する。型と PathID の割り当て、最終的な出力順は直列時と同じ。
+全テクスチャが RGBA8 のまま出力できる場合は、ミップチェーンをシーンから出力先へ直接書き込む。
 `fast` は `LzmaFast`、`compact` は `LzmaParallel`、`classic` は従来の `LzmaAuto`。
 `fast` と `compact` は 7-Zip に `-mmt=2` を渡す。実際の並列度は圧縮方式による。
 `fast` ではファイルが大きくなることがある。アップロード用の設定は変わらない。
