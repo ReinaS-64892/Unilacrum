@@ -212,15 +212,16 @@ public class DeformationTests
     }
 
     [Fact]
-    public void BlendFramesRequireValidLengthsFiniteValuesAndIncreasingFrameWeights()
+    public void BlendFramesPreserveWeightOrderAndRequireValidLengthsAndFiniteValues()
     {
         var scene = CreateScene(out var node);
         Vector3[] deltas = [Vector3.Zero, Vector3.Zero, Vector3.Zero];
         var first = new SceneBlendFrame("shape", 50, deltas);
+        node.SetDeformation([], [], [first, new("shape", 50, deltas), new("shape", 40, deltas)]);
+        scene.Validate();
+        Assert.Equal(new[] { 50f, 50f, 40f }, node.Deformation.Frames.Select(f => f.FrameWeight));
         foreach (var frame in new SceneBlendFrame[]
         {
-            new("shape", 50, deltas),
-            new("shape", 40, deltas),
             new("shape", 100, deltas, weight: 25),
             new("other", float.NaN, deltas),
             new("other", 100, deltas, weight: float.PositiveInfinity),
