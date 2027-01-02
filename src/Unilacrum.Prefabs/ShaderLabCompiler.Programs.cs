@@ -178,7 +178,7 @@ internal sealed partial class ShaderLabCompiler
                 int split = target.LastIndexOf('/');
                 if (split <= 0 || split == target.Length - 1) return null;
                 string library = PassLibrary(directory, target[..split]);
-                var matches = ProgramPasses(Source(library), directory, features, staged, out _, target[(split + 1)..].ToUpperInvariant());
+                var matches = ProgramPasses(ProgramSource(library), directory, features, staged, out _, target[(split + 1)..].ToUpperInvariant());
                 if (matches?.Length != 1) throw new NotSupportedException("Missing or ambiguous named pass in UsePass shader.");
                 // Preserve the package library GUID and the union of texture
                 // slots across its consumers when the .meta file is present.

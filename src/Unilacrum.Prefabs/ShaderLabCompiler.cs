@@ -102,10 +102,15 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
         }
     }
 
-    static string Source(string file)
+    // Use the same build-local source for the main asset, its selected
+    // UsePass programs and their dependency snapshots. Keep project identity.
+    internal Func<string, string?>? GeneratedShaderSource { get; set; }
+    string ProgramSource(string file) => Source(file, GeneratedShaderSource?.Invoke(file));
+
+    static string Source(string file, string? generated = null)
     {
         // ShaderLab labels can span lines and contain URLs and comment delimiters.
-        return Regex.Replace(File.ReadAllText(file), """"("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*"""",
+        return Regex.Replace(generated ?? File.ReadAllText(file), """"("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*"""",
             m => m.Groups[1].Success ? m.Value : " ", RegexOptions.Singleline);
     }
 
@@ -123,7 +128,7 @@ internal sealed partial class ShaderLabCompiler(SceneDocument scene, Func<string
         if (!materialSources.TryGetValue(guid, out var source))
         {
             if (!file.EndsWith(".shader", StringComparison.OrdinalIgnoreCase)) return false;
-            materialSources.Add(guid, source = Source(file));
+            materialSources.Add(guid, source = ProgramSource(file));
         }
         bool surface = Regex.IsMatch(source, @"#pragma\s+surface\b");
         var package = LilToonDirectory(file);

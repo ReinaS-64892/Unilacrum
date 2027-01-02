@@ -115,7 +115,7 @@ internal sealed partial class ShaderLabCompiler
                 shaders.Values.Any(s => string.Equals(s.AssetGuid, guid, StringComparison.OrdinalIgnoreCase))) continue;
             var features = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var use in group) features.UnionWith(use.shader.TextureFeatures!);
-            string source = Source(path);
+            string source = ProgramSource(path);
             var passes = group.Select(u => u.pass).DistinctBy(p => p.Name)
                 .Select(p => p with { Dependency = null }).ToArray();
             libraries.Add(group.Key!, new Shader($"AvatarShader.{shaders.Count + libraries.Count}", source,
